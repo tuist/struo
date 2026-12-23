@@ -11,6 +11,20 @@ Describe 'activated trigger simulation'
     printf '{"event":"vcs.ref_changed","ref":"refs/heads/main","revision":"%s"}\n' "$REVISION" > "$SPEC_ROOT/event.json"
   }
 
+  declare_checks() {
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+load("modules/check.star", "check")
+
+def checks():
+    check(
+        name = "core",
+        message = select({"unexpected": "wrong", "default": "expected"}),
+    )
+
+directory("checks", checks)
+EOF
+  }
+
   create_trigger_workspace() {
     git -C "$WORKSPACE" init -q
     printf '.struo/\n' > "$WORKSPACE/.gitignore"
@@ -27,41 +41,28 @@ check = target_kind(
     impl = _impl,
 )
 EOF
-    cat > "$WORKSPACE/checks/struo.toml" <<'EOF'
-[[target]]
-name = "core"
-kind = "check"
-[target.attrs]
-message = { select = { unexpected = "wrong", default = "expected" } }
-EOF
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["modules/*.star"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+modules(paths = ["modules/*.star"])
 
-[[trigger]]
-id = "verify-main"
-on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-[[trigger.invoke]]
-target = "checks/core"
-verb = "build"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
-[[trigger.invoke]]
-target = "checks/core"
-verb = "test"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+trigger(
+    id = "verify-main",
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+    invoke = [{"target": "checks/core", "verb": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}, {"target": "checks/core", "verb": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+)
 EOF
+    declare_checks
     commit_trigger_workspace initial
     DEFINITION_REVISION=$REVISION
     struo --format json edit activate-triggers --revision "$DEFINITION_REVISION" >/dev/null
   }
 
   remove_candidate_trigger() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["modules/*.star"]
-[workspace.configuration]
-tokens = ["unexpected"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+modules(paths = ["modules/*.star"])
+
+workspace(configuration = {"tokens": ["unexpected"]})
 EOF
+    declare_checks
     commit_trigger_workspace candidate
   }
 
@@ -139,17 +140,16 @@ PY
 
   It 'does not use a candidate narrowed ref or invocation selection'
     create_trigger_workspace
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["modules/*.star"]
-[[trigger]]
-id = "verify-main"
-on = { event = "vcs.ref_changed", refs = ["refs/heads/other"] }
-[[trigger.invoke]]
-target = "checks/core"
-verb = "build"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+modules(paths = ["modules/*.star"])
+
+trigger(
+    id = "verify-main",
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/other"]},
+    invoke = [{"target": "checks/core", "verb": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+)
 EOF
+    declare_checks
     commit_trigger_workspace narrowed
 
     When call run_and_inspect_trigger
@@ -159,7 +159,7 @@ EOF
 
   It 'rejects a dirty checkout before evaluation'
     create_trigger_workspace
-    printf '\n# dirty\n' >> "$WORKSPACE/checks/struo.toml"
+    printf '\n# dirty\n' >> "$WORKSPACE/struo.star"
 
     When call struo --format json run --trigger verify-main --event "$SPEC_ROOT/event.json"
     The status should equal 2
@@ -181,7 +181,8 @@ EOF
 
   It 'fails the aggregate when a candidate removes an activated target'
     create_trigger_workspace
-    rm "$WORKSPACE/checks/struo.toml"
+    sed -i.bak '/^directory("checks", checks)$/d' "$WORKSPACE/struo.star"
+    rm "$WORKSPACE/struo.star.bak"
     commit_trigger_workspace removed-target
 
     When call struo --format json run --trigger verify-main --event "$SPEC_ROOT/event.json"
@@ -206,19 +207,15 @@ EOF
 
   It 'refuses a trigger that would pass without starting its loop'
     create_trigger_workspace
-    mkdir "$WORKSPACE/workflows"
-    cat > "$WORKSPACE/workflows/struo.star" <<'EOF'
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+
 def release(inputs):
     fail("the loop ran")
 
-loop(name = "release", run = release)
+directory("workflows", lambda: loop(name = "release", run = release))
 EOF
-    cat >> "$WORKSPACE/struo.toml" <<'EOF'
-[[trigger.invoke]]
-target = "workflows/release"
-verb = "run"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
-EOF
+    sed -i.bak 's/"tokens": \[\]}}\],$/"tokens": []}}, {"target": "workflows\/release", "verb": "run", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],/' "$WORKSPACE/struo.star"
+    rm "$WORKSPACE/struo.star.bak"
     commit_trigger_workspace loop
     struo --format json edit activate-triggers --revision "$REVISION" >/dev/null
 
@@ -266,9 +263,9 @@ EOF
     The stdout should be blank
   End
 
-  It 'inspects and activates trigger metadata without evaluating project modules'
+  It 'inspects and activates trigger metadata without evaluating modules struo.star does not load'
     create_trigger_workspace
-    printf 'fail("project code must not run")\n' > "$WORKSPACE/modules/check.star"
+    printf 'fail("project code must not run")\n' > "$WORKSPACE/modules/unloaded.star"
     commit_trigger_workspace invalid-project-code
 
     When call struo --format json edit activate-triggers --revision "$REVISION"
@@ -319,11 +316,6 @@ check = target_kind(
     impl = _impl,
 )
 EOF
-    cat > "$WORKSPACE/checks/struo.star" <<'EOF'
-load("modules/check.star", "check")
-
-check(name = "core", message = select({"opt_musl": "opt-musl", "mode=fast": "fast", "default": "missing"}))
-EOF
     cat > "$WORKSPACE/struo.star" <<'EOF'
 load("modules/check.star", "check")
 
@@ -339,6 +331,11 @@ trigger(
         {"target": "checks/core", "verb": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}},
     ],
 )
+EOF
+    declare_directory checks <<'EOF'
+load("modules/check.star", "check")
+
+check(name = "core", message = select({"opt_musl": "opt-musl", "mode=fast": "fast", "default": "missing"}))
 EOF
     commit_trigger_workspace configured-trigger
     struo --format json edit activate-triggers --revision "$REVISION" >/dev/null
@@ -366,7 +363,7 @@ PY
     git -C "$WORKSPACE" init -q
     printf '.struo/\n' > "$WORKSPACE/.gitignore"
     mkdir -p "$WORKSPACE/checks"
-    echo 'genrule(name = "core", outs = ["out.txt"], cmd = "echo > $@")' > "$WORKSPACE/checks/struo.star"
+    echo 'genrule(name = "core", outs = ["out.txt"], cmd = "echo > $@")' | declare_directory checks
     cat > "$WORKSPACE/struo.star" <<'EOF'
 platform(name = "mac", os = "macos", arch = "aarch64")
 trigger(
@@ -441,12 +438,6 @@ check = target_kind(
     impl = _impl,
 )
 STAR
-    for package in alpha beta; do
-      printf 'one\n' > "$WORKSPACE/$package/data.txt"
-      printf 'load("modules/check.star", "check")\ncheck(name = "%s_test", srcs = glob(["*.txt"]))\n' "$package" > "$WORKSPACE/$package/struo.star"
-    done
-    printf 'one\n' > "$WORKSPACE/gamma/data.txt"
-    printf 'load("modules/check.star", "check")\ncheck(name = "gamma_test", srcs = glob(["*.txt"]), target_compatible_with = ["nightly"])\n' > "$WORKSPACE/gamma/struo.star"
     cat > "$WORKSPACE/struo.star" <<'STAR'
 load("modules/check.star", "check")
 
@@ -456,6 +447,12 @@ trigger(
     invoke = [{"affected": True, "verb": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": ["nightly"]}}],
 )
 STAR
+    for package in alpha beta; do
+      printf 'one\n' > "$WORKSPACE/$package/data.txt"
+      printf 'load("modules/check.star", "check")\ncheck(name = "%s_test", srcs = glob(["*.txt"]))\n' "$package" | declare_directory "$package"
+    done
+    printf 'one\n' > "$WORKSPACE/gamma/data.txt"
+    printf 'load("modules/check.star", "check")\ncheck(name = "gamma_test", srcs = glob(["*.txt"]), target_compatible_with = ["nightly"])\n' | declare_directory gamma
     git -C "$WORKSPACE" add .
     git -C "$WORKSPACE" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm base
     BASE=$(git -C "$WORKSPACE" rev-parse HEAD)

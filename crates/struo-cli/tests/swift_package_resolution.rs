@@ -71,13 +71,20 @@ selected_source_consumer = target_kind(deps = [dep("deps", ["swift_package_metad
         std::fs::write(workspace.join("marker.txt"), marker).unwrap();
         let infrastructure = if remote {
             format!(
-                "\n[infrastructure.cache]\nprovider = \"tuist\"\n[infrastructures.tuist]\nkind = \"tuist\"\nurl = {:?}\naccount = \"test\"\nproject = \"swiftpm\"\n",
+                r"
+use_infrastructure(cache = {{'provider': 'tuist'}})
+infrastructure(name = 'tuist', kind = 'tuist', url = {:?}, account = 'test', project = 'swiftpm')
+",
                 server.url
             )
         } else {
             String::new()
         };
-        std::fs::write(workspace.join("struo.toml"), format!("[modules]\npaths = [\"modules/*.star\"]\n[[target]]\nname = \"consumer\"\nkind = \"selected_source_consumer\"\ndeps = [\"./source\"]\n[[target]]\nname = \"source\"\nkind = \"swift_package_metadata\"\n[target.attrs]\noperation = \"source\"\nlocation = {}\nrevision = {revision:?}\n{infrastructure}", serde_json::to_string(repository.to_str().unwrap()).unwrap())).unwrap();
+        std::fs::write(workspace.join("struo.star"), format!(r"load('modules/consumer.star', 'selected_source_consumer')
+modules(paths = ['modules/*.star'])
+selected_source_consumer(name = 'consumer', deps = ['./source'])
+swift_package_metadata(name = 'source', operation = 'source', location = {}, revision = {revision:?})
+{infrastructure}", serde_json::to_string(repository.to_str().unwrap()).unwrap())).unwrap();
     };
     let build = |workspace: &Path, home: &Path, remote: bool| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
@@ -160,9 +167,9 @@ fn source_cache_only_refuses_cold_and_evicted_sources_and_replays_warm_sources()
     run_git(&repository, &["commit", "-qm", "fixture"]);
     let revision = run_git(&repository, &["rev-parse", "HEAD"]);
     let configure = |offline: bool| {
-        std::fs::write(root.path().join("struo.toml"), format!(
-            "[[target]]\nname = \"source\"\nkind = \"swift_package_metadata\"\n[target.attrs]\noperation = \"source\"\nlocation = {}\nrevision = {revision:?}\ncache_only = {offline}\n",
-            serde_json::to_string(repository.to_str().unwrap()).unwrap(),
+        std::fs::write(root.path().join("struo.star"), format!(
+            "swift_package_metadata(name = 'source', operation = 'source', location = {}, revision = {revision:?}, cache_only = {})\n",
+            serde_json::to_string(repository.to_str().unwrap()).unwrap(), if offline { "True" } else { "False" },
         )).unwrap();
     };
     let build = || {
@@ -280,8 +287,9 @@ fn native_manifest_uses_private_configuration_and_stays_fresh() {
         std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
-    std::fs::write(root.path().join("struo.toml"), format!(
-        "[[target]]\nname = \"manifest\"\nkind = \"swift_package_metadata\"\nsrcs = [\"Package.swift\"]\n[target.attrs]\noperation = \"manifest\"\nsource = \".\"\nsource_inputs = [\"Package.swift\"]\nswift = {:?}\ntoolchain_identity = \"native-fixture-v1\"\nenvironment = {{ HOME = {:?}, CFFIXED_USER_HOME = {:?}, SDKROOT = {:?} }}\n",
+    std::fs::write(root.path().join("struo.star"), format!(
+        r"swift_package_metadata(name = 'manifest', srcs = ['Package.swift'], operation = 'manifest', source = '.', source_inputs = ['Package.swift'], swift = {:?}, toolchain_identity = 'native-fixture-v1', environment = {{'HOME': {:?}, 'CFFIXED_USER_HOME': {:?}, 'SDKROOT': {:?}}})
+",
         swift.trim(), home.path().to_str().unwrap(), home.path().to_str().unwrap(), sdk.trim(),
     )).unwrap();
     for (index, name) in [
@@ -505,8 +513,8 @@ fn check_immutable_selection(native: bool) {
         });
         std::fs::create_dir(root.path().join("modules")).unwrap();
         std::fs::write(root.path().join("modules/fixture.star"), MODULE).unwrap();
-        std::fs::write(root.path().join("struo.toml"), format!(
-        "[modules]\npaths = [\"modules/*.star\"]\n[[target]]\nname = \"app\"\nkind = \"swiftpm_fixture_project\"\n[target.attrs]\nstate = {}\n",
+        std::fs::write(root.path().join("struo.star"), format!(
+        "load('modules/fixture.star', 'swiftpm_fixture_project')\nmodules(paths = ['modules/*.star'])\nswiftpm_fixture_project(name = 'app', state = {})\n",
         serde_json::to_string(&state.to_string()).unwrap(),
     )).unwrap();
         let mut previous = None;
@@ -627,7 +635,7 @@ fn check_selected_overlap(native: bool) {
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/fixture.star"), LOWERING).unwrap();
-    std::fs::write(root.path().join("struo.toml"), "[modules]\npaths = [\"modules/*.star\"]\n[[target]]\nname = \"app\"\nkind = \"swiftpm_fixture_project\"\n").unwrap();
+    std::fs::write(root.path().join("struo.star"), "load('modules/fixture.star', 'swiftpm_fixture_project')\nmodules(paths = ['modules/*.star'])\nswiftpm_fixture_project(name = 'app')\n").unwrap();
     std::fs::write(root.path().join("wait.py"), "import pathlib, sys, time\npathlib.Path('slow-started').touch()\nfor _ in range(6000):\n if pathlib.Path('fast-executed').exists():\n  pathlib.Path(sys.argv[1]).write_text('public let value = 29\\n')\n  break\n time.sleep(.01)\nelse: raise RuntimeError('unrelated source blocked the ready consumer')\n").unwrap();
     let compile = if native {
         "import subprocess\nsubprocess.run(['/usr/bin/xcrun', 'swiftc', '-parse-as-library', '-emit-object', source, '-o', out], check=True)"
@@ -735,9 +743,9 @@ fn selected_plugin_source_snapshot_preserves_files_and_removes_stale_members() {
             files.push("Package/Sources/Removed.swift");
         }
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             format!(
-                "[[target]]\nname = \"snapshot\"\nkind = \"swift_package_metadata\"\n[target.attrs]\noperation = \"source_snapshot\"\nsource = \"Package\"\nsource_inputs = {}\n",
+                "swift_package_metadata(name = 'snapshot', operation = 'source_snapshot', source = 'Package', source_inputs = {})\n",
                 serde_json::to_string(&files).unwrap(),
             ),
         )
@@ -855,7 +863,7 @@ fn selected_plugin_source_snapshot_preserves_files_and_removes_stale_members() {
         ),
     ] {
         configure(false);
-        let manifest = root.path().join("struo.toml");
+        let manifest = root.path().join("struo.star");
         let contents = std::fs::read_to_string(&manifest)
             .unwrap()
             .replace("Package/Sources/Keep.swift", path);
@@ -879,12 +887,7 @@ fn selected_plugin_source_snapshot_resolves_nested_current_directory() {
         "let nested = 47\n",
     )
     .unwrap();
-    std::fs::write(root.path().join("Nested/struo.toml"), "[[target]]\nname = \"snapshot\"\nkind = \"swift_package_metadata\"\n[target.attrs]\noperation = \"source_snapshot\"\nsource = \".\"\nsource_inputs = [\"Package.swift\", \"Sources/Main.swift\"]\n").unwrap();
-    std::fs::write(
-        root.path().join("struo.toml"),
-        "[workspace]\ninclude = [\"Nested/struo.toml\"]\n",
-    )
-    .unwrap();
+    std::fs::write(root.path().join("struo.star"), "directory('Nested', lambda: swift_package_metadata(name = 'snapshot', operation = 'source_snapshot', source = '.', source_inputs = ['Package.swift', 'Sources/Main.swift']))\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))
         .arg("-C")
         .arg(root.path())
@@ -994,7 +997,11 @@ selected_generator = target_kind(attrs = [attr("mode", "string", default = "ok")
     let compiler = toolchain(&["--find", "swiftc"]);
     let sdk = toolchain(&["--sdk", "macosx", "--show-sdk-path"]);
     let configure = |mode: &str| {
-        std::fs::write(root.path().join("struo.toml"), format!("[workspace]\nexclude = [\"Package\"]\n[modules]\npaths = [\"fixture.star\"]\n[[target]]\nname = \"snapshot\"\nkind = \"swift_package_metadata\"\n[target.attrs]\noperation = \"source_snapshot\"\nsource = \"Package\"\nsource_inputs = [\"Package/Package.swift\", \"Package/Sources/value.txt\"]\n[[target]]\nname = \"generate\"\nkind = \"selected_generator\"\ndeps = [\"./snapshot\"]\n[target.attrs]\nmode = {mode:?}\nswiftc = {compiler}\nsdk = {sdk}\n")).unwrap();
+        std::fs::write(root.path().join("struo.star"), format!(r"load('fixture.star', 'selected_generator')
+modules(paths = ['fixture.star'])
+swift_package_metadata(name = 'snapshot', operation = 'source_snapshot', source = 'Package', source_inputs = ['Package/Package.swift', 'Package/Sources/value.txt'])
+selected_generator(name = 'generate', deps = ['./snapshot'], mode = {mode:?}, swiftc = {compiler}, sdk = {sdk})
+")).unwrap();
     };
     let build = || {
         Command::new(env!("CARGO_BIN_EXE_struo"))

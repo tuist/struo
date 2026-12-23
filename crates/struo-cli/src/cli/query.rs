@@ -14,11 +14,10 @@ pub enum QueryCmd {
 
     /// List the workflows this repository offers: its triggers and loops.
     ///
-    /// Reads only the root manifest, the manifest in `workflows/`, and the
-    /// files they load, so it neither walks the repository nor runs its build
-    /// tools. Loops in other folders still run, but are not listed. Fails
-    /// when a definition cannot be read, after listing the others. A root
-    /// manifest that cannot be read leaves the list empty.
+    /// Reads only the root `struo.star` and the files it loads, so it neither
+    /// walks the repository nor runs its build tools. Fails when a definition
+    /// cannot be read, after listing the others. A `struo.star` that cannot
+    /// be read leaves the list empty.
     Workflows {
         /// Read the definitions from this commit instead of the working
         /// tree. Works in a bare repository.
@@ -85,9 +84,6 @@ pub enum QueryCmd {
         kind: String,
         /// Example slug from `struo query schema`.
         slug: String,
-        /// Return the starter's manifests as `struo.star` instead of `struo.toml`.
-        #[usage(long)]
-        starlark: bool,
     },
 
     /// List target kinds with their one-line docs and example slugs.
@@ -150,7 +146,7 @@ pub enum QueryCmd {
         output: Option<PathBuf>,
     },
 
-    /// Report whether each `[toolchains.<name>]` instance's committed facts are valid.
+    /// Report whether each `toolchain(...)` instance's committed facts are valid.
     ///
     /// Reads files only and never runs a toolchain. Reports each instance as
     /// valid, missing, stale or unsupported, with the command that repairs it.
@@ -315,7 +311,7 @@ pub enum QueryCmd {
         id: String,
     },
 
-    /// Validate a proposed `[[target]]` table against its target kind schema.
+    /// Validate a proposed target against its target kind schema.
     ///
     /// Reads `{ "target": { ... } }` from `--file` or, if omitted,
     /// from stdin.

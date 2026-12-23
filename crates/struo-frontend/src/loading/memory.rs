@@ -91,12 +91,6 @@ fn retained_bytes(data: &LoadingData) -> u64 {
     for membership in &data.membership {
         let (strings, lists): (&[&String], &[&Vec<String>]) = match membership {
             LoadingMembership::Modules { root, paths } => (&[root], &[paths]),
-            LoadingMembership::Manifests {
-                root,
-                include,
-                exclude,
-                paths,
-            } => (&[root], &[include, exclude, paths]),
             LoadingMembership::ResolverFiles {
                 root,
                 package,
@@ -106,11 +100,11 @@ fn retained_bytes(data: &LoadingData) -> u64 {
             } => (&[root, package], &[include, exclude, paths]),
             LoadingMembership::NativeProjects {
                 root,
-                include,
+                projects,
                 exclude,
                 schemas,
                 matches,
-            } => (&[root, schemas, matches], &[include, exclude]),
+            } => (&[root, schemas, matches], &[projects, exclude]),
         };
         for value in strings {
             bytes = bytes.saturating_add(text(value));
@@ -153,12 +147,6 @@ mod tests {
                     root: text(root),
                     paths: paths(),
                 },
-                LoadingMembership::Manifests {
-                    root: text(root),
-                    include: paths(),
-                    exclude: paths(),
-                    paths: paths(),
-                },
                 LoadingMembership::ResolverFiles {
                     root: text(root),
                     package: text(""),
@@ -168,14 +156,14 @@ mod tests {
                 },
                 LoadingMembership::NativeProjects {
                     root: text(root),
-                    include: paths(),
+                    projects: paths(),
                     exclude: paths(),
                     schemas: text("[]"),
                     matches: text("[]"),
                 },
             ];
             let backing =
-                9 * (1_u64 << 20) + 9 * (super::super::MAX_ENTRIES * size_of::<String>()) as u64;
+                8 * (1_u64 << 20) + 6 * (super::super::MAX_ENTRIES * size_of::<String>()) as u64;
             let loading = LoadingInputs(Arc::new(data));
             loading.validate_current().unwrap();
             assert!(pool

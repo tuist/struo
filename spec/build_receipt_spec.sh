@@ -13,15 +13,13 @@ Describe 'build receipts with uninspectable host directories'
       depth=$((depth + 1))
     done
     mkdir -p "$nested" "$WORKSPACE/modules"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "entries"
-kind = "host_entries"
-[target.attrs]
-directory = "$observed"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+load("modules/entries.star", "host_entries")
+
+modules(paths = ["modules/*.star"])
+
+host_entries(name = "entries", directory = "$observed")
+STAR
     cat > "$WORKSPACE/modules/entries.star" <<'STAR'
 def _entries(ctx):
     out = declare_output("entries.txt")
@@ -99,15 +97,13 @@ Describe 'build receipts for recorded host answers'
   exercise_recorded_host_answers() (
     observed="$SPEC_ROOT/external"
     mkdir -p "$observed/stable" "$WORKSPACE/modules" || return
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "entries"
-kind = "host_entries"
-[target.attrs]
-directory = "$observed"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+load("modules/entries.star", "host_entries")
+
+modules(paths = ["modules/*.star"])
+
+host_entries(name = "entries", directory = "$observed")
+STAR
     cat > "$WORKSPACE/modules/entries.star" <<'STAR'
 def _entries(ctx):
     out = declare_output("entries.txt")
@@ -170,15 +166,13 @@ second:new,stable:found"
     entry="$SPEC_ROOT/entry"
     mkdir -p "$WORKSPACE/modules" || return
     printf 'first' > "$entry" || return
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "entries"
-kind = "host_entry"
-[target.attrs]
-entry = "$entry"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+load("modules/entry.star", "host_entry")
+
+modules(paths = ["modules/*.star"])
+
+host_entry(name = "entries", entry = "$entry")
+STAR
     cat > "$WORKSPACE/modules/entry.star" <<'STAR'
 def _entry(ctx):
     out = declare_output("entries.txt")
@@ -230,13 +224,13 @@ directory:present:not a file"
     export NO_COLOR=1 RUST_LOG=struo::commands::graph::build_receipt=debug
     export PROBE_ENTRY="$SPEC_ROOT/external-entry"
     mkdir -p "$WORKSPACE/modules" || return
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "entries"
-kind = "host_entries"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("modules/entries.star", "host_entries")
+
+modules(paths = ["modules/*.star"])
+
+host_entries(name = "entries")
+STAR
     cat > "$WORKSPACE/modules/entries.star" <<'STAR'
 def _entries(ctx):
     path = host_env("PROBE_ENTRY") + "/child"
@@ -269,13 +263,13 @@ ENOTDIR []"
 
   exercise_resolver_host_answers() (
     mkdir -p "$WORKSPACE/modules" || return
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "seed"
-kind = "receipt_seed"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("modules/entries.star", "receipt_seed")
+
+modules(paths = ["modules/*.star"])
+
+receipt_seed(name = "seed")
+STAR
     cat > "$WORKSPACE/modules/entries.star" <<'STAR'
 def _resolve(ctx):
     return {"targets": [{"name": "entries", "kind": "host_entries", "attrs": {"answer": host_env("EXAMPLE_READ")}}], "roots": []}

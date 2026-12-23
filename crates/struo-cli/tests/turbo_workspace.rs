@@ -44,8 +44,12 @@ fn write_workspace(root: &Path) {
         root,
         &[
             (
-                "struo.toml",
-                "[[target]]\nname = 'turbo'\nkind = 'turbo_workspace'\n[target.attrs]\ngraph_file = 'graph.json'\n",
+                "struo.star",
+                r#"turbo_workspace(
+    name = "turbo",
+    graph_file = "graph.json",
+)
+"#,
             ),
             ("graph.json", &graph.to_string()),
             ("package.json", "{\"name\": \"root\", \"private\": true}\n"),

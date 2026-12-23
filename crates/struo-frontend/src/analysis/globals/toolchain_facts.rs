@@ -1,5 +1,5 @@
 //! `toolchain_facts`: read the committed facts record of a root
-//! `[toolchains.<name>]` instance during analysis.
+//! `toolchain(...)` instance during analysis.
 //!
 //! Graph loading only reads committed files here. It never runs the
 //! toolchain, so a client that cannot run it loads the same graph as one that
@@ -64,7 +64,7 @@ fn load(
     let mut read = read_observed;
     let Some(instances) = read_instances(root, &mut read)? else {
         if requested.is_some() {
-            bail!("toolchain_facts_unselected: the target names toolchain `{}`, but the workspace has no root struo.toml", requested.unwrap_or_default());
+            bail!("toolchain_facts_unselected: the target names toolchain `{}`, but the workspace has no struo.star", requested.unwrap_or_default());
         }
         return Ok(None);
     };
@@ -112,7 +112,7 @@ pub(crate) fn instance_record(root: &Path, name: &str) -> Result<Map<String, Jso
         .ok_or_else(|| {
             let known: Vec<_> = instances.iter().map(|instance| instance.name.as_str()).collect();
             anyhow!(
-                "toolchain_facts_unselected: no [toolchains.{name}] in the root struo.toml; declared instances: {}",
+                "toolchain_facts_unselected: no `toolchain(name = \"{name}\")` in struo.star; declared instances: {}",
                 if known.is_empty() { "none".to_string() } else { known.join(", ") }
             )
         })?;
@@ -120,7 +120,7 @@ pub(crate) fn instance_record(root: &Path, name: &str) -> Result<Map<String, Jso
 }
 
 /// Read one file and record the answer, including its absence.
-fn read_observed(path: &Path) -> Result<Option<Vec<u8>>> {
+pub(super) fn read_observed(path: &Path) -> Result<Option<Vec<u8>>> {
     observe_host_path(path)?;
     let display = path.to_string_lossy().into_owned();
     if !path.is_file() {

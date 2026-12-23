@@ -18,38 +18,33 @@ import time
 
 
 REVISION = "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf"
-MANIFEST = """[[target]]
-name = "tree"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "*.c", "*.h", "*.cmakein", "zlib.map"]
-
-[target.attrs]
-build_type = "Debug"
-build_targets = ["zlib"]
-build_args = ["--parallel", "2"]
-configure_args = ["-DZLIB_BUILD_EXAMPLES=OFF"]
-export_build_tree = true
-native_paths = true
+MANIFEST = """cmake_project(
+    name = "tree",
+    srcs = ["CMakeLists.txt", "*.c", "*.h", "*.cmakein", "zlib.map"],
+    build_type = "Debug",
+    build_targets = ["zlib"],
+    build_args = ["--parallel", "2"],
+    configure_args = ["-DZLIB_BUILD_EXAMPLES=OFF"],
+    export_build_tree = True,
+    native_paths = True,
 """
 PRODUCT = """\
-products = ["libz.so.1.3.1"]
+    products = ["libz.so.1.3.1"],
+)
 """
-CONSUMER = """
-[[target]]
-name = "zlib"
-kind = "cmake_project"
-deps = ["tree"]
+CONSUMER = """\
+)
 
-[target.attrs]
+cmake_project(
+    name = "zlib",
+    deps = ["tree"],
 """
-DISCOVERED = """[[target]]
-name = "cmake"
-kind = "cmake_native_workspace"
-srcs = ["CMakeLists.txt"]
-
-[target.attrs]
-build_type = "Debug"
-configure_args = ["-DZLIB_BUILD_EXAMPLES=OFF"]
+DISCOVERED = """cmake_native_workspace(
+    name = "cmake",
+    srcs = ["CMakeLists.txt"],
+    build_type = "Debug",
+    configure_args = ["-DZLIB_BUILD_EXAMPLES=OFF"],
+)
 """
 CHECK = """
 import ctypes, sys
@@ -145,7 +140,7 @@ def benchmark(args, root):
                 manifest = MANIFEST + CONSUMER + PRODUCT
             else:
                 manifest = MANIFEST.replace('name = "tree"', 'name = "zlib"') + PRODUCT
-            (work / "struo.toml").write_text(manifest)
+            (work / "struo.star").write_text(manifest)
             argv = [str(binaries[mode]), "--format", "json", "build", "zlib"]
             product = work / ".struo/out/zlib/products" / ("libz.so" if args.layout == "discovered" else "libz.so.1.3.1")
         loops[mode] = (argv, work, env, product)

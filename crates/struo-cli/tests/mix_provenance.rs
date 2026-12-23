@@ -7,7 +7,16 @@ fn mix_tracks_binary_resolver_inputs_across_warm_builds_and_deletion() {
     let root = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("local/lib")).unwrap();
-    std::fs::write(root.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"support.bin\"]\n").unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs"],
+    resolver_inputs = ["mix.exs", "support.bin"],
+)
+"#,
+    )
+    .unwrap();
     std::fs::write(root.path().join("mix.exs"), "defmodule Root.Project do\n use Mix.Project\n def project, do: [app: :root, version: \"1.0.0\", deps: [{:local, path: \"local\"}]]\nend\n").unwrap();
     std::fs::write(root.path().join("local/mix.exs"), "defmodule Local.Project do\n use Mix.Project\n def project, do: [app: :local, version: \"1.0.0\", binary_context: File.read!(\"../support.bin\")]\nend\n").unwrap();
     std::fs::write(root.path().join("local/lib/value.ex"), "defmodule BinaryContext do\n @value Mix.Project.config()[:binary_context]\n def value, do: @value\nend\n").unwrap();

@@ -59,6 +59,7 @@ impl<'de> Deserialize<'de> for LoadingMembership {
             package: Option<Text>,
             paths: Option<BoundedSequence<Text, MAX_ENTRIES>>,
             include: Option<BoundedSequence<Text, MAX_ENTRIES>>,
+            projects: Option<BoundedSequence<Text, MAX_ENTRIES>>,
             exclude: Option<BoundedSequence<Text, MAX_ENTRIES>>,
             schemas: Option<Text>,
             matches: Option<Text>,
@@ -74,12 +75,6 @@ impl<'de> Deserialize<'de> for LoadingMembership {
                 root: wire.root.0,
                 paths: strings(wire.paths)?,
             },
-            "manifests" => Self::Manifests {
-                root: wire.root.0,
-                include: strings(wire.include)?,
-                exclude: strings(wire.exclude)?,
-                paths: strings(wire.paths)?,
-            },
             "resolver_files" => Self::ResolverFiles {
                 root: wire.root.0,
                 package: wire
@@ -92,7 +87,7 @@ impl<'de> Deserialize<'de> for LoadingMembership {
             },
             "native_projects" => Self::NativeProjects {
                 root: wire.root.0,
-                include: strings(wire.include)?,
+                projects: strings(wire.projects)?,
                 exclude: strings(wire.exclude)?,
                 schemas: wire
                     .schemas

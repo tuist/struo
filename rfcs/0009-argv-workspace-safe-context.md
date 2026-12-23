@@ -46,7 +46,7 @@ or the value half of a `NamedValue`. All other tokens follow the
 existing rules unchanged.
 
 The workspace safe context is opt-in. A workspace that declares
-`[reporting] argv_privacy = "workspace"` in its root `struo.toml` permits
+`reporting(argv_privacy = "workspace")` in its root `struo.star` permits
 recognized graph target names to be emitted as readable literals. Strict
 redaction remains the default. Nothing else about the wire changes.
 
@@ -84,12 +84,12 @@ have hashed them.
 
 ## Config Surface
 
-Root `struo.toml` gains one optional section:
+Root `struo.star` gains one optional section:
 
-```toml
-[reporting]
-argv_privacy = "workspace" # opt in to readable graph target names
-# argv_privacy = "strict"   # default, hashes values outside the fixed allowlist
+```starlark
+# "workspace" opts in to readable graph target names. The default, "strict",
+# hashes values outside the fixed allowlist.
+reporting(argv_privacy = "workspace")
 ```
 
 No other keys are introduced in this RFC. Fine-grained per-token

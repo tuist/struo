@@ -134,26 +134,24 @@ pub enum Progress {
 pub struct LoopFunction(OwnedFrozenValue);
 
 impl LoopFunction {
-    pub fn load(root: &Path, package: &str, name: &str) -> Result<Self> {
-        let path = package_path(package, STARLARK_BUILD_FILE_NAME);
+    /// The function of the loop `id`, such as `workflows/fix-issue`.
+    pub fn load(root: &Path, id: &str) -> Result<Self> {
+        let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
         let mut reader = Reader::Plain;
-        let module = Session::new(root, package, &mut reader).evaluate(&path, true)?;
+        let module = Session::new(root, &mut reader).evaluate(STARLARK_BUILD_FILE_NAME, true)?;
         module
-            .get(&symbol(name))
+            .get(&symbol(package, name))
             .map(Self)
             .map_err(|_| Error::Eval {
-                message: format!(
-                    "no `loop(name = \"{name}\", run = ...)` here; a loop's function lives in the struo.star that declares the loop"
-                ),
-                path,
+                message: format!("no `loop(name = \"{name}\", run = ...)` declares `{id}` here"),
+                path: STARLARK_BUILD_FILE_NAME.to_owned(),
             })
     }
 
-    /// Every `.star` file the package's loops come from: its own, and the
+    /// Every `.star` file loops come from: the root `struo.star`, and the
     /// ones it loads.
-    pub fn files(root: &Path, package: &str) -> Result<BTreeSet<String>> {
-        let manifest = root.join(package).join(STARLARK_BUILD_FILE_NAME);
-        Ok(super::loaded_files(root, &[(package.to_owned(), manifest)], None)?.1)
+    pub fn files(root: &Path) -> Result<BTreeSet<String>> {
+        Ok(super::loaded_files(root, None)?.1)
     }
 
     /// Evaluates the function against `calls`, and appends the calls it
@@ -240,8 +238,8 @@ fn reason(error: &starlark::Error) -> String {
 
 /// The module variable that holds a loop's function. The space keeps it
 /// apart from every name a file can define.
-fn symbol(name: &str) -> String {
-    format!("loop {name}")
+fn symbol(package: &str, name: &str) -> String {
+    format!("loop {}", package_path(package, name))
 }
 
 /// What the function knows and does during one evaluation.
@@ -445,7 +443,8 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
         if function.get_type() != "function" {
             bail!("loop(run = ...) takes a function, such as `run = fix_issue` without parentheses, got `{function}`");
         }
-        eval.module().set(&symbol(name), function);
+        let symbol = symbol(&recorder(eval)?.0.borrow().package, name);
+        eval.module().set(&symbol, function);
         let shown = function.to_string();
         Ok(shown.rsplit('.').next().unwrap_or(&shown).to_owned())
     }

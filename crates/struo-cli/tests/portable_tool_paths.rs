@@ -26,8 +26,8 @@ fn build_digest(home: &Path) -> String {
     std::fs::create_dir_all(workspace.join("modules")).unwrap();
     std::fs::write(workspace.join("modules/tool.star"), MODULE).unwrap();
     std::fs::write(
-        workspace.join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n\n[[target]]\nname = \"Tool\"\nkind = \"managed_tool\"\n",
+        workspace.join("struo.star"),
+        "load('modules/tool.star', 'managed_tool')\nmodules(paths = ['modules/*.star'])\nmanaged_tool(name = 'Tool')\n",
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))

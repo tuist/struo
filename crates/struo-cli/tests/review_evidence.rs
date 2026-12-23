@@ -40,15 +40,30 @@ fn struo(dir: &Path, args: &[&str]) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+/// Declares `library` for `package` in the root file, replacing what it
+/// declared before.
+fn declare(dir: &Path, package: &str, library: &str) {
+    let path = dir.join("struo.star");
+    let declaration = format!("directory(\"{package}\", ");
+    let source = fs::read_to_string(&path).unwrap();
+    let added = format!("{declaration}lambda: rust_library({library}))\n");
+    let mut lines = source
+        .lines()
+        .filter(|line| !line.starts_with(&declaration))
+        .collect::<Vec<_>>();
+    lines.push(&added);
+    fs::write(path, lines.join("\n")).unwrap();
+}
+
 fn library(dir: &Path, name: &str, deps: &str) {
     fs::create_dir_all(dir.join(name).join("src")).unwrap();
-    fs::write(
-        dir.join(name).join("struo.star"),
-        format!(
-            "rust_library(name = \"{name}\", srcs = [\"src/**/*.rs\"], crate_name = \"{name}\", crate_root = \"src/lib.rs\", edition = \"2021\", deps = [{deps}])\n"
+    declare(
+        dir,
+        name,
+        &format!(
+            "name = \"{name}\", srcs = [\"src/**/*.rs\"], crate_name = \"{name}\", crate_root = \"src/lib.rs\", edition = \"2021\", deps = [{deps}]"
         ),
-    )
-    .unwrap();
+    );
     fs::write(dir.join(name).join("src/lib.rs"), "pub fn f() {}\n").unwrap();
 }
 
@@ -65,7 +80,7 @@ fn a_target_review_goes_stale_only_when_code_it_reaches_changes() {
     let files = tempfile::tempdir().unwrap();
     let dir = workspace.path();
     git(dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join("struo.toml"), "").unwrap();
+    fs::write(dir.join("struo.star"), "").unwrap();
     fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
     fs::write(dir.join("Cargo.lock"), "v1\n").unwrap();
     library(dir, "ledger", "");
@@ -141,15 +156,15 @@ fn a_target_review_goes_stale_only_when_code_it_reaches_changes() {
     assert_eq!(struo(dir, &["query", "evidence"]), serde_json::json!([]));
 }
 
-fn toml_library(dir: &Path, package: &str, name: &str, srcs: &str, root: &str) {
+fn library_at(dir: &Path, package: &str, name: &str, srcs: &str, root: &str) {
     fs::create_dir_all(dir.join(package)).unwrap();
-    fs::write(
-        dir.join(package).join("struo.toml"),
-        format!(
-            "[[target]]\nname = \"{name}\"\nkind = \"rust_library\"\nsrcs = [\"{srcs}\"]\n\n[target.attrs]\ncrate_name = \"{name}\"\ncrate_root = \"{root}\"\nedition = \"2021\"\n"
+    declare(
+        dir,
+        package,
+        &format!(
+            "name = '{name}', srcs = ['{srcs}'], crate_name = '{name}', crate_root = '{root}', edition = '2021'"
         ),
-    )
-    .unwrap();
+    );
 }
 
 fn record_review(dir: &Path, findings: &Path, subject: &str) -> Value {
@@ -169,28 +184,36 @@ fn record_review(dir: &Path, findings: &Path, subject: &str) -> Value {
 }
 
 #[test]
-fn a_review_covers_the_package_manifest_of_its_subject() {
+fn a_review_covers_the_loaded_file_that_declares_its_subject() {
     let workspace = tempfile::tempdir().unwrap();
     let files = tempfile::tempdir().unwrap();
     let dir = workspace.path();
     git(dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join("struo.toml"), "").unwrap();
+    fs::write(dir.join("struo.star"), "").unwrap();
     fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
     for source in ["src/pay/lib.rs", "src/other/lib.rs"] {
         fs::create_dir_all(dir.join(source).parent().unwrap()).unwrap();
         fs::write(dir.join(source), "pub fn f() {}\n").unwrap();
     }
-    // `notes` owns everything under `pkgs`, which also holds the manifest
-    // that declares the reviewed target.
-    toml_library(dir, "pkgs", "notes", "**/*.md", "README.md");
+    // `notes` owns everything under `pkgs`, which also holds the file that
+    // declares the reviewed target.
+    library_at(dir, "pkgs", "notes", "**/*.md", "README.md");
     fs::write(dir.join("pkgs/README.md"), "notes\n").unwrap();
-    toml_library(
-        dir,
-        "pkgs/pay",
-        "pay",
-        "../../src/pay/*.rs",
-        "../../src/pay/lib.rs",
-    );
+    fs::create_dir_all(dir.join("pkgs/pay")).unwrap();
+    let declare_pay = |source: &str| {
+        fs::write(
+            dir.join("pkgs/pay/targets.star"),
+            format!("def pay():\n    rust_library(name = 'pay', srcs = ['../../src/{source}/*.rs'], crate_name = 'pay', crate_root = '../../src/{source}/lib.rs', edition = '2021')\n"),
+        )
+        .unwrap();
+    };
+    declare_pay("pay");
+    let root = fs::read_to_string(dir.join("struo.star")).unwrap();
+    fs::write(
+        dir.join("struo.star"),
+        format!("load('pkgs/pay/targets.star', 'pay')\n{root}directory('pkgs/pay', pay)\n"),
+    )
+    .unwrap();
     commit(dir, "init");
 
     let review = files.path().join("review.json");
@@ -202,17 +225,11 @@ fn a_review_covers_the_package_manifest_of_its_subject() {
             .unwrap()
             .iter()
             .any(|exclusion| exclusion["path"] == "pkgs"),
-        "the subject's manifest lies under `pkgs`: {}",
+        "the subject's declaration lies under `pkgs`: {}",
         recorded["about"]
     );
 
-    toml_library(
-        dir,
-        "pkgs/pay",
-        "pay",
-        "../../src/other/*.rs",
-        "../../src/other/lib.rs",
-    );
+    declare_pay("other");
     commit(dir, "retarget pay");
     let groups = stale_groups(dir);
     assert_eq!(groups.len(), 1, "{groups:?}");
@@ -288,7 +305,7 @@ fn a_directory_a_reviewed_target_links_into_stays_covered() {
     let files = tempfile::tempdir().unwrap();
     let dir = workspace.path();
     git(dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join("struo.toml"), "").unwrap();
+    fs::write(dir.join("struo.star"), "").unwrap();
     fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
     library(dir, "payments", "");
     library(dir, "search", "");

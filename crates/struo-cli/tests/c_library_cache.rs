@@ -9,18 +9,16 @@ use std::process::Command;
 fn write_manifest(root: &Path, archive_policy: &str) {
     let runs = root.join("archive-runs");
     fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         format!(
-            r#"[[target]]
-name = "mixed"
-kind = "c_library"
-srcs = ["*.c", "*.cpp"]
-[target.attrs]
-hdrs = ["value.h"]
-copts = ["-g0"]
-{archive_policy}
-[target.attrs.env]
-ARCHIVE_RUNS = "{}"
+            r#"c_library(
+    name = "mixed",
+    srcs = ["*.c", "*.cpp"],
+    hdrs = ["value.h"],
+    copts = ["-g0"],
+    env = {{"ARCHIVE_RUNS": "{}"}},
+    {archive_policy}
+)
 "#,
             runs.display()
         ),
@@ -92,7 +90,7 @@ fn c_archive_follows_object_bytes_not_compile_keys() {
     )
     .unwrap();
     fs::set_permissions(&archiver, fs::Permissions::from_mode(0o755)).unwrap();
-    write_manifest(root, "deterministic_archive = true");
+    write_manifest(root, "deterministic_archive = True");
     let path = std::env::join_paths(
         std::iter::once(root.to_path_buf())
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),

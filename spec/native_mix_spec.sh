@@ -105,7 +105,7 @@ EX
   exercise_dependency_free_tests() {
     mkdir -p "$WORKSPACE/app"
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/mix-workspace-native-project/." "$WORKSPACE/app/"
-    rm "$WORKSPACE/app/struo.toml"
+    rm "$WORKSPACE/app/struo.star"
     native_struo test > "$SPEC_ROOT/test.json" 2> "$SPEC_ROOT/test.err" || { cat "$SPEC_ROOT/test.err"; return 1; }
     python3 - "$WORKSPACE/app/.struo/out/mix_tests/test/test_results.json" <<'PY'
 import json, sys
@@ -129,8 +129,7 @@ PY
     rm -rf "$WORKSPACE/.struo/tmp"
     native_struo test > "$SPEC_ROOT/retest.json" 2> "$SPEC_ROOT/retest.err" || { cat "$SPEC_ROOT/retest.json" "$SPEC_ROOT/retest.err" "$WORKSPACE/.struo/out/app/mix_tests/test/elixir-test.log"; return 1; }
     [ "$(wc -l < "$WORKSPACE/app/setup-runs.txt" | tr -d ' ')" = 2 ] || return
-    test ! -f "$WORKSPACE/struo.toml" || return
-    test ! -f "$WORKSPACE/app/struo.toml" || return
+    test ! -f "$WORKSPACE/struo.star" || return
     python3 - "$WORKSPACE/.struo/out/app/mix_tests/test/test_results.json" <<'PY'
 import json, sys
 result = json.load(open(sys.argv[1]))
@@ -242,43 +241,43 @@ PY
     printf 'developer output' > "$WORKSPACE/app/_build/test/lib/app/developer-sentinel"
     printf 'not declared' > "$WORKSPACE/app/undeclared-only"
     printf 'first' > "$WORKSPACE/app/test/fixtures/value"
-    printf '[workspace]\ninclude = ["app/struo.toml"]\n' > "$WORKSPACE/struo.toml"
     cat >> "$WORKSPACE/app/mix.exs" <<'EX'
 defmodule Mix.Tasks.PrivateSetup do
   use Mix.Task
   def run([argument]), do: File.write!("private-setup-marker", argument)
 end
 EX
-    cat > "$WORKSPACE/app/struo.toml" <<'TOML'
-[[target]]
-name = "dependencies"
-kind = "mix_dependencies"
-srcs = ["mix.exs"]
-[target.attrs]
-mix_env = "test"
-_mix_path_only = true
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
 
-[[target]]
-name = "application"
-kind = "mix_project"
-srcs = ["lib/**/*.ex", "test/support/**/*.ex"]
-deps = ["./dependencies"]
-[target.attrs]
-app_name = "app"
-mix_env = "test"
-data = ["VERSION"]
+def app():
+    mix_dependencies(
+        name = "dependencies",
+        srcs = ["mix.exs"],
+        mix_env = "test",
+        _mix_path_only = True,
+    )
 
-[[target]]
-name = "staged_tests"
-kind = "elixir_test"
-deps = ["./application"]
-srcs = ["test/staged_test.exs"]
-[target.attrs]
-staged_workspace = true
-cacheable = false
-data = ["test/fixtures/value"]
-setup_tasks = [["private_setup", "private argument with spaces"]]
-TOML
+    mix_project(
+        name = "application",
+        srcs = ["lib/**/*.ex", "test/support/**/*.ex"],
+        deps = ["./dependencies"],
+        app_name = "app",
+        mix_env = "test",
+        data = ["VERSION"],
+    )
+
+    elixir_test(
+        name = "staged_tests",
+        deps = ["./application"],
+        srcs = ["test/staged_test.exs"],
+        staged_workspace = True,
+        cacheable = False,
+        data = ["test/fixtures/value"],
+        setup_tasks = [["private_setup", "private argument with spaces"]],
+    )
+
+directory("app", app)
+STAR
     cat > "$WORKSPACE/app/test/staged_test.exs" <<'EX'
 defmodule StagedTest do
   use ExUnit.Case
@@ -341,8 +340,7 @@ PY
     [ ! -e "$HOME/previous-home-write" ] || return
     ln -s "$WORKSPACE/app/VERSION" "$WORKSPACE/app/test/fixtures/value-link"
     printf '\n' > "$WORKSPACE/app/test/staged_test.exs"
-    sed 's|data = \["test/fixtures/value"\]|data = ["test/fixtures/*"]|' "$WORKSPACE/app/struo.toml" > "$SPEC_ROOT/staged.toml"
-    mv "$SPEC_ROOT/staged.toml" "$WORKSPACE/app/struo.toml"
+    perl -pi -e 's|data = \["test/fixtures/value"\]|data = ["test/fixtures/*"]|' "$WORKSPACE/struo.star"
     native_struo -C "$WORKSPACE" test app/staged_tests > "$SPEC_ROOT/staged-link.json" 2> "$SPEC_ROOT/staged-link.err"
     [ "$?" != 0 ] || return 1
     grep -q 'staged_workspace does not support symbolic links' "$SPEC_ROOT/staged-link.err"
@@ -477,7 +475,7 @@ EX
   exercise_untracked_project_files() {
     mkdir -p "$WORKSPACE/.git" "$WORKSPACE/app"
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/mix-workspace-native-project/." "$WORKSPACE/app/"
-    rm "$WORKSPACE/app/struo.toml"
+    rm "$WORKSPACE/app/struo.star"
     printf '1.0.0' > "$WORKSPACE/app/VERSION"
     before="$(application_digest)" || return
     # ExUnit's tmp_dir tag writes under tmp/, and hidden trees such as CI
@@ -497,7 +495,7 @@ EX
   exercise_hidden_formatter_inputs() {
     mkdir -p "$WORKSPACE/.git" "$WORKSPACE/app"
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/mix-workspace-native-project/." "$WORKSPACE/app/"
-    rm "$WORKSPACE/app/struo.toml"
+    rm "$WORKSPACE/app/struo.star"
     # `mix format` expands its inputs with dotfiles, so it checks `.iex.exs`.
     printf '[inputs: ["*.{ex,exs}", "{lib,test}/**/*.{ex,exs}"]]\n' > "$WORKSPACE/app/.formatter.exs"
     printf 'IO.puts(:ready)\n' > "$WORKSPACE/app/.iex.exs"
@@ -548,7 +546,7 @@ EOF
   exercise_version_manager_shims() {
     mkdir -p "$WORKSPACE/.git" "$WORKSPACE/app"
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/mix-workspace-native-project/." "$WORKSPACE/app/"
-    rm "$WORKSPACE/app/struo.toml"
+    rm "$WORKSPACE/app/struo.star"
     install_version_manager_shims || return
     PATH="$SPEC_ROOT/mise/shims:/usr/bin:/bin"
     native_struo build > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/build.err" || { cat "$SPEC_ROOT/build.json" "$SPEC_ROOT/build.err" >&2; return 1; }
@@ -566,7 +564,7 @@ EOF
   exercise_child_code_paths() {
     mkdir -p "$WORKSPACE/.git" "$WORKSPACE/app"
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/mix-workspace-native-project/." "$WORKSPACE/app/"
-    rm "$WORKSPACE/app/struo.toml"
+    rm "$WORKSPACE/app/struo.star"
     # Like `mix test`, a node a test starts must not see the project's code,
     # or a library that loads its modules into that node skips the load.
     cat > "$WORKSPACE/app/test/child_node_test.exs" <<'EX'
@@ -746,7 +744,7 @@ PY
   exercise_manifest_selection() {
     mkdir -p "$WORKSPACE/app"
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/mix-workspace-native-project/." "$WORKSPACE/app/"
-    rm "$WORKSPACE/app/struo.toml"
+    rm "$WORKSPACE/app/struo.star"
     [ "$(selected_tests mix.exs)" = mix_tests ] || { cat "$SPEC_ROOT/affected.err" >&2; return 1; }
     source="$(find "$WORKSPACE/app/lib" -name '*.ex' -print -quit)"
     [ "$(selected_tests "${source#"$WORKSPACE/app/"}")" = mix_tests ] || { cat "$SPEC_ROOT/affected.err" >&2; return 1; }
@@ -822,7 +820,7 @@ EX
     mkdir -p "$WORKSPACE/.git" "$WORKSPACE/app/deps"
     example="$REPO_ROOT/crates/struo-frontend/prelude/examples"
     cp -R "$example/mix-workspace-native-project/." "$WORKSPACE/app/"
-    rm "$WORKSPACE/app/struo.toml"
+    rm "$WORKSPACE/app/struo.star"
     cp "$example/elixir-library-with-mix-dependency/mix.lock" "$WORKSPACE/app/"
     cp -R "$example/elixir-library-with-mix-dependency/deps/locked_greeting" "$WORKSPACE/app/deps/"
     "$SPEC_PYTHON3" - "$WORKSPACE/app/mix.exs" <<'PY'

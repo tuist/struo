@@ -177,9 +177,9 @@ let package = Package(
 )
 ''')
         if args.implicit:
-            manifest = work / "struo.toml"
+            manifest = work / "struo.star"
             manifest.write_text("\n".join(line for line in manifest.read_text().splitlines()
-                                           if not line.startswith(("explicit_modules =", "dependency_check ="))) + "\n")
+                                           if not line.lstrip().startswith(("explicit_modules =", "dependency_check ="))) + "\n")
         edit(index, 0)
         build(index, "seed", 0)
     for number in range(1, args.rounds + 1):

@@ -39,17 +39,14 @@ def source(index, edit):
 
 def make_fixture(root, count, config=False):
     root.mkdir()
-    config_line = 'config = ["pytest.ini"]\n' if config else ""
-    (root / "struo.toml").write_text(f'''[[target]]
-name = "tests"
-kind = "pytest_test"
-srcs = ["tests/group*/test_suite_*.py"]
-[target.attrs]
-python = {json.dumps(sys.executable)}
-args = ["-q"]
-{config_line}[target.attrs.env]
-PYTEST_DISABLE_PLUGIN_AUTOLOAD = "1"
-PYTHONHASHSEED = "0"
+    config_line = '    config = ["pytest.ini"],\n' if config else ""
+    (root / "struo.star").write_text(f'''pytest_test(
+    name = "tests",
+    srcs = ["tests/group*/test_suite_*.py"],
+    python = {json.dumps(sys.executable)},
+    args = ["-q"],
+{config_line}    env = {{"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTHONHASHSEED": "0"}},
+)
 ''')
     files = []
     for i in range(count):

@@ -235,8 +235,16 @@ fn cargo_workspace_loads_path_dependencies_from_a_canonical_root() {
             "pub fn answer() -> u32 { 42 }\n",
         ),
         (
-            "struo.toml",
-            "[workspace]\ninclude = ['struo.toml']\nexclude = ['**/Cargo.toml']\n[[target]]\nname = 'Desktop'\nkind = 'cargo_workspace'\nsrcs = ['Cargo.toml', 'Cargo.lock', 'crates/*/Cargo.toml', 'crates/*/src/**/*.rs']\n",
+            "struo.star",
+            r#"workspace(
+    exclude = ["**/Cargo.toml"],
+)
+
+cargo_workspace(
+    name = "Desktop",
+    srcs = ["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/*/src/**/*.rs"],
+)
+"#,
         ),
     ] {
         let path = workspace.path().join(path);

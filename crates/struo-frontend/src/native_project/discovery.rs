@@ -28,44 +28,39 @@ fn detect_native_projects_with_limit(
     boundary: &crate::workspace::WorkspaceScan,
     retained_match_limit: usize,
 ) -> Result<(Vec<NativeProjectMatch>, usize)> {
-    let Some(max_depth) = schemas.iter().map(|schema| schema.max_depth).max() else {
+    if schemas.is_empty() {
         return Ok((Vec::new(), 0));
-    };
-    let walker = WalkDir::new(root)
-        .max_depth(max_depth)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|entry| {
-            if entry.depth() == 0 {
-                return true;
-            }
-            let Some(name) = entry.file_name().to_str() else {
-                return false;
-            };
-            if name.starts_with('.') {
-                return false;
-            }
-            if !entry.file_type().is_dir() {
-                return true;
-            }
-            let relative = display_relative(root, entry.path());
-            boundary.includes_native_project_dir(&relative, entry.depth())
-                && schemas.iter().any(|schema| {
-                    entry.depth() < schema.max_depth
-                        && !schema.exclude.iter().any(|excluded| excluded == name)
-                })
-        });
-    let mut scan = DiscoveryScan::new(root, schemas, boundary, retained_match_limit)?;
-    let mut visited_entries = 0;
-    for entry in walker {
-        let entry = entry.map_err(|source| Error::Walk {
-            root: root.display().to_string(),
-            source,
-        })?;
-        visited_entries += 1;
-        scan.visit(&entry)?;
     }
-    let mut matches = scan.finish();
+    let (mut matches, mut visited_entries) =
+        scan_projects(root, schemas, boundary, retained_match_limit)?;
+    for schema in schemas.iter().filter(|schema| !schema.members.is_empty()) {
+        let members = matches
+            .iter()
+            .filter(|matched| matched.native_project == schema.name)
+            .flat_map(|matched| {
+                let parent = glob::Pattern::escape(&matched.package);
+                schema.members.iter().map(move |member| {
+                    if parent.is_empty() {
+                        member.clone()
+                    } else {
+                        format!("{parent}/{member}")
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        let (found, visited) = scan_projects(
+            root,
+            std::slice::from_ref(schema),
+            &boundary.with_projects(&members)?,
+            retained_match_limit,
+        )?;
+        visited_entries += visited;
+        for matched in found {
+            if !matches.contains(&matched) {
+                matches.push(matched);
+            }
+        }
+    }
     // An owning native project (an Xcode workspace, a Bazel root, and so on)
     // hides every nested match beneath it, regardless of ecosystem, but never
     // suppresses matches that live at the exact same package: a Bazel
@@ -108,6 +103,42 @@ fn detect_native_projects_with_limit(
             .then(left.native_project.cmp(&right.native_project))
     });
     Ok((matches, visited_entries))
+}
+
+/// The projects in the directories `boundary` names.
+fn scan_projects(
+    root: &Path,
+    schemas: &[NativeProjectSchema],
+    boundary: &crate::workspace::WorkspaceScan,
+    retained_match_limit: usize,
+) -> Result<(Vec<NativeProjectMatch>, usize)> {
+    let directories = boundary.project_directories(root, &|name| {
+        schemas
+            .iter()
+            .all(|schema| schema.exclude.iter().any(|excluded| excluded == name))
+    })?;
+    let mut scan = DiscoveryScan::new(root, schemas, boundary, retained_match_limit)?;
+    let mut visited_entries = 0;
+    for directory in &directories {
+        for entry in WalkDir::new(root.join(directory))
+            .max_depth(1)
+            .follow_links(false)
+        {
+            let entry = entry.map_err(|source| Error::Walk {
+                root: root.display().to_string(),
+                source,
+            })?;
+            let hidden = entry
+                .file_name()
+                .to_str()
+                .is_none_or(|name| name.starts_with('.'));
+            if entry.depth() == 0 || (entry.file_type().is_file() && !hidden) {
+                visited_entries += 1;
+                scan.visit(&entry)?;
+            }
+        }
+    }
+    Ok((scan.finish(), visited_entries))
 }
 
 struct DiscoveryScan<'a> {
@@ -163,6 +194,11 @@ impl<'a> DiscoveryScan<'a> {
         })
     }
 
+    fn depth(&self, path: &Path) -> usize {
+        path.strip_prefix(self.root)
+            .map_or(0, |relative| relative.components().count())
+    }
+
     fn visit(&mut self, entry: &walkdir::DirEntry) -> Result<()> {
         if entry.file_type().is_file() {
             let Some(name) = entry.file_name().to_str() else {
@@ -185,6 +221,7 @@ impl<'a> DiscoveryScan<'a> {
             let package = entry.path().parent().unwrap_or(self.root);
             let package_name = display_relative(self.root, package);
             let primary_markers = [name.to_string()];
+            let depth = self.depth(entry.path());
             for schema_indices in matching {
                 retain_marker_matches(
                     self.root,
@@ -196,7 +233,7 @@ impl<'a> DiscoveryScan<'a> {
                     package,
                     &package_name,
                     &primary_markers,
-                    entry.depth(),
+                    depth,
                 )?;
             }
             return Ok(());
@@ -205,7 +242,7 @@ impl<'a> DiscoveryScan<'a> {
             return Ok(());
         }
         let package = entry.path();
-        let marker_depth = entry.depth().saturating_add(1);
+        let marker_depth = self.depth(entry.path()).saturating_add(1);
         let mut package_name = None;
         if !self.has_non_stop_schema
             && self
@@ -269,7 +306,6 @@ fn retain_marker_matches(
     primary_markers: &[String],
     marker_depth: usize,
 ) -> Result<()> {
-    let manifest_path = package_child(package_name, crate::TOML_BUILD_FILE_NAME);
     for index in schema_indices {
         let schema = &schemas[*index];
         if marker_depth > schema.max_depth
@@ -281,8 +317,7 @@ fn retain_marker_matches(
             .iter()
             .filter(|marker| {
                 let name = marker.rsplit('/').next().unwrap_or(marker);
-                boundary
-                    .includes_native_project(&manifest_path, &package_child(package_name, marker))
+                boundary.includes_native_project(&package_child(package_name, marker))
                     && !schema
                         .marker_exclude
                         .iter()
@@ -469,6 +504,7 @@ mod tests {
             owned_descendant_dirs: Vec::new(),
             workspace_markers: Vec::new(),
             enclosing_on_demand: false,
+            members: Vec::new(),
             claimed_by: Vec::new(),
             package_claimed_by: Vec::new(),
             manifests: Vec::new(),
@@ -509,10 +545,11 @@ mod tests {
     fn prunes_workspace_boundaries_before_descending() {
         let temporary = tempfile::tempdir().unwrap();
         write(
-            &temporary.path().join("struo.toml"),
-            r#"[workspace]
-include = ["struo.toml", "apps/*/struo.toml"]
-exclude = ["apps/excluded/**"]
+            &temporary.path().join("struo.star"),
+            r#"workspace(
+    exclude = ["apps/excluded/**"],
+    projects = ["apps/*"],
+)
 "#,
         );
         write(&temporary.path().join("apps/keep/native.project"), "native");
@@ -557,8 +594,49 @@ exclude = ["apps/excluded/**"]
     }
 
     #[test]
+    fn a_match_names_the_directories_of_its_members() {
+        let temporary = tempfile::tempdir().unwrap();
+        for package in ["apps/a", "apps/b/deep", "apps/excluded", "tools"] {
+            write(&temporary.path().join(package).join("native.project"), "");
+            write(&temporary.path().join(package).join("other.project"), "");
+        }
+        write(
+            &temporary.path().join("struo.star"),
+            "workspace(exclude = [\"apps/excluded\"])\n",
+        );
+        let schemas = vec![
+            NativeProjectSchema {
+                members: vec!["apps/*".to_string()],
+                ..schema("native", "native.project", &[])
+            },
+            schema("other", "other.project", &[]),
+        ];
+        let boundary = crate::workspace::load_workspace_scan(temporary.path()).unwrap();
+        let packages = || {
+            detect_native_projects_with_schemas(temporary.path(), &schemas, &boundary)
+                .unwrap()
+                .0
+                .into_iter()
+                .map(|matched| (matched.native_project, matched.package))
+                .collect::<Vec<_>>()
+        };
+
+        assert!(packages().is_empty());
+        write(&temporary.path().join("native.project"), "");
+        assert_eq!(
+            packages(),
+            [("native", ""), ("native", "apps/a")]
+                .map(|(project, package)| (project.to_string(), package.to_string()))
+        );
+    }
+
+    #[test]
     fn preserves_schema_specific_exclusions() {
         let temporary = tempfile::tempdir().unwrap();
+        write(
+            &temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        );
         write(&temporary.path().join("vendor/native.project"), "native");
         write(
             &temporary.path().join("vendor/secondary.project"),
@@ -588,6 +666,10 @@ exclude = ["apps/excluded/**"]
         // package and the user should be able to select the ecosystem they
         // mean when both live at the workspace root.
         let temporary = tempfile::tempdir().unwrap();
+        write(
+            &temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        );
         write(&temporary.path().join("WORKSPACE"), "workspace");
         write(&temporary.path().join("Cargo.toml"), "[workspace]");
         write(
@@ -701,6 +783,10 @@ exclude = ["apps/excluded/**"]
     fn owning_projects_do_not_suppress_sibling_projects() {
         let temporary = tempfile::tempdir().unwrap();
         write(
+            &temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        );
+        write(
             &temporary.path().join("apps/apple/Project.xcode"),
             "project",
         );
@@ -725,6 +811,10 @@ exclude = ["apps/excluded/**"]
     #[test]
     fn stop_retains_only_the_shallowest_match_during_discovery() {
         let temporary = tempfile::tempdir().unwrap();
+        write(
+            &temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        );
         write(&temporary.path().join("workspace/native.project"), "native");
         for index in 0..200 {
             write(
@@ -757,6 +847,10 @@ exclude = ["apps/excluded/**"]
     #[test]
     fn stop_membership_detects_marker_addition_removal_and_case_only_rename() {
         let temporary = tempfile::tempdir().unwrap();
+        write(
+            &temporary.path().join("struo.star"),
+            "workspace(projects = [\"project\"])\n",
+        );
         let root = temporary.path();
         let package = root.join("project");
         std::fs::create_dir(&package).unwrap();
@@ -825,6 +919,10 @@ exclude = ["apps/excluded/**"]
     #[test]
     fn descend_fails_before_retained_matches_exceed_the_limit() {
         let temporary = tempfile::tempdir().unwrap();
+        write(
+            &temporary.path().join("struo.star"),
+            "workspace(projects = [\"projects/*\"])\n",
+        );
         for index in 0..20 {
             write(
                 &temporary

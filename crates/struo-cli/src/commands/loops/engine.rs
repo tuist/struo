@@ -831,7 +831,7 @@ pub(super) fn protected_paths_touched(run: &Run, from: &str, to: &str) -> Result
     Ok(changed
         .into_iter()
         .filter(|path| {
-            matches!(path.as_str(), "struo.toml" | "struo.star")
+            path == struo_frontend::STARLARK_BUILD_FILE_NAME
                 || path.starts_with(".struo/")
                 || package
                     .as_ref()

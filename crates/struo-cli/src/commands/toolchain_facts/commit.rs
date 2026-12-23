@@ -181,7 +181,7 @@ impl RefreshSession {
             .is_some_and(|now| same_selection(now, instance))
         {
             return Err(Failure::conflict(format!(
-                "[toolchains.{}] in struo.toml changed while refreshing",
+                "`toolchain(name = \"{}\")` in struo.star changed while refreshing",
                 instance.name
             )));
         }
@@ -454,9 +454,12 @@ fn remove_unlisted(dir: &Path, stem: &str, listed: &[&str]) -> std::io::Result<(
 fn current_instance(workspace: &Path, name: &str) -> anyhow::Result<Option<ToolchainInstance>> {
     let source = struo_frontend::read_root_manifest(workspace)?.unwrap_or_default();
     Ok(
-        struo_frontend::load_toolchains_toml_str(struo_frontend::TOML_BUILD_FILE_NAME, &source)?
-            .into_iter()
-            .find(|instance| instance.name == name),
+        struo_frontend::load_toolchains_toml_str(
+            struo_frontend::STARLARK_BUILD_FILE_NAME,
+            &source,
+        )?
+        .into_iter()
+        .find(|instance| instance.name == name),
     )
 }
 
@@ -592,11 +595,13 @@ mod tests {
     use super::*;
 
     const MANIFEST: &str = r#"
-[toolchains.compiler-12]
-family = "example-compiler"
-select = { version = "12.4" }
-platforms = ["linux-x86_64"]
-facts = "toolchains/compiler-12.facts.json"
+toolchain(
+    name = "compiler-12",
+    family = "example-compiler",
+    select = {"version": "12.4"},
+    platforms = ["linux-x86_64"],
+    facts = "toolchains/compiler-12.facts.json",
+)
 "#;
 
     fn instance(workspace: &Path) -> ToolchainInstance {
@@ -605,7 +610,7 @@ facts = "toolchains/compiler-12.facts.json"
 
     fn workspace() -> tempfile::TempDir {
         let workspace = tempfile::tempdir().unwrap();
-        std::fs::write(workspace.path().join("struo.toml"), MANIFEST).unwrap();
+        std::fs::write(workspace.path().join("struo.star"), MANIFEST).unwrap();
         workspace
     }
 
@@ -693,7 +698,7 @@ facts = "toolchains/compiler-12.facts.json"
 
         let start = session.preflight(&instance).unwrap();
         std::fs::write(
-            workspace.path().join("struo.toml"),
+            workspace.path().join("struo.star"),
             MANIFEST.replace("12.4", "12.5"),
         )
         .unwrap();
@@ -703,7 +708,7 @@ facts = "toolchains/compiler-12.facts.json"
             .unwrap();
         assert_eq!(failure.code, "toolchain_facts_conflict");
         assert!(
-            failure.message.contains("struo.toml changed"),
+            failure.message.contains("struo.star changed"),
             "{failure:?}"
         );
     }

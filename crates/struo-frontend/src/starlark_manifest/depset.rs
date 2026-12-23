@@ -280,7 +280,7 @@ c_library(
             ),
         ] {
             write(temp.path(), "pkg/struo.star", source);
-            let message = error(temp.path(), "pkg");
+            let message = error(temp.path());
             assert!(message.contains(expected), "{source}: {message}");
         }
     }

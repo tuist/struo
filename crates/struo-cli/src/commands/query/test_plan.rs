@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn follow_up_plan_uses_scoped_graph_without_reloading_workspace() {
         let workspace = TempDir::new().unwrap();
-        std::fs::write(workspace.path().join("struo.toml"), "not valid TOML").unwrap();
+        std::fs::write(workspace.path().join("struo.star"), "not valid Starlark").unwrap();
         write_manifest(
             workspace.path(),
             TestSharding {

@@ -94,7 +94,7 @@ jobs:
           rust_ci="${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
           while IFS= read -r path; do
             case "$path" in
-              .github/workflows/struo.yml|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.toml|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
+              .github/workflows/struo.yml|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.star|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
                 rust_ci=true
                 ;;
             esac

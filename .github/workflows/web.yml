@@ -9,7 +9,7 @@ on:
       - "Cargo.toml"
       - "crates/**"
       - "infra/**"
-      - "struo.toml"
+      - "struo.star"
       - "web/**"
       - "mise.toml"
   pull_request:
@@ -20,7 +20,7 @@ on:
       - "Cargo.toml"
       - "crates/**"
       - "infra/**"
-      - "struo.toml"
+      - "struo.star"
       - "web/**"
       - "mise.toml"
 

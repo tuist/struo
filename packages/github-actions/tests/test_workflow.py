@@ -37,6 +37,12 @@ load("modules/check.star", "check")
 
 LINUX = {"os": "linux", "arch": "x86_64", "tokens": []}
 
+def tests(name):
+    check(name = name, srcs = ["data.txt"])
+
+directory("alpha", tests, "alpha_test")
+directory("beta", tests, "beta_test")
+
 trigger(
     id = "verify-changes",
     on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
@@ -74,10 +80,6 @@ class WorkflowTest(unittest.TestCase):
         self.env.pop("STRUO_DEFINITION_REVISION", None)
         for package in ("alpha", "beta"):
             self.write(f"{package}/data.txt", "one\n")
-            self.write(
-                f"{package}/struo.star",
-                f'load("modules/check.star", "check")\ncheck(name = "{package}_test", srcs = ["data.txt"])\n',
-            )
         self.write(".gitignore", ".struo/\n")
         self.write("modules/check.star", CHECK_KIND)
         self.write("struo.star", ROOT)

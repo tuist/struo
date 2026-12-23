@@ -30,7 +30,7 @@ exception instead of reporting parity.
 Both arms receive separate disposable copies of each fixture. Native Cargo runs
 `build` and `test --tests`, with `--locked --offline --no-default-features
 --features extra --target x86_64-unknown-linux-gnu --profile dev -j 1`.
-The Struo seed requests the same target and features through `struo.toml`. The
+The Struo seed requests the same target and features through `struo.star`. The
 Cargo manifest pins dev optimization to 0, debuginfo to 2 and incremental to false.
 Struo receives a 2560 MiB local memory budget and one test worker. Native tests
 and direct libtest reruns use one thread; Struo's runner keeps its default test

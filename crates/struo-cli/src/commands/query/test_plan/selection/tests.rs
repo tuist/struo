@@ -73,12 +73,7 @@ fn graph_definition_changes_select_every_test() {
         target("integration", "test", &["integration.rs"], &[], true),
     ];
 
-    let report = selection_report(
-        workspace.path(),
-        &graph,
-        &["packages/core/struo.toml".to_string()],
-    )
-    .unwrap();
+    let report = selection_report(workspace.path(), &graph, &["struo.star".to_string()]).unwrap();
 
     assert_eq!(
         report
@@ -153,7 +148,7 @@ fn package_manifest_changes_select_only_package_dependents() {
     let report = selection_report(
         workspace.path(),
         &graph,
-        &["packages/core/struo.toml".to_string()],
+        &["packages/core/package.json".to_string()],
     )
     .unwrap();
 
@@ -210,8 +205,11 @@ fn changed_paths_that_are_not_workspace_relative_do_not_fail_selection() {
 fn configured_module_changes_select_every_test() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/**/*.star\"]\n",
+        workspace.path().join("struo.star"),
+        r#"modules(
+    paths = ["modules/**/*.star"],
+)
+"#,
     )
     .unwrap();
     let graph = vec![target("unit", "test", &["tests/**/*.rs"], &[], true)];
@@ -837,8 +835,11 @@ fn provider_inputs_remain_additive_with_workspace_catalogs_and_direct_owners() {
     let workspace = TempDir::new().unwrap();
     std::fs::create_dir(workspace.path().join("modules")).unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n",
+        workspace.path().join("struo.star"),
+        r#"modules(
+    paths = ["modules/*.star"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(

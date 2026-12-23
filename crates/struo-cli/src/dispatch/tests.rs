@@ -55,7 +55,19 @@ fn default_build_selects_all_native_seeds_with_metadata_only_resolvers() {
 #[test]
 fn metadata_only_resolvers_do_not_hide_selected_dependency_builds() {
     let temporary = tempfile::tempdir().unwrap();
-    std::fs::write(temporary.path().join("struo.toml"), "[[target]]\nname = 'app'\nkind = 'dockerfile_image'\ndeps = ['base']\n[[target]]\nname = 'base'\nkind = 'dockerfile_image'\n").unwrap();
+    std::fs::write(
+        temporary.path().join("struo.star"),
+        r#"dockerfile_image(
+    name = "app",
+    deps = ["base"],
+)
+
+dockerfile_image(
+    name = "base",
+)
+"#,
+    )
+    .unwrap();
     let resolved =
         commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
     let selected = vec!["app".to_string(), "base".to_string()];

@@ -102,7 +102,7 @@ def source_reference(system, symbol, url, use_when, content_digest = None):
         "content_digest": content_digest,
     }
 
-def native_project(target_kind, markers, name = None, target_name = None, docs = "", inputs = [], exclude = [], input_exclude = [], manifests = [], on_match = "descend", max_depth = 16, requires_tools = [], owns_descendants = False, workspace_markers = [], marker_exclude = [], enclosing_on_demand = False, claimed_by = [], owned_descendant_dirs = [], export_roots = [], primary_json_pointer = "", package_claimed_by = [], export_workspace = False, export_manifest_filter = None, export_filtered_manifests = []):
+def native_project(target_kind, markers, name = None, target_name = None, docs = "", inputs = [], exclude = [], input_exclude = [], manifests = [], on_match = "descend", max_depth = 16, requires_tools = [], owns_descendants = False, workspace_markers = [], marker_exclude = [], enclosing_on_demand = False, members = [], claimed_by = [], owned_descendant_dirs = [], export_roots = [], primary_json_pointer = "", package_claimed_by = [], export_workspace = False, export_manifest_filter = None, export_filtered_manifests = []):
     return {
         "_struo_native_project": True,
         "target_kind": target_kind,
@@ -127,6 +127,7 @@ def native_project(target_kind, markers, name = None, target_name = None, docs =
         "owned_descendant_dirs": owned_descendant_dirs,
         "workspace_markers": workspace_markers,
         "enclosing_on_demand": enclosing_on_demand,
+        "members": members,
         "claimed_by": claimed_by,
         "package_claimed_by": package_claimed_by,
     }
@@ -845,13 +846,12 @@ def native_entry_point(ctx, kind, attribute, preferences):
             return prefix + entries[0]
         if len(entries) > 1:
             entries = sorted(entries)
-            manifest = prefix + "struo.toml"
             _diagnostic_fail(
                 "native_entry_point_ambiguous",
                 attribute,
                 ctx["label"]["id"] + ": " + str(len(entries)) + " entry points match " + ", ".join(["`" + pattern + "`" for pattern in patterns]) + ": " + ", ".join(entries) + ". Set `" + attribute + "` to choose one.",
                 [
-                    "Declare the target in `" + manifest + "` to use `" + entry + "`:\n\n[[target]]\nname = \"" + ctx["label"]["name"] + "\"\nkind = \"" + kind + "\"\n\n[target.attrs]\n" + attribute + " = \"" + entry + "\""
+                    "Declare the target in `struo.star`" + (", in the function of directory(\"" + ctx["label"]["package"] + "\", ...)," if ctx["label"]["package"] else "") + " to use `" + entry + "`:\n\n" + kind + "(\n    name = \"" + ctx["label"]["name"] + "\",\n    " + attribute + " = \"" + entry + "\",\n)"
                     for entry in entries
                 ],
             )

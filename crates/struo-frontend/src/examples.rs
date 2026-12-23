@@ -226,7 +226,7 @@ mod tests {
         let example = tmp.path().join("examples/hello");
         std::fs::create_dir_all(example.join("src")).unwrap();
         std::fs::create_dir_all(example.join(".struo/out/App")).unwrap();
-        std::fs::write(example.join("struo.toml"), "[[target]]\n").unwrap();
+        std::fs::write(example.join("struo.star"), "filegroup(name = \"a\")\n").unwrap();
         std::fs::write(example.join("src/Main.kt"), "fun main() {}\n").unwrap();
         std::fs::write(example.join(".struo/struo.sqlite"), "runtime").unwrap();
         std::fs::write(example.join(".struo/out/App/App.jar"), "artifact").unwrap();
@@ -237,6 +237,6 @@ mod tests {
             .map(|file| file.path.as_str())
             .collect::<Vec<_>>();
 
-        assert_eq!(paths, vec!["src/Main.kt", "struo.toml"]);
+        assert_eq!(paths, vec!["src/Main.kt", "struo.star"]);
     }
 }

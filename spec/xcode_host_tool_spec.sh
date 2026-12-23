@@ -102,10 +102,15 @@ SH
     install_fixture || return
     install_recording_mise || return
     cp -R "$fixture/Authored" "$WORKSPACE/" || return
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["Authored/*.star"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("Authored/xcrun.star", "xcrun_provider")
+
+def authored():
+    apple_executable(name = "Authored", srcs = ["main.swift"], platform = "macos")
+    xcrun_provider(name = "Xcrun")
+
+directory("Authored", authored)
+STAR
     install_xcrun_wrapper "$SPEC_ROOT/declared" || return
     export PATH=/usr/bin:/bin:/usr/sbin:/sbin STRUO_CACHE_PROVIDER=local NO_COLOR=1
 
@@ -148,7 +153,7 @@ TOML
   load_recorded_graph() (
     install_fixture || return
     install_recording_mise || return
-    cp "$fixture/recorded/struo.toml" "$fixture/recorded/xcode.facts.json" "$WORKSPACE/" || return
+    cp "$fixture/recorded/struo.star" "$fixture/recorded/xcode.facts.json" "$WORKSPACE/" || return
     mkdir "$SPEC_ROOT/decoy" || return
     cat > "$SPEC_ROOT/decoy/xcrun" <<SH
 #!/bin/sh

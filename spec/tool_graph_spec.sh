@@ -26,9 +26,8 @@ Describe 'graph tools'
     wait_for_server_file "$WORKSPACE/tool-port" "$TOOL_SERVER_PID" || return
     tool_port="$(cat "$WORKSPACE/tool-port")"
 
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["modules/*.star"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+modules(paths = ["modules/*.star"])
 EOF
     cat > "$WORKSPACE/mise.toml" <<EOF
 [tools]
@@ -51,10 +50,13 @@ probe_action = target_kind(
     impl = _probe_impl,
 )
 EOF
-    cat > "$WORKSPACE/tools/probe/struo.toml" <<'EOF'
-[[target]]
-name = "Probe"
-kind = "probe_action"
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+load("modules/probe.star", "probe_action")
+
+def tools_probe():
+    probe_action(name = "Probe")
+
+directory("tools/probe", tools_probe)
 EOF
 
     mise_version="$(struo --format json toolchain inspect | sed -n 's/.*"mise_version":"\([^"]*\)".*/\1/p')"
@@ -89,10 +91,13 @@ unavailable_tool = target_kind(
     impl = _unavailable_impl,
 )
 EOF
-    cat > "$WORKSPACE/tools/unavailable/struo.toml" <<'EOF'
-[[target]]
-name = "Unavailable"
-kind = "unavailable_tool"
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+load("modules/unavailable.star", "unavailable_tool")
+
+def tools_unavailable():
+    unavailable_tool(name = "Unavailable")
+
+directory("tools/unavailable", tools_unavailable)
 EOF
   }
 

@@ -46,8 +46,11 @@ fn requests() -> BTreeMap<String, DeferredGraph> {
 fn expand() -> BTreeMap<String, DeferredGraph> {
     let workspace = TempDir::new().unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = [\"defs.star\"]\n",
+        workspace.path().join("struo.star"),
+        r#"modules(
+    paths = ["defs.star"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(workspace.path().join("defs.star"), SOURCE).unwrap();
@@ -158,8 +161,11 @@ custom = target_kind(impl = _impl)
         crate::analysis::with_analysis_resources_blocking(pool, || {
             let workspace = TempDir::new().unwrap();
             std::fs::write(
-                workspace.path().join("struo.toml"),
-                "[modules]\npaths = [\"defs.star\"]\n",
+                workspace.path().join("struo.star"),
+                r#"modules(
+    paths = ["defs.star"],
+)
+"#,
             )
             .unwrap();
             std::fs::write(workspace.path().join("defs.star"), source).unwrap();

@@ -1,10 +1,10 @@
-//! Writes an infrastructure binding into a root `struo.toml`.
+//! Writes an infrastructure binding into what the root `struo.star` declares.
 //!
 //! `struo connect` provisions a project with a provider and then records the
 //! binding so later runs reuse the same cache or execution provider. This
 //! module owns the manifest half of that workflow: it writes the canonical
-//! `[infrastructures.<name>]` provider entry plus the
-//! `[infrastructure.cache]` binding, preserving formatting and unrelated
+//! `infrastructure(...)` provider entry plus the
+//! `use_infrastructure(cache = ...)` binding, preserving formatting and unrelated
 //! sections. Callers pass the provisioned account and project; nothing here
 //! knows which provider produced them.
 
@@ -12,10 +12,10 @@ use toml_edit::{value, DocumentMut, Item, Table};
 
 use crate::graph::Diagnostic;
 
-/// A provider binding ready to be written into a root `struo.toml`.
+/// A provider binding ready to be written into the root `struo.star`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InfrastructureBinding {
-    /// Instance name used under `[infrastructures.<name>]`.
+    /// Instance name used under `infrastructure(...)`.
     pub provider_name: String,
     /// Provider kind, such as `tuist`.
     pub kind: String,
@@ -32,9 +32,9 @@ pub struct InfrastructureBinding {
 /// Apply `binding` to `toml_src` and return the resulting manifest body.
 ///
 /// The write is canonical and idempotent: the provider table always carries
-/// `kind`, `url`, `account`, and `project`, while `[infrastructure.cache]`
+/// `kind`, `url`, `account`, and `project`, while `use_infrastructure(cache = ...)`
 /// only references the provider by name so the provider's account and project
-/// win in resolution. An inline `[infrastructure.cache]` (`kind = "..."`) is
+/// win in resolution. An inline `use_infrastructure(cache = ...)` (`kind = "..."`) is
 /// rejected with a repair rather than silently shadowed.
 pub fn apply_infrastructure_binding(
     toml_src: &str,
@@ -63,7 +63,7 @@ pub fn apply_infrastructure_binding(
     let mut doc: DocumentMut = toml_src.parse().map_err(|err: toml_edit::TomlError| {
         vec![Diagnostic::new(
             "toml_parse_error",
-            format!("could not parse `struo.toml`: {err}"),
+            format!("could not parse `struo.star`: {err}"),
         )]
     })?;
 
@@ -84,7 +84,7 @@ fn set_cache_binding(doc: &mut DocumentMut, provider_name: &str) -> Result<(), V
             "infrastructure_invalid",
             "`infrastructure` must be a table when recording a provider binding",
         )
-        .with_repair("replace the `infrastructure` value with a `[infrastructure]` table")]
+        .with_repair("bind infrastructure with `use_infrastructure(...)`")]
     })?;
 
     match infrastructure.get_mut("cache") {
@@ -101,16 +101,16 @@ fn set_cache_binding(doc: &mut DocumentMut, provider_name: &str) -> Result<(), V
                     "`infrastructure.cache` must be a table when recording a provider binding",
                 )
                 .with_repair(
-                    "replace the inline `[infrastructure.cache]` value with a `provider = \"<name>\"` binding",
+                    "bind it with `use_infrastructure(cache = {\"provider\": \"<name>\"})`",
                 )]
             })?;
             if cache.contains_key("kind") {
                 return Err(vec![Diagnostic::new(
                     "infrastructure_cache_inline_provider",
-                    "`[infrastructure.cache]` names a provider inline, which conflicts with a provisioned binding",
+                    "`use_infrastructure(cache = ...)` describes a provider inline, which conflicts with a provisioned binding",
                 )
                 .with_repair(format!(
-                    "remove `kind` from `[infrastructure.cache]` and set `provider = \"{provider_name}\"`"
+                    "replace the value with `cache = {{\"provider\": \"{provider_name}\"}}`"
                 ))]);
             }
             // The provider table owns account and project. Drop any stale
@@ -142,7 +142,7 @@ fn set_provider(
             "infrastructures_invalid",
             "`infrastructures` must be a table when recording a provider binding",
         )
-        .with_repair("replace the `infrastructures` value with an `[infrastructures]` table")]
+        .with_repair("declare each provider with `infrastructure(...)`")]
     })?;
 
     let mut provider = match infrastructures.get_mut(provider_name) {
@@ -152,7 +152,7 @@ fn set_provider(
                 format!("`infrastructures.{provider_name}` must be a table"),
             )
             .with_repair(format!(
-                "replace the `infrastructures.{provider_name}` value with a `[infrastructures.{provider_name}]` table"
+                "declare it with `infrastructure(name = \"{provider_name}\")`"
             ))]
         })?,
         None => Table::new(),
@@ -290,7 +290,7 @@ name = "tuist"
 
     fn resolve_cache_provider_str(source: &str) -> (String, String) {
         let root = tempfile::TempDir::new().unwrap();
-        std::fs::write(root.path().join("struo.toml"), source).unwrap();
+        crate::starlark_manifest::write_declaring(root.path(), "", source);
         let config = resolve_cache_provider(root.path(), &root.path().join("missing.toml"), None)
             .expect("resolve");
         match config {

@@ -35,30 +35,27 @@ console.log(`StruoTemporaryProbe=${tmpdir()}`)
 mkdirSync('dist')
 writeFileSync('dist/result', 'ok')
 EOF
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "Dependencies"
-kind = "javascript_dependencies"
-[target.attrs]
-resolver_inputs = ["package.json", "package-lock.json"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+javascript_dependencies(
+    name = "Dependencies",
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
 
-[[target]]
-name = "First"
-kind = "javascript_build"
-deps = ["node_modules"]
-srcs = ["build.cjs"]
-[target.attrs]
-script = "build"
-outputs = ["dist"]
+javascript_build(
+    name = "First",
+    deps = ["node_modules"],
+    srcs = ["build.cjs"],
+    script = "build",
+    outputs = ["dist"],
+)
 
-[[target]]
-name = "Second"
-kind = "javascript_build"
-deps = ["node_modules"]
-srcs = ["build.cjs"]
-[target.attrs]
-script = "build"
-outputs = ["dist"]
+javascript_build(
+    name = "Second",
+    deps = ["node_modules"],
+    srcs = ["build.cjs"],
+    script = "build",
+    outputs = ["dist"],
+)
 EOF
   }
 

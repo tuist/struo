@@ -30,11 +30,16 @@ fn workspace(extra: &str) -> tempfile::TempDir {
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/graph.star"), MODULE).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
-            "[modules]\npaths = ['modules/*.star']\n\
-             [[target]]\nname = 'available'\nkind = 'project'\n\
-             [[target]]\nname = 'platform'\nkind = 'host_bound'\n{extra}"
+            r"load('modules/graph.star', 'host_bound', 'project')
+
+modules(paths = ['modules/*.star'])
+
+project(name = 'available')
+
+host_bound(name = 'platform')
+{extra}"
         ),
     )
     .unwrap();
@@ -144,7 +149,7 @@ fn a_target_this_host_cannot_load_does_not_block_the_rest_of_the_workspace() {
 
 #[test]
 fn other_loading_failures_still_block_target_discovery() {
-    let root = workspace("[[target]]\nname = 'broken'\nkind = 'broken'\n");
+    let root = workspace("load('modules/graph.star', 'broken')\nbroken(name = 'broken')\n");
     let home = tempfile::tempdir().unwrap();
 
     let listed = struo(root.path(), home.path(), &["query", "targets"]);
@@ -158,7 +163,8 @@ fn other_loading_failures_still_block_target_discovery() {
 
 #[test]
 fn a_target_without_an_implementation_cannot_build_past_its_diagnostics() {
-    let root = workspace("[[target]]\nname = 'marker'\nkind = 'unimplemented'\n");
+    let root =
+        workspace("load('modules/graph.star', 'unimplemented')\nunimplemented(name = 'marker')\n");
     let home = tempfile::tempdir().unwrap();
 
     let built = struo(root.path(), home.path(), &["build", "marker"]);

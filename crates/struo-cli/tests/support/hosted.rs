@@ -184,22 +184,22 @@ if [ "$mode" = failed ]; then exit 23; fi
         )
         .unwrap();
         std::fs::write(
-            workspace.path().join("struo.toml"),
+            workspace.path().join("struo.star"),
             format!(
                 r#"
-[infrastructure.cache]
-provider = "tuist"
-[infrastructures.tuist]
-kind = "tuist"
-url = "{url}"
-account = "acme"
-project = "app"
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "native"
-kind = "fixture"
-srcs = ["runner.sh"]
+use_infrastructure(cache = {{"provider": "tuist"}})
+
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = "{url}",
+    account = "acme",
+    project = "app",
+)
+
+load("modules/fixture.star", "fixture")
+
+fixture(name = "native", srcs = ["runner.sh"])
 "#
             ),
         )

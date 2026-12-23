@@ -1,6 +1,0 @@
-[modules]
-paths = ["rules.star"]
-
-[[target]]
-name = "seed"
-kind = "journal_seed"

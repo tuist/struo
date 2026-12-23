@@ -221,11 +221,11 @@ fn workspace(provider_url: Option<&str>) -> tempfile::TempDir {
     let workspace = tempfile::tempdir().unwrap();
     let manifest = match provider_url {
         Some(url) => format!(
-            "[infrastructure.cache]\nprovider = \"tuist\"\n\n[infrastructures.tuist]\nkind = \"tuist\"\nurl = \"{url}\"\naccount = \"acme\"\nproject = \"app\"\n"
+            "use_infrastructure(cache = {{'provider': 'tuist'}})\ninfrastructure(name = 'tuist', kind = 'tuist', url = '{url}', account = 'acme', project = 'app')\n"
         ),
         None => String::new(),
     };
-    std::fs::write(workspace.path().join("struo.toml"), manifest).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), manifest).unwrap();
     workspace
 }
 
@@ -462,13 +462,16 @@ async fn a_signal_reaches_the_run_inside_the_toolchain_mount() {
         let url = serve(collector.clone()).await;
         let workspace = workspace(Some(&url));
         let root = workspace.path();
-        let manifest = std::fs::read_to_string(root.join("struo.toml")).unwrap();
+        let manifest = std::fs::read_to_string(root.join("struo.star")).unwrap();
         let manifest = format!(
-            "{manifest}\n[[target]]\nname = 'rust'\nkind = 'system_dependency'\nattrs.package = 'rust-1.82.0'\nattrs.binary_caches = ['file://{mirror}']\n\n[[target]]\nname = 'cargo'\nkind = 'cargo_workspace'\nsrcs = ['Cargo.toml', 'Cargo.lock']\nattrs.resolver_inputs = ['Cargo.toml', 'Cargo.lock', '**/Cargo.toml']\nattrs.toolchain = 'rust'\n"
+            r"{manifest}
+system_dependency(name = 'rust', package = 'rust-1.82.0', binary_caches = ['file://{mirror}'])
+cargo_workspace(name = 'cargo', srcs = ['Cargo.toml', 'Cargo.lock'], resolver_inputs = ['Cargo.toml', 'Cargo.lock', '**/Cargo.toml'], toolchain = 'rust')
+"
         );
         std::fs::create_dir_all(root.join("app/src")).unwrap();
         for (path, text) in [
-            ("struo.toml", manifest.as_str()),
+            ("struo.star", manifest.as_str()),
             (
                 "Cargo.toml",
                 "[workspace]\nmembers = ['app']\nresolver = '2'",

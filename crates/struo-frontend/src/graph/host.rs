@@ -80,6 +80,7 @@ pub(super) fn configure_tools(
         host: &host,
         kinds: &kinds,
         ids: &ids,
+        manifests: None,
         packages: HashMap::new(),
         loaded: BTreeMap::new(),
     };
@@ -141,6 +142,7 @@ struct HostLoader<'a> {
     host: &'a BuildConfiguration,
     kinds: &'a HashMap<&'a str, &'a TargetKindSchema>,
     ids: &'a HashSet<String>,
+    manifests: Option<crate::starlark_manifest::Manifests>,
     packages: HashMap<String, BTreeMap<String, Result<Target>>>,
     /// Each target loaded for the host, or `None` when it cannot be.
     loaded: BTreeMap<String, Option<Target>>,
@@ -184,9 +186,18 @@ impl HostLoader<'_> {
         }
         let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
         if !self.packages.contains_key(package) {
-            let source = crate::starlark_manifest::read_manifest(self.root, package, loading)?
-                .unwrap_or_default();
-            let definitions = crate::manifest::host_targets(package, &source, self.host)?;
+            if self.manifests.is_none() {
+                self.manifests = Some(
+                    crate::starlark_manifest::read_manifests(self.root, loading)?
+                        .unwrap_or_default(),
+                );
+            }
+            let source = self
+                .manifests
+                .as_ref()
+                .and_then(|manifests| manifests.get(package))
+                .map_or("", String::as_str);
+            let definitions = crate::manifest::host_targets(package, source, self.host)?;
             self.packages.insert(package.to_owned(), definitions);
         }
         let Some(Ok(mut target)) = self
@@ -217,8 +228,12 @@ mod tests {
     fn tools_build_for_the_host_unless_they_cannot() {
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::write(
-            tmp.path().join("struo.toml"),
-            "[platforms.cross]\ntokens = [\"cross\"]\n",
+            tmp.path().join("struo.star"),
+            r#"platform(
+    name = "cross",
+    tokens = ["cross"],
+)
+"#,
         )
         .unwrap();
         std::fs::create_dir_all(tmp.path().join("app")).unwrap();
@@ -239,7 +254,10 @@ mod tests {
             "[[target]]\nname = \"report\"\nkind = \"genrule\"\n[target.attrs]\nouts = [\"report.txt\"]\ncmd = \"touch $@\"\ntools = [\"./tool\", \"./cross_only\"]\n".to_owned(),
         ]
         .concat();
-        std::fs::write(tmp.path().join("app/struo.toml"), manifest).unwrap();
+        let root = std::fs::read_to_string(tmp.path().join("struo.star")).unwrap();
+        crate::starlark_manifest::write_declaring(tmp.path(), "app", &manifest);
+        let app = std::fs::read_to_string(tmp.path().join("struo.star")).unwrap();
+        std::fs::write(tmp.path().join("struo.star"), format!("{root}\n{app}")).unwrap();
         let configuration = load_workspace_configuration(tmp.path())
             .unwrap()
             .merged_with(&ConfigurationOverrides {

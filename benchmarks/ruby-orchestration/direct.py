@@ -61,10 +61,12 @@ def main():
                 spec.write_text('require_relative "../product"\n' + spec.read_text()
                                 .replace('expect(2 + 2)', 'expect(product(2 + 2))')
                                 .replace('expect("struo".upcase)', 'expect(product("struo".upcase))'))
-            with (work[name] / "struo.toml").open("a") as manifest:
-                manifest.write('\ncompact_inventory = true\ncoverage_per_test = true\ncoverage_sources = ["product.rb"]\n')
-                if name == "after":
-                    manifest.write("direct_inventory = true\n")
+            if (work[name] / "struo.toml").exists():
+                command([binaries["after"], "-C", str(work[name]), "edit", "migrate"], cwd=work[name])
+            manifest = work[name] / "struo.star"
+            manifest.write_text(manifest.read_text().replace(
+                'name = "tests",', 'name = "tests", compact_inventory = True, coverage_per_test = True, coverage_sources = ["product.rb"],'
+                + (" direct_inventory = True," if name == "after" else "")))
         for turn in range(-1, opts.rounds):
             order = ["before", "after"] if turn % 2 == 0 else ["after", "before"]
             order.insert((turn // 2) % 3, "same_binary_adapter")

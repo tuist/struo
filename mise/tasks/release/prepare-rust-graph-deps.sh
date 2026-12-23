@@ -45,12 +45,14 @@ mkdir -p third_party/rust
 temporary_dir="$(mktemp -d third_party/rust/.snapshot.XXXXXX)"
 trap 'rm -rf "${temporary_dir}"' EXIT
 snapshot_context="$(python3 - <<'PY'
-import glob, json, pathlib, tomllib
-graph = tomllib.loads(pathlib.Path('struo.toml').read_text())
-dependency = next(t for t in graph['target'] if t['name'] == 'cargo_dependencies')
-attrs = dependency['attrs']
+import ast, glob, json, pathlib
+# The declaration is a call with literal arguments, which Python parses too.
+calls = (node for node in ast.walk(ast.parse(pathlib.Path('struo.star').read_text()))
+         if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'cargo_dependencies')
+declared = ({k.arg: ast.literal_eval(k.value) for k in call.keywords} for call in calls)
+attrs = next(target for target in declared if target['name'] == 'cargo_dependencies')
 snapshots = [attrs['metadata_file'], attrs['host_metadata_file']]
-patterns = attrs.get('resolver_inputs') or dependency['srcs']
+patterns = attrs.get('resolver_inputs') or attrs['srcs']
 paths = {pathlib.Path(p) for pattern in patterns for p in glob.glob(pattern, recursive=True)
          if pathlib.Path(p).is_file()}
 paths.difference_update(pathlib.Path(p) for p in snapshots)

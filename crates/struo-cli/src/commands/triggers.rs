@@ -41,7 +41,8 @@ pub(crate) fn read_input(file: Option<PathBuf>) -> Result<Value> {
 
 pub(crate) fn list(workspace: &Path) -> Result<Value> {
     let source = storage::manifest(workspace)?;
-    let declarations = struo_frontend::load_triggers_toml_str("struo.toml", &source);
+    let declarations =
+        struo_frontend::load_triggers_toml_str(struo_frontend::STARLARK_BUILD_FILE_NAME, &source);
     let activation = registration::load(workspace)?;
     let (triggers, diagnostics) = match declarations {
         Ok(triggers) => (triggers, Vec::new()),

@@ -654,7 +654,7 @@ mod tests {
     }
 
     fn write_workspace(root: &Path, body: &str) {
-        std::fs::write(root.join("struo.toml"), body).unwrap();
+        std::fs::write(root.join("struo.star"), body).unwrap();
     }
 
     fn write_tuist_swift(root: &Path, body: &str) {
@@ -724,8 +724,7 @@ source = { env = "STRUO_FORGE_WRITE" }
         write_workspace(
             tmp.path(),
             r#"
-[cache_provider]
-kind = "local"
+cache_provider(kind = "local")
 "#,
         );
         write_user_config(
@@ -751,13 +750,14 @@ account = "acme"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.cache]
-provider = "tuist"
+use_infrastructure(cache = {"provider": "tuist"})
 
-[infrastructures.tuist]
-kind = "tuist"
-account = "acme"
-project = "repo-app"
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    account = "acme",
+    project = "repo-app",
+)
 "#,
         );
 
@@ -774,14 +774,15 @@ project = "repo-app"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.cache]
-provider = "local"
+use_infrastructure(cache = {"provider": "local"})
 
-[infrastructures.tuist]
-kind = "tuist"
-url = "https://cache.tuist.dev"
-account = "acme"
-project = "repo-app"
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = "https://cache.tuist.dev",
+    account = "acme",
+    project = "repo-app",
+)
 "#,
         );
 
@@ -802,8 +803,7 @@ project = "repo-app"
         write_workspace(
             tmp.path(),
             r#"
-[cache_provider]
-kind = "local"
+cache_provider(kind = "local")
 "#,
         );
         write_tuist_swift(
@@ -975,9 +975,7 @@ let tuist = Tuist(
         write_workspace(
             tmp.path(),
             r#"
-[cache_provider]
-name = "tuist"
-project = "repo-app"
+cache_provider(name = "tuist", project = "repo-app")
 "#,
         );
         write_user_config(
@@ -1006,15 +1004,15 @@ account = "acme"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.cache]
-provider = "tuist"
-project = "cache-app"
+use_infrastructure(cache = {"provider": "tuist", "project": "cache-app"})
 
-[infrastructures.tuist]
-kind = "tuist"
-url = "https://cache.tuist.dev"
-account = "acme"
-project = "default-app"
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = "https://cache.tuist.dev",
+    account = "acme",
+    project = "default-app",
+)
 "#,
         );
 
@@ -1033,15 +1031,17 @@ project = "default-app"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.execution]
-provider = "tuist"
-project = "remote-builds"
+use_infrastructure(
+    execution = {"provider": "tuist", "project": "remote-builds"},
+)
 
-[infrastructures.tuist]
-kind = "tuist"
-url = "https://cache.tuist.dev"
-account = "acme"
-project = "default-app"
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = "https://cache.tuist.dev",
+    account = "acme",
+    project = "default-app",
+)
 "#,
         );
 
@@ -1067,14 +1067,11 @@ project = "default-app"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "vercel"
-runtime = "node24"
+infrastructure(name = "remote_tests", kind = "vercel", runtime = "node24")
 
-[infrastructure.execution]
-provider = "remote_tests"
-account = "team-a"
-project = "prj-a"
+use_infrastructure(
+    execution = {"provider": "remote_tests", "account": "team-a", "project": "prj-a"},
+)
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, None).unwrap();
@@ -1176,12 +1173,14 @@ project = "prj-a"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.execution]
-provider = "bazel"
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpc://127.0.0.1:1"
-platform = { OSFamily = "linux", container-image = "docker://img@sha256:abc" }
+use_infrastructure(execution = {"provider": "bazel"})
+
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpc://127.0.0.1:1",
+    platform = {"OSFamily": "linux", "container-image": "docker://img@sha256:abc"},
+)
 "#,
         );
         let remote = resolve_execution_unresolved(tmp.path(), &xdg, None).unwrap();
@@ -1204,13 +1203,13 @@ platform = { OSFamily = "linux", container-image = "docker://img@sha256:abc" }
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.execution]
-provider = "workers"
-properties = { program = "/worker/tool", version = 1 }
-[infrastructures.workers]
-kind = "local"
-[infrastructures.other]
-kind = "local"
+use_infrastructure(
+    execution = {"provider": "workers", "properties": {"program": "/worker/tool", "version": 1}},
+)
+
+infrastructure(name = "workers", kind = "local")
+
+infrastructure(name = "other", kind = "local")
 "#,
         );
         let configured = resolve_execution_unresolved(tmp.path(), &xdg, None).unwrap();
@@ -1268,9 +1267,11 @@ kind = "tuist"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "microsandbox"
-image = "node:22.18.0-alpine"
+infrastructure(
+    name = "remote_tests",
+    kind = "microsandbox",
+    image = "node:22.18.0-alpine",
+)
 "#,
         );
 
@@ -1296,9 +1297,7 @@ image = "node:22.18.0-alpine"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "e2b"
-template = "vitest-v1"
+infrastructure(name = "remote_tests", kind = "e2b", template = "vitest-v1")
 "#,
         );
 
@@ -1324,9 +1323,11 @@ template = "vitest-v1"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "runloop"
-blueprint = "bpt_node_tests"
+infrastructure(
+    name = "remote_tests",
+    kind = "runloop",
+    blueprint = "bpt_node_tests",
+)
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, Some("remote_tests")).unwrap();
@@ -1345,9 +1346,11 @@ blueprint = "bpt_node_tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "daytona"
-image = "node:22-bookworm"
+infrastructure(
+    name = "remote_tests",
+    kind = "daytona",
+    image = "node:22-bookworm",
+)
 "#,
         );
 
@@ -1373,13 +1376,15 @@ image = "node:22-bookworm"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "blaxel"
-image = "blaxel/base-image:version"
+infrastructure(
+    name = "remote_tests",
+    kind = "blaxel",
+    image = "blaxel/base-image:version",
+)
 
-[infrastructure.execution]
-provider = "remote_tests"
-properties.workspace = "tests"
+use_infrastructure(
+    execution = {"provider": "remote_tests", "properties": {"workspace": "tests"}},
+)
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, None).unwrap();
@@ -1407,11 +1412,13 @@ properties.workspace = "tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "langsmith"
-snapshot = "node-tests:v1"
-[infrastructure.execution]
-provider = "remote_tests"
+infrastructure(
+    name = "remote_tests",
+    kind = "langsmith",
+    snapshot = "node-tests:v1",
+)
+
+use_infrastructure(execution = {"provider": "remote_tests"})
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, None).unwrap();
@@ -1442,12 +1449,13 @@ provider = "remote_tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "boat"
-snapshot = "node-tests-v1"
+infrastructure(
+    name = "remote_tests",
+    kind = "boat",
+    snapshot = "node-tests-v1",
+)
 
-[infrastructure.execution]
-provider = "remote_tests"
+use_infrastructure(execution = {"provider": "remote_tests"})
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, None).unwrap();
@@ -1480,11 +1488,13 @@ provider = "remote_tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "together"
-snapshot = "12d5c7bb-dab3-46da-a795-445644447243"
-[infrastructure.execution]
-provider = "remote_tests"
+infrastructure(
+    name = "remote_tests",
+    kind = "together",
+    snapshot = "12d5c7bb-dab3-46da-a795-445644447243",
+)
+
+use_infrastructure(execution = {"provider": "remote_tests"})
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, None).unwrap();
@@ -1497,7 +1507,7 @@ provider = "remote_tests"
         assert!(struo_core::Executor::from_binding(&remote).is_ok());
         write_workspace(
             tmp.path(),
-            "[infrastructures.remote_tests]\nkind = \"together\"\nsnapshot = \" \"\n",
+            "infrastructure(name = 'remote_tests', kind = 'together', snapshot = ' ')\n",
         );
         assert!(resolve_execution(tmp.path(), &xdg, Some("remote_tests")).is_err());
     }
@@ -1509,15 +1519,16 @@ provider = "remote_tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "northflank"
-image = "node:22"
-deployment_plan = "nf-compute-200"
+infrastructure(
+    name = "remote_tests",
+    kind = "northflank",
+    image = "node:22",
+    deployment_plan = "nf-compute-200",
+)
 
-[infrastructure.execution]
-provider = "remote_tests"
-account = "team"
-project = "tests"
+use_infrastructure(
+    execution = {"provider": "remote_tests", "account": "team", "project": "tests"},
+)
 "#,
         );
         for selected in [None, Some("remote_tests")] {
@@ -1545,9 +1556,11 @@ project = "tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "cloudflare"
-image = "node-pinned-v1"
+infrastructure(
+    name = "remote_tests",
+    kind = "cloudflare",
+    image = "node-pinned-v1",
+)
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, Some("remote_tests")).unwrap();
@@ -1563,10 +1576,9 @@ image = "node-pinned-v1"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.remote_tests]
-kind = "sprites"
-[infrastructure.execution]
-provider = "remote_tests"
+infrastructure(name = "remote_tests", kind = "sprites")
+
+use_infrastructure(execution = {"provider": "remote_tests"})
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, None).unwrap();
@@ -1590,14 +1602,14 @@ provider = "remote_tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.cloud]
-kind = "sprites"
-cache_max_size_bytes = 4096
-read_only = true
-[infrastructure.execution]
-name = "cloud"
-[infrastructure.cache]
-name = "cloud"
+infrastructure(
+    name = "cloud",
+    kind = "sprites",
+    cache_max_size_bytes = 4096,
+    read_only = True,
+)
+
+use_infrastructure(execution = {"name": "cloud"}, cache = {"name": "cloud"})
 "#,
         );
         assert_eq!(
@@ -1664,12 +1676,14 @@ name = "cloud"
                 tmp.path(),
                 &format!(
                     r#"
-[infrastructures.remote_tests]
-kind = "tensorlake"
-{kind} = "node-tests-v1"
-namespace = "ns-one"
-[infrastructure.execution]
-provider = "remote_tests"
+infrastructure(
+    name = "remote_tests",
+    kind = "tensorlake",
+    {kind} = "node-tests-v1",
+    namespace = "ns-one",
+)
+
+use_infrastructure(execution = {{"provider": "remote_tests"}})
 "#
                 ),
             );
@@ -1691,14 +1705,14 @@ provider = "remote_tests"
             );
         }
         for invalid in [
-            "image = 'one'\nsnapshot = 'two'\nnamespace = 'ns'",
-            "image = 'one'\nnamespace = ''",
+            "image = 'one', snapshot = 'two', namespace = 'ns'",
+            "image = 'one', namespace = ''",
             "namespace = 'ns'",
         ] {
             let tmp = TempDir::new().unwrap();
             write_workspace(
                 tmp.path(),
-                &format!("[infrastructures.remote_tests]\nkind = 'tensorlake'\n{invalid}"),
+                &format!("infrastructure(name = 'remote_tests', kind = 'tensorlake', {invalid})\n"),
             );
             assert!(
                 resolve_execution(tmp.path(), &xdg_under(tmp.path()), Some("remote_tests"))
@@ -1714,13 +1728,15 @@ provider = "remote_tests"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructures.self_hosted]
-kind = "opensandbox"
-image = "node:22-bookworm"
+infrastructure(
+    name = "self_hosted",
+    kind = "opensandbox",
+    image = "node:22-bookworm",
+)
 
-[infrastructure.execution]
-provider = "self_hosted"
-properties = { secure_access = false }
+use_infrastructure(
+    execution = {"provider": "self_hosted", "properties": {"secure_access": False}},
+)
 "#,
         );
         let remote = resolve_execution(tmp.path(), &xdg, None).unwrap();
@@ -1741,14 +1757,15 @@ properties = { secure_access = false }
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.execution]
-provider = "container_tests"
-account = "acme"
-project = "tests"
+use_infrastructure(
+    execution = {"provider": "container_tests", "account": "acme", "project": "tests"},
+)
 
-[infrastructures.container_tests]
-kind = "docker"
-image = "node:22-bookworm"
+infrastructure(
+    name = "container_tests",
+    kind = "docker",
+    image = "node:22-bookworm",
+)
 "#,
         );
 
@@ -1775,12 +1792,13 @@ image = "node:22-bookworm"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.cache]
-provider = "container_tests"
+use_infrastructure(cache = {"provider": "container_tests"})
 
-[infrastructures.container_tests]
-kind = "docker"
-image = "node:22-bookworm"
+infrastructure(
+    name = "container_tests",
+    kind = "docker",
+    image = "node:22-bookworm",
+)
 "#,
         );
 
@@ -1807,12 +1825,9 @@ image = "node:22-bookworm"
         write_workspace(
             tmp.path(),
             r#"
-[infrastructure.execution]
-provider = "tuist"
+use_infrastructure(execution = {"provider": "tuist"})
 
-[infrastructures.tuist]
-kind = "tuist"
-account = "acme"
+infrastructure(name = "tuist", kind = "tuist", account = "acme")
 "#,
         );
 
@@ -1828,10 +1843,11 @@ account = "acme"
         write_workspace(
             tmp.path(),
             r#"
-[cache_provider]
-kind = "tuist"
-url = "https://self-hosted.example.com"
-account = "acme"
+cache_provider(
+    kind = "tuist",
+    url = "https://self-hosted.example.com",
+    account = "acme",
+)
 "#,
         );
 

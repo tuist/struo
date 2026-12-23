@@ -104,7 +104,7 @@ protocol version, a port and a keyed namespace fingerprint. They do not carry
 account names, project names, user names or digests. A client considers only
 peers whose fingerprint matches its own cache namespace.
 
-Networks that block multicast can list peers explicitly in `struo.toml`.
+Networks that block multicast can list peers explicitly in `struo.star`.
 Discovery results are cached briefly, and peers that fail repeatedly are
 removed from the candidate list for the rest of the session.
 
@@ -180,15 +180,15 @@ owner runs or installs as a login item. It:
 Peers attach to the existing cache configuration. They do not introduce a new
 manifest or a second configuration layer:
 
-```toml
-[infrastructure.cache]
-provider = "tuist"
-peers = "office"
+```starlark
+use_infrastructure(cache = {"provider": "tuist", "peers": "office"})
 
-[infrastructures.office]
-kind = "lan_peers"
-# Optional, for networks that block multicast DNS.
-addresses = ["10.0.4.12:7643", "10.0.4.31:7643"]
+infrastructure(
+    name = "office",
+    kind = "lan_peers",
+    # Optional, for networks that block multicast DNS.
+    addresses = ["10.0.4.12:7643", "10.0.4.31:7643"],
+)
 ```
 
 Workspace configuration can enable peer lookups for everyone. Serving remains

@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use crate::error::{Error, Result};
 use crate::manifest::load_module_paths_toml_str;
-use crate::TOML_BUILD_FILE_NAME;
+use crate::STARLARK_BUILD_FILE_NAME;
 use include_dir::{include_dir, Dir};
 use starlark::environment::{GlobalsBuilder, Module};
 use starlark::syntax::{self, AstModule, Dialect};
@@ -232,11 +232,14 @@ pub(crate) fn combined_analysis_module_source_for_workspace_recorded(
     Ok((source, module_files.is_empty().then_some(selected)))
 }
 
+/// Every kind a manifest can declare without a module, with `script`, whose
+/// schema is not in the prelude.
 pub(crate) fn built_in_target_kind_names() -> impl Iterator<Item = &'static str> {
     PRELUDE_INDEX
         .source_by_target_kind
         .keys()
         .map(String::as_str)
+        .chain(["script"])
 }
 
 pub(crate) fn target_kind_in_built_in_files(kind: &str, files: &BTreeSet<&'static str>) -> bool {
@@ -353,17 +356,11 @@ pub(crate) fn load_module_files_recorded(
 }
 
 pub(crate) fn module_file_paths(root: &Path) -> Result<Vec<String>> {
-    let mut patterns = crate::starlark_manifest::read_manifest_unrecorded(root, "")?
-        .map(|source| load_module_paths_toml_str(TOML_BUILD_FILE_NAME, &source))
+    let mut patterns = crate::starlark_manifest::read_root_unrecorded(root)?
+        .map(|source| load_module_paths_toml_str(STARLARK_BUILD_FILE_NAME, &source))
         .transpose()?
         .unwrap_or_default();
-    if root.join(crate::STARLARK_BUILD_FILE_NAME).is_file() {
-        let scan = crate::workspace::load_workspace_scan(root)?;
-        let manifests = crate::workspace::manifest_entries(root, &scan)?;
-        patterns.extend(crate::starlark_manifest::loaded_rule_modules(
-            root, &manifests, None,
-        )?);
-    }
+    patterns.extend(crate::starlark_manifest::loaded_rule_modules(root, None)?);
     Ok(discover_module_files(root, patterns)?.into_keys().collect())
 }
 
@@ -379,11 +376,11 @@ fn discover_module_files(root: &Path, patterns: Vec<String>) -> Result<BTreeMap<
         let glob_pattern = glob_pattern.to_string_lossy().into_owned();
         let mut matched = false;
         for entry in glob::glob(&glob_pattern).map_err(|source| Error::Eval {
-            path: TOML_BUILD_FILE_NAME.to_string(),
+            path: STARLARK_BUILD_FILE_NAME.to_string(),
             message: format!("invalid module path pattern `{pattern}`: {source}"),
         })? {
             let path = entry.map_err(|source| Error::Eval {
-                path: TOML_BUILD_FILE_NAME.to_string(),
+                path: STARLARK_BUILD_FILE_NAME.to_string(),
                 message: format!("failed to resolve module path pattern `{pattern}`: {source}"),
             })?;
             let Some((display, canonical_path)) =
@@ -396,7 +393,7 @@ fn discover_module_files(root: &Path, patterns: Vec<String>) -> Result<BTreeMap<
         }
         if !matched {
             return Err(Error::Eval {
-                path: TOML_BUILD_FILE_NAME.to_string(),
+                path: STARLARK_BUILD_FILE_NAME.to_string(),
                 message: format!("module path pattern `{pattern}` did not match any files"),
             });
         }
@@ -423,7 +420,7 @@ fn resolve_module_file(
     }
     if !canonical_path.starts_with(canonical_root) {
         return Err(Error::Eval {
-            path: TOML_BUILD_FILE_NAME.to_string(),
+            path: STARLARK_BUILD_FILE_NAME.to_string(),
             message: format!("module file `{display_path}` resolves outside the project root"),
         });
     }
@@ -447,33 +444,28 @@ fn load_module_path_patterns_recorded(
     root: &Path,
     loading: &mut crate::LoadingInputs,
 ) -> Result<Vec<String>> {
-    let Some(src) = crate::starlark_manifest::read_manifest(root, "", loading)? else {
+    let Some(src) = crate::starlark_manifest::read_root(root, loading)? else {
         return Ok(Vec::new());
     };
-    let mut patterns = load_module_paths_toml_str(TOML_BUILD_FILE_NAME, &src)?;
-    if loading.path_exists(&root.join(crate::STARLARK_BUILD_FILE_NAME))? {
-        let scan = crate::workspace::load_workspace_scan_recorded(root, loading)?;
-        let manifests = crate::workspace::manifest_entries(root, &scan)?;
-        patterns.extend(crate::starlark_manifest::loaded_rule_modules(
-            root,
-            &manifests,
-            Some(loading),
-        )?);
-    }
+    let mut patterns = load_module_paths_toml_str(STARLARK_BUILD_FILE_NAME, &src)?;
+    patterns.extend(crate::starlark_manifest::loaded_rule_modules(
+        root,
+        Some(loading),
+    )?);
     Ok(patterns)
 }
 
 fn validate_module_path_pattern(pattern: &str) -> Result<()> {
     if pattern.trim().is_empty() {
         return Err(Error::Eval {
-            path: TOML_BUILD_FILE_NAME.to_string(),
+            path: STARLARK_BUILD_FILE_NAME.to_string(),
             message: "`modules.paths` entries must be non-empty".to_string(),
         });
     }
     let path = Path::new(pattern);
     if path.is_absolute() {
         return Err(Error::Eval {
-            path: TOML_BUILD_FILE_NAME.to_string(),
+            path: STARLARK_BUILD_FILE_NAME.to_string(),
             message: format!("module path `{pattern}` must be relative to the project root"),
         });
     }
@@ -481,19 +473,19 @@ fn validate_module_path_pattern(pattern: &str) -> Result<()> {
         match component {
             Component::CurDir => {
                 return Err(Error::Eval {
-                    path: TOML_BUILD_FILE_NAME.to_string(),
+                    path: STARLARK_BUILD_FILE_NAME.to_string(),
                     message: format!("module path `{pattern}` must not contain `.` components"),
                 });
             }
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return Err(Error::Eval {
-                    path: TOML_BUILD_FILE_NAME.to_string(),
+                    path: STARLARK_BUILD_FILE_NAME.to_string(),
                     message: format!("module path `{pattern}` must stay inside the project root"),
                 });
             }
             Component::Normal(name) if name == ".struo" => {
                 return Err(Error::Eval {
-                    path: TOML_BUILD_FILE_NAME.to_string(),
+                    path: STARLARK_BUILD_FILE_NAME.to_string(),
                     message: "module paths under `.struo` are reserved for Struo state".to_string(),
                 });
             }
@@ -951,8 +943,8 @@ demo_kind = target_kind(docs = "Demo")
         absent.validate_current().unwrap();
 
         std::fs::write(
-            temp.path().join(TOML_BUILD_FILE_NAME),
-            "[modules]\npaths = ['*.star']\n",
+            temp.path().join(STARLARK_BUILD_FILE_NAME),
+            "modules(paths = ['*.star'])\n",
         )
         .unwrap();
         let path = temp.path().join("defs.star");
@@ -1061,8 +1053,8 @@ demo_kind = target_kind(docs = "Demo")
     fn custom_only_analysis_loads_referenced_builtin_exports() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(
-            temp.path().join(TOML_BUILD_FILE_NAME),
-            "[modules]\npaths = [\"defs.star\"]\n",
+            temp.path().join(STARLARK_BUILD_FILE_NAME),
+            "modules(paths = [\"defs.star\"])\n",
         )
         .unwrap();
         std::fs::write(temp.path().join("defs.star"), "def _custom(ctx):\n    return isolated_test_coverage_plan(ctx)\ncustom_kind = target_kind(impl = _custom)\n").unwrap();
@@ -1103,8 +1095,8 @@ demo_kind = target_kind(docs = "Demo")
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         std::fs::write(
-            root.join(TOML_BUILD_FILE_NAME),
-            "[modules]\npaths = [\"defs.star\"]\n[[target]]\nname = \"demo\"\nkind = \"custom_kind\"\n",
+            root.join(STARLARK_BUILD_FILE_NAME),
+            "load(\"defs.star\", \"custom_kind\")\ncustom_kind(name = \"demo\")\n",
         )
         .unwrap();
         let module = root.join("defs.star");
@@ -1217,8 +1209,8 @@ demo_kind = target_kind(docs = "Demo")
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("escape.star"), "demo_kind = None\n").unwrap();
         std::fs::write(
-            workspace.path().join(TOML_BUILD_FILE_NAME),
-            "[modules]\npaths = [\"modules/*.star\"]\n",
+            workspace.path().join(STARLARK_BUILD_FILE_NAME),
+            "modules(paths = [\"modules/*.star\"])\n",
         )
         .unwrap();
         std::fs::create_dir(workspace.path().join("modules")).unwrap();
@@ -1237,8 +1229,8 @@ demo_kind = target_kind(docs = "Demo")
     fn module_file_parse_errors_use_module_file_path() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(
-            tmp.path().join(TOML_BUILD_FILE_NAME),
-            "[modules]\npaths = [\"modules/*.star\"]\n",
+            tmp.path().join(STARLARK_BUILD_FILE_NAME),
+            "modules(paths = [\"modules/*.star\"])\n",
         )
         .unwrap();
         std::fs::create_dir(tmp.path().join("modules")).unwrap();
@@ -1261,8 +1253,8 @@ demo_kind = target_kind(docs = "Demo")
     fn loads_module_files_from_root_modules_table() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(
-            tmp.path().join(TOML_BUILD_FILE_NAME),
-            "[modules]\npaths = [\"modules/*.star\"]\n",
+            tmp.path().join(STARLARK_BUILD_FILE_NAME),
+            "modules(paths = [\"modules/*.star\"])\n",
         )
         .unwrap();
         std::fs::create_dir(tmp.path().join("modules")).unwrap();

@@ -134,8 +134,8 @@ def main():
         run(["git", "worktree", "add", "--detach", str(root), HELIX], cwd=args.checkout)
         prepare(root)
         if (name == "before" and args.managed_before) or (name == "after" and args.managed_after):
-            with (root / "struo.toml").open("x") as manifest:
-                manifest.write('[local_execution_state]\nenabled = true\nmax_size = "2GiB"\n')
+            with (root / "struo.star").open("x") as manifest:
+                manifest.write('local_execution_state(enabled = True, max_size = "2GiB")\n')
         original = (root / LEAF).read_bytes()
         if original.count(VERSION) != 1:
             raise ValueError(f"unexpected argument parser in {root}")

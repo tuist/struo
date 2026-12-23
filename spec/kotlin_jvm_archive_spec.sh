@@ -5,17 +5,14 @@ Describe 'Kotlin JVM targets'
   AfterEach 'cleanup_workspace'
 
   java_only_test() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "test-helpers"
-kind = "kotlin_jvm_library"
-srcs = ["helpers/*.java"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+kotlin_jvm_library(name = "test-helpers", srcs = ["helpers/*.java"])
 
-[[target]]
-name = "java-tests"
-kind = "kotlin_jvm_test"
-srcs = ["tests/*.java"]
-deps = ["./test-helpers"]
+kotlin_jvm_test(
+    name = "java-tests",
+    srcs = ["tests/*.java"],
+    deps = ["./test-helpers"],
+)
 EOF
     mkdir -p "$WORKSPACE/helpers" "$WORKSPACE/tests"
     cat > "$WORKSPACE/helpers/ExampleWithoutParameterNames.java" <<'EOF'
@@ -51,21 +48,20 @@ EOF
   setup_multi_release() {
     mkdir -p "$WORKSPACE/src/main/java" "$WORKSPACE/src/main/java16" \
       "$WORKSPACE/src/main/resources/META-INF/proguard" "$WORKSPACE/src/test/java"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "Library"
-kind = "kotlin_jvm_library"
-srcs = ["src/main/java/*.java"]
-[target.attrs]
-jvm_target = "1.8"
-versioned_java_sources = { "16" = ["src/main/java16/*.java"] }
-resource_dirs = ["src/main/resources"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+kotlin_jvm_library(
+    name = "Library",
+    srcs = ["src/main/java/*.java"],
+    jvm_target = "1.8",
+    versioned_java_sources = {"16": ["src/main/java16/*.java"]},
+    resource_dirs = ["src/main/resources"],
+)
 
-[[target]]
-name = "Tests"
-kind = "kotlin_jvm_test"
-srcs = ["src/test/java/*.java"]
-deps = ["./Library"]
+kotlin_jvm_test(
+    name = "Tests",
+    srcs = ["src/test/java/*.java"],
+    deps = ["./Library"],
+)
 EOF
     printf '%s\n' 'package library; final class DefaultMethodSupport {' \
       '  static boolean available() { return false; }' '}' > "$WORKSPACE/src/main/java/DefaultMethodSupport.java"
@@ -89,8 +85,7 @@ EOF
   java_library_without_kotlinc() {
     setup_multi_release
     cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/java-import-minimal/libs/quotes.jar" "$WORKSPACE/stdlib.jar"
-    awk -v stdlib="$WORKSPACE/stdlib.jar" '{print} /^\[target.attrs\]$/ {print "kotlinc = \"/missing/unused/kotlinc\""; print "kotlin_stdlib = \"" stdlib "\""}' "$WORKSPACE/struo.toml" > "$SPEC_ROOT/no-kotlinc.toml"
-    mv "$SPEC_ROOT/no-kotlinc.toml" "$WORKSPACE/struo.toml"
+    add_arguments Library "kotlinc = \"/missing/unused/kotlinc\", kotlin_stdlib = \"$WORKSPACE/stdlib.jar\""
     unset JAVACMD
     export STRUO_CHANGE_TRACKER=0 STRUO_RESOLUTION_CACHE=0
     mkdir -p "$SPEC_ROOT/jdk/bin"
@@ -147,33 +142,29 @@ EOF
   modular_multi_release_jar() {
     mkdir -p "$WORKSPACE/base/example/lib" "$WORKSPACE/java9" "$WORKSPACE/dependency/shared/pkg" \
       "$WORKSPACE/legacy/shared/pkg" "$WORKSPACE/META-INF/services"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "Dependency"
-kind = "kotlin_jvm_library"
-srcs = ["dependency/**/*.java"]
-[target.attrs]
-jvm_target = "1.8"
-manifest = "dependency/MANIFEST.MF"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+kotlin_jvm_library(
+    name = "Dependency",
+    srcs = ["dependency/**/*.java"],
+    jvm_target = "1.8",
+    manifest = "dependency/MANIFEST.MF",
+)
 
-[[target]]
-name = "Legacy"
-kind = "kotlin_jvm_library"
-srcs = ["legacy/**/*.java"]
-[target.attrs]
-jvm_target = "1.8"
+kotlin_jvm_library(
+    name = "Legacy",
+    srcs = ["legacy/**/*.java"],
+    jvm_target = "1.8",
+)
 
-[[target]]
-name = "Library"
-kind = "kotlin_jvm_library"
-srcs = ["base/**/*.java"]
-deps = ["./Legacy"]
-[target.dependencies]
-java_module_deps = ["./Dependency"]
-[target.attrs]
-jvm_target = "1.8"
-versioned_java_sources = { "9" = ["java9/*.java"] }
-java_module_name = "example.lib"
+kotlin_jvm_library(
+    name = "Library",
+    srcs = ["base/**/*.java"],
+    deps = ["./Legacy"],
+    dependencies = {"java_module_deps": ["./Dependency"]},
+    jvm_target = "1.8",
+    versioned_java_sources = {"9": ["java9/*.java"]},
+    java_module_name = "example.lib",
+)
 EOF
     printf 'Manifest-Version: 1.0\r\nAutomatic-Module-Name: example.dep\r\n\r\n' > "$WORKSPACE/dependency/MANIFEST.MF"
     printf '%s\n' 'not.a.RealProcessor' > "$WORKSPACE/META-INF/services/javax.annotation.processing.Processor"
@@ -213,23 +204,21 @@ EOF
   deleted_archive_input() {
     setup_multi_release
     mkdir -p "$WORKSPACE/assets[v1]"
-    sed 's|src/main/resources|assets[v1]|; /versioned_java_sources/a\
-jar = "/missing/selection-only/jar"
-' "$WORKSPACE/struo.toml" > "$SPEC_ROOT/selection.toml"
-    mv "$SPEC_ROOT/selection.toml" "$WORKSPACE/struo.toml"
-    cat >> "$WORKSPACE/struo.toml" <<'EOF'
-
-[[target]]
-name = "Other"
-kind = "kotlin_jvm_test"
-srcs = ["Other.java", "src/main/java16/*.java", "assets[[]v1]/*.txt"]
+    perl -pi -e 's|src/main/resources|assets[v1]|' "$WORKSPACE/struo.star"
+    add_arguments Library 'jar = "/missing/selection-only/jar"'
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+kotlin_jvm_test(
+    name = "Other",
+    srcs = ["Other.java", "src/main/java16/*.java", "assets[[]v1]/*.txt"],
+)
 EOF
     printf '%s\n' 'public class Other { public void testOther() {} }' > "$WORKSPACE/Other.java"
     changed=src/main/java16/DefaultMethodSupport.java
     rm "$WORKSPACE/$changed"
     mkdir "$WORKSPACE/lib[v1]"
-    mv "$WORKSPACE/struo.toml" "$WORKSPACE/src" "$WORKSPACE/Other.java" "$WORKSPACE/assets[v1]" "$WORKSPACE/lib[v1]/"
-    printf '%s\n' '[[target]]' 'name = "RootOwner"' 'kind = "kotlin_jvm_test"' 'srcs = ["lib[[]v1]/src/main/java16/*.java", "lib[[]v1]/assets[[]v1]/*.txt"]' > "$WORKSPACE/struo.toml"
+    mv "$WORKSPACE/src" "$WORKSPACE/Other.java" "$WORKSPACE/assets[v1]" "$WORKSPACE/lib[v1]/"
+    declare_in 'lib[v1]'
+    printf '%s\n' 'kotlin_jvm_test(name = "RootOwner", srcs = ["lib[[]v1]/src/main/java16/*.java", "lib[[]v1]/assets[[]v1]/*.txt"])' >> "$WORKSPACE/struo.star"
     struo --format json query affected-tests --changed-path "lib[v1]/$changed" | jq -c 'map(.id) | sort'
     struo --format json query affected-tests --changed-path 'lib[v1]/assets[v1]/deleted.txt' | jq -c 'map(.id) | sort'
   }
@@ -244,20 +233,9 @@ EOF
   coverage_with_multi_release() {
     setup_multi_release
     cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/java-import-minimal/libs/quotes.jar" "$WORKSPACE/import.jar"
-    sed 's|deps = \["./Library"\]|deps = ["./Import"]|' "$WORKSPACE/struo.toml" > "$SPEC_ROOT/indirect.toml"
-    mv "$SPEC_ROOT/indirect.toml" "$WORKSPACE/struo.toml"
-    cat >> "$WORKSPACE/struo.toml" <<'EOF'
-
-[target.attrs]
-coverage_per_test = true
-
-[[target]]
-name = "Import"
-kind = "java_import"
-deps = ["./Library"]
-[target.attrs]
-jars = ["import.jar"]
-EOF
+    perl -pi -e 's|deps = \["./Library"\]|deps = ["./Import"]|' "$WORKSPACE/struo.star"
+    add_arguments Tests 'coverage_per_test = True'
+    printf '%s\n' 'java_import(name = "Import", deps = ["./Library"], jars = ["import.jar"])' >> "$WORKSPACE/struo.star"
     struo test Tests >/dev/null
   }
 
@@ -269,8 +247,7 @@ EOF
 
   invalid_java_release() {
     setup_multi_release
-    sed 's/"16" = /"current" = /' "$WORKSPACE/struo.toml" > "$SPEC_ROOT/version.toml"
-    mv "$SPEC_ROOT/version.toml" "$WORKSPACE/struo.toml"
+    perl -pi -e 's/"16": /"current": /' "$WORKSPACE/struo.star"
     struo --quiet build Library >/dev/null
   }
 
@@ -299,13 +276,16 @@ EOF
     printf 'correct\n' > "$WORKSPACE/lib/.assets/marker.txt"
     printf 'wrong\n' > "$WORKSPACE/.assets/marker.txt"
     printf 'package test; public class Library {}\n' > "$WORKSPACE/lib/Library.java"
-    cat > "$WORKSPACE/lib/struo.toml" <<'EOF'
-[[target]]
-name = "Library"
-kind = "kotlin_jvm_library"
-srcs = ["Library.java"]
-[target.attrs]
-resource_dirs = [".assets"]
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+
+def lib():
+    kotlin_jvm_library(
+        name = "Library",
+        srcs = ["Library.java"],
+        resource_dirs = [".assets"],
+    )
+
+directory("lib", lib)
 EOF
     struo --quiet build lib/Library >/dev/null || return
     archive="$WORKSPACE/.struo/out/lib/Library/Library.jar"

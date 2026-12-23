@@ -1023,7 +1023,7 @@ def _cmake_native_place(path, source, build):
     return ("external", path)
 
 def _cmake_native_unclaimed_repair(package):
-    return "If this CMake project is not part of the build, exclude it in the root struo.toml with `[workspace]` `exclude = [\"" + (package or "CMakeLists.txt") + "\"]`. Otherwise declare its seed with `kind = \"cmake_native_workspace\"` and the `configure_args` it needs."
+    return "If this CMake project is not part of the build, leave it out in struo.star with `workspace(exclude = [\"" + (package or "CMakeLists.txt") + "\"])`. Otherwise declare its seed with `kind = \"cmake_native_workspace\"` and the `configure_args` it needs."
 
 _CMAKE_NATIVE_QUERIES = ["codemodel-v2", "cmakeFiles-v1", "toolchains-v1"]
 
@@ -1435,7 +1435,7 @@ def _cmake_native_resolve_locked(ctx, build):
         if not target["products"] or target["type"] not in _CMAKE_PRODUCT_TYPES:
             continue
         if target["name"] in names:
-            _diagnostic_fail("cmake.target_name_conflict", "", label + ": CMake target `" + target["name"] + "` has the same name as " + names[target["name"]] + ".", "Declare this CMake project in struo.toml with cmake_project and cmake_test targets under other names.")
+            _diagnostic_fail("cmake.target_name_conflict", "", label + ": CMake target `" + target["name"] + "` has the same name as " + names[target["name"]] + ".", "Declare this CMake project in struo.star with cmake_project and cmake_test targets under other names.")
         names[target["name"]] = "CMake target `" + target["name"] + "`"
         lowered.append(target)
     symlinks = {}

@@ -6,13 +6,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 mod paths;
-mod relocation;
 
-use paths::{
-    example_manifest_packages, join_display_path, normalize_relative_path, resolve_example_path,
-    unsafe_path_reason,
-};
-use relocation::relocate_manifest_references;
+use paths::{join_display_path, normalize_relative_path, resolve_example_path, unsafe_path_reason};
 
 #[derive(Debug, Serialize)]
 pub(super) struct MaterializeExampleResult {
@@ -60,6 +55,8 @@ struct ExamplePreparation {
     pending: Vec<PendingFile>,
     conflicts: Vec<FileConflict>,
     unchanged_files: Vec<String>,
+    /// The starter as a workspace of its own.
+    starter: tempfile::TempDir,
 }
 
 pub(crate) fn materialize_example_json(
@@ -67,14 +64,12 @@ pub(crate) fn materialize_example_json(
     kind: &str,
     slug: &str,
     destination: &str,
-    starlark: bool,
 ) -> Result<Value> {
     Ok(serde_json::to_value(materialize_example_value(
         workspace,
         kind,
         slug,
         destination,
-        starlark,
     )?)?)
 }
 
@@ -83,32 +78,34 @@ pub(super) fn materialize_example_value(
     kind: &str,
     slug: &str,
     destination: &str,
-    starlark: bool,
 ) -> Result<MaterializeExampleResult> {
     let ExamplePreparation {
         destination_label,
         entrypoint,
         pending,
-        conflicts,
+        mut conflicts,
         mut unchanged_files,
-    } = prepare_example(workspace, kind, slug, destination, starlark)?;
+        starter,
+    } = prepare_example(workspace, kind, slug, destination)?;
 
+    let refused = |unchanged_files, conflicts, destination| MaterializeExampleResult {
+        materialized: false,
+        kind: kind.to_string(),
+        slug: slug.to_string(),
+        destination,
+        created_files: Vec::new(),
+        unchanged_files,
+        conflicts,
+        targets: Vec::new(),
+        workspace_validation: None,
+        suggested_calls: Vec::new(),
+    };
     if !conflicts.is_empty() {
-        return Ok(MaterializeExampleResult {
-            materialized: false,
-            kind: kind.to_string(),
-            slug: slug.to_string(),
-            destination: destination_label,
-            created_files: Vec::new(),
-            unchanged_files,
-            conflicts,
-            targets: Vec::new(),
-            workspace_validation: None,
-            suggested_calls: Vec::new(),
-        });
+        return Ok(refused(unchanged_files, conflicts, destination_label));
     }
 
     let mut created_files = Vec::with_capacity(pending.len());
+    let mut created_paths = Vec::with_capacity(pending.len());
     for file in pending {
         let parent = file
             .path
@@ -119,14 +116,38 @@ pub(super) fn materialize_example_value(
         std::fs::write(&file.path, file.contents)
             .with_context(|| format!("writing example file `{}`", file.path.display()))?;
         created_files.push(file.relative_path);
+        created_paths.push(file.path);
+    }
+    let manifest = struo_frontend::root_manifest_path(workspace);
+    let name = struo_frontend::STARLARK_BUILD_FILE_NAME.to_string();
+    match struo_frontend::add_example_targets(workspace, starter.path(), &destination_label) {
+        Ok(source) if std::fs::read_to_string(&manifest).is_ok_and(|current| current == source) => {
+            unchanged_files.push(name);
+        }
+        Ok(source) => {
+            std::fs::write(&manifest, source)
+                .with_context(|| format!("writing `{}`", manifest.display()))?;
+            created_files.push(name);
+        }
+        Err(diagnostics) => {
+            for path in created_paths {
+                std::fs::remove_file(&path)
+                    .with_context(|| format!("removing `{}`", path.display()))?;
+            }
+            conflicts.extend(diagnostics.into_iter().map(|diagnostic| FileConflict {
+                path: name.clone(),
+                reason: diagnostic.message,
+            }));
+            return Ok(refused(unchanged_files, conflicts, destination_label));
+        }
     }
 
     created_files.sort();
     unchanged_files.sort();
-    let manifest_packages = example_manifest_packages(
-        &destination_label,
-        created_files.iter().chain(unchanged_files.iter()),
-    );
+    let manifest_packages = struo_frontend::example_packages(starter.path())?
+        .iter()
+        .map(|package| normalize_relative_path(&join_display_path(&destination_label, package)))
+        .collect::<std::collections::BTreeSet<_>>();
     let graph = struo_frontend::load_graph_workspace(workspace).context(
         "loading the workspace after materializing the example; the files were written successfully",
     )?;
@@ -168,7 +189,6 @@ fn prepare_example(
     kind: &str,
     slug: &str,
     destination: &str,
-    starlark: bool,
 ) -> Result<ExamplePreparation> {
     let schema = crate::commands::suggest::find_target_kind(workspace, kind)?;
     let bundle = struo_frontend::load_target_kind_example(&schema, slug)?;
@@ -179,11 +199,8 @@ fn prepare_example(
         .and_then(|example| example.entrypoint);
     let destination_dir = super::resolve_package_dir(workspace, destination)?;
     let destination_label = normalize_relative_path(destination);
-    let mut files = bundle.files;
-    relocate_manifest_references(&mut files, &destination_label)?;
-    if starlark {
-        struo_frontend::convert_example_manifests_to_starlark(&mut files)?;
-    }
+    let files = bundle.files;
+    let starter = tempfile::tempdir().context("creating a directory for the starter")?;
 
     let mut pending = Vec::with_capacity(files.len());
     let mut conflicts = Vec::new();
@@ -195,26 +212,18 @@ fn prepare_example(
             .decoded_contents()
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("decoding example file `{}`", file.path))?;
+        let copy = resolve_example_path(starter.path(), starter.path(), &file.path)?;
+        if let Some(parent) = copy.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&copy, &contents)?;
+        if file.path == struo_frontend::STARLARK_BUILD_FILE_NAME {
+            continue;
+        }
         if let Some(reason) = unsafe_path_reason(workspace, &path)? {
             conflicts.push(FileConflict {
                 path: relative_path,
                 reason,
-            });
-            continue;
-        }
-        let sibling = match path.file_name().and_then(|name| name.to_str()) {
-            Some(struo_frontend::TOML_BUILD_FILE_NAME) => {
-                Some(struo_frontend::STARLARK_BUILD_FILE_NAME)
-            }
-            Some(struo_frontend::STARLARK_BUILD_FILE_NAME) => {
-                Some(struo_frontend::TOML_BUILD_FILE_NAME)
-            }
-            _ => None,
-        };
-        if let Some(sibling) = sibling.filter(|sibling| path.with_file_name(sibling).exists()) {
-            conflicts.push(FileConflict {
-                path: relative_path,
-                reason: format!("the package already declares its targets in `{sibling}`"),
             });
             continue;
         }
@@ -246,6 +255,7 @@ fn prepare_example(
         pending,
         conflicts,
         unchanged_files,
+        starter,
     })
 }
 

@@ -33,8 +33,17 @@ fn tiny_workspace_loads_and_replays_with_a_small_memory_budget() {
     )
     .unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = ['modules/*.star']\n[[target]]\nname = 'small'\nkind = 'noop'\n",
+        root.path().join("struo.star"),
+        r#"load("modules/graph.star", "noop")
+
+modules(
+    paths = ["modules/*.star"],
+)
+
+noop(
+    name = "small",
+)
+"#,
     )
     .unwrap();
     for arguments in [
@@ -71,8 +80,8 @@ fn schedule_admission_rejects_before_batches_and_a_fitting_single_worker_runs() 
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir(root.path().join("modules")).unwrap();
         std::fs::write(root.path().join("modules/graph.star"), MODULE).unwrap();
-        std::fs::write(root.path().join("struo.toml"),
-            "[modules]\npaths = [\"modules/*.star\"]\n\n[[target]]\nname = \"app\"\nkind = \"project\"\n").unwrap();
+        std::fs::write(root.path().join("struo.star"),
+            "load('modules/graph.star', 'project')\nmodules(paths = ['modules/*.star'])\nproject(name = 'app')\n").unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_struo"))
             .arg("-C")
             .arg(root.path())

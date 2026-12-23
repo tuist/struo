@@ -42,8 +42,8 @@ mod tests {
 
     fn configure(root: &Path, name: &str) {
         std::fs::write(
-            root.join("struo.toml"),
-            format!("[infrastructure.execution]\nprovider = '{name}'\n"),
+            root.join("struo.star"),
+            format!("use_infrastructure(execution = {{\"provider\": \"{name}\"}})\n"),
         )
         .unwrap();
     }
@@ -57,7 +57,7 @@ mod tests {
         let first = InfrastructureSnapshot::load(root.path()).unwrap();
         configure(root.path(), "second");
         let second = InfrastructureSnapshot::load(root.path()).unwrap();
-        std::fs::write(root.path().join("struo.toml"), "invalid = [").unwrap();
+        std::fs::write(root.path().join("struo.star"), "invalid = [").unwrap();
         let check = async |name: &'static str| {
             tokio::task::yield_now().await;
             assert_eq!(

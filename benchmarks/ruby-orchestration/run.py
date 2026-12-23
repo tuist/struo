@@ -59,6 +59,8 @@ def run_pair(work, raw, binaries, ruby, runner, rounds, base, compact, include_p
                 dest = cwd / path.removeprefix(prefix + "/")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(subprocess.check_output(["git", "show", f"{base}:{path}"], cwd=ROOT))
+            if (cwd / "struo.toml").exists():
+                command([binaries["after"], "-C", str(cwd), "edit", "migrate"], cwd=cwd)
             if binary:
                 evidence = raw / f"seed-{variant}-{kind}"
                 evidence.mkdir()
@@ -68,11 +70,12 @@ def run_pair(work, raw, binaries, ruby, runner, rounds, base, compact, include_p
                 assert report["summary"]["total"] == report["summary"]["passed"] == 2, report
                 shutil.copyfile(out / "test_results.json", evidence / "test_results.json")
                 if compact and (variant == "after" or lean_inventory) and kind == "rspec":
-                    manifest = cwd / "struo.toml"
+                    manifest = cwd / "struo.star"
                     original = manifest.read_text()
                     (cwd / "product.rb").write_text("def sample; 42; end\n")
-                    manifest.write_text(original + '\ncompact_inventory = true\ncoverage_per_test = true\ncoverage_sources = ["product.rb"]\n'
-                                        + ('args = ["--", "--seed", "42"]\n' if lean_inventory else ""))
+                    manifest.write_text(original.replace(
+                        'name = "tests",', 'name = "tests", compact_inventory = True, coverage_per_test = True, coverage_sources = ["product.rb"],'
+                        + (' args = ["--", "--seed", "42"],' if lean_inventory else "")))
                     coverage = raw / f"seed-{variant}-rspec-coverage"
                     coverage.mkdir()
                     checked([binary, "test", "tests", "--format", "json"], cwd, env, coverage)

@@ -167,12 +167,14 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
             inside.sort();
             inside.dedup();
             record.globs.push(Glob {
+                package: package.clone(),
                 include: contents,
                 exclude: Vec::new(),
                 matches: inside,
             });
         }
         record.globs.push(Glob {
+            package: package.clone(),
             include,
             exclude,
             matches: files,
@@ -186,7 +188,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
 
 #[cfg(test)]
 mod tests {
-    use crate::starlark_manifest::read_manifest;
+    use crate::starlark_manifest::read_manifests;
     use crate::starlark_manifest::tests::{error, manifest, write};
     use crate::LoadingInputs;
 
@@ -229,7 +231,7 @@ mod tests {
                 "pkg/struo.star",
                 &format!("c_library(name = \"t\", srcs = glob([\"{pattern}\"]))\n"),
             );
-            let message = error(temp.path(), "pkg");
+            let message = error(temp.path());
             assert!(
                 message.contains("leaves the package"),
                 "{pattern}: {message}"
@@ -249,7 +251,7 @@ mod tests {
             "c_library(name = \"t\", srcs = glob([\"data/*\"], exclude_directories = 0))\n",
         );
         let mut loading = LoadingInputs::default();
-        read_manifest(temp.path(), "pkg", &mut loading).unwrap();
+        read_manifests(temp.path(), &mut loading).unwrap();
         loading.validate_current().unwrap();
         write(temp.path(), "pkg/data/new/c.txt", "");
         assert!(loading.validate_current().is_err());
@@ -279,7 +281,7 @@ mod tests {
             );
             match expected {
                 Some(expected) => {
-                    let message = error(temp.path(), "pkg");
+                    let message = error(temp.path());
                     assert!(message.contains(expected), "{call}: {message}");
                 }
                 None => {

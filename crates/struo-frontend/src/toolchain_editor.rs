@@ -1,4 +1,4 @@
-//! Edits `[toolchains.<name>]` entries in a root `struo.toml`.
+//! Edits the toolchain instances that the root `struo.star` declares.
 //!
 //! The editor writes fields as given and validates the result with the same
 //! rules that load the manifest. It knows nothing about any family: what a
@@ -50,7 +50,7 @@ pub fn apply_toolchain_edit(
     let mut doc: DocumentMut = toml_src.parse().map_err(|err: toml_edit::TomlError| {
         vec![Diagnostic::new(
             "toml_parse_error",
-            format!("could not parse `struo.toml`: {err}"),
+            format!("could not parse `struo.star`: {err}"),
         )]
     })?;
     if !doc.contains_key("toolchains") {
@@ -61,7 +61,7 @@ pub fn apply_toolchain_edit(
     let toolchains = doc["toolchains"].as_table_mut().ok_or_else(|| {
         vec![
             Diagnostic::new("toolchains_invalid", "`toolchains` must be a table")
-                .with_repair("replace the `toolchains` value with `[toolchains.<name>]` tables"),
+                .with_repair("declare each instance with `toolchain(...)`"),
         ]
     })?;
 
@@ -82,7 +82,7 @@ pub fn apply_toolchain_edit(
         if toolchains.remove(name).is_none() {
             return Err(vec![diagnostic(
                 "toolchain_not_found",
-                format!("no [toolchains.{name}] to remove"),
+                format!("no `toolchain(name = \"{name}\")` to remove"),
             )]);
         }
         return validated(&doc);
@@ -147,7 +147,7 @@ pub fn apply_toolchain_edit(
 
 fn validated(doc: &DocumentMut) -> Result<String, Vec<Diagnostic>> {
     let out = doc.to_string();
-    crate::load_toolchains_toml_str(crate::TOML_BUILD_FILE_NAME, &out).map_err(|error| {
+    crate::load_toolchains_toml_str(crate::STARLARK_BUILD_FILE_NAME, &out).map_err(|error| {
         vec![Diagnostic::new("toolchain_invalid", error.to_string()).with_repair(
             "set `family` and a workspace-relative `facts` path, and mark at most one instance per family with default = true",
         )]
@@ -205,7 +205,7 @@ mod tests {
         )
         .unwrap();
         assert!(added.starts_with(source), "{added}");
-        let instances = crate::load_toolchains_toml_str("struo.toml", &added).unwrap();
+        let instances = crate::load_toolchains_toml_str("struo.star", &added).unwrap();
         assert_eq!(instances[0].family, "example-compiler");
         assert!(instances[0].default);
 
@@ -218,7 +218,7 @@ mod tests {
             },
         )
         .unwrap();
-        let instances = crate::load_toolchains_toml_str("struo.toml", &edited).unwrap();
+        let instances = crate::load_toolchains_toml_str("struo.star", &edited).unwrap();
         assert_eq!(
             instances[0].components.as_deref(),
             Some(&["runtime".to_string()][..])
@@ -234,7 +234,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(crate::load_toolchains_toml_str("struo.toml", &removed)
+        assert!(crate::load_toolchains_toml_str("struo.star", &removed)
             .unwrap()
             .is_empty());
     }

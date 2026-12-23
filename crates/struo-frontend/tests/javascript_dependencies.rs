@@ -145,11 +145,10 @@ fn stock_react_native_application_lifecycle_contexts_fit_the_budget() {
             fs::copy(entry.path(), destination).unwrap();
         }
     }
-    let targets = struo_frontend::load_toml_str(
-        "struo.toml",
-        &fs::read_to_string(workspace.path().join("struo.toml")).unwrap(),
-    )
-    .unwrap();
+    let declared = struo_frontend::read_root_manifest(workspace.path())
+        .unwrap()
+        .unwrap();
+    let targets = struo_frontend::load_toml_str("struo.star", &declared).unwrap();
     let engine = struo_frontend::analysis::AnalysisEngine::for_workspace(workspace.path()).unwrap();
     let graph = engine
         .load_graph_workspace_from_targets(workspace.path(), targets)
@@ -205,8 +204,11 @@ fn lifecycle_kind_is_discoverable_and_selectively_executable() {
 fn lifecycle_context_expansion_has_a_bounded_failure() {
     let workspace = TempDir::new().unwrap();
     fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = 'deps'\nkind = 'javascript_dependencies'\n",
+        workspace.path().join("struo.star"),
+        r#"javascript_dependencies(
+    name = "deps",
+)
+"#,
     )
     .unwrap();
     let manifest = serde_json::json!({"name":"app","dependencies":{"chain0":"1.0.0"}});
@@ -245,8 +247,11 @@ fn lifecycle_contexts_keep_hook_dependencies_and_components() {
     for disabled in [false, true] {
         let workspace = TempDir::new().unwrap();
         fs::write(
-            workspace.path().join("struo.toml"),
-            "[[target]]\nname = 'deps'\nkind = 'javascript_dependencies'\n",
+            workspace.path().join("struo.star"),
+            r#"javascript_dependencies(
+    name = "deps",
+)
+"#,
         )
         .unwrap();
         let manifest = serde_json::json!({"name":"app","dependencies":{"a":"1.0.0"}});
@@ -326,8 +331,11 @@ fn workspace(manager: &str) -> TempDir {
         }
     }
     fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = \"deps\"\nkind = \"javascript_dependencies\"\n",
+        workspace.path().join("struo.star"),
+        r#"javascript_dependencies(
+    name = "deps",
+)
+"#,
     )
     .unwrap();
     workspace
@@ -386,7 +394,15 @@ fn react_native_identity_uses_its_selected_hermes_not_an_unrelated_root_version(
         "node_modules/hermes-compiler":package("0.13.0",serde_json::json!({})),
         "node_modules/react-native/node_modules/hermes-compiler":package("0.14.0",serde_json::json!({}))
     }}).to_string()).unwrap();
-    fs::write(workspace.path().join("struo.toml"), "[[target]]\nname = 'Dependencies'\nkind = 'react_native_dependencies'\n[target.attrs]\nresolver_inputs = ['package.json', 'package-lock.json']\n").unwrap();
+    fs::write(
+        workspace.path().join("struo.star"),
+        r#"react_native_dependencies(
+    name = "Dependencies",
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
+"#,
+    )
+    .unwrap();
     let graph = load(&workspace);
     let target = graph
         .iter()
@@ -455,7 +471,15 @@ fn react_native_pnpm_exposes_native_plugin_paths_without_arbitrary_version_selec
             ""
         };
         fs::write(workspace.path().join("pnpm-lock.yaml"), format!("lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      react-native: {{specifier: 0.82.0, version: 0.82.0}}\npackages:\n  react-native@0.82.0:\n    resolution: {{integrity: sha512-dGVzdA==}}\n  '@react-native/gradle-plugin@0.82.0':\n    resolution: {{integrity: sha512-dGVzdA==}}\n{extra_package}snapshots:\n  react-native@0.82.0:\n    dependencies:\n      '@react-native/gradle-plugin': 0.82.0\n{extra_edge}  '@react-native/gradle-plugin@0.82.0': {{}}\n{extra_snapshot}")).unwrap();
-        fs::write(workspace.path().join("struo.toml"), "[[target]]\nname = 'Dependencies'\nkind = 'react_native_dependencies'\n[target.attrs]\nresolver_inputs = ['package.json', 'pnpm-lock.yaml']\n").unwrap();
+        fs::write(
+            workspace.path().join("struo.star"),
+            r#"react_native_dependencies(
+    name = "Dependencies",
+    resolver_inputs = ["package.json", "pnpm-lock.yaml"],
+)
+"#,
+        )
+        .unwrap();
         let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
         if ambiguous {
             assert!(
@@ -512,7 +536,7 @@ fn frozen_pnpm_layout_policies_and_hooks_are_not_silently_ignored() {
 fn native_installer_attributes_are_rejected_before_graph_selection() {
     for kind in ["javascript_dependencies", "react_native_dependencies"] {
         for attribute in [
-            "allow_network = true",
+            "allow_network = True",
             "install_args = ['--ignore-scripts']",
             "package_manager_files = ['custom.npmrc']",
             "package_manager_executable = 'vendored.cjs'",
@@ -522,10 +546,8 @@ fn native_installer_attributes_are_rejected_before_graph_selection() {
         ] {
             let workspace = workspace("pnpm");
             fs::write(
-                workspace.path().join("struo.toml"),
-                format!(
-                    "[[target]]\nname = 'deps'\nkind = '{kind}'\n[target.attrs]\n{attribute}\n"
-                ),
+                workspace.path().join("struo.star"),
+                format!("{kind}(name = 'deps', {attribute})\n"),
             )
             .unwrap();
             let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
@@ -552,7 +574,16 @@ fn native_installer_attributes_are_rejected_before_graph_selection() {
 #[test]
 fn deferred_registry_requests_never_serialize_npmrc_credentials() {
     let workspace = workspace("pnpm");
-    fs::write(workspace.path().join("struo.toml"), "[[target]]\nname = 'deps'\nkind = 'javascript_dependencies'\n[target.attrs]\nresolution = 'update'\nmetadata_generation = 'audit-refresh'\n").unwrap();
+    fs::write(
+        workspace.path().join("struo.star"),
+        r#"javascript_dependencies(
+    name = "deps",
+    metadata_generation = "audit-refresh",
+    resolution = "update",
+)
+"#,
+    )
+    .unwrap();
     fs::write(
         workspace.path().join(".npmrc"),
         "//registry.npmjs.org/:_authToken=credential-marker-must-not-leak\n",
@@ -594,7 +625,13 @@ fn pnpm_updates_reject_unimplemented_native_selection_policies() {
     ] {
         let workspace = TempDir::new().unwrap();
         fs::write(workspace.path().join("package.json"), "{}").unwrap();
-        fs::write(workspace.path().join("struo.toml"), "[[target]]\nname = 'deps'\nkind = 'javascript_dependencies'\n[target.attrs]\nlockfile = 'pnpm-lock.yaml'\nresolution = 'update'\nmetadata_generation = 'policy-review'\n").unwrap();
+        fs::write(workspace.path().join("struo.star"), r#"javascript_dependencies(
+    name = "deps",
+    lockfile = "pnpm-lock.yaml",
+    metadata_generation = "policy-review",
+    resolution = "update",
+)
+"#).unwrap();
         fs::write(workspace.path().join(file), contents).unwrap();
         let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
         let owner = graph.iter().find(|target| target.label.id == "deps").unwrap();
@@ -869,8 +906,11 @@ fn npm_optional_platform_failures_remove_the_parent_but_not_required_errors() {
     for required in [false, true] {
         let root = tempfile::tempdir().unwrap();
         fs::write(
-            root.path().join("struo.toml"),
-            "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+            root.path().join("struo.star"),
+            r#"javascript_dependencies(
+    name = "dependencies",
+)
+"#,
         )
         .unwrap();
         let manifest = serde_json::json!({"optionalDependencies":{"a":"1"},"dependencies":if required {serde_json::json!({"b":"1"})} else {serde_json::json!({})}});
@@ -1309,7 +1349,16 @@ fn javascript_test_actions_exclude_installer_state_but_keep_package_code() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
-    fs::write(workspace.path().join("struo.toml"), "[[target]]\nname = 'test'\nkind = 'vitest_test'\nsrcs = ['test.js']\n[target.attrs]\ndata = ['node_modules/**/*', 'src/**/*']\n").unwrap();
+    fs::write(
+        workspace.path().join("struo.star"),
+        r#"vitest_test(
+    name = "test",
+    srcs = ["test.js"],
+    data = ["node_modules/**/*", "src/**/*"],
+)
+"#,
+    )
+    .unwrap();
     let engine = struo_frontend::analysis::AnalysisEngine::for_workspace(workspace.path()).unwrap();
     let graph = engine.load_graph_workspace(workspace.path()).unwrap();
     let target = graph
@@ -1357,10 +1406,11 @@ fn javascript_test_actions_exclude_installer_state_but_keep_package_code() {
 fn analyze_pnpm_policy_layout(
     root: &Path,
 ) -> anyhow::Result<struo_frontend::analysis::AnalysisResult> {
-    let targets = struo_frontend::load_toml_str(
-        "struo.toml",
-        "[[target]]\nname = 'layout'\nkind = 'javascript_node_modules'\n[target.attrs]\npackage_manager = 'pnpm'\n",
+    fs::write(
+        root.join("struo.star"),
+        "javascript_node_modules(name = 'layout', package_manager = 'pnpm')\n",
     )?;
+    let targets = struo_frontend::load_workspace(root)?;
     let engine = struo_frontend::analysis::AnalysisEngine::for_workspace(root)?;
     let graph = engine.load_graph_workspace_from_targets(root, targets)?;
     engine.analyze_target_verb(&graph[0], root, &[], "build")

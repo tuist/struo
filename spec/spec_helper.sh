@@ -44,6 +44,49 @@ setup_workspace() {
   fi
 }
 
+# Adds ARGUMENTS to the call in struo.star that declares the target NAME.
+add_arguments() {
+  NAME="$1" ARGUMENTS="$2" perl -pi -e \
+    's/\bname = "\Q$ENV{NAME}\E"/name = "$ENV{NAME}", $ENV{ARGUMENTS}/' "$WORKSPACE/struo.star"
+}
+
+# Names the directories, relative to the workspace, whose native projects Struo
+# reads besides the root.
+declare_projects() {
+  touch "$WORKSPACE/struo.star"
+  PROJECTS="$*" perl -0777 -pi -e '
+    my $projects = join ", ", map { "\"$_\"" } ".", split " ", $ENV{PROJECTS};
+    /\A((?:load\(.*\n)*)/;
+    substr($_, length $1, 0) = "workspace(projects = [$projects])\n";
+  ' "$WORKSPACE/struo.star"
+}
+
+# Declares what stdin declares in directory PATH of struo.star, replacing what
+# an earlier call declared there.
+declare_directory() {
+  DIRECTORY="$1" perl -0777 -e '
+    my ($path, $file) = ($ENV{DIRECTORY}, $ARGV[0]);
+    (my $name = $path) =~ s/\W/_/g;
+    my $body = <STDIN>;
+    my $loads = join "", $body =~ /^load\(.*\n/mg;
+    $body =~ s/^load\(.*\n//mg;
+    $body =~ s/^\n+|\n+\z//g;
+    $body =~ s/^(?=.)/    /mg;
+    my $root = "";
+    if (open my $in, "<", $file) { $root = <$in>; }
+    $root =~ s/\n?def $name\(\):\n.*?\ndirectory\("\Q$path\E", $name\)\n//s;
+    open my $out, ">", $file or die;
+    for my $load (split /^/, $loads) { $root = $load . $root if index($root, $load) < 0; }
+    print $out $root, "\ndef $name():\n$body\n\ndirectory(\"$path\", $name)\n";
+  ' "$WORKSPACE/struo.star"
+}
+
+# Moves the targets that struo.star declares at its top level to directory PATH.
+declare_in() {
+  mv "$WORKSPACE/struo.star" "$SPEC_ROOT/moved.star" || return
+  declare_directory "$1" < "$SPEC_ROOT/moved.star"
+}
+
 cleanup_workspace() {
   case "${MSB_HOME:-}" in
     /tmp/struo-msb.*)

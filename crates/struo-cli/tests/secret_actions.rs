@@ -94,10 +94,23 @@ publish = target_kind(
     )
     .unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = [\"publish.star\"]\n\
-         [[target]]\nname = \"release\"\nkind = \"publish\"\nattrs = { exit = \"0\" }\n\
-         [[target]]\nname = \"broken\"\nkind = \"publish\"\nattrs = { exit = \"3\" }\n",
+        root.path().join("struo.star"),
+        r#"load("publish.star", "publish")
+
+modules(
+    paths = ["publish.star"],
+)
+
+publish(
+    name = "release",
+    exit = "0",
+)
+
+publish(
+    name = "broken",
+    exit = "3",
+)
+"#,
     )
     .unwrap();
 
@@ -219,11 +232,16 @@ fetch = target_kind(
     .unwrap();
     let log = runs.display();
     std::fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         format!(
-            "[modules]\npaths = [\"fetch.star\"]\n\
-             [[target]]\nname = \"by-identity\"\nkind = \"fetch\"\nattrs = {{ mode = \"identity\", log = \"{log}\" }}\n\
-             [[target]]\nname = \"on-this-machine\"\nkind = \"fetch\"\nattrs = {{ mode = \"local\", log = \"{log}\" }}\n"
+            r"load('fetch.star', 'fetch')
+
+modules(paths = ['fetch.star'])
+
+fetch(name = 'by-identity', mode = 'identity', log = '{log}')
+
+fetch(name = 'on-this-machine', mode = 'local', log = '{log}')
+"
         ),
     )
     .unwrap();
@@ -300,13 +318,26 @@ fetch = target_kind(
     .unwrap();
     let url = &server.url;
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
-            "[modules]\npaths = [\"fetch.star\"]\n\
-             [infrastructure.cache]\nprovider = 'tuist'\n\
-             [infrastructures.tuist]\nkind = 'tuist'\nurl = '{url}'\naccount = 'acme'\nproject = 'app'\n\
-             [[target]]\nname = \"private\"\nkind = \"fetch\"\nattrs = {{ secret = true }}\n\
-             [[target]]\nname = \"public\"\nkind = \"fetch\"\nattrs = {{ secret = false }}\n"
+            r"load('fetch.star', 'fetch')
+
+modules(paths = ['fetch.star'])
+
+use_infrastructure(cache = {{'provider': 'tuist'}})
+
+infrastructure(
+    name = 'tuist',
+    kind = 'tuist',
+    url = '{url}',
+    account = 'acme',
+    project = 'app',
+)
+
+fetch(name = 'private', secret = True)
+
+fetch(name = 'public', secret = False)
+"
         ),
     )
     .unwrap();

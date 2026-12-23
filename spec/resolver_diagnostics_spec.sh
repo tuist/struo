@@ -8,33 +8,24 @@ Describe 'owner-scoped resolver diagnostics'
     starter="$REPO_ROOT/crates/struo-frontend/prelude/examples/elixir-library-with-mix-dependency"
     cp "$starter/mix.exs" "$starter/mix.lock" "$starter/mix-dependencies.json" "$WORKSPACE/"
     cp -R "$starter/local_helper" "$WORKSPACE/"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["actions.star"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("actions.star", "file_action")
 
-[[target]]
-name = "available"
-kind = "file_action"
+modules(paths = ["actions.star"])
 
-[[target]]
-name = "unavailable"
-kind = "mix_dependencies"
-srcs = ["mix.exs", "mix.lock", "mix-dependencies.json", "local_helper/mix.exs"]
+file_action(name = "available")
 
-[target.attrs]
-graph_file = "mix-dependencies.json"
-mix_env = "prod"
+mix_dependencies(
+    name = "unavailable",
+    srcs = ["mix.exs", "mix.lock", "mix-dependencies.json", "local_helper/mix.exs"],
+    graph_file = "mix-dependencies.json",
+    mix_env = "prod",
+)
 
-[[target]]
-name = "consumer"
-kind = "file_action"
-deps = ["unavailable"]
+file_action(name = "consumer", deps = ["unavailable"])
 
-[[target]]
-name = "package_consumer"
-kind = "file_action"
-deps = ["hex-jason"]
-TOML
+file_action(name = "package_consumer", deps = ["hex-jason"])
+STAR
     cat > "$WORKSPACE/actions.star" <<'STAR'
 def _build(ctx):
     out = declare_output("output.txt")
@@ -80,14 +71,13 @@ printf 'stderr-secret %s\n' "$@" >&2
 exit 128
 SH
     chmod +x "$SPEC_ROOT/bin/git"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["repository.star"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("repository.star", "repository_fixture")
 
-[[target]]
-name = "private-package"
-kind = "repository_fixture"
-TOML
+modules(paths = ["repository.star"])
+
+repository_fixture(name = "private-package")
+STAR
     cat > "$WORKSPACE/repository-url" <<'URL'
 https://username-secret:password-secret@example.invalid/team/private.git?token=query-secret#fragment-secret
 URL

@@ -131,9 +131,12 @@ def main():
         subprocess.run(["tar", "-xf", "-", "-C", base], input=archive, check=True)
         project = base / "project"
         (base / STARTER).rename(project)
-        (project / "struo.toml").touch()
-        manifest = project / "apps/hello/struo.toml"
-        manifest.write_text(manifest.read_text() + '\nsigning = "none"\ncompile_sdk = 35\nbuild_tools_version = "35.0.0"\n')
+        manifest = project / "struo.star"
+        text = manifest.read_text()
+        anchor = 'name = "Hello",'
+        assert text.count(anchor) == 1
+        manifest.write_text(text.replace(
+            anchor, anchor + ' signing = "none", compile_sdk = 35, build_tools_version = "35.0.0",'))
         if mode == "gradle":
             for name in ("app", "greeting"):
                 (project / name).mkdir()

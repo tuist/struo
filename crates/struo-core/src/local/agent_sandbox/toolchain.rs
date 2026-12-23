@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 const SHARED_ROOTS: &[&str] = &["/", "/usr/local", "/opt", "/opt/homebrew", "/opt/local"];
 
 /// The paths a sandbox needs to run `executable`, a tool resolved from the
-/// host `PATH` or a `[toolchains.*]` root.
+/// host `PATH` or a `toolchain(...)` root.
 ///
 /// The executable is resolved through symbolic links to its real file. Its
 /// install root is the directory above the one holding it, such as the
@@ -46,7 +46,7 @@ pub fn toolchain_sandbox_paths(executable: &Path, expose: &[String]) -> io::Resu
         .ok_or_else(|| refused(format!("`{}` has no install root", real.display())))?;
     if SHARED_ROOTS.iter().any(|shared| root == Path::new(shared)) {
         return Err(refused(format!(
-            "`{}` is installed in `{}`, which other software shares; install the tool in its own directory or declare it as a `[toolchains.*]` root",
+            "`{}` is installed in `{}`, which other software shares; install the tool in its own directory or declare it as a `toolchain(...)` root",
             executable.display(),
             root.display()
         )));

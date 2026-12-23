@@ -26,19 +26,14 @@ ARTIFACTS = [
     ("org/mockito/mockito-core/5.20.0/mockito-core-5.20.0.jar", "d1a96d252128d3a4247cfd8a2e76412efa3cc103977be17933c942117a24f374"),
     ("org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar", "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"),
 ]
-MANIFEST = """[[target]]
-name = "dependencies"
-kind = "java_import"
-[target.attrs]
-jars = ["libs/*.jar"]
+MANIFEST = """java_import(name = "dependencies", jars = ["libs/*.jar"])
 
-[[target]]
-name = "library"
-kind = "kotlin_jvm_library"
-srcs = ["mockito-kotlin/src/main/kotlin/**/*.kt"]
-deps = ["./dependencies"]
-[target.attrs]
-jvm_target = "11"
+kotlin_jvm_library(
+    name = "library",
+    srcs = ["mockito-kotlin/src/main/kotlin/**/*.kt"],
+    deps = ["./dependencies"],
+    jvm_target = "11",
+)
 """
 EDIT = "mockito-kotlin/src/main/kotlin/org/mockito/kotlin/internal/CreateInstance.kt"
 PROBE = """public class Probe {
@@ -118,8 +113,8 @@ def main():
             shutil.copytree(source, work, ignore=shutil.ignore_patterns(".git"))
             manifest = MANIFEST
             if mode != "stateless":
-                manifest = '[local_execution_state]\nenabled = true\nmax_size = "512MiB"\n' + manifest
-            (work / "struo.toml").write_text(manifest)
+                manifest = 'local_execution_state(enabled = True, max_size = "512MiB")\n\n' + manifest
+            (work / "struo.star").write_text(manifest)
             home = work / "home"
             environments[mode] = dict(os.environ, HOME=str(home), XDG_CACHE_HOME=str(home / "cache"), XDG_CONFIG_HOME=str(home / "config"), XDG_STATE_HOME=str(home / "state"), STRUO_CHANGE_TRACKER="0", STRUO_CACHE_PROVIDER="local")
 

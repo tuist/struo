@@ -32,15 +32,12 @@ fn batches_claiming_one_slot_run_one_at_a_time_across_workers() {
     .unwrap();
     std::fs::write(root.join("runner.sh"), RUNNER).unwrap();
     std::fs::write(
-        root.join("struo.toml"),
-        r#"[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "first"
-kind = "device_test"
-[[target]]
-name = "second"
-kind = "device_test"
+        root.join("struo.star"),
+        r#"load("modules/device.star", "device_test")
+
+device_test(name = "first")
+
+device_test(name = "second")
 "#,
     )
     .unwrap();

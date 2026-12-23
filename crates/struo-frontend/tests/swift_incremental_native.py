@@ -44,7 +44,7 @@ def _impl(ctx):
 native_swift_fixture = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 '''.replace("SWIFTC", json.dumps(str(swiftc)))
 (root / "fixture.star").write_text(module)
-(root / "struo.toml").write_text("[modules]\npaths = ['fixture.star']\n[local_execution_state]\nenabled = true\nmax_size = '512MiB'\n[[target]]\nname = 'app'\nkind = 'native_swift_fixture'\n")
+(root / "struo.star").write_text("modules(paths = ['fixture.star'])\nlocal_execution_state(enabled = True, max_size = '512MiB')\nnative_swift_fixture(name = 'app')\n")
 (root / "sources.json").write_text('["Answer.swift", "Independent.swift"]')
 (root / "flags.json").write_text('[]')
 (root / "Answer.swift").write_text("public func answer() -> Int { 1 }\n")

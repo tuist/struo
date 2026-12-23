@@ -77,12 +77,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "$checksum"
 TOML
     printf 'fn main() { println!("{}", gen::value()); }\n' > "$WORKSPACE/src/main.rs"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml"],
+)
+STAR
   }
 
   build_and_run() {
@@ -109,7 +109,7 @@ from-build-script'
 
   fingerprint_cargo_checkouts() {
     create_registry_fixture || return
-    rm "$WORKSPACE/struo.toml" "$WORKSPACE/Cargo.lock" || return
+    rm "$WORKSPACE/struo.star" "$WORKSPACE/Cargo.lock" || return
     printf '\n[workspace]\nmembers = ["left/member"]\n' >> "$WORKSPACE/Cargo.toml"
     mkdir -p "$WORKSPACE/left/member/src" || return
     printf '[package]\nname = "member"\nversion = "0.1.0"\nedition = "2021"\n' > "$WORKSPACE/left/member/Cargo.toml"

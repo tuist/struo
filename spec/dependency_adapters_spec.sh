@@ -137,7 +137,7 @@ Describe 'locked dependency adapters'
     Skip if 'Elixir toolchain unavailable on this host' elixir_adapter_tools_unavailable
     copy_dependency_example elixir-library-with-mix-dependency
     mv "$WORKSPACE/mix-dependencies.json" "$WORKSPACE/mix-dependencies.snapshot.json"
-    sed -i.bak -e '/graph_file =/d' -e 's/, "mix-dependencies.json"//' -e '/^  "mix-dependencies.json",$/d' "$WORKSPACE/struo.toml"
+    sed -i.bak -e '/graph_file =/d' -e 's/, "mix-dependencies.json"//' -e '/^  "mix-dependencies.json",$/d' "$WORKSPACE/struo.star"
 
     When call query_settled_mix_packages
     The status should be success
@@ -149,7 +149,7 @@ Describe 'locked dependency adapters'
     Skip if 'Elixir toolchain unavailable on this host' elixir_adapter_tools_unavailable
     copy_dependency_example elixir-library-with-mix-dependency
     mv "$WORKSPACE/mix-dependencies.json" "$WORKSPACE/mix-dependencies.snapshot.json"
-    sed -i.bak -e '/graph_file =/d' -e 's/, "mix-dependencies.json"//' -e '/^  "mix-dependencies.json",$/d' "$WORKSPACE/struo.toml"
+    sed -i.bak -e '/graph_file =/d' -e 's/, "mix-dependencies.json"//' -e '/^  "mix-dependencies.json",$/d' "$WORKSPACE/struo.star"
 
     When call struo --format json query targets
     The status should be failure
@@ -182,7 +182,7 @@ Describe 'locked dependency adapters'
   It 'rejects legacy Swift live discovery instead of invoking a native solver'
     copy_dependency_example swift-package-dependencies-minimal
     mv "$WORKSPACE/swiftpm-dependencies.json" "$WORKSPACE/swiftpm-dependencies.snapshot.json"
-    sed -i.bak '/graph_file =/d' "$WORKSPACE/struo.toml"
+    sed -i.bak '/graph_file =/d' "$WORKSPACE/struo.star"
 
     When call struo --format json query targets
     The status should be failure
@@ -192,8 +192,7 @@ Describe 'locked dependency adapters'
 
   It 'rejects legacy Swift builds even with vendored sources'
     copy_dependency_example swift-package-dependencies-minimal
-    sed -i.bak '/graph_file =/a\
-vendor_path = "Vendor/Greeting"' "$WORKSPACE/struo.toml"
+    add_arguments Packages 'vendor_path = "Vendor/Greeting"'
 
     When call struo --format json build Packages
     The status should be failure

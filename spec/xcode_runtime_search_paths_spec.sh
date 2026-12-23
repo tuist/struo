@@ -11,15 +11,13 @@ Describe 'Xcode runtime search paths'
   linked_runpaths() {
     local load_commands
     cp -R "$REPO_ROOT/fixtures/xcode_runtime_search_paths/." "$WORKSPACE/" || return
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "RuntimePathsProject"
-kind = "xcode_workspace"
-
-[target.attrs]
-project = "RuntimePaths.xcodeproj"
-configuration = "$1"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+xcode_workspace(
+    name = "RuntimePathsProject",
+    project = "RuntimePaths.xcodeproj",
+    configuration = "$1",
+)
+STAR
     STRUO_CHANGE_TRACKER=0 struo --format json build RuntimePaths > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/build.err" || {
       cat "$SPEC_ROOT/build.err" >&2
       return 1

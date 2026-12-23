@@ -25,16 +25,15 @@ Describe 'bazel native project'
   }
 
   configure_bazel() {
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "bazel"
-kind = "bazel_workspace"
-[target.attrs]
-bazel = "/LEGACY_BAZEL_MUST_NOT_RUN"
-resolver_inputs = ["MODULE.bazel", "tools/MODULE.bazel"]
-native_flags = ["--host_platform=//:host", "--platforms=//:host"]
-toolchain_inputs = ["/bin/sh", "/bin/cat"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+bazel_workspace(
+    name = "bazel",
+    bazel = "/LEGACY_BAZEL_MUST_NOT_RUN",
+    resolver_inputs = ["MODULE.bazel", "tools/MODULE.bazel"],
+    native_flags = ["--host_platform=//:host", "--platforms=//:host"],
+    toolchain_inputs = ["/bin/sh", "/bin/cat"],
+)
+STAR
   }
 
   struo_bazel() {
@@ -74,7 +73,7 @@ RC
     When call struo_bazel --format json query targets
     The status should be failure
     The stderr should include '"code":"deferred_graph_incomplete"'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'rejects rc imports rather than ignoring or opening them'
@@ -137,7 +136,7 @@ RC
   It 'lets an owning Bazel root suppress nested ecosystem examples'
     setup_bazel_workspace
     configure_bazel
-    printf '%s\n' "query = \"kind('compat_.* rule', //:*)\"" >> "$WORKSPACE/struo.toml"
+    add_arguments bazel "query = \"kind('compat_.* rule', //:*)\""
 
     When call target_ids
     The status should be success
@@ -166,7 +165,7 @@ RC
     The status should be success
     The stdout should equal 'bazel_graph_verb_pending'
     The stderr should be blank
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   build_detected_root() {
@@ -180,7 +179,7 @@ RC
     When call build_detected_root
     The status should be success
     The stdout should equal "$(cat "$WORKSPACE/support.cc")"
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   compile_cpp() {
@@ -235,7 +234,7 @@ BZL
     The stdout should include '"id":"bz_support"'
     The stdout should include '"id":"bz_support_test"'
     The stderr should not include 'LEGACY_BAZEL_MUST_NOT_RUN'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'does not delegate an unsupported graph-owned test to native Bazel'
@@ -410,9 +409,7 @@ platform(name = "host")
 compat_copy(name = "out", src = "@repo//:tool.sh")
 BZL
     configure_bazel
-    printf '\n' >> "$WORKSPACE/struo.toml"
-    sed 's/"tools\/MODULE.bazel"/"tools\/MODULE.bazel", "repo\/MODULE.bazel"/' "$WORKSPACE/struo.toml" > "$SPEC_ROOT/external.toml"
-    mv "$SPEC_ROOT/external.toml" "$WORKSPACE/struo.toml"
+    perl -pi -e 's/"tools\/MODULE.bazel"/"tools\/MODULE.bazel", "repo\/MODULE.bazel"/' "$WORKSPACE/struo.star"
     build_bazel bz_out || return
     [ "$(bazel_output bz_out out.txt)" = "$2" ] || return 1
     struo_bazel --format json query evidence --limit 100 |

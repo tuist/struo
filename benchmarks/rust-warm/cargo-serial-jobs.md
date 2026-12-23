@@ -28,14 +28,12 @@ the same resource limits. The binary printed `42`, an unchanged repeat
 reported a cache hit and printed `42`, and editing only `answer.c` to return
 `57` produced a cache miss and a binary that printed `57`.
 
-```toml
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml", ".cargo/config.toml"]
-
-[target.attrs]
-build_script_jobs = 1
+```starlark
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml", ".cargo/config.toml"],
+    build_script_jobs = 1,
+)
 ```
 
 Both settings were tested on the same README-metadata parity binary,

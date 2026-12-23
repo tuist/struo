@@ -7,9 +7,8 @@ Describe 'graph declared actions'
 
   create_declared_action_workspace() {
     mkdir -p "$WORKSPACE/modules" "$WORKSPACE/tools/demo"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["modules/*.star"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+modules(paths = ["modules/*.star"])
 EOF
     cat > "$WORKSPACE/modules/demo.star" <<'EOF'
 def _demo_impl(ctx):
@@ -36,21 +35,20 @@ demo_action = target_kind(
     impl = _demo_impl,
 )
 EOF
-    cat > "$WORKSPACE/tools/demo/struo.toml" <<'EOF'
-[[target]]
-name = "Task"
-kind = "demo_action"
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+load("modules/demo.star", "demo_action")
 
-[target.attrs]
-message = "hello"
+def tools_demo():
+    demo_action(name = "Task", message = "hello")
+
+directory("tools/demo", tools_demo)
 EOF
   }
 
   create_split_action_workspace() {
     mkdir -p "$WORKSPACE/modules" "$WORKSPACE/tools/split"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["modules/*.star"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+modules(paths = ["modules/*.star"])
 EOF
     cat > "$WORKSPACE/modules/split.star" <<'EOF'
 def _split_impl(ctx):
@@ -79,13 +77,13 @@ split_action = target_kind(
     impl = _split_impl,
 )
 EOF
-    cat > "$WORKSPACE/tools/split/struo.toml" <<'EOF'
-[[target]]
-name = "Task"
-kind = "split_action"
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+load("modules/split.star", "split_action")
 
-[target.attrs]
-message = "one"
+def tools_split():
+    split_action(name = "Task", message = "one")
+
+directory("tools/split", tools_split)
 EOF
   }
 
@@ -349,7 +347,7 @@ EOF
   It 'keeps later graph actions cached when they skip prior action digests'
     create_split_action_workspace
     struo --format json build tools/split/Task >/dev/null
-    sed -i.bak 's/message = "one"/message = "two"/' "$WORKSPACE/tools/split/struo.toml"
+    sed -i.bak 's/message = "one"/message = "two"/' "$WORKSPACE/struo.star"
 
     When call struo --format json build tools/split/Task
     The status should be success

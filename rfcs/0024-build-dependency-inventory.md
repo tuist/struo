@@ -229,7 +229,7 @@ not an implicit meaning of `dependency_inventory.v1`.
 
 An enforced check must run before final build success, including whole-build
 cache hits. Its result must distinguish findings, incomplete inventory, unsupported
-coordinates and service errors. Configuration in `struo.toml` should select the
+coordinates and service errors. Configuration in `struo.star` should select the
 provider and evidence-only versus fail-build policy, with explicit outage and
 incomplete-coverage behavior. A future design must settle severity/exception
 policy, deadlines, report persistence, and direct database versus scanning-service

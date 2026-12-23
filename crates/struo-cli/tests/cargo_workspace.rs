@@ -100,6 +100,7 @@ fn cargo_discovery_ignores_native_projects_under_root_tests() {
         ("tests/fixtures/cmake/CMakeLists.txt", "\x1b[0m not a project"),
         ("tests-extra/cmake/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(Tool C)\nadd_library(native_tool STATIC tool.c)\n"),
         ("tests-extra/cmake/tool.c", "int tool(void) { return 1; }"),
+        ("struo.star", "workspace(projects = ['.', 'tests-extra/*'])\n"),
     ]);
     let output = struo(root.path(), "never", &["query", "targets"]);
     success(&output);
@@ -205,15 +206,14 @@ fn cargo_proc_macro_unit_tests_can_import_the_compiler_builtin() {
 fn cargo_workspace_can_explicitly_run_host_dependent_tests_without_caching() {
     let root = workspace();
     std::fs::write(
-        root.path().join("struo.toml"),
-        r#"[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml"]
-[target.attrs]
-test_env = { STRUO_TEST_VALUE = "declared" }
-test_env_inherit = ["CARGO"]
-test_cacheable = false
+        root.path().join("struo.star"),
+        r#"cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml"],
+    test_cacheable = False,
+    test_env = {"STRUO_TEST_VALUE": "declared"},
+    test_env_inherit = ["CARGO"],
+)
 "#,
     )
     .unwrap();
@@ -279,10 +279,9 @@ fn cargo_local_independent_workspace_inheritance_invalidates_builds_and_tests() 
             write_files(
                 root.path(),
                 &[
-                    ("struo.toml", ""),
                     (
-                        "app/struo.toml",
-                        "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml']\n",
+                        "struo.star",
+                        "directory('app', lambda: cargo_workspace(name = 'cargo', srcs = ['Cargo.toml']))\n",
                     ),
                 ],
             );

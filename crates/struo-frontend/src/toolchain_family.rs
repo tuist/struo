@@ -57,7 +57,7 @@ impl FamilyFailure {
 /// depends only on the installation and can be cached under that evidence.
 #[derive(Debug, Clone)]
 pub struct ProducerAction {
-    /// The `[toolchains.<name>]` instance being refreshed.
+    /// The `toolchain(...)` instance being refreshed.
     pub instance: String,
     /// The family's name for it, which keys its output for the producer.
     pub name: String,
@@ -255,7 +255,7 @@ impl FamilyRefresh {
                 ),
             );
             failure.repairs.push(format!(
-                "set `family` in [toolchains.{}] to one of the known families",
+                "set `family` in `toolchain(name = \"{}\")` to one of the known families",
                 instance.name
             ));
             return Err(failure);
@@ -277,7 +277,7 @@ impl FamilyRefresh {
                 ),
             );
             failure.repairs.push(format!(
-                "remove `{unknown}` from `components` in [toolchains.{}]",
+                "remove `{unknown}` from `components` in `toolchain(name = \"{}\")`",
                 instance.name
             ));
             return Err(failure);
@@ -723,7 +723,7 @@ impl FamilyRefresh {
                     FamilyFailure::new(
                         "toolchain_unavailable",
                         format!(
-                            "the accepted installation of `{}` has no `{}` at `{}`; install it or remove its component from [toolchains.{}]",
+                            "the accepted installation of `{}` has no `{}` at `{}`; install it or remove its component from `toolchain(name = \"{}\")`",
                             self.instance.name, root.root, within.path, self.instance.name
                         ),
                     )

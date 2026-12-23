@@ -60,14 +60,13 @@ fn main() {
 RS
     printf 'pub fn value() -> &\x27static str { env!("GENERATED") }\n' > "$SPEC_ROOT/packages/backend/src/lib.rs"
     printf 'fn main() { println!("{}", backend::value()); }\n' > "$WORKSPACE/src/main.rs"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock"]
-[target.attrs.build_script_sources."backend@0.1.0"]
-"../graphics/src/scene.rs" = "graphics@0.2.2/src/scene.rs"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock"],
+    build_script_sources = {"backend@0.1.0": {"../graphics/src/scene.rs": "graphics@0.2.2/src/scene.rs"}},
+)
+STAR
   }
 
   exercise_source_inputs() {
@@ -86,24 +85,21 @@ TOML
       PATH="$SPEC_ROOT/tools:$PATH"
       CARGO="$SPEC_ROOT/tools/cargo"
       export PATH CARGO
-      cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "deps"
-kind = "cargo_dependencies"
-srcs = ["Cargo.toml", "Cargo.lock"]
-[target.attrs]
-vendor_dir = "vendor"
-[target.attrs.build_script_sources."backend@0.1.0"]
-"../graphics/src/scene.rs" = "graphics@0.2.2/src/scene.rs"
+      cat > "$WORKSPACE/struo.star" <<'STAR'
+cargo_dependencies(
+    name = "deps",
+    srcs = ["Cargo.toml", "Cargo.lock"],
+    vendor_dir = "vendor",
+    build_script_sources = {"backend@0.1.0": {"../graphics/src/scene.rs": "graphics@0.2.2/src/scene.rs"}},
+)
 
-[[target]]
-name = "app"
-kind = "rust_binary"
-srcs = ["src/main.rs"]
-deps = ["deps"]
-[target.attrs]
-cargo_package = "app"
-TOML
+rust_binary(
+    name = "app",
+    srcs = ["src/main.rs"],
+    deps = ["deps"],
+    cargo_package = "app",
+)
+STAR
       binary="$WORKSPACE/.struo/out/app/app"
       scene="$source_root/graphics-0.2.2/src/scene.rs"
       renderer="$source_root/backend-0.1.0/src/renderer.txt"
@@ -149,14 +145,13 @@ TOML
   exercise_removed_destination() {
     create_source_fixture
     struo build backend-0.1.0 --quiet >/dev/null || return
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock"]
-[target.attrs.build_script_sources."backend@0.1.0"]
-"../graphics/src/other.rs" = "graphics@0.2.2/src/scene.rs"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock"],
+    build_script_sources = {"backend@0.1.0": {"../graphics/src/other.rs": "graphics@0.2.2/src/scene.rs"}},
+)
+STAR
     for state in warm cold; do
       if [ "$state" = cold ]; then
         rm -rf "$WORKSPACE/.struo"

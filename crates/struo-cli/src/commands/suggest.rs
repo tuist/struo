@@ -53,8 +53,10 @@ pub(crate) fn find_target_kind(workspace: &Path, kind: &str) -> anyhow::Result<T
 
 /// What to do in a directory where Struo found nothing to work on.
 pub(crate) const NO_TARGETS_HELP: &str =
-    "Struo found no project it recognizes and no `struo.toml` or `struo.star` here. \
+    "`struo.star` declares none, and Struo recognizes no project in this directory. \
      Run it from your project's root or pass `-C <dir>`. \
+     To build projects in subdirectories, name them in a `struo.star` at the root, \
+     such as `workspace(projects = [\"ios\", \"services/*\"])`. \
      To cache a script without targets, see https://struo.run/docs/guide/scripted";
 
 fn hint(wanted: &str, names: &[&str], otherwise: &str) -> String {

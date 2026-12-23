@@ -36,12 +36,9 @@ if __name__ == "__main__":
 
 def fixture(workspace, count, actions):
     (workspace / 'emit.py').write_text(EMITTER)
-    (workspace / 'struo.toml').write_text('''[modules]
-paths = ["fixture.star"]
+    (workspace / 'struo.star').write_text('''load("fixture.star", "resources")
 
-[[target]]
-name = "demo"
-kind = "resources"
+resources(name = "demo")
 ''')
     (workspace / 'fixture.star').write_text(f'''
 def _build(ctx):

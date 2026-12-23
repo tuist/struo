@@ -214,7 +214,7 @@ fn cargo_local_independent_workspace_inheritance_matches_native() {
             ("app/src/lib.rs".to_owned(), "pub fn value() -> u8 { dep::value() }".to_owned()),
             (format!("{dependency}/Cargo.toml"), format!("[package]\nname='dep'\nversion.workspace=true\nedition.workspace=true\n{workspace}")),
             (format!("{dependency}/src/lib.rs"), "pub fn value() -> u8 { 42 }".to_owned()),
-            ("struo.toml".to_owned(), format!("[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['**/Cargo.toml','Cargo.lock']\n[target.attrs]\nmanifest='{manifest}'\n")),
+            ("struo.star".to_owned(), format!("cargo_workspace(name='cargo', srcs=['**/Cargo.toml','Cargo.lock'], manifest='{manifest}')\n")),
         ];
         if ownership == "own" {
             files[3].1.push_str("[workspace]\n");

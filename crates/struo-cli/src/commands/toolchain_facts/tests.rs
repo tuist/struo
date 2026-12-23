@@ -67,9 +67,9 @@ fn workspace(version: &str) -> tempfile::TempDir {
     )
     .unwrap();
     std::fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         format!(
-            "[modules]\npaths = [\"modules/compiler.star\"]\n\n[toolchains.compiler-12]\nfamily = \"example-compiler\"\nselect = {{ version = \"{version}\" }}\nplatforms = [\"{}\"]\ncomponents = [\"cross\"]\nfacts = \"toolchains/compiler-12.facts.json\"\n",
+            "modules(paths = [\"modules/compiler.star\"])\n\ntoolchain(\n    name = \"compiler-12\",\n    family = \"example-compiler\",\n    select = {{\"version\": \"{version}\"}},\n    platforms = [\"{}\"],\n    components = [\"cross\"],\n    facts = \"toolchains/compiler-12.facts.json\",\n)\n",
             struo_frontend::host_toolchain_platform().unwrap()
         ),
     )
@@ -195,10 +195,10 @@ fn refresh_explains_an_installation_or_family_it_cannot_use() {
     assert!(message.contains("found 12.4, 13.0"), "{message}");
     assert!(!root.join("toolchains/compiler-12.facts.json").exists());
 
-    let manifest = std::fs::read_to_string(root.join("struo.toml")).unwrap();
+    let manifest = std::fs::read_to_string(root.join("struo.star")).unwrap();
     std::fs::write(
-        root.join("struo.toml"),
-        manifest.replace("\"example-compiler\"\nselect", "\"other-compiler\"\nselect"),
+        root.join("struo.star"),
+        manifest.replace("\"example-compiler\"", "\"other-compiler\""),
     )
     .unwrap();
     let refreshed = refresh_value(root, &RefreshOptions::default()).unwrap();
@@ -251,9 +251,9 @@ fn a_worker_measures_another_platform_and_hashes_only_the_accepted_installation(
     } else {
         "macos-arm64"
     };
-    let manifest = std::fs::read_to_string(root.join("struo.toml")).unwrap();
+    let manifest = std::fs::read_to_string(root.join("struo.star")).unwrap();
     std::fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         manifest.replace(&format!("[\"{host}\"]"), &format!("[\"{platform}\"]")),
     )
     .unwrap();

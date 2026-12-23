@@ -53,7 +53,7 @@ fn local_build(root: &Path, target: &str) -> std::process::Output {
         .unwrap()
 }
 
-const UPDATE: &str = "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n[target.attrs]\nlockfile = 'pnpm-lock.yaml'\nresolution = 'update'\nmetadata_generation = 'test-1'\n";
+const UPDATE: &str = "javascript_dependencies(name = 'dependencies', lockfile = 'pnpm-lock.yaml', resolution = 'update', metadata_generation = 'test-1')\n";
 
 #[test]
 fn source_proposal_rejects_changed_selection_inputs_before_publication() {
@@ -86,7 +86,7 @@ fn source_proposal_rejects_changed_selection_inputs_before_publication() {
             )
             .unwrap();
         }
-        std::fs::write(root.path().join("struo.toml"), UPDATE).unwrap();
+        std::fs::write(root.path().join("struo.star"), UPDATE).unwrap();
         let built = local_build(root.path(), "dependencies");
         assert!(
             built.status.success(),
@@ -100,7 +100,7 @@ fn source_proposal_rejects_changed_selection_inputs_before_publication() {
             )
             .unwrap(),
             "configuration" => std::fs::write(
-                root.path().join("struo.toml"),
+                root.path().join("struo.star"),
                 format!("{UPDATE}\n# changed\n"),
             )
             .unwrap(),
@@ -164,7 +164,7 @@ fn lock_normalization_is_not_a_conflicting_resolution_branch() {
             std::fs::write(root.path().join("package.json"), "{}").unwrap();
             std::fs::create_dir(root.path().join("locks")).unwrap();
             std::fs::write(
-                root.path().join("struo.toml"),
+                root.path().join("struo.star"),
                 UPDATE.replace("'pnpm-lock.yaml'", &format!("'{lockfile}'")),
             )
             .unwrap();
@@ -217,8 +217,8 @@ fn source_proposals_reject_uncontained_paths_and_invalid_preimage_digests() {
         ("pnpm-lock.yaml", "not-a-sha256", "source_digest"),
     ] {
         let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("struo.toml"), format!(
-            "[[target]]\nname = 'proposal'\nkind = 'javascript_lockfile'\n[target.attrs]\ncontent = '{{}}'\nsource = {source:?}\nsource_digest = {digest:?}\n"
+        std::fs::write(root.path().join("struo.star"), format!(
+            "javascript_lockfile(name = 'proposal', content = '{{}}', source = {source:?}, source_digest = {digest:?})\n"
         )).unwrap();
         let output = local_build(root.path(), "proposal");
         assert!(
@@ -237,7 +237,7 @@ fn source_proposals_reject_uncontained_paths_and_invalid_preimage_digests() {
 fn distinct_member_paths_do_not_collapse_into_one_layout_promise() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("package.json"), "{}").unwrap();
-    std::fs::write(root.path().join("struo.toml"), UPDATE).unwrap();
+    std::fs::write(root.path().join("struo.star"), UPDATE).unwrap();
     std::fs::write(
         root.path().join("pnpm-workspace.yaml"),
         "packages: ['packages/**']\n",
@@ -274,7 +274,7 @@ fn a_linked_members_prepare_script_cannot_be_bypassed_by_building_only_its_consu
         r#"{"dependencies":{"lib":"workspace:*"}}"#,
     )
     .unwrap();
-    std::fs::write(root.path().join("struo.toml"), UPDATE).unwrap();
+    std::fs::write(root.path().join("struo.star"), UPDATE).unwrap();
     std::fs::write(
         root.path().join("pnpm-workspace.yaml"),
         "packages: ['packages/*']\n",
@@ -305,11 +305,11 @@ fn yarn_root_prepublish_is_rejected_instead_of_silently_skipped() {
         )
         .unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             if update {
                 UPDATE.replace("pnpm-lock.yaml", "yarn.lock")
             } else {
-                "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n".to_owned()
+                "javascript_dependencies(name = 'dependencies')\n".to_owned()
             },
         )
         .unwrap();
@@ -423,7 +423,7 @@ fn alias_archive_variants(manager: &str) {
         }
         std::fs::write(root.path().join(".npmrc"), format!("registry={origin}/\n")).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             UPDATE.replace("pnpm-lock.yaml", filename),
         )
         .unwrap();
@@ -646,7 +646,7 @@ fn resolution_graph(native: bool, manager: &str, http_cache: bool) {
         r#"{"name":"root","dependencies":{"alias":"npm:real@^1"},"optionalDependencies":{"native":"1"}}"#,
     )
     .unwrap();
-    let mut source_files = vec!["package.json", ".npmrc", "struo.toml"];
+    let mut source_files = vec!["package.json", ".npmrc", "struo.star"];
     if manager == "npm" || manager == "bun" || manager == "berry" {
         let path = root.path().join("package.json");
         let mut manifest: serde_json::Value =
@@ -690,44 +690,50 @@ fn resolution_graph(native: bool, manager: &str, http_cache: bool) {
     )
     .unwrap();
     let cache = if http_cache {
-        format!("kind = 'http_cache'\nurl = '{cache_url}'\nauth = {{ kind = 'bearer', token_env = 'JS_RESOLUTION_CACHE_TOKEN' }}")
+        format!("kind = 'http_cache', url = '{cache_url}', auth = {{'kind': 'bearer', 'token_env': 'JS_RESOLUTION_CACHE_TOKEN'}}")
     } else {
         format!(
-            "kind = 'object_store'\nurl = 'file://{}'",
+            "kind = 'object_store', url = 'file://{}'",
             remote.path().display()
         )
     };
-    std::fs::write(root.path().join("struo.toml"), format!("[infrastructures.cache]\n{cache}\n[infrastructure.cache]\nprovider = 'cache'\n\n[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n[target.attrs]\nlockfile = '{filename}'\nresolution = 'update'\nmetadata_generation = 'test-1'\n")).unwrap();
+    std::fs::write(root.path().join("struo.star"), format!(r"infrastructure(name = 'cache', {cache})
+use_infrastructure(cache = {{'provider': 'cache'}})
+javascript_dependencies(name = 'dependencies', lockfile = '{filename}', resolution = 'update', metadata_generation = 'test-1')
+")).unwrap();
     let managers = javascript_managers::NativeManagerGuard::new();
     if manager == "berry" {
         let yarn = managers.berry_cli();
-        let mut manifest = std::fs::OpenOptions::new()
-            .append(true)
-            .open(root.path().join("struo.toml"))
-            .unwrap();
-        writeln!(
-            manifest,
-            "berry_yarn = {}",
-            serde_json::to_string(&yarn).unwrap()
-        )
-        .unwrap();
+        let path = root.path().join("struo.star");
+        let manifest = std::fs::read_to_string(&path).unwrap().replace(
+            "metadata_generation = 'test-1'",
+            &format!(
+                "metadata_generation = 'test-1', berry_yarn = {}",
+                serde_json::to_string(&yarn).unwrap()
+            ),
+        );
+        std::fs::write(path, manifest).unwrap();
         std::fs::write(root.path().join(".yarnrc.yml"), format!("nodeLinker: node-modules\nenableGlobalCache: false\ncompressionLevel: 0\nnpmRegistryServer: '{registry}/'\nunsafeHttpWhitelist: ['127.0.0.1']\n")).unwrap();
         source_files.push(".yarnrc.yml");
     }
     {
         let mut manifest = std::fs::OpenOptions::new()
             .append(true)
-            .open(root.path().join("struo.toml"))
+            .open(root.path().join("struo.star"))
             .unwrap();
         writeln!(
             manifest,
-            "\n[[target]]\nname = 'root_test'\nkind = 'vitest_test'\ndeps = ['node_modules']"
+            "\nvitest_test(name = 'root_test', deps = ['node_modules'])\n"
         )
         .unwrap();
         if matches!(manager, "npm" | "bun" | "berry") {
-            writeln!(manifest, "\n[[target]]\nname = 'b_test'\nkind = 'vitest_test'\ndeps = ['packages+b.node_modules']").unwrap();
+            writeln!(
+                manifest,
+                "\nvitest_test(name = 'b_test', deps = ['packages+b.node_modules'])\n"
+            )
+            .unwrap();
         }
-        writeln!(manifest, "\n[[target]]\nname = 'unrelated_lock'\nkind = 'javascript_lockfile'\nsrcs = ['unrelated.txt']\n[target.attrs]\ncontent = '{{}}'").unwrap();
+        writeln!(manifest, "\njavascript_lockfile(name = 'unrelated_lock', srcs = ['unrelated.txt'], content = '{{}}')\n").unwrap();
     }
     let selection_files = source_files.clone();
     std::fs::write(root.path().join("unrelated.txt"), "not a dependency input").unwrap();
@@ -764,7 +770,7 @@ fn resolution_graph(native: bool, manager: &str, http_cache: bool) {
     let output = invoke(root.path(), home.path(), false);
     if native && manager != "pnpm" && output.status.success() {
         let oracle = tempfile::tempdir().unwrap();
-        for file in source_files.iter().filter(|file| **file != "struo.toml") {
+        for file in source_files.iter().filter(|file| **file != "struo.star") {
             std::fs::create_dir_all(oracle.path().join(file).parent().unwrap()).unwrap();
             std::fs::copy(root.path().join(file), oracle.path().join(file)).unwrap();
         }

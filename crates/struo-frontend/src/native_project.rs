@@ -97,6 +97,10 @@ pub(crate) struct NativeProjectSchema {
     /// of the same kind on demand, for ecosystems whose nested projects build
     /// against targets their enclosing project owns.
     pub(crate) enclosing_on_demand: bool,
+    /// Directories below a match that hold more projects of this kind, as
+    /// globs relative to it.
+    #[serde(default, deserialize_with = "crate::loading::bounded_strings")]
+    pub(crate) members: Vec<String>,
     /// Authored target kinds that already describe the project: one whose
     /// sources cover the primary marker suppresses the discovered seed.
     #[serde(default)]
@@ -216,7 +220,6 @@ pub(crate) fn synthesized_workspace_seeds_recorded(
     let (matches, _) = discovery::detect_native_projects_with_schemas(root, schemas, boundary)?;
     loading.record_native_projects(root, boundary, schemas, &matches)?;
     for matched in matches {
-        loading.record_configuration_ancestors(root, &matched.package)?;
         let schema = schema_by_name
             .get(matched.native_project.as_str())
             .ok_or_else(|| Error::Eval {
@@ -377,7 +380,8 @@ fn native_project_schema(name: String, dict: &DictRef<'_>) -> Result<NativeProje
     for excluded in exclude.iter().chain(input_exclude.iter()) {
         validate_relative_literal(&name, "excluded directory", excluded)?;
     }
-    for input in inputs.iter().chain(manifests.iter()) {
+    let members = string_list(dict, "members")?;
+    for input in inputs.iter().chain(&manifests).chain(&members) {
         validate_source_pattern(&name, input)?;
     }
     Ok(NativeProjectSchema {
@@ -407,6 +411,7 @@ fn native_project_schema(name: String, dict: &DictRef<'_>) -> Result<NativeProje
         owned_descendant_dirs,
         workspace_markers,
         enclosing_on_demand: required_bool(dict, "enclosing_on_demand")?,
+        members,
         claimed_by: string_list(dict, "claimed_by")?,
         package_claimed_by: string_list(dict, "package_claimed_by")?,
     })
@@ -751,6 +756,11 @@ mod tests {
     #[test]
     fn a_root_xcode_project_owns_nested_xcode_projects() {
         let temporary = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(temporary.path().join("Browser.xcodeproj")).unwrap();
         std::fs::write(
             temporary.path().join("Browser.xcodeproj/project.pbxproj"),
@@ -815,6 +825,11 @@ mod tests {
     #[test]
     fn built_in_native_projects_detect_swift_packages_without_execution() {
         let temporary = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        )
+        .unwrap();
         std::fs::write(temporary.path().join("Package.swift"), "not Swift").unwrap();
         std::fs::create_dir_all(temporary.path().join("Examples/Nested")).unwrap();
         std::fs::write(
@@ -848,6 +863,11 @@ mod tests {
     #[test]
     fn built_in_native_projects_detect_native_markers_without_execution() {
         let temporary = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        )
+        .unwrap();
         std::fs::write(temporary.path().join("mix.exs"), "raise \"not executed\"\n").unwrap();
         std::fs::create_dir_all(temporary.path().join("rust")).unwrap();
         std::fs::write(
@@ -878,6 +898,11 @@ mod tests {
     #[test]
     fn built_in_native_projects_detect_nx_workspaces_and_skip_node_modules() {
         let temporary = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        )
+        .unwrap();
         std::fs::write(temporary.path().join("nx.json"), "{}\n").unwrap();
         std::fs::write(
             temporary.path().join("package.json"),
@@ -903,6 +928,11 @@ mod tests {
     #[test]
     fn built_in_native_projects_detect_turborepo_roots_once() {
         let temporary = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        )
+        .unwrap();
         std::fs::write(temporary.path().join("turbo.json"), "{}\n").unwrap();
         std::fs::write(temporary.path().join("package.json"), "{}\n").unwrap();
         // Package configurations extend the root and are not workspaces.
@@ -933,6 +963,11 @@ mod tests {
     #[test]
     fn built_in_native_projects_ignore_generated_dependency_trees() {
         let temporary = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temporary.path().join("struo.star"),
+            "workspace(projects = [\"**\"])\n",
+        )
+        .unwrap();
         std::fs::write(temporary.path().join("mix.exs"), "raise \"not executed\"\n").unwrap();
         std::fs::create_dir_all(temporary.path().join("deps/native")).unwrap();
         std::fs::write(

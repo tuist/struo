@@ -6,14 +6,13 @@ Describe 'symlinked build inputs'
 
   create_checkout() {
     mkdir -p "$SPEC_ROOT/$1/checkout/Resources" "$SPEC_ROOT/$1/external" || return
-    cat > "$SPEC_ROOT/$1/checkout/struo.toml" <<'TOML'
-[modules]
-paths = ["defs.star"]
+    cat > "$SPEC_ROOT/$1/checkout/struo.star" <<'STAR'
+load("defs.star", "copy_resource")
 
-[[target]]
-name = "Demo"
-kind = "copy_resource"
-TOML
+modules(paths = ["defs.star"])
+
+copy_resource(name = "Demo")
+STAR
     cat > "$SPEC_ROOT/$1/checkout/defs.star" <<'STAR'
 def _copy_resource(ctx):
     src = "Resources/Demo.txt"

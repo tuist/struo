@@ -426,7 +426,7 @@ impl Producers {
                     })?;
                 let key_env = struo_frontend::load_secret_fingerprint_key_env(workspace).map_err(
                     |error| {
-                        format!("reading [secret_fingerprints] from the root manifest: {error:#}")
+                        format!("reading `secret_fingerprints` from the root struo.star: {error:#}")
                     },
                 )?;
                 let shared_key = key_env

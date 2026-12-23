@@ -1,8 +1,0 @@
-[[target]]
-name = "package"
-kind = "zig_package_source"
-srcs = ["source/**/*"]
-
-[target.attrs]
-url = "file:source"
-hash = "leaf-1.0.0-LRlwXqAAAABG6OEiCLsOAqEXkehm32d8JdOM98D7m3w_"

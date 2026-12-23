@@ -85,7 +85,7 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
     let output = struo(
         dir,
         home.path(),
-        &["run", "loops/grow", "--input", r#"issue={"number": 7}"#],
+        &["run", "grow", "--input", r#"issue={"number": 7}"#],
     );
     let report: Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|_| panic!("no report: {}", String::from_utf8_lossy(&output.stderr)));
@@ -101,7 +101,7 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
 
     // The run's branch holds both edits on top of the start; the person's
     // checkout and `main` are untouched.
-    let branch = "struo/loops/grow/7";
+    let branch = "struo/grow/7";
     assert_eq!(
         git(dir, &["show", &format!("{branch}:app.txt")]),
         "line\nline"
@@ -127,7 +127,7 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
     let again = struo(
         dir,
         home.path(),
-        &["run", "loops/grow", "--input", r#"issue={"number": 7}"#],
+        &["run", "grow", "--input", r#"issue={"number": 7}"#],
     );
     let again: Value = serde_json::from_slice(&again.stdout).unwrap();
     assert_eq!(again["run"], report["run"]);
@@ -137,16 +137,15 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
     );
 
     let runs: Value = serde_json::from_slice(
-        &struo(
-            dir,
-            home.path(),
-            &["query", "loop-runs", "--loop", "loops/grow"],
-        )
-        .stdout,
+        &struo(dir, home.path(), &["query", "loop-runs", "--loop", "grow"]).stdout,
     )
     .unwrap();
     assert_eq!(runs["runs"].as_array().unwrap().len(), 1);
     assert_eq!(runs["runs"][0]["key"], "7");
+}
+
+fn root_manifest(loops: &str) -> String {
+    format!("load('kinds.star', 'line_check')\nline_check(name = 'check')\n{loops}")
 }
 
 /// A repository whose `check` target passes once `app.txt` has two lines, with
@@ -157,15 +156,9 @@ fn loop_workspace(lines: &str, source: &str) -> tempfile::TempDir {
     git(dir, &["init", "-q", "-b", "main"]);
     fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
     fs::write(dir.join("kinds.star"), KINDS).unwrap();
-    fs::write(
-        dir.join("struo.toml"),
-        "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"check\"\nkind = \"line_check\"\n",
-    )
-    .unwrap();
+    fs::write(dir.join("struo.star"), root_manifest(source)).unwrap();
     fs::write(dir.join("app.txt"), lines).unwrap();
-    fs::create_dir_all(dir.join("loops")).unwrap();
-    fs::write(dir.join("loops/struo.star"), source).unwrap();
-    fs::write(dir.join("loops/issue.json"), r#"{"type": "object"}"#).unwrap();
+    fs::write(dir.join("issue.json"), r#"{"type": "object"}"#).unwrap();
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "init"]);
     workspace
@@ -217,18 +210,10 @@ fn an_answer_is_asked_again_once_what_its_step_sees_changes() {
     let workspace = loop_workspace("", ASK);
     let home = tempfile::tempdir().unwrap();
     let dir = workspace.path();
-    let run = || run_loop(dir, home.path(), "loops/grow");
+    let run = || run_loop(dir, home.path(), "grow");
     let answer = |text: &str| {
         let input = r#"issue={"number": 7}"#;
-        let args = [
-            "loop",
-            "answer",
-            "loops/grow",
-            "plan",
-            text,
-            "--input",
-            input,
-        ];
+        let args = ["loop", "answer", "grow", "plan", text, "--input", input];
         let output = struo(dir, home.path(), &args);
         assert!(
             output.status.success(),
@@ -293,23 +278,20 @@ fn a_loop_function_edits_until_its_check_passes() {
     let home = tempfile::tempdir().unwrap();
     let dir = workspace.path();
     fs::write(dir.join("shared.star"), "unused = 1\n").unwrap();
-    fs::write(dir.join("loops/struo.star"), source).unwrap();
+    fs::write(dir.join("struo.star"), root_manifest(&source)).unwrap();
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "share"]);
 
-    let report = run_loop(dir, home.path(), "loops/grow");
+    let report = run_loop(dir, home.path(), "grow");
     if sandbox_unavailable(&report) {
         return;
     }
     assert_eq!(report["status"], "passed", "{report:#}");
     assert_eq!(report["retries"], 1, "{report:#}");
-    assert_eq!(
-        git(dir, &["show", "struo/loops/grow/7:app.txt"]),
-        "line\nline"
-    );
+    assert_eq!(git(dir, &["show", "struo/grow/7:app.txt"]), "line\nline");
 
     // The files a loop loads are its rules too.
-    let report = run_loop(dir, home.path(), "loops/cheat");
+    let report = run_loop(dir, home.path(), "cheat");
     assert_eq!(report["status"], "failed", "{report:#}");
     assert!(
         report["reason"].as_str().unwrap().contains("shared.star"),
@@ -377,13 +359,13 @@ fn a_loop_function_asks_a_new_question_each_time_it_calls_for_one() {
     let workspace = loop_workspace("one\ntwo\n", &source);
     let dir = workspace.path();
     let answer = |arguments: &[&str]| {
-        let mut args = vec!["loop", "answer", "loops/confirm"];
+        let mut args = vec!["loop", "answer", "confirm"];
         args.extend(arguments);
         args.extend(["--input", r#"issue={"number": 7}"#]);
         struo(dir, home.path(), &args)
     };
 
-    let report = run_loop(dir, home.path(), "loops/confirm");
+    let report = run_loop(dir, home.path(), "confirm");
     assert_eq!(report["status"], "waiting", "{report:#}");
     assert_eq!(report["question"]["step"], "confirm", "{report:#}");
     assert_eq!(report["question"]["question"], "Announce it?");
@@ -400,7 +382,7 @@ fn a_loop_function_asks_a_new_question_each_time_it_calls_for_one() {
     // The next question does not take the earlier answer, in this process or
     // in another one.
     for _ in 0..2 {
-        let report = run_loop(dir, home.path(), "loops/confirm");
+        let report = run_loop(dir, home.path(), "confirm");
         assert_eq!(report["status"], "waiting", "{report:#}");
         assert_eq!(report["question"]["step"], "confirm:2", "{report:#}");
     }
@@ -410,7 +392,7 @@ fn a_loop_function_asks_a_new_question_each_time_it_calls_for_one() {
     assert!(!outside.path().join("log").exists());
 
     assert!(answer(&["confirm:2", "yes"]).status.success());
-    let report = run_loop(dir, home.path(), "loops/confirm");
+    let report = run_loop(dir, home.path(), "confirm");
     assert_eq!(report["status"], "passed", "{report:#}");
     // The person's words arrive as written, once.
     assert_eq!(
@@ -429,15 +411,15 @@ fn a_loop_function_merges_only_after_an_approval_of_the_commit() {
     let state = outside.path().join("state");
 
     fs::write(&state, "pending").unwrap();
-    let report = run_loop(dir, home.path(), "loops/ship");
+    let report = run_loop(dir, home.path(), "ship");
     assert_eq!(report["status"], "waiting", "{report:#}");
     assert!(!outside.path().join("merged").exists());
     fs::write(&state, "holds").unwrap();
-    let report = run_loop(dir, home.path(), "loops/ship");
+    let report = run_loop(dir, home.path(), "ship");
     assert_eq!(report["status"], "passed", "{report:#}");
     assert!(outside.path().join("merged").exists());
 
-    let report = run_loop(dir, home.path(), "loops/rush");
+    let report = run_loop(dir, home.path(), "rush");
     assert_eq!(report["status"], "failed", "{report:#}");
     assert!(
         report["reason"].as_str().unwrap().contains("approval"),
@@ -482,7 +464,7 @@ fn ship(dir: &Path, home: &Path) -> (Output, Value) {
             "--format",
             "json",
             "run",
-            "loops/ship",
+            "ship",
             "--input",
             r#"issue={"number": 9}"#,
         ])
@@ -595,8 +577,8 @@ fn input_on_a_target_that_is_not_a_loop_names_the_mistake() {
     git(dir, &["init", "-q", "-b", "main"]);
     fs::write(dir.join("kinds.star"), KINDS).unwrap();
     fs::write(
-        dir.join("struo.toml"),
-        "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"check\"\nkind = \"line_check\"\n",
+        dir.join("struo.star"),
+        "load('kinds.star', 'line_check')\nmodules(paths = ['kinds.star'])\nline_check(name = 'check')\n",
     )
     .unwrap();
     fs::write(dir.join("app.txt"), "").unwrap();

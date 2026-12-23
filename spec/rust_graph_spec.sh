@@ -13,31 +13,29 @@ Describe 'rust graph'
 
   create_generated_native_fixture() {
     mkdir -p "$WORKSPACE/crates/helper/src" "$WORKSPACE/crates/native/src" "$WORKSPACE/crates/app/src"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[workspace]
-include = ["crates/*/struo.toml"]
-TOML
-    cat > "$WORKSPACE/crates/helper/struo.toml" <<'TOML'
-[[target]]
-name = "helper"
-kind = "rust_library"
-srcs = ["src/**/*.rs"]
-TOML
+    : > "$WORKSPACE/struo.star"
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
+
+def crates_helper():
+    rust_library(name = "helper", srcs = ["src/**/*.rs"])
+
+directory("crates/helper", crates_helper)
+STAR
     printf 'pub fn value() -> u32 { 7 }\npub fn offset() -> u32 { 1 }\n' > "$WORKSPACE/crates/helper/src/lib.rs"
-    cat > "$WORKSPACE/crates/native/struo.toml" <<'TOML'
-[[target]]
-name = "native"
-kind = "rust_library"
-srcs = ["src/**/*.rs"]
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
 
-[target.dependencies]
-build_deps = ["../helper/helper"]
+def crates_native():
+    rust_library(
+        name = "native",
+        srcs = ["src/**/*.rs"],
+        dependencies = {"build_deps": ["../helper/helper"]},
+        build_script = "build.rs",
+        build_script_tools = ["cc", "ar"],
+        rustc_env = {"CARGO_MANIFEST_LINKS": "generated"},
+    )
 
-[target.attrs]
-build_script = "build.rs"
-build_script_tools = ["cc", "ar"]
-rustc_env = { CARGO_MANIFEST_LINKS = "generated" }
-TOML
+directory("crates/native", crates_native)
+STAR
     cat > "$WORKSPACE/crates/native/build.rs" <<'RS'
 use std::{env, fs, path::PathBuf, process::Command};
 
@@ -57,16 +55,18 @@ include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 extern "C" { fn generated_value() -> u32; }
 pub fn value() -> u32 { (unsafe { generated_value() }) + OFFSET }
 RS
-    cat > "$WORKSPACE/crates/app/struo.toml" <<'TOML'
-[[target]]
-name = "app"
-kind = "rust_binary"
-srcs = ["src/**/*.rs"]
-deps = ["../native/native"]
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
 
-[target.attrs]
-build_script = "build.rs"
-TOML
+def crates_app():
+    rust_binary(
+        name = "app",
+        srcs = ["src/**/*.rs"],
+        deps = ["../native/native"],
+        build_script = "build.rs",
+    )
+
+directory("crates/app", crates_app)
+STAR
     cat > "$WORKSPACE/crates/app/build.rs" <<'RS'
 use std::{env, fs, path::PathBuf};
 
@@ -129,22 +129,21 @@ RS
 
   create_failing_build_script_fixture() {
     mkdir -p "$WORKSPACE/crates/failing/src"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[workspace]
-include = ["crates/*/struo.toml"]
-TOML
-    cat > "$WORKSPACE/crates/failing/struo.toml" <<'TOML'
-[[target]]
-name = "failing"
-kind = "rust_library"
-srcs = ["src/**/*.rs"]
+    : > "$WORKSPACE/struo.star"
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
 
-[target.attrs]
-crate_name = "failing"
-crate_root = "src/lib.rs"
-build_script = "build.rs"
-edition = "2021"
-TOML
+def crates_failing():
+    rust_library(
+        name = "failing",
+        srcs = ["src/**/*.rs"],
+        crate_name = "failing",
+        crate_root = "src/lib.rs",
+        build_script = "build.rs",
+        edition = "2021",
+    )
+
+directory("crates/failing", crates_failing)
+STAR
     printf 'pub fn value() -> i32 { 1 }\n' > "$WORKSPACE/crates/failing/src/lib.rs"
     cat > "$WORKSPACE/crates/failing/build.rs" <<'RS'
 fn main() {
@@ -183,24 +182,16 @@ RS
 
   rebuild_embedded_source() {
     mkdir -p "$WORKSPACE/src"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "embedded"
-kind = "rust_library"
-srcs = ["src/**"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+rust_library(name = "embedded", srcs = ["src/**"], crate_name = "embedded")
 
-[target.attrs]
-crate_name = "embedded"
-
-[[target]]
-name = "app"
-kind = "rust_binary"
-srcs = ["main.rs"]
-deps = ["./embedded"]
-
-[target.attrs]
-crate_root = "main.rs"
-TOML
+rust_binary(
+    name = "app",
+    srcs = ["main.rs"],
+    deps = ["./embedded"],
+    crate_root = "main.rs",
+)
+STAR
     cat > "$WORKSPACE/src/lib.rs" <<'RS'
 pub fn message() -> &'static str { include_str!("message.txt") }
 RS
@@ -253,15 +244,13 @@ TOML
 
     mkdir "$WORKSPACE/app"
     mv "$WORKSPACE/Cargo.toml" "$WORKSPACE/Cargo.lock" "$WORKSPACE/lib.rs" "$WORKSPACE/member" "$WORKSPACE/app/" || return
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["app/Cargo.toml"]
-
-[target.attrs]
-manifest = "app/Cargo.toml"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cargo_workspace(
+    name = "cargo",
+    srcs = ["app/Cargo.toml"],
+    manifest = "app/Cargo.toml",
+)
+STAR
     struo --format json query affected-tests --changed-path app/Cargo.lock |
       jq -ec '[.[].id] | sort' || return
 
@@ -276,27 +265,24 @@ resolver = "2"
 [workspace.package]
 version = "1.0.0"
 TOML
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[workspace]
-include = ["app/struo.toml"]
-exclude = ["Cargo.toml"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+workspace(projects = [])
 
-[[target]]
-name = "independent"
-kind = "rust_test"
-srcs = ["checks/smoke.rs"]
-
-[target.attrs]
-crate_root = "checks/smoke.rs"
-TOML
+rust_test(
+    name = "independent",
+    srcs = ["checks/smoke.rs"],
+    crate_root = "checks/smoke.rs",
+)
+STAR
     mkdir -p "$WORKSPACE/checks"
     touch "$WORKSPACE/checks/smoke.rs"
-    cat > "$WORKSPACE/app/struo.toml" <<'TOML'
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml"]
-TOML
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
+
+def app():
+    cargo_workspace(name = "cargo", srcs = ["Cargo.toml"])
+
+directory("app", app)
+STAR
     struo --format json query affected-tests --changed-path Cargo.toml |
       jq -ec '[.[].id] | sort' || return
     cp "$WORKSPACE/Cargo.lock" "$WORKSPACE/app/Cargo.lock"
@@ -306,12 +292,7 @@ TOML
     touch "$WORKSPACE/app/.cargo/config.toml"
     struo --format json query affected-tests --changed-path app/.cargo/config.toml |
       jq -ec '[.[].id] | sort' || return
-    cat >> "$WORKSPACE/app/struo.toml" <<'TOML'
-
-[target.attrs]
-lockfile = "lock.snapshot"
-resolver_inputs = ["Cargo.toml", ".cargo/*.toml", "*.snapshot"]
-TOML
+    add_arguments cargo 'lockfile = "lock.snapshot", resolver_inputs = ["Cargo.toml", ".cargo/*.toml", "*.snapshot"]'
     rm "$WORKSPACE/app/.cargo/config.toml"
     struo --format json query affected-tests --changed-path app/.cargo/config.toml |
       jq -ec '[.[].id] | sort' || return

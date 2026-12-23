@@ -54,6 +54,18 @@ pub(crate) async fn execute(
 ) -> Result<TestExecutionReport> {
     validate_workers(requested_workers)?;
     if plan.batches.is_empty() {
+        let empty = match &graph {
+            Some(graph) => graph.is_empty(),
+            None => struo_frontend::load_graph_workspace(workspace)
+                .context("loading graph")?
+                .is_empty(),
+        };
+        if empty {
+            anyhow::bail!(
+                "no tests to run, because this workspace has no targets. {}",
+                crate::commands::suggest::NO_TARGETS_HELP
+            );
+        }
         anyhow::bail!(
             "no tests to run. `struo query tests` lists the test targets Struo knows about"
         );

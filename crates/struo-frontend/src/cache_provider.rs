@@ -689,7 +689,7 @@ fn no_workspace_oidc_override(
              `~/.config/struo/config.toml` may set; leave `auth = {{ kind = \"oidc\" }}` \
              to use the server's own address, or define the infrastructure there under \
              `[infrastructures.{provider_name}]` and bind it from this manifest with \
-             `[infrastructure.cache] name = \"{provider_name}\"`"
+             `use_infrastructure(cache = {{\"name\": \"{provider_name}\"}})`"
         ),
     })
 }
@@ -747,13 +747,13 @@ mod tests {
     fn cloudflare_requires_an_explicit_nonempty_image() {
         assert!(
             InfrastructureProviderToml::Cloudflare { image: "  ".into() }
-                .into_config("struo.toml", "remote_tests")
+                .into_config("struo.star", "remote_tests")
                 .is_err()
         );
         let config = InfrastructureProviderToml::Cloudflare {
             image: " pinned-v1 ".into(),
         }
-        .into_config("struo.toml", "remote_tests")
+        .into_config("struo.star", "remote_tests")
         .unwrap();
         assert_eq!(
             config,
@@ -769,14 +769,14 @@ mod tests {
             assert!(InfrastructureProviderToml::Runloop {
                 blueprint: value.into()
             }
-            .into_config("struo.toml", "tests")
+            .into_config("struo.star", "tests")
             .is_err());
         }
         assert_eq!(
             InfrastructureProviderToml::Runloop {
                 blueprint: " bpt_node ".into()
             }
-            .into_config("struo.toml", "tests")
+            .into_config("struo.star", "tests")
             .unwrap(),
             InfrastructureProviderConfig::Runloop(RunloopExecutionProviderConfig {
                 blueprint: "bpt_node".into()
@@ -792,7 +792,7 @@ mod tests {
             project: Some("app".to_string()),
             oauth_client_id: None,
         })
-        .into_config("struo.toml")
+        .into_config("struo.star")
         .unwrap();
 
         let CacheProviderConfig::Tuist(config) = config else {
@@ -811,7 +811,7 @@ mod tests {
             account: Some("acme".to_string()),
             project: Some("app".to_string()),
         })
-        .into_config("struo.toml")
+        .into_config("struo.star")
         .unwrap();
 
         assert_eq!(

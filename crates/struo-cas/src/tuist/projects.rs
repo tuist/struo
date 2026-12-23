@@ -1,6 +1,6 @@
 //! Provider-owned project discovery and creation.
 //!
-//! Struo resolves and writes an infrastructure binding into `struo.toml`
+//! Struo resolves and writes an infrastructure binding into `struo.star`
 //! without knowing what a provider considers a project. This module owns
 //! the Tuist HTTP calls that back that workflow: listing the projects and
 //! organizations the stored session can see, and creating a new project.

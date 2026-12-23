@@ -4,31 +4,31 @@
 //! untouched arguments survive. Every rewrite is evaluated again and must
 //! declare exactly the edited manifest.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use starlark::syntax::ast::{ArgumentP, AstLiteral, Expr, Stmt};
+use starlark::syntax::ast::{ArgumentP, AstLiteral, AstStmt, Expr, Stmt};
 use starlark::syntax::AstModule;
 
 use super::environment::{is_reserved, ROOT_SETTINGS};
-use super::render::{call, is_identifier, literal, target_values};
-use super::{exported_kinds, package_path, parse, read_manifest_overlay, resolve_load};
+use super::render::{call, directory_block, indent, is_identifier, literal, target_values};
+use super::{exported_kinds, parse, read_manifests_overlay, resolve_load};
 use crate::error::{Error, Result};
 use crate::graph::Diagnostic;
 use crate::manifest_editor::{apply_operations_with_schemas, EditOperation, TargetUpdate};
 use crate::TargetKindSchema;
-use crate::{STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
+use crate::STARLARK_BUILD_FILE_NAME;
 
-/// A package manifest opened for a structural edit, in either format.
+/// The root `struo.star` opened for a structural edit of one directory's
+/// targets, or of the workspace's settings and root targets.
 ///
 /// Edit the TOML document [`EditableManifest::as_toml`] returns, then pass
 /// the result to [`EditableManifest::update`] for the file contents to write
 /// to [`EditableManifest::path`].
 pub struct EditableManifest {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     package: String,
-    starlark: bool,
     /// The file the edit writes.
     pub path: PathBuf,
     /// The file's current contents, empty when it does not exist.
@@ -36,20 +36,15 @@ pub struct EditableManifest {
 }
 
 impl EditableManifest {
-    /// Opens the package's `struo.star` or `struo.toml`. A package without
-    /// either gets a `struo.star` when the workspace root uses one.
+    /// Opens what the root `struo.star` declares in `package`, a directory
+    /// that is empty for the root itself.
     pub fn open(root: &Path, package: &str) -> Result<Self> {
         let package = package
             .split('/')
             .filter(|part| !part.is_empty() && *part != ".")
             .collect::<Vec<_>>()
             .join("/");
-        let directory = root.join(&package);
-        let toml = directory.join(TOML_BUILD_FILE_NAME);
-        let star = directory.join(STARLARK_BUILD_FILE_NAME);
-        let starlark =
-            star.exists() || (!toml.exists() && root.join(STARLARK_BUILD_FILE_NAME).exists());
-        let path = if starlark { star } else { toml };
+        let path = root.join(STARLARK_BUILD_FILE_NAME);
         let source = match std::fs::read_to_string(&path) {
             Ok(source) => source,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -63,25 +58,28 @@ impl EditableManifest {
         Ok(Self {
             root: root.to_path_buf(),
             package,
-            starlark,
             path,
             source,
         })
     }
 
-    /// The manifest as a `struo.toml` document.
-    pub fn as_toml(&self) -> Result<String> {
-        if !self.starlark {
-            return Ok(self.source.clone());
+    /// The same file, opened for `package`.
+    pub(super) fn in_package(self, package: &str) -> Self {
+        Self {
+            package: package.to_owned(),
+            ..self
         }
-        Ok(read_manifest_overlay(&self.root, &self.package, &self.source)?.unwrap_or_default())
     }
 
-    /// The file contents that declare `updated`, a `struo.toml` document.
+    /// What the directory declares, as a TOML document.
+    pub fn as_toml(&self) -> Result<String> {
+        Ok(read_manifests_overlay(&self.root, &self.source)?
+            .remove(&self.package)
+            .unwrap_or_default())
+    }
+
+    /// The file contents that declare `updated`, a TOML document.
     pub fn update(&self, updated: &str) -> std::result::Result<String, Vec<Diagnostic>> {
-        if !self.starlark {
-            return Ok(updated.to_owned());
-        }
         rewrite(&self.root, &self.package, &self.source, updated, &[])
     }
 
@@ -99,9 +97,6 @@ impl EditableManifest {
             operations,
             schemas,
         )?;
-        if !self.starlark {
-            return Ok(updated);
-        }
         let mut renames: Vec<(String, String)> = Vec::new();
         for operation in operations {
             if let EditOperation::Update {
@@ -118,6 +113,132 @@ impl EditableManifest {
             }
         }
         rewrite(&self.root, &self.package, &self.source, &updated, &renames)
+    }
+}
+
+/// The statements that declare one directory's targets.
+struct Scope {
+    /// The file's top level, or the body of the function that the
+    /// directory's `directory(...)` call names.
+    statements: Vec<AstStmt>,
+    /// How deep the statements are indented.
+    depth: usize,
+    /// The spans of the function and of the call that names it.
+    wrapper: Vec<(usize, usize)>,
+}
+
+pub(super) fn flatten(statement: &AstStmt) -> Vec<AstStmt> {
+    match &statement.node {
+        Stmt::Statements(statements) => statements.iter().flat_map(flatten).collect(),
+        _ => vec![statement.clone()],
+    }
+}
+
+pub(super) fn span(source: &str, statement: &AstStmt) -> (usize, usize) {
+    let offset = |position: starlark::codemap::Pos| (position.get() as usize).min(source.len());
+    let begin = offset(statement.span.begin());
+    let end = offset(statement.span.end());
+    (begin, begin + source[begin..end].trim_end().len())
+}
+
+/// Where `package` declares its targets directly, or `None` when it does not
+/// exist yet or a macro or a loaded function declares them.
+fn scope(source: &str, ast: &AstModule, package: &str) -> Option<Scope> {
+    let statements = flatten(ast.statement());
+    if package.is_empty() {
+        return Some(Scope {
+            statements,
+            depth: 0,
+            wrapper: Vec::new(),
+        });
+    }
+    let calls = statements
+        .iter()
+        .filter_map(|statement| Some((statement, directory_call(statement)?)))
+        .collect::<Vec<_>>();
+    let (call, (_, function)) = calls.iter().find(|(_, (path, _))| path == package)?;
+    if calls
+        .iter()
+        .filter(|(_, (_, name))| name == function)
+        .count()
+        != 1
+    {
+        return None;
+    }
+    let (definition, body) = statements
+        .iter()
+        .find_map(|statement| match &statement.node {
+            Stmt::Def(def) if def.name.node.ident == *function && def.params.is_empty() => {
+                Some((statement, flatten(&def.body)))
+            }
+            _ => None,
+        })?;
+    Some(Scope {
+        statements: body,
+        depth: 1,
+        wrapper: vec![span(source, definition), span(source, call)],
+    })
+}
+
+/// Where a new `directory` for `package` goes so that directories stay in path
+/// order, and whether it precedes what is there. Two branches that each add
+/// one then rarely touch the same lines, as they would at the end of the file.
+fn directory_position(source: &str, ast: &AstModule, package: &str) -> Option<(usize, bool)> {
+    let statements = flatten(ast.statement());
+    let directories = statements
+        .iter()
+        .enumerate()
+        .filter_map(|(index, statement)| Some((index, directory_call(statement)?)))
+        .collect::<Vec<_>>();
+    let Some((index, (_, function))) = directories
+        .iter()
+        .find(|(_, (path, _))| path.as_str() > package)
+    else {
+        let (_, end) = span(source, &statements[directories.last()?.0]);
+        let line = source[end..].find('\n').unwrap_or(source.len() - end);
+        return Some((end + line, false));
+    };
+    let first = index
+        .checked_sub(1)
+        .filter(|previous| {
+            matches!(&statements[*previous].node, Stmt::Def(def) if def.name.node.ident == *function)
+        })
+        .unwrap_or(*index);
+    let mut at = span(source, &statements[first]).0;
+    while let Some(line) = source[..at].strip_suffix('\n') {
+        let begin = line.rfind('\n').map_or(0, |newline| newline + 1);
+        if !line[begin..].starts_with('#') {
+            break;
+        }
+        at = begin;
+    }
+    Some((at, true))
+}
+
+/// The path and function of `directory("path", function)`.
+pub(super) fn directory_call(statement: &AstStmt) -> Option<(String, String)> {
+    let Stmt::Expression(expression) = &statement.node else {
+        return None;
+    };
+    let Expr::Call(function, arguments) = &expression.node else {
+        return None;
+    };
+    if !matches!(&function.node, Expr::Identifier(name) if name.node.ident == "directory") {
+        return None;
+    }
+    match arguments.args.as_slice() {
+        [path, declare] => match (&path.node, &declare.node) {
+            (ArgumentP::Positional(path), ArgumentP::Positional(declare)) => {
+                match (&path.node, &declare.node) {
+                    (Expr::Literal(AstLiteral::String(path)), Expr::Identifier(declare)) => {
+                        Some((path.node.clone(), declare.node.ident.clone()))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -148,6 +269,50 @@ struct Arg {
 
 type Edit = (usize, usize, String);
 
+/// The first changed setting that only an edit by hand can change.
+fn unsupported_change<'a>(before: &'a toml::Table, after: &'a toml::Table) -> Option<&'a str> {
+    before
+        .keys()
+        .chain(after.keys())
+        .map(String::as_str)
+        .find(|key| {
+            let structural = matches!(*key, "target" | "trigger")
+                || ROOT_SETTINGS.iter().any(|(_, table, _)| table == key);
+            !structural && before.get(*key) != after.get(*key)
+        })
+}
+
+/// Declares `calls` in a new `directory` block, placed in path order. Returns
+/// what still has to go at the end of the file.
+fn add_directory(
+    source: &str,
+    ast: &AstModule,
+    package: &str,
+    calls: Vec<String>,
+    edits: &mut Vec<Edit>,
+) -> Vec<String> {
+    if calls.is_empty() {
+        return calls;
+    }
+    let block = directory_block(source, package, &calls.join("\n"));
+    match directory_position(source, ast, package) {
+        Some((at, true)) => edits.push((at, at, format!("{}\n\n", block.trim_end()))),
+        Some((at, false)) => edits.push((at, at, format!("\n\n{}", block.trim_end()))),
+        None => return vec![block],
+    }
+    Vec::new()
+}
+
+fn indirect(key: &str) -> Vec<Diagnostic> {
+    vec![Diagnostic::new(
+        "declared_indirectly",
+        format!("{key} is declared through a macro, a loop, or `**kwargs` in {STARLARK_BUILD_FILE_NAME}, so the edit cannot rewrite it"),
+    )
+    .with_repair(format!(
+        "change the call that declares it in {STARLARK_BUILD_FILE_NAME}, or the .star file that defines the macro"
+    ))]
+}
+
 fn rewrite(
     root: &Path,
     package: &str,
@@ -156,56 +321,50 @@ fn rewrite(
     renames: &[(String, String)],
 ) -> std::result::Result<String, Vec<Diagnostic>> {
     let fail = |code: &str, message: String| vec![Diagnostic::new(code, message)];
-    let display = package_path(package, STARLARK_BUILD_FILE_NAME);
-    let before = evaluate(root, package, source).map_err(|e| fail("starlark_eval_error", e))?;
+    let display = STARLARK_BUILD_FILE_NAME;
+    let mut others = evaluate(root, source).map_err(|e| fail("starlark_eval_error", e))?;
+    let before = others.remove(package).unwrap_or_default();
     let after: toml::Table =
         toml::from_str(updated).map_err(|e| fail("toml_parse_error", e.to_string()))?;
     if normalized(&before) == normalized(&after) {
         return Ok(source.to_owned());
     }
-    for key in before.keys().chain(after.keys()) {
-        let structural = matches!(key.as_str(), "target" | "trigger")
-            || ROOT_SETTINGS.iter().any(|(_, table, _)| table == key);
-        if !structural && before.get(key) != after.get(key) {
-            return Err(fail(
-                "starlark_edit_unsupported",
-                format!(
-                    "`{key}` in {display} cannot be edited structurally; change the file directly"
-                ),
-            ));
-        }
+    if let Some(key) = unsupported_change(&before, &after) {
+        return Err(fail(
+            "starlark_edit_unsupported",
+            format!("`{key}` in {display} cannot be edited structurally; change the file directly"),
+        ));
     }
-    let ast = parse(&display, source.to_owned())
-        .map_err(|e| fail("starlark_parse_error", e.to_string()))?;
-    let kinds = loaded_kinds(root, &display, &ast);
+    let settings = if package.is_empty() {
+        Some(&after)
+    } else {
+        others.get("")
+    };
+    let source = &load_registered_kinds(root, source, settings, &after)
+        .map_err(|e| fail("starlark_edit_unsupported", e.to_string()))?;
+    let ast =
+        parse(display, source.clone()).map_err(|e| fail("starlark_parse_error", e.to_string()))?;
+    let kinds = loaded_kinds(root, display, &ast);
     let invalid = |message: String| fail("starlark_edit_unsupported", message);
     let old = entries(&before, &kinds).map_err(invalid)?;
     let new = entries(&after, &kinds).map_err(invalid)?;
-    let sites = call_sites(source, &ast, &kinds);
-    let indirect = |key: &str| {
-        vec![Diagnostic::new(
-            "declared_indirectly",
-            format!("{key} is declared through a macro, a loop, or `**kwargs` in {display}, so the edit cannot rewrite it"),
-        )
-        .with_repair(format!(
-            "change the call that declares it in {display}, or the .star file that defines the macro"
-        ))]
-    };
+    let scope = scope(source, &ast, package);
+    let depth = scope.as_ref().map_or(0, |scope| scope.depth);
+    let sites = scope
+        .as_ref()
+        .map_or_default(|scope| call_sites(source, &scope.statements, &kinds));
 
     let moved = renamed_keys(renames, &old, &new);
 
     let mut edits: Vec<Edit> = Vec::new();
+    let mut removed = Vec::new();
     let mut appended = Vec::new();
     for (key, _) in old
         .iter()
         .filter(|(key, _)| !new.iter().any(|(k, _)| k == key) && !moved.contains_key(key))
     {
         let site = sites.get(key).ok_or_else(|| indirect(key))?;
-        edits.push((
-            site.begin,
-            through_whitespace(source, site.end),
-            String::new(),
-        ));
+        removed.push(site.begin);
     }
     for (key, entry) in &new {
         let source_key = moved
@@ -223,14 +382,13 @@ fn rewrite(
         if site.starred {
             return Err(indirect(key));
         }
-        match change(source, site, previous, entry) {
+        match change(source, site, previous, entry, depth) {
             Some(changes) => edits.extend(changes),
             None => edits.push((
                 site.begin,
                 site.end,
-                render_call(key, entry)
-                    .map_err(invalid)?
-                    .trim_end()
+                indent(&render_call(key, entry).map_err(invalid)?, depth)
+                    .trim()
                     .to_owned(),
             )),
         }
@@ -243,6 +401,10 @@ fn rewrite(
             .ok_or_else(|| indirect("a trigger"))?;
     }
 
+    let appended = match scope {
+        Some(scope) => place(source, &scope, &removed, appended, &mut edits),
+        None => add_directory(source, &ast, package, appended, &mut edits),
+    };
     let result = splice(source, edits, appended).ok_or_else(|| {
         fail(
             "starlark_edit_conflict",
@@ -250,8 +412,9 @@ fn rewrite(
         )
     })?;
 
-    let rewritten = evaluate(root, package, &result).map_err(|e| fail("starlark_eval_error", e))?;
-    if normalized(&rewritten) != normalized(&after) {
+    let mut rewritten = evaluate(root, &result).map_err(|e| fail("starlark_eval_error", e))?;
+    let declared = rewritten.remove(package).unwrap_or_default();
+    if normalized(&declared) != normalized(&after) || rewritten != others {
         return Err(fail(
             "starlark_edit_unverified",
             format!("rewriting {display} would not declare exactly the edited manifest; change the file directly"),
@@ -260,8 +423,41 @@ fn rewrite(
     Ok(result)
 }
 
-/// The edits that turn `site` from declaring `old` into declaring `new`,
-/// or `None` when the whole call has to be written again.
+/// `source` with a `load` for each kind that `manifest` uses and only
+/// `modules(paths = [...])` registers, so the file can call it.
+fn load_registered_kinds(
+    root: &Path,
+    source: &str,
+    settings: Option<&toml::Table>,
+    manifest: &toml::Table,
+) -> Result<String> {
+    let loaded = loaded_kinds(
+        root,
+        STARLARK_BUILD_FILE_NAME,
+        &parse(STARLARK_BUILD_FILE_NAME, source.to_owned())?,
+    );
+    let missing = manifest
+        .get("target")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|target| target.get("kind")?.as_str())
+        .filter(|kind| !loaded.values().any(|known| known == kind) && !built_in_declarer(kind))
+        .collect::<BTreeSet<_>>();
+    let Some(settings) = settings.filter(|_| !missing.is_empty()) else {
+        return Ok(source.to_owned());
+    };
+    let registered = module_kinds(root, settings)?;
+    let mut loads = String::new();
+    for (file, symbol) in missing.iter().filter_map(|kind| registered.get(*kind)) {
+        let _ = writeln!(loads, "load(\"{file}\", \"{symbol}\")");
+    }
+    if !loads.is_empty() && !source.is_empty() && !source.starts_with("load(") {
+        loads.push('\n');
+    }
+    Ok(loads + source)
+}
+
 /// The entry keys of the targets `renames` renamed, from old to new.
 fn renamed_keys(
     renames: &[(String, String)],
@@ -276,7 +472,9 @@ fn renamed_keys(
         .collect()
 }
 
-fn change(source: &str, site: &Site, old: &Entry, new: &Entry) -> Option<Vec<Edit>> {
+/// The edits that turn `site` from declaring `old` into declaring `new`,
+/// or `None` when the whole call has to be written again.
+fn change(source: &str, site: &Site, old: &Entry, new: &Entry, depth: usize) -> Option<Vec<Edit>> {
     if new.function.as_deref() != Some(site.function.as_str())
         || site.args.iter().any(|arg| arg.name == "attrs")
     {
@@ -294,8 +492,8 @@ fn change(source: &str, site: &Site, old: &Entry, new: &Entry) -> Option<Vec<Edi
             continue;
         }
         match site.args.iter().find(|arg| &arg.name == key) {
-            Some(arg) => edits.push((arg.value_begin, arg.value_end, literal(value, 1))),
-            None => added.push(format!("{key} = {}", literal(value, 1))),
+            Some(arg) => edits.push((arg.value_begin, arg.value_end, literal(value, depth + 1))),
+            None => added.push(format!("{key} = {}", literal(value, depth + 1))),
         }
     }
     let removed = previous
@@ -360,6 +558,56 @@ fn change(source: &str, site: &Site, old: &Entry, new: &Entry) -> Option<Vec<Edi
         edits.push((at, at, text));
     }
     Some(edits)
+}
+
+/// Turns removed and added calls of `scope` into edits, and returns the calls
+/// that go at the end of the file.
+fn place(
+    source: &str,
+    scope: &Scope,
+    removed: &[usize],
+    appended: Vec<String>,
+    edits: &mut Vec<Edit>,
+) -> Vec<String> {
+    let spans = scope
+        .statements
+        .iter()
+        .map(|statement| span(source, statement))
+        .collect::<Vec<_>>();
+    if scope.depth == 0 {
+        edits.extend(removed.iter().filter_map(|begin| {
+            let (_, end) = spans.iter().find(|(b, _)| b == begin)?;
+            Some((*begin, through_whitespace(source, *end), String::new()))
+        }));
+        return appended;
+    }
+    let added = appended.iter().fold(String::new(), |added, call| {
+        added + "\n\n" + indent(call, scope.depth).trim_end()
+    });
+    let last = spans
+        .iter()
+        .rposition(|(begin, _)| !removed.contains(begin));
+    let end = spans.last().map_or(0, |(_, end)| *end);
+    match last {
+        Some(last) => {
+            for (index, (begin, _)) in spans[..last].iter().enumerate() {
+                if removed.contains(begin) {
+                    edits.push((*begin, spans[index + 1].0, String::new()));
+                }
+            }
+            if spans[last].1 < end || !added.is_empty() {
+                edits.push((spans[last].1, end, added));
+            }
+        }
+        None if added.is_empty() => edits.extend(
+            scope
+                .wrapper
+                .iter()
+                .map(|(begin, end)| (*begin, through_whitespace(source, *end), String::new())),
+        ),
+        None => edits.push((spans[0].0, end, added.trim_start().to_owned())),
+    }
+    Vec::new()
 }
 
 /// `source` with `edits` applied and `appended` calls added at the end, or
@@ -507,11 +755,19 @@ fn render_call(key: &str, entry: &Entry) -> std::result::Result<String, String> 
     Ok(call(function, &arguments))
 }
 
-fn evaluate(root: &Path, package: &str, source: &str) -> std::result::Result<toml::Table, String> {
-    let manifest = read_manifest_overlay(root, package, source)
+/// What `source` declares, by directory.
+pub(super) fn evaluate(
+    root: &Path,
+    source: &str,
+) -> std::result::Result<BTreeMap<String, toml::Table>, String> {
+    read_manifests_overlay(root, source)
         .map_err(|error| error.to_string())?
-        .unwrap_or_default();
-    toml::from_str(&manifest).map_err(|error| error.to_string())
+        .into_iter()
+        .map(|(package, manifest)| {
+            let manifest = toml::from_str(&manifest).map_err(|error| error.to_string())?;
+            Ok((package, manifest))
+        })
+        .collect()
 }
 
 /// The manifest with targets ordered by name and empty `attrs` dropped, so
@@ -625,7 +881,11 @@ fn built_in_declarer(name: &str) -> bool {
 }
 
 /// The target kinds this file loads, by the local name it calls them.
-fn loaded_kinds(root: &Path, display: &str, ast: &AstModule) -> BTreeMap<String, String> {
+pub(super) fn loaded_kinds(
+    root: &Path,
+    display: &str,
+    ast: &AstModule,
+) -> BTreeMap<String, String> {
     let mut kinds = BTreeMap::new();
     for load in ast.loads() {
         let Ok(file) = resolve_load(display, load.module_id) else {
@@ -647,17 +907,13 @@ fn loaded_kinds(root: &Path, display: &str, ast: &AstModule) -> BTreeMap<String,
     kinds
 }
 
-/// Top-level calls that declare one target or setting directly, keyed like
-/// [`entries`].
+/// The calls among `statements` that declare one target or setting directly,
+/// keyed like [`entries`].
 fn call_sites(
     source: &str,
-    ast: &AstModule,
+    statements: &[AstStmt],
     kinds: &BTreeMap<String, String>,
 ) -> BTreeMap<String, Site> {
-    let statements = match &ast.statement().node {
-        Stmt::Statements(statements) => statements.iter().collect::<Vec<_>>(),
-        _ => vec![ast.statement()],
-    };
     let offset = |position: starlark::codemap::Pos| (position.get() as usize).min(source.len());
     let mut sites = BTreeMap::new();
     for statement in statements {
@@ -709,8 +965,8 @@ fn call_sites(
         sites.insert(
             key,
             Site {
-                begin: offset(statement.span.begin()),
-                end: offset(statement.span.end()),
+                begin: span(source, statement).0,
+                end: span(source, statement).1,
                 function,
                 args,
                 starred,
@@ -718,6 +974,39 @@ fn call_sites(
         );
     }
     sites
+}
+
+/// The target kinds that files matching `modules(paths)` define, as `kind -> (file, symbol)`.
+fn module_kinds(root: &Path, settings: &toml::Table) -> Result<BTreeMap<String, (String, String)>> {
+    let paths = settings
+        .get("modules")
+        .and_then(|modules| modules.get("paths")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str);
+    let mut kinds = BTreeMap::new();
+    for pattern in paths {
+        let pattern = root.join(pattern);
+        for path in glob::glob(&pattern.to_string_lossy())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let file = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            let source = std::fs::read_to_string(&path).map_err(|source| Error::Read {
+                path: file.clone(),
+                source,
+            })?;
+            for (symbol, kind) in exported_kinds(&parse(&file, source)?) {
+                kinds.insert(kind, (file.clone(), symbol));
+            }
+        }
+    }
+    Ok(kinds)
 }
 
 #[cfg(test)]
@@ -741,7 +1030,6 @@ mod tests {
     #[test]
     fn a_renamed_target_keeps_its_call_and_expressions() {
         let root = tempfile::tempdir().unwrap();
-        write(root.path(), "struo.star", "");
         let source = r#"SRCS = ["a.c"]
 
 # Library a.
@@ -753,10 +1041,10 @@ c_library(
 
 c_library(name = "b", srcs = ["b.c"])
 "#;
-        write(root.path(), "lib/struo.star", source);
+        write(root.path(), "struo.star", source);
         let updated = edit(
             root.path(),
-            "lib",
+            "",
             serde_json::json!([
                 {"op": "update", "target_name": "a", "set": {"name": "core"}}
             ]),
@@ -767,24 +1055,26 @@ c_library(name = "b", srcs = ["b.c"])
     #[test]
     fn edits_rewrite_only_changed_arguments_and_keep_expressions() {
         let root = tempfile::tempdir().unwrap();
-        write(root.path(), "struo.star", "");
         write(
             root.path(),
-            "lib/struo.star",
-            r#"# The C library.
-c_library(
-    name = "answer",
-    srcs = glob(["*.c"]),
-    hdrs = ["answer.h"],
-    includes = ["."],
-)
+            "struo.star",
+            r#"def lib():
+    # The C library.
+    c_library(
+        name = "answer",
+        srcs = glob(["*.c"]),
+        hdrs = ["answer.h"],
+        includes = ["."],
+    )
 
-c_library(name = "old", srcs = ["old.c"])
+    c_library(name = "old", srcs = ["old.c"])
+
+directory("native/lib", lib)
 "#,
         );
         let updated = edit(
             root.path(),
-            "lib",
+            "native/lib",
             serde_json::json!([
                 {"op": "update", "target_name": "answer", "set": {"attrs": {"hdrs": ["answer.h", "extra.h"], "includes": ["."], "copts": ["-O2"]}}},
                 {"op": "delete", "target_name": "old"},
@@ -793,19 +1083,22 @@ c_library(name = "old", srcs = ["old.c"])
         );
         assert_eq!(
             updated,
-            r#"# The C library.
-c_library(
-    name = "answer",
-    srcs = glob(["*.c"]),
-    hdrs = ["answer.h", "extra.h"],
-    includes = ["."],
-    copts = ["-O2"],
-)
+            r#"def lib():
+    # The C library.
+    c_library(
+        name = "answer",
+        srcs = glob(["*.c"]),
+        hdrs = ["answer.h", "extra.h"],
+        includes = ["."],
+        copts = ["-O2"],
+    )
 
-c_library(
-    name = "more",
-    srcs = ["more.c"],
-)
+    c_library(
+        name = "more",
+        srcs = ["more.c"],
+    )
+
+directory("native/lib", lib)
 "#
         );
     }
@@ -813,15 +1106,14 @@ c_library(
     #[test]
     fn packages_with_package_defaults_keep_them_through_edits() {
         let root = tempfile::tempdir().unwrap();
-        write(root.path(), "struo.star", "");
         let source = r#"package(default_visibility = ["private"])
 
 c_library(name = "a", srcs = ["a.c"], visibility = ["public"])
 "#;
-        write(root.path(), "lib/struo.star", source);
+        write(root.path(), "struo.star", source);
         let updated = edit(
             root.path(),
-            "lib",
+            "",
             serde_json::json!([
                 {"op": "update", "target_name": "a", "set": {"srcs": ["a.c", "b.c"]}},
                 {"op": "create", "target": {"name": "more", "kind": "c_library", "srcs": ["more.c"]}}
@@ -844,7 +1136,6 @@ c_library(
     #[test]
     fn targets_declared_by_macros_are_refused_with_a_repair() {
         let root = tempfile::tempdir().unwrap();
-        write(root.path(), "struo.star", "");
         write(
             root.path(),
             "defs.star",
@@ -852,37 +1143,45 @@ c_library(
         );
         write(
             root.path(),
-            "lib/struo.star",
+            "struo.star",
             "load(\"defs.star\", \"lib\")\n\nlib(name = \"answer\")\n",
         );
         let operations: Vec<EditOperation> = serde_json::from_value(serde_json::json!([
             {"op": "delete", "target_name": "answer"}
         ]))
         .unwrap();
-        let manifest = EditableManifest::open(root.path(), "lib").unwrap();
+        let manifest = EditableManifest::open(root.path(), "").unwrap();
         let toml = apply_operations(&manifest.as_toml().unwrap(), &operations).unwrap();
         let diagnostics = manifest.update(&toml).unwrap_err();
         assert_eq!(diagnostics[0].code, "declared_indirectly");
     }
 
     #[test]
-    fn a_new_package_in_a_starlark_workspace_gets_struo_star() {
+    fn a_new_directory_goes_in_path_order() {
         let root = tempfile::tempdir().unwrap();
         write(
             root.path(),
             "struo.star",
-            "workspace(exclude = [\"vendor\"])\n",
+            "def b():\n    filegroup(name = \"b\")\n\ndirectory(\"b\", b)\n\n# About d.\ndef d():\n    filegroup(name = \"d\")\n\ndirectory(\"d\", d)\n\nworkspace(\n    projects = [\".\"],\n)\n",
         );
-        let manifest = EditableManifest::open(root.path(), "pkg").unwrap();
-        assert!(manifest.path.ends_with("pkg/struo.star"));
-        let updated = edit(
-            root.path(),
-            "pkg",
-            serde_json::json!([{"op": "create", "target": {"name": "lib", "kind": "c_library", "srcs": ["lib.c"]}}]),
-        );
+        for package in ["c", "e"] {
+            let updated = edit(
+                root.path(),
+                package,
+                serde_json::json!([{"op": "create", "target": {"name": package, "kind": "filegroup"}}]),
+            );
+            write(root.path(), "struo.star", &updated);
+        }
+        let block = |name: &str| {
+            format!("def {name}():\n    filegroup(\n        name = \"{name}\",\n    )\n\ndirectory(\"{name}\", {name})\n\n")
+        };
         assert_eq!(
-            updated,
-            "c_library(\n    name = \"lib\",\n    srcs = [\"lib.c\"],\n)\n"
+            std::fs::read_to_string(root.path().join("struo.star")).unwrap(),
+            format!(
+                "def b():\n    filegroup(name = \"b\")\n\ndirectory(\"b\", b)\n\n{}# About d.\ndef d():\n    filegroup(name = \"d\")\n\ndirectory(\"d\", d)\n\n{}workspace(\n    projects = [\".\"],\n)\n",
+                block("c"),
+                block("e"),
+            )
         );
     }
 

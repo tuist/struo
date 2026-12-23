@@ -1,4 +1,4 @@
-//! Root `[toolchains.<name>]` instances, which select one installation of a
+//! Root `toolchain(...)` instances, which select one installation of a
 //! toolchain family and name the committed facts file that describes it.
 //!
 //! The family is an opaque name owned by a target kind. Nothing here knows
@@ -116,13 +116,13 @@ pub(crate) fn validate(
             return Err(invalid(
                 name,
                 format!(
-                    "family `{}` already has a default instance; mark only one with default = true",
+                    "family `{}` already has a default instance; mark only one with default = True",
                     raw.family
                 ),
             ));
         }
         let Ok(serde_json::Value::Object(select)) = serde_json::to_value(&raw.select) else {
-            return Err(invalid(name, "select must be a table".into()));
+            return Err(invalid(name, "select must be a dict".into()));
         };
         instances.push(ToolchainInstance {
             name: name.clone(),
@@ -176,7 +176,7 @@ pub fn select_instance<'a>(
                 }
             )),
             None => Err(format!(
-                "no [toolchains.{requested}] in the root struo.toml; `{family}` instances: {}",
+                "no `toolchain(name = \"{requested}\")` in struo.star; `{family}` instances: {}",
                 if candidates.is_empty() {
                     "none declared".to_string()
                 } else {
@@ -190,7 +190,7 @@ pub fn select_instance<'a>(
         [only] => Ok(Some(only)),
         many => many.iter().find(|i| i.default).map(|i| Some(*i)).ok_or_else(|| {
             format!(
-                "several `{family}` toolchain instances ({}) and none is the default; set `default = true` on one of them in the root struo.toml, or set the target's `toolchain` attribute",
+                "several `{family}` toolchain instances ({}) and none is the default; set `default = True` on one of them in struo.star, or set the target's `toolchain` attribute",
                 names()
             )
         }),
@@ -207,7 +207,7 @@ mod tests {
             toolchains: BTreeMap<String, ToolchainToml>,
         }
         let root: Root = toml::from_str(src).unwrap();
-        validate("struo.toml", &root.toolchains)
+        validate("struo.star", &root.toolchains)
     }
 
     #[test]
@@ -270,7 +270,7 @@ facts = "r.json"
         assert_eq!(select_instance(&instances, "go", None).unwrap(), None);
         let error = select_instance(&instances, "fixture", None).unwrap_err();
         assert!(
-            error.contains("`a`, `b`") && error.contains("default = true"),
+            error.contains("`a`, `b`") && error.contains("default = True"),
             "{error}"
         );
         assert_eq!(

@@ -267,8 +267,13 @@ mod tests {
         assert_eq!(overrides.flags, [("mode".to_string(), "opt".to_string())]);
         let root = tempfile::tempdir().unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            "[flags.mode]\ntype = \"string\"\ndefault = \"fastbuild\"\nvalues = [\"fastbuild\", \"opt\"]\n",
+            root.path().join("struo.star"),
+            r#"string_flag(
+    name = "mode",
+    build_setting_default = "fastbuild",
+    values = ["fastbuild", "opt"],
+)
+"#,
         )
         .unwrap();
         let resolve_with = |raw: &[&str]| {
@@ -317,7 +322,7 @@ mod tests {
     #[test]
     fn configuration_and_target_loading_cannot_mix_manifest_snapshots() {
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("struo.toml");
+        let path = root.path().join("struo.star");
         std::fs::write(&path, "").unwrap();
         let resolved = resolve(root.path(), &ConfigurationOverrides::default()).unwrap();
         std::fs::write(&path, "# changed after configuration selection\n").unwrap();
@@ -331,7 +336,7 @@ mod tests {
     fn absent_configuration_cannot_appear_before_target_loading() {
         let root = tempfile::tempdir().unwrap();
         let resolved = resolve(root.path(), &ConfigurationOverrides::default()).unwrap();
-        std::fs::write(root.path().join("struo.toml"), "").unwrap();
+        std::fs::write(root.path().join("struo.star"), "").unwrap();
         let error = resolved
             .workspace_targets_recorded(root.path())
             .unwrap_err();
@@ -341,7 +346,7 @@ mod tests {
     #[test]
     fn execution_environments_isolate_outputs_and_reuse_their_own_configuration() {
         let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("struo.toml"), "").unwrap();
+        std::fs::write(root.path().join("struo.star"), "").unwrap();
         let local = resolve(root.path(), &ConfigurationOverrides::default()).unwrap();
         assert!(local.path_suffix.is_empty());
         let mut first = struo_core::RemoteExecution::provider("workers");
@@ -365,7 +370,7 @@ mod tests {
     #[test]
     fn execution_properties_partition_configuration_identity() {
         let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("struo.toml"), "").unwrap();
+        std::fs::write(root.path().join("struo.star"), "").unwrap();
         let local = resolve(root.path(), &ConfigurationOverrides::default()).unwrap();
         let first = struo_core::RemoteExecution::provider("local");
         let mut second = first.clone();

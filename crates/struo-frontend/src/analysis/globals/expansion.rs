@@ -32,7 +32,7 @@ mod glob_symlink_tests;
 /// semantics: a single `*` matches one path segment only, and matching across
 /// path separators requires `**`. Without this, `*.swift` at a package root
 /// silently absorbs every `.swift` file in every descendant directory,
-/// including files that belong to another package with its own `struo.toml`.
+/// including files that belong to another package.
 pub(super) const GLOB_MATCH_OPTIONS: glob::MatchOptions = glob::MatchOptions {
     case_sensitive: true,
     require_literal_separator: true,

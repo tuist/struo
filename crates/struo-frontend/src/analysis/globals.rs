@@ -21,6 +21,7 @@ mod actions;
 mod cached_command;
 mod codecs;
 pub(super) mod command_files;
+mod declared_targets;
 mod deferred_graph;
 mod evaluation;
 mod expansion;
@@ -83,6 +84,7 @@ pub fn globals_for_prelude() -> Globals {
         .with(xml::xml_globals)
         .with(deferred_graph::deferred_graph_globals)
         .with(evaluation::evaluation_globals)
+        .with(declared_targets::declared_targets_globals)
         .with(toolchain_facts::toolchain_facts_globals)
         .with(toolchain_path::toolchain_path_globals)
         .with(secrets::secret_globals)
@@ -900,6 +902,7 @@ mod observation_completeness_tests {
         "walk_workspace_files",
         "materialize_host_file",
         "materialize_host_tree",
+        "declared_targets",
         "toolchain_facts",
         "toolchain_path",
         "toolchain_requirement",

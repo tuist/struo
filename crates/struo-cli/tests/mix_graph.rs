@@ -321,7 +321,7 @@ fn mix_automatic_umbrella_builds_and_discovers_tests_with_root_owned_path_depend
         std::fs::read_to_string(root.path().join("mix.lock")).unwrap(),
         "%{}\n"
     );
-    assert!(!root.path().join("struo.toml").exists());
+    assert!(!root.path().join("struo.star").exists());
 }
 
 #[test]
@@ -337,8 +337,10 @@ fn mix_graph_preserves_explicit_path_dependency_targets() {
     for directory in ["local/lib", "custom"] {
         std::fs::create_dir_all(root.path().join(directory)).unwrap();
     }
-    let config = "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"mix.lock\"]\npath_dependencies = { local = \"./custom\" }\n\n[[target]]\nname = \"custom\"\nkind = \"elixir_library\"\nsrcs = [\"custom/**/*.ex\"]\n[target.attrs]\napp_name = \"local\"\n";
-    std::fs::write(root.path().join("struo.toml"), config).unwrap();
+    let config = r"mix_dependencies(name = 'deps', srcs = ['mix.exs'], resolver_inputs = ['mix.exs', 'mix.lock'], path_dependencies = {'local': './custom'})
+elixir_library(name = 'custom', srcs = ['custom/**/*.ex'], app_name = 'local')
+";
+    std::fs::write(root.path().join("struo.star"), config).unwrap();
     std::fs::write(root.path().join("mix.exs"), "defmodule Root.MixProject do\n use Mix.Project\n def project, do: [app: :root, version: \"0.1.0\", deps: [{:local, path: \"local\"}]]\nend\n").unwrap();
     std::fs::write(root.path().join("local/mix.exs"), "defmodule Local.MixProject do\n use Mix.Project\n def project, do: [app: :local, version: \"0.1.0\"]\nend\n").unwrap();
     std::fs::write(
@@ -388,8 +390,8 @@ fn mix_graph_preserves_explicit_path_dependency_targets() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "mapped");
     std::fs::write(
-        root.path().join("struo.toml"),
-        config.replace("{ local =", "{ inactive ="),
+        root.path().join("struo.star"),
+        config.replace("{'local':", "{'inactive':"),
     )
     .unwrap();
     let output = invoke();
@@ -446,8 +448,12 @@ fn check_native_path_mapping(backslash: bool) {
         .unwrap();
     }
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n",
+        root.path().join("struo.star"),
+        r#"mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(root.path().join("mix.exs"), format!("defmodule Root.Project do\n use Mix.Project\n def project, do: [app: :root, version: \"1.0.0\", deps: [{{:local, path: \"{declaration}\"}}]]\nend\n")).unwrap();
@@ -535,6 +541,18 @@ fn mix_child_package_rejects_wildcard_supporting_input_links() {
     check_supporting_input_links("app", "support/m*");
 }
 
+fn declare_dependencies(workspace: &std::path::Path, package: &str, resolver_inputs: &str) {
+    let targets = format!(
+        "mix_dependencies(name = 'deps', srcs = ['mix.exs'], resolver_inputs = {resolver_inputs})"
+    );
+    let source = if package.is_empty() {
+        targets
+    } else {
+        format!("directory({package:?}, lambda: {targets})")
+    };
+    std::fs::write(workspace.join("struo.star"), source + "\n").unwrap();
+}
+
 fn check_supporting_input_links(package: &str, pattern: &str) {
     let workspace = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
@@ -542,14 +560,11 @@ fn check_supporting_input_links(package: &str, pattern: &str) {
     for directory in ["local/lib", "support"] {
         std::fs::create_dir_all(root.join(directory)).unwrap();
     }
-    if !package.is_empty() {
-        std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[workspace]\ninclude = [\"app/struo.toml\"]\n",
-        )
-        .unwrap();
-    }
-    std::fs::write(root.join("struo.toml"), format!("[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"{pattern}\"]\n")).unwrap();
+    declare_dependencies(
+        workspace.path(),
+        package,
+        &format!("['mix.exs', '{pattern}']"),
+    );
     std::fs::write(root.join("mix.exs"), "defmodule Root.Project do\n use Mix.Project\n def project, do: [app: :root, version: \"1.0.0\", deps: [{:local, path: \"local\"}]]\nend\n").unwrap();
     std::fs::write(root.join("local/mix.exs"), "defmodule Local.Project do\n use Mix.Project\n def project, do: [app: :local, version: \"1.0.0\"]\nend\n").unwrap();
     std::fs::write(root.join("local/lib/value.ex"), "defmodule ContextValue do\n @value File.exists?(\"../support/marker\")\n def value, do: @value\nend\n").unwrap();
@@ -645,14 +660,7 @@ fn check_compiler_projection(package: &str, source: &str, typed: bool) {
         "not selected",
     )
     .unwrap();
-    if !package.is_empty() {
-        std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[workspace]\ninclude = [\"app/struo.toml\"]\n",
-        )
-        .unwrap();
-    }
-    std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\"]\n").unwrap();
+    declare_dependencies(workspace.path(), package, "['mix.exs']");
     std::fs::write(root.join("mix.exs"), format!("defmodule Root.Project do\n use Mix.Project\n def project, do: [app: :root, version: \"1.0.0\", deps: [{{:local, path: \"{source}\"}}]]\nend\n")).unwrap();
     std::fs::write(root.join("marker"), "present").unwrap();
     let configuration = if typed {
@@ -701,7 +709,7 @@ fn check_compiler_projection(package: &str, source: &str, typed: bool) {
         "{}",
         String::from_utf8_lossy(&rejected.stderr)
     );
-    std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"marker\"]\n").unwrap();
+    declare_dependencies(workspace.path(), package, "['mix.exs', 'marker']");
     for _ in 0..2 {
         let output = build();
         assert!(
@@ -759,7 +767,16 @@ fn mix_path_sources_preserve_workspace_probes_and_selected_system_environment() 
         "generated",
     )
     .unwrap();
-    std::fs::write(root.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"mix.lock\"]\n").unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs"],
+    resolver_inputs = ["mix.exs", "mix.lock"],
+)
+"#,
+    )
+    .unwrap();
     std::fs::write(root.path().join("local/mix.exs"), r#"defmodule Local.Project do
   use Mix.Project
   def project do
@@ -834,7 +851,16 @@ end
                 "{}",
                 String::from_utf8_lossy(&rejected.stderr)
             );
-            std::fs::write(root.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"mix.lock\", \"shared/marker\", \"shared/mix.exs\"]\n").unwrap();
+            std::fs::write(
+                root.path().join("struo.star"),
+                r#"mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs"],
+    resolver_inputs = ["mix.exs", "mix.lock", "shared/marker", "shared/mix.exs"],
+)
+"#,
+            )
+            .unwrap();
             declared_context = true;
         }
         let output = build();
@@ -1231,13 +1257,32 @@ end
     if !locked {
         std::fs::remove_file(root.path().join("mix.lock")).unwrap();
     }
-    std::fs::write(root.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"mix.lock\"]\n").unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs"],
+    resolver_inputs = ["mix.exs", "mix.lock"],
+)
+"#,
+    )
+    .unwrap();
     if failure == Some("umbrella") {
-        std::fs::write(root.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"mix.lock\", \"apps/*/mix.exs\"]\n_mix_umbrella = true\n").unwrap();
+        std::fs::write(
+            root.path().join("struo.star"),
+            r#"mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs"],
+    _mix_umbrella = True,
+    resolver_inputs = ["mix.exs", "mix.lock", "apps/*/mix.exs"],
+)
+"#,
+        )
+        .unwrap();
     }
     let native = matches!(failure, Some("native_umbrella" | "native_project"));
     if native {
-        std::fs::remove_file(root.path().join("struo.toml")).unwrap();
+        std::fs::remove_file(root.path().join("struo.star")).unwrap();
         std::fs::create_dir(root.path().join(".git")).unwrap();
     }
     let server_root = root.path().to_path_buf();
@@ -1472,7 +1517,7 @@ end
             }
         }
         assert!(!root.path().join("mix.lock").exists());
-        assert!(!root.path().join("struo.toml").exists());
+        assert!(!root.path().join("struo.star").exists());
         assert!(!root.path().join("deps").exists());
         return;
     }
@@ -1502,7 +1547,7 @@ end
                 "change": {"kind": "output", "path": "mix.lock", "digest": blake3::hash(proposed.as_bytes()).to_hex().to_string()}
             }])
         );
-        for path in ["mix.exs", "struo.toml"] {
+        for path in ["mix.exs", "struo.star"] {
             let digest = hex::encode(sha2::Sha256::digest(
                 std::fs::read(root.path().join(path)).unwrap(),
             ));
@@ -1670,10 +1715,13 @@ options = Mix.SCM.Git.accepts_options(:local_dep, selector ++ [git: url, subdir:
         );
     }
     if !locked {
-        let manifest = std::fs::read_to_string(root.path().join("struo.toml")).unwrap();
+        let manifest = std::fs::read_to_string(root.path().join("struo.star")).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            format!("{manifest}\nmetadata_refresh = \"next\"\n"),
+            root.path().join("struo.star"),
+            manifest.replace(
+                "name = \"deps\",",
+                "name = \"deps\",\n    metadata_refresh = \"next\",",
+            ),
         )
         .unwrap();
         let miss = Command::new(env!("CARGO_BIN_EXE_struo"))

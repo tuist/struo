@@ -110,8 +110,11 @@ fn failed_dispatch_preserves_structured_errors_and_session_log_targets() {
 fn schema_queries_survive_restarts_source_edits_and_corrupt_cache_entries() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = [\"module.star\"]\n",
+        root.path().join("struo.star"),
+        r#"modules(
+    paths = ["module.star"],
+)
+"#,
     )
     .unwrap();
     let module = root.path().join("module.star");

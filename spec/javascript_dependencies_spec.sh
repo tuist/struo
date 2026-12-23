@@ -18,23 +18,21 @@ EOF
     printf '%s\n' 'module.exports = "installed from the lock"' > "$WORKSPACE/local/index.js"
     printf '%s\n' 'require("fs").writeFileSync("product.txt", require("local"))' > "$WORKSPACE/build.js"
     (cd "$WORKSPACE" && "$NODE_EXE" "$NPM_ROOT/npm/bin/npm-cli.js" install --package-lock-only --offline --no-audit --no-fund >/dev/null) || return
-    cat > "$WORKSPACE/struo.toml" <<EOF
-[[target]]
-name = "deps"
-kind = "javascript_dependencies"
-srcs = ["local/**/*"]
-[target.attrs]
-resolver_inputs = ["package.json", "package-lock.json"]
+    cat > "$WORKSPACE/struo.star" <<EOF
+javascript_dependencies(
+    name = "deps",
+    srcs = ["local/**/*"],
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
 
-[[target]]
-name = "cli"
-kind = "javascript_build"
-srcs = ["build.js", "local/index.js"]
-deps = ["node_modules"]
-[target.attrs]
-node = "$NODE_EXE"
-script = "build"
-outputs = ["product.txt"]
+javascript_build(
+    name = "cli",
+    srcs = ["build.js", "local/index.js"],
+    deps = ["node_modules"],
+    node = "$NODE_EXE",
+    script = "build",
+    outputs = ["product.txt"],
+)
 EOF
     PATH="$(dirname "$NODE_EXE"):$PATH" struo --format json query validate-workspace > "$SPEC_ROOT/validation.json" || return
     jq -e '.valid' "$SPEC_ROOT/validation.json" >/dev/null || { cat "$SPEC_ROOT/validation.json" >&2; return 1; }
@@ -72,21 +70,19 @@ packages:
 snapshots:
   test-tool@1.0.0: {}
 EOF
-    cat > "$WORKSPACE/struo.toml" <<EOF
-[[target]]
-name = "deps"
-kind = "javascript_dependencies"
-srcs = ["test-tool-1.0.0.tgz"]
-[target.attrs]
-resolver_inputs = ["package.json", "pnpm-lock.yaml"]
+    cat > "$WORKSPACE/struo.star" <<EOF
+javascript_dependencies(
+    name = "deps",
+    srcs = ["test-tool-1.0.0.tgz"],
+    resolver_inputs = ["package.json", "pnpm-lock.yaml"],
+)
 
-[[target]]
-name = "cli"
-kind = "javascript_build"
-deps = ["node_modules"]
-[target.attrs]
-script = "build"
-outputs = ["product.txt"]
+javascript_build(
+    name = "cli",
+    deps = ["node_modules"],
+    script = "build",
+    outputs = ["product.txt"],
+)
 EOF
     cp -R "$WORKSPACE/." "$SPEC_ROOT/second/" || return
     local path cache deps_key first_deps= build_key first_build=
@@ -128,23 +124,21 @@ EOF
     printf '%s\n' 'module.exports = "workspace library"' > "$WORKSPACE/packages/library/index.js"
     printf '%s\n' 'require("fs").writeFileSync("product.txt", require("library"))' > "$WORKSPACE/packages/cli/build.cjs"
     (cd "$WORKSPACE" && pnpm install --lockfile-only --offline >/dev/null) || return
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "deps"
-kind = "javascript_dependencies"
-srcs = ["packages/*/package.json"]
-[target.attrs]
-resolver_inputs = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+javascript_dependencies(
+    name = "deps",
+    srcs = ["packages/*/package.json"],
+    resolver_inputs = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"],
+)
 
-[[target]]
-name = "cli"
-kind = "javascript_build"
-deps = ["packages+cli.node_modules"]
-srcs = ["packages/cli/build.cjs", "packages/library/index.js"]
-[target.attrs]
-script = "build"
-package_dir = "packages/cli"
-outputs = ["packages/cli/product.txt"]
+javascript_build(
+    name = "cli",
+    deps = ["packages+cli.node_modules"],
+    srcs = ["packages/cli/build.cjs", "packages/library/index.js"],
+    script = "build",
+    package_dir = "packages/cli",
+    outputs = ["packages/cli/product.txt"],
+)
 EOF
     struo --quiet build cli >/dev/null || return
     cat "$WORKSPACE/.struo/out/cli/project/packages/cli/product.txt"
@@ -206,20 +200,18 @@ EOF
     printf '%s\n' '{"name":"standalone","scripts":{"build":"echo independent > product.txt"}}' > "$WORKSPACE/package.json"
     (cd "$WORKSPACE" && pnpm install --lockfile-only --offline >/dev/null) || return
     printf '%s\n' 'packages: 42' > "$SPEC_ROOT/pnpm-workspace.yaml"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "deps"
-kind = "javascript_dependencies"
-[target.attrs]
-resolver_inputs = ["package.json", "pnpm-lock.yaml"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+javascript_dependencies(
+    name = "deps",
+    resolver_inputs = ["package.json", "pnpm-lock.yaml"],
+)
 
-[[target]]
-name = "cli"
-kind = "javascript_build"
-deps = ["node_modules"]
-[target.attrs]
-script = "build"
-outputs = ["product.txt"]
+javascript_build(
+    name = "cli",
+    deps = ["node_modules"],
+    script = "build",
+    outputs = ["product.txt"],
+)
 EOF
     struo --quiet build cli >/dev/null || return
     cat "$WORKSPACE/.struo/out/cli/project/product.txt"

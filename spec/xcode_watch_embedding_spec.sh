@@ -35,7 +35,7 @@ Describe 'Xcode Watch app embedding'
       trap cleanup_workspace EXIT
       mkdir -p "$WORKSPACE/Pair.xcodeproj" || exit 1
       cp "$project" "$WORKSPACE/Pair.xcodeproj/project.pbxproj" || exit 1
-      cp "$original/main.swift" "$original/struo.toml" "$WORKSPACE/" || exit 1
+      cp "$original/main.swift" "$original/struo.star" "$WORKSPACE/" || exit 1
       build_phone || exit 1
       [ ! -e "$WORKSPACE/.struo/out/Phone/Phone.app/Watch" ] || { printf 'Watch directory built without the copy phase\n'; exit 1; }
     )

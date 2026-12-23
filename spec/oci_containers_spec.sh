@@ -35,7 +35,7 @@ Describe 'Native container images'
 
   push_matches_the_local_digest() {
     stage_example
-    sed -i.bak "s#registry.example.com/team/hello#${STRUO_TEST_REGISTRY}/team/hello#; s#^remote_tags = .*#remote_tags = [\"v1\", \"latest\"]\ninsecure = true#" "$WORKSPACE/struo.toml"
+    sed -i.bak "s#registry.example.com/team/hello#${STRUO_TEST_REGISTRY}/team/hello#; s#remote_tags = .*#remote_tags = [\"v1\", \"latest\"], insecure = True,#" "$WORKSPACE/struo.star"
     struo --format json build hello_image | jq -e '.status == "completed"' >/dev/null || return
     local_digest="$(jq -r '.manifests[0].digest' "$WORKSPACE/.struo/out/hello_image/hello_image.oci/index.json")" || return
     struo run hello_push >/dev/null || return

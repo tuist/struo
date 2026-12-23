@@ -24,11 +24,11 @@ impl Workspace {
         );
         let manifest = store.map_or_else(String::new, |store| {
             format!(
-                "[infrastructure.cache]\nprovider='shared'\n[infrastructures.shared]\nkind='object_store'\nurl='file://{}'\n",
+                "use_infrastructure(cache = {{'provider': 'shared'}})\ninfrastructure(name = 'shared', kind = 'object_store', url = 'file://{}')\n",
                 store.display()
             )
         });
-        write_file(root.path(), "struo.toml", &manifest);
+        write_file(root.path(), "struo.star", &manifest);
         Self {
             root,
             home: tempfile::tempdir().unwrap(),
@@ -285,9 +285,9 @@ fn cargo_member_manifest_edit_reuses_unrelated_remote_lowering_steps_and_invalid
         );
         write_file(
             root.path(),
-            "struo.toml",
+            "struo.star",
             &format!(
-                "[infrastructure.cache]\nprovider='shared'\n[infrastructures.shared]\nkind='object_store'\nurl='file://{}'\n",
+                "use_infrastructure(cache = {{'provider': 'shared'}})\ninfrastructure(name = 'shared', kind = 'object_store', url = 'file://{}')\n",
                 store.path().display()
             ),
         );

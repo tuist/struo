@@ -36,9 +36,9 @@ exit 1
 
     std::fs::write(workspace.path().join("main.py"), "import os\n").unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
+        workspace.path().join("struo.star"),
         format!(
-            "[[target]]\nname = \"lint\"\nkind = \"ruff_lint\"\nsrcs = [\"*.py\"]\n\n[target.attrs]\nruff = {:?}\n",
+            "ruff_lint(name = 'lint', srcs = ['*.py'], ruff = {:?})\n",
             fake_ruff.to_string_lossy()
         ),
     )
@@ -92,8 +92,17 @@ invalid_lint = target_kind(
     )
     .unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n\n[[target]]\nname = \"lint\"\nkind = \"invalid_lint\"\n",
+        workspace.path().join("struo.star"),
+        r#"load("modules/lint.star", "invalid_lint")
+
+modules(
+    paths = ["modules/*.star"],
+)
+
+invalid_lint(
+    name = "lint",
+)
+"#,
     )
     .unwrap();
 

@@ -81,9 +81,11 @@ pub(crate) fn activate(workspace: &Path, revision: &str) -> Result<Value> {
     let repository = storage::repository(workspace)?;
     storage::revision(workspace, revision)?;
     let source = manifest_at(workspace, revision)?;
-    let triggers =
-        struo_frontend::load_triggers_toml_str("struo.toml", std::str::from_utf8(&source)?)
-            .map_err(declarations_error)?;
+    let triggers = struo_frontend::load_triggers_toml_str(
+        struo_frontend::STARLARK_BUILD_FILE_NAME,
+        std::str::from_utf8(&source)?,
+    )
+    .map_err(declarations_error)?;
     let activation = Activation {
         schema: SCHEMA.to_string(),
         repository,
@@ -110,13 +112,6 @@ fn manifest_at(workspace: &Path, revision: &str) -> Result<Vec<u8>> {
             .extension()
             .is_some_and(|extension| extension == "star")
     });
-    if !files
-        .split('\0')
-        .any(|path| path == struo_frontend::STARLARK_BUILD_FILE_NAME)
-    {
-        let source = storage::git(workspace, &["show", &format!("{revision}:struo.toml")])?;
-        return storage::read_bounded(source.as_bytes());
-    }
     let tree = tempfile::tempdir().context("creating a directory for the committed manifest")?;
     for path in starlark {
         let source = storage::git(workspace, &["show", &format!("{revision}:{path}")])?;

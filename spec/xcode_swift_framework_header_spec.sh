@@ -10,13 +10,9 @@ Describe 'Xcode Swift framework header settings'
 
   prepare_framework() {
     cp -R "$REPO_ROOT/fixtures/xcode_swift_framework_header/." "$WORKSPACE/"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Headers"
-kind = "xcode_workspace"
-[target.attrs]
-project = "HeaderSettings.xcodeproj"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+xcode_workspace(name = "Headers", project = "HeaderSettings.xcodeproj")
+STAR
     printf '%s\n' "$@" > "$WORKSPACE/HeaderSettings.xcconfig"
   }
 

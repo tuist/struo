@@ -9,7 +9,7 @@ use struo_frontend::{TargetLabel, Verb};
 
 fn fixture() -> (tempfile::TempDir, Vec<GraphTarget>, PortableTestPlan) {
     let workspace = tempfile::tempdir().unwrap();
-    std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
+    std::fs::write(workspace.path().join("struo.star"), "").unwrap();
     std::fs::write(workspace.path().join("input"), "discovery input").unwrap();
     let graph = vec![GraphTarget {
         deferred: None,
@@ -152,8 +152,11 @@ fn portable_binding_rejects_changed_inputs_configuration_and_module_implementati
     );
     assert!(portable.validate(workspace.path(), &changed_graph).is_err());
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = [\"custom.star\"]\n",
+        workspace.path().join("struo.star"),
+        r#"modules(
+    paths = ["custom.star"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(workspace.path().join("custom.star"), "VALUE = 2\n").unwrap();
@@ -177,7 +180,7 @@ fn coverage_plans_bind_excluded_targets_even_when_no_batches_remain() {
         let mut selection = portable.plan.selection;
         selection.policy.safety = "approximate".into();
         selection.policy.evidence = "declared_graph_and_opt_in_coverage".into();
-        selection.changed_paths = vec!["struo.toml".into()];
+        selection.changed_paths = vec!["struo.star".into()];
         selection.tests.clear();
         let batches = if retain_other {
             selection.tests.push(SelectedTest {
@@ -295,8 +298,11 @@ fn portable_binding_tracks_provider_runtime_inputs_before_overlapping_sources() 
         let (workspace, mut graph, portable) = fixture();
         graph[0].srcs = vec!["tree".into(), "tree/subdir/**/*".into()];
         std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[modules]\npaths = [\"custom.star\"]\n",
+            workspace.path().join("struo.star"),
+            r#"modules(
+    paths = ["custom.star"],
+)
+"#,
         )
         .unwrap();
         std::fs::write(

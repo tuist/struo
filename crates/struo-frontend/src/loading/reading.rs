@@ -117,12 +117,7 @@ mod tests {
 
     fn recorded(root: &std::path::Path) -> LoadingInputs {
         let mut loading = LoadingInputs::default();
-        loading
-            .read_configuration(&root.join("struo.toml"))
-            .unwrap();
-        let scan = crate::workspace::load_workspace_scan_recorded(root, &mut loading).unwrap();
-        let entries = crate::workspace::manifest_entries(root, &scan).unwrap();
-        loading.record_manifests(root, &scan, &entries).unwrap();
+        crate::workspace::load_workspace_scan_recorded(root, &mut loading).unwrap();
         loading
     }
 
@@ -130,7 +125,7 @@ mod tests {
     async fn a_reading_asks_the_filesystem_once_for_what_records_share() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        std::fs::write(root.join("struo.toml"), "").unwrap();
+        std::fs::write(root.join("struo.star"), "").unwrap();
         let first = recorded(root);
         let same = recorded(root);
 
@@ -138,9 +133,7 @@ mod tests {
             first.validate_current().unwrap();
             // The reading holds what `first` confirmed, so a change is not
             // seen through a record that states the same things.
-            std::fs::create_dir(root.join("package")).unwrap();
-            std::fs::write(root.join("package/struo.toml"), "").unwrap();
-            std::fs::write(root.join("struo.toml"), "[workspace]\n").unwrap();
+            std::fs::write(root.join("struo.star"), "workspace()\n").unwrap();
             same.validate_current().unwrap();
             // A record that states what the workspace holds now is checked
             // against the filesystem, not against what the reading confirmed.
@@ -155,9 +148,15 @@ mod tests {
     async fn a_reading_never_confirms_what_the_filesystem_denied() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        std::fs::write(root.join("struo.toml"), "").unwrap();
+        std::fs::write(root.join("struo.star"), "").unwrap();
         let stale = recorded(root);
-        std::fs::write(root.join("struo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(
+            root.join("struo.star"),
+            r"workspace(
+)
+",
+        )
+        .unwrap();
         let current = recorded(root);
 
         WorkspaceReading::scope(async {
@@ -168,7 +167,7 @@ mod tests {
         .await;
         // Outside a scope nothing is shared.
         current.validate_current().unwrap();
-        std::fs::write(root.join("struo.toml"), "").unwrap();
+        std::fs::write(root.join("struo.star"), "").unwrap();
         assert!(current.validate_current().is_err());
         stale.validate_current().unwrap();
     }

@@ -8,14 +8,14 @@ Describe 'native graph reproductions'
   # and a vendored part sits in a directory discovery excludes but whose
   # manifest the resolver still reads.
   prepare_native_workspace() {
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["native.star"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("native.star", "native_part")
 
-[[target]]
-name = "other"
-kind = "native_part"
-TOML
+workspace(projects = ["proj"])
+modules(paths = ["native.star"])
+
+native_part(name = "other")
+STAR
     cat > "$WORKSPACE/native.star" <<'STAR'
 def _resolve(ctx):
     names = []
@@ -55,7 +55,7 @@ STAR
     When call export_and_compare
     The status should be success
     The line 1 of stdout should equal '["other","proj/app","proj/core","proj/native","proj/shim"]'
-    The line 2 of stdout should equal '[["native.star","proj/project.native","proj/vendor/shim/project.native","struo.toml"],"tuist/struo"]'
+    The line 2 of stdout should equal '[["native.star","proj/project.native","proj/vendor/shim/project.native","struo.star"],"tuist/struo"]'
   End
 
   It 'drafts an issue that carries the loading failure'
@@ -126,10 +126,10 @@ STAR
 
   It 'records a broken module and recovers once it is fixed'
     prepare_native_workspace
-    printf '[modules]\npaths = ["missing.star"]\n' > "$WORKSPACE/struo.toml"
+    printf 'workspace(projects = ["proj"])\nmodules(paths = ["missing.star"])\n' > "$WORKSPACE/struo.star"
     export_twice() {
       struo query graph-repro --format json | jq -r '.load_error != null' || return
-      printf '[modules]\npaths = ["native.star"]\n' > "$WORKSPACE/struo.toml"
+      printf 'workspace(projects = ["proj"])\nmodules(paths = ["native.star"])\n' > "$WORKSPACE/struo.star"
       struo query graph-repro --format json | jq -r '.target_count'
     }
     When call export_twice

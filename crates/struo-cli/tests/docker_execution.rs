@@ -76,22 +76,18 @@ fn graph_actions_transfer_dependencies_restore_cache_and_never_fall_back_locally
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/distributed.star"), MODULE).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
             r#"
-[modules]
-paths = ["modules/*.star"]
-[infrastructures.workers]
-kind = "docker"
-image = "{image}"
-[[target]]
-name = "cached"
-kind = "distributed"
-[[target]]
-name = "fresh"
-kind = "distributed"
-[target.attrs]
-cacheable = false
+load("modules/distributed.star", "distributed")
+
+modules(paths = ["modules/*.star"])
+
+infrastructure(name = "workers", kind = "docker", image = "{image}")
+
+distributed(name = "cached")
+
+distributed(name = "fresh", cacheable = False)
 "#
         ),
     )
@@ -156,21 +152,18 @@ fn setup_fixture(root: &Path, infrastructure: &str) {
     std::fs::create_dir(root.join("modules")).unwrap();
     std::fs::write(root.join("modules/probe.star"), SETUP_MODULE).unwrap();
     std::fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         format!(
             r#"
-[modules]
-paths = ["modules/*.star"]
-[infrastructures.workers]
-{infrastructure}
-[[target]]
-name = "cached"
-kind = "setup_probe"
-[[target]]
-name = "fresh"
-kind = "setup_probe"
-[target.attrs]
-cacheable = false
+load("modules/probe.star", "setup_probe")
+
+modules(paths = ["modules/*.star"])
+
+infrastructure(name = "workers", {infrastructure})
+
+setup_probe(name = "cached")
+
+setup_probe(name = "fresh", cacheable = False)
 "#
         ),
     )
@@ -213,7 +206,7 @@ fn docker_response_files_survive_worker_cleanup() {
     let home = tempfile::tempdir().unwrap();
     setup_fixture(
         root.path(),
-        &format!("kind = \"docker\"\nimage = \"{image}\""),
+        &format!("kind = \"docker\", image = \"{image}\""),
     );
     check_setup(root.path(), home.path());
     assert_eq!(
@@ -247,27 +240,20 @@ def _impl(ctx):
 implicit_probe = target_kind(attrs = [attr("explicit_only", "bool", default = "false"), attr("cacheable", "bool", default = "true")], verbs = [verb("build", ["default"])], impl = _impl)
 "#).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
             r#"
-[modules]
-paths = ["modules/*.star"]
-[infrastructures.workers]
-kind = "docker"
-image = "{image}"
-[[target]]
-name = "cached"
-kind = "implicit_probe"
-[[target]]
-name = "explicit"
-kind = "implicit_probe"
-[target.attrs]
-explicit_only = true
-[[target]]
-name = "fresh"
-kind = "implicit_probe"
-[target.attrs]
-cacheable = false
+load("modules/probe.star", "implicit_probe")
+
+modules(paths = ["modules/*.star"])
+
+infrastructure(name = "workers", kind = "docker", image = "{image}")
+
+implicit_probe(name = "cached")
+
+implicit_probe(name = "explicit", explicit_only = True)
+
+implicit_probe(name = "fresh", cacheable = False)
 "#
         ),
     )

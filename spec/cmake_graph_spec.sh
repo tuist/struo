@@ -78,12 +78,9 @@ file(WRITE "${CMAKE_BINARY_DIR}/CTestConfiguration.ini" "Site: ${site}end\n")
 CMAKE
     printf 'int main(int argc, char **argv) { return argv[1][0] - '\''0'\''; }\n' > "$WORKSPACE/check.c"
     struo --format json test > "$SPEC_ROOT/test.json" || return
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "mixed"
-kind = "cmake_test"
-srcs = ["CMakeLists.txt", "check.c"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cmake_test(name = "mixed", srcs = ["CMakeLists.txt", "check.c"])
+STAR
     struo --format json test mixed > "$SPEC_ROOT/mixed.json" || return
     "$SPEC_PYTHON3" - "$WORKSPACE" <<'PY'
 import json, pathlib, sys
@@ -120,9 +117,9 @@ CMAKE
     case "$mode" in
       failure) printf '%s\n' 'int main(void) { return 7; }' > "$WORKSPACE/test.c" ;;
       missing) targets='"missing-check"' ;;
-      timeout) targets='"slow-check"'; printf '%s\n' 'timeout_ms = 100' >> "$WORKSPACE/struo.toml" ;;
+      timeout) targets='"slow-check"'; add_arguments Tests 'timeout_ms = 100' ;;
     esac
-    printf 'test_targets = [%s]\nctest = "nonexistent-ctest"\n' "$targets" >> "$WORKSPACE/struo.toml"
+    add_arguments Tests "test_targets = [$targets], ctest = \"nonexistent-ctest\""
     struo --format json test Tests > "$WORKSPACE/run.json" 2>&1
     code=$?
     cat "$WORKSPACE/.struo/out/Tests/test/test_results.json"
@@ -157,9 +154,7 @@ CMAKE
 
   preserve_configure_argument_boundaries() {
     write_ctest_workspace
-    cat >> "$WORKSPACE/struo.toml" <<'TOML'
-configure_args = ['-DPROBE_LIST=a;-DPROBE_SPLIT=b', '-DPROBE_PATH=C:\dir', '-DPROBE_BRACKET=[x', '-DPROBE_AFTER=y']
-TOML
+    add_arguments Tests 'configure_args = ["-DPROBE_LIST=a;-DPROBE_SPLIT=b", "-DPROBE_PATH=C:\\dir", "-DPROBE_BRACKET=[x", "-DPROBE_AFTER=y"]'
     struo --format json test Tests > /dev/null || return
     grep '^PROBE_' "$WORKSPACE/.struo/out/Tests/cmake-build/CMakeCache.txt" | sort
   }
@@ -179,7 +174,7 @@ TOML
     write_ctest_workspace
     struo --format json build Tests > "$WORKSPACE/original.json" || return
     mkdir "$WORKSPACE/other"
-    cp "$WORKSPACE/struo.toml" "$WORKSPACE/CMakeLists.txt" "$WORKSPACE/test.c" "$WORKSPACE/other/"
+    cp "$WORKSPACE/struo.star" "$WORKSPACE/CMakeLists.txt" "$WORKSPACE/test.c" "$WORKSPACE/other/"
     cp -R "$WORKSPACE/.struo" "$WORKSPACE/other/.struo"
     "$STRUO_BIN" -C "$WORKSPACE/other" --format json build Tests > "$WORKSPACE/relocated.json" || return
     "$SPEC_PYTHON3" - "$WORKSPACE" <<'PY'
@@ -216,7 +211,7 @@ PY
 
   timeout_ctest_suite() {
     write_ctest_workspace
-    printf '%s\n' 'timeout_ms = 100' >> "$WORKSPACE/struo.toml"
+    add_arguments Tests 'timeout_ms = 100'
     printf '%s\n' 'add_test(NAME slow COMMAND "${CMAKE_COMMAND}" -E sleep 3)' >> "$WORKSPACE/CMakeLists.txt"
     struo --format json test Tests > "$WORKSPACE/failure.json" 2>&1
     code=$?
@@ -246,21 +241,16 @@ CMAKE
     printf '#define GEN_VALUE @GEN_VALUE@\n' > "$WORKSPACE/config.h.in"
     printf '#include <gen/config.h>\nint gen_value(void) { return GEN_VALUE; }\n' > "$WORKSPACE/gen.c"
     printf '#include <gen/config.h>\n_Static_assert(GEN_VALUE == 42, "stale generated header");\nint consumer(void) { return GEN_VALUE; }\n' > "$WORKSPACE/consumer.c"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Gen"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "values.cmake", "config.h.in", "gen.c"]
-[target.attrs]
-products = ["{static_prefix}gen{static_suffix}", "include/gen/config.h"]
-generated_includes = ["include"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cmake_project(
+    name = "Gen",
+    srcs = ["CMakeLists.txt", "values.cmake", "config.h.in", "gen.c"],
+    products = ["{static_prefix}gen{static_suffix}", "include/gen/config.h"],
+    generated_includes = ["include"],
+)
 
-[[target]]
-name = "Consumer"
-kind = "c_library"
-srcs = ["consumer.c"]
-deps = ["Gen"]
-TOML
+c_library(name = "Consumer", srcs = ["consumer.c"], deps = ["Gen"])
+STAR
     struo --format json build --sandbox copied-inputs Consumer > "$WORKSPACE/first.json" || return
     [ "$value" = 42 ] && return
     printf 'set(GEN_VALUE %s)\n' "$value" > "$WORKSPACE/values.cmake"
@@ -299,21 +289,16 @@ CMAKE
       files) products='"./{static_prefix}gen{static_suffix}", "./gen/config.h", "stamp.txt"'; includes='"./"' ;;
       directory) products='"{static_prefix}gen{static_suffix}", "include", "stamp.txt"'; includes='"include/"' ;;
     esac
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "Gen"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "gen.c"]
-[target.attrs]
-products = [$products]
-generated_includes = [$includes]
+    cat > "$WORKSPACE/struo.star" <<STAR
+cmake_project(
+    name = "Gen",
+    srcs = ["CMakeLists.txt", "gen.c"],
+    products = [$products],
+    generated_includes = [$includes],
+)
 
-[[target]]
-name = "Consumer"
-kind = "c_library"
-srcs = ["consumer.c"]
-deps = ["Gen"]
-TOML
+c_library(name = "Consumer", srcs = ["consumer.c"], deps = ["Gen"])
+STAR
     struo --format json build --sandbox copied-inputs Consumer > /dev/null || return
     struo --format json build --sandbox copied-inputs Consumer
   }
@@ -335,7 +320,7 @@ TOML
   reuse_versioned_shared_library() {
     printf 'cmake_minimum_required(VERSION 3.20)\nproject(Shared C)\nadd_library(shared SHARED shared.c)\nset_target_properties(shared PROPERTIES VERSION 1.2.3 SOVERSION 1)\n' > "$WORKSPACE/CMakeLists.txt"
     printf 'int shared_value(void) { return 1; }\n' > "$WORKSPACE/shared.c"
-    printf '[[target]]\nname = "Shared"\nkind = "cmake_project"\nsrcs = ["CMakeLists.txt", "shared.c"]\n[target.attrs]\nproducts = ["{shared_prefix}shared{shared_suffix}"]\n' > "$WORKSPACE/struo.toml"
+    printf 'cmake_project(name = "Shared", srcs = ["CMakeLists.txt", "shared.c"], products = ["{shared_prefix}shared{shared_suffix}"])\n' > "$WORKSPACE/struo.star"
     struo --format json build Shared > /dev/null || return
     struo --format json build Shared > /dev/null || return
     struo --format json query evidence > "$WORKSPACE/evidence.json" || return
@@ -383,7 +368,7 @@ CMAKE
     write_discovered_cmake_project
     mkdir "$WORKSPACE/consumer"
     printf '#include <greet/config.h>\n#include <greet.h>\nint consumer(void) { return greet() + GREET_VALUE; }\n' > "$WORKSPACE/consumer/consumer.c"
-    printf '[[target]]\nname = "consumer"\nkind = "c_library"\nsrcs = ["consumer.c"]\ndeps = ["../greet"]\n' > "$WORKSPACE/consumer/struo.toml"
+    printf '\ndef consumer():\n    c_library(name = "consumer", srcs = ["consumer.c"], deps = ["../greet"])\n\ndirectory("consumer", consumer)\n' >> "$WORKSPACE/struo.star"
     struo --format json query targets > "$WORKSPACE/targets.json" || return
     struo --format json build consumer/consumer > /dev/null || return
     struo --format json test ctest__check > /dev/null || return
@@ -444,7 +429,7 @@ CMAKE
     struo --format json query target negative > /dev/null || return
     struo --format json test ctest__negative > /dev/null || return
     mkdir -p "$WORKSPACE/consumer"
-    printf '[[target]]\nname = "consumer"\nkind = "c_library"\nsrcs = ["consumer.c"]\ndeps = ["../private_lib"]\n' > "$WORKSPACE/consumer/struo.toml"
+    printf '\ndef consumer():\n    c_library(name = "consumer", srcs = ["consumer.c"], deps = ["../private_lib"])\n\ndirectory("consumer", consumer)\n' >> "$WORKSPACE/struo.star"
     touch "$WORKSPACE/consumer/consumer.c"
     printf '\nadd_library(private_lib STATIC EXCLUDE_FROM_ALL good.c)\n' >> "$WORKSPACE/CMakeLists.txt"
     struo --format json build > /dev/null || return
@@ -507,13 +492,17 @@ CMAKE
     printf '#error deliberate_opt_in_failure\n' > "$WORKSPACE/negative.c"
     printf 'file(APPEND "${CMAKE_CURRENT_LIST_DIR}/count.txt" "run\\n")\n' > "$WORKSPACE/tick.cmake"
     mkdir "$WORKSPACE/consumer"
-    cat > "$WORKSPACE/consumer/struo.toml" <<'TOML'
-[[target]]
-name = "consumer"
-kind = "c_library"
-srcs = ["consumer.c"]
-deps = ["../primary", "../opt_in"]
-TOML
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
+
+def consumer():
+    c_library(
+        name = "consumer",
+        srcs = ["consumer.c"],
+        deps = ["../primary", "../opt_in"],
+    )
+
+directory("consumer", consumer)
+STAR
     printf '#include <primary.h>\nint consumer(void) { return ANSWER; }\n' > "$WORKSPACE/consumer/consumer.c"
     struo --format json query target primary > "$SPEC_ROOT/before" || return
     struo --format json build > /dev/null || return
@@ -582,21 +571,17 @@ target_link_libraries(consumer PRIVATE api)
 CMAKE
     printf 'int main(void) { return 0; }\n' > "$WORKSPACE/main.c"
     touch "$WORKSPACE/api.h"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["extra.star"]
-[[target]]
-name = "cmake"
-kind = "cmake_native_workspace"
-srcs = ["CMakeLists.txt"]
-[[target]]
-name = "authored"
-kind = "c_library"
-srcs = ["main.c"]
-[[target]]
-name = "extra"
-kind = "extra_resolver"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("extra.star", "extra_resolver")
+
+modules(paths = ["extra.star"])
+
+cmake_native_workspace(name = "cmake", srcs = ["CMakeLists.txt"])
+
+c_library(name = "authored", srcs = ["main.c"])
+
+extra_resolver(name = "extra")
+STAR
     cat > "$WORKSPACE/extra.star" <<'STAR'
 def _resolve(ctx):
     return {"targets": [{"name": "generated", "kind": "c_library", "srcs": ["main.c"]}], "roots": []}
@@ -711,7 +696,8 @@ PY
   failing_nested_cmake_project() {
     mkdir -p "$WORKSPACE/native" "$WORKSPACE/ext/lib"
     printf 'int native(void) { return 1; }\n' > "$WORKSPACE/native/native.c"
-    printf '[[target]]\nname = "native"\nkind = "c_library"\nsrcs = ["native.c"]\n' > "$WORKSPACE/native/struo.toml"
+    printf '\ndef native():\n    c_library(name = "native", srcs = ["native.c"])\n\ndirectory("native", native)\n' >> "$WORKSPACE/struo.star"
+    declare_projects ext/lib
     printf 'cmake_minimum_required(VERSION 3.20)\nproject(Broken C)\nfind_package(StruoMissingPackage REQUIRED)\n' > "$WORKSPACE/ext/lib/CMakeLists.txt"
     struo --format json build native/native > /dev/null || return
     struo --format json build ext/lib/cmake
@@ -727,7 +713,7 @@ PY
 
   authored_cmake_target_claims_project() {
     write_discovered_cmake_project
-    printf '[[target]]\nname = "Lib"\nkind = "cmake_project"\nsrcs = ["CMakeLists.txt", "*.c", "*.h", "*.in"]\n[target.attrs]\nproducts = ["libgreet.a"]\n' > "$WORKSPACE/struo.toml"
+    printf 'cmake_project(name = "Lib", srcs = ["CMakeLists.txt", "*.c", "*.h", "*.in"], products = ["libgreet.a"])\n' > "$WORKSPACE/struo.star"
     struo --format json query targets
   }
 
@@ -884,7 +870,7 @@ CMAKE
   standalone_assembler_builds() {
     printf 'cmake_minimum_required(VERSION 3.20)\nproject(Bare C ASM)\nadd_library(bare STATIC bare.s)\n' > "$WORKSPACE/CMakeLists.txt"
     printf '.globl bare\nbare:\n  ret\n' > "$WORKSPACE/bare.s"
-    printf '[[target]]\nname = "Bare"\nkind = "cmake_project"\nsrcs = ["CMakeLists.txt", "bare.s"]\n[target.attrs]\nproducts = ["libbare.a"]\nconfigure_args = ["-DCMAKE_ASM_COMPILER=%s"]\n' "$(command -v as)" > "$WORKSPACE/struo.toml"
+    printf 'cmake_project(name = "Bare", srcs = ["CMakeLists.txt", "bare.s"], products = ["libbare.a"], configure_args = ["-DCMAKE_ASM_COMPILER=%s"])\n' "$(command -v as)" > "$WORKSPACE/struo.star"
     struo --format json build Bare > /dev/null && echo 'standalone assembler builds'
   }
 
@@ -901,23 +887,21 @@ CMAKE
     mkdir "$WORKSPACE/sdk"
     printf 'cmake_minimum_required(VERSION 3.20)\nproject(Shared C)\nenable_testing()\nadd_executable(value value.c)\nadd_test(NAME value COMMAND value "${CMAKE_SOURCE_DIR}/expected.txt")\n' > "$WORKSPACE/CMakeLists.txt"
     printf '#include <stdio.h>\nint main(int argc, char **argv) { int expected = 0; FILE *file = fopen(argv[1], "r"); return !file || fscanf(file, "%%d", &expected) != 1 || expected != BUILD_VALUE; }\n' > "$WORKSPACE/value.c"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "tree"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "value.c"]
-[target.attrs]
-export_build_tree = true
-configure_args = ["-DCMAKE_C_COMPILER:FILEPATH=$WORKSPACE/sdk/compiler"]
+    cat > "$WORKSPACE/struo.star" <<STAR
+cmake_project(
+    name = "tree",
+    srcs = ["CMakeLists.txt", "value.c"],
+    export_build_tree = True,
+    configure_args = ["-DCMAKE_C_COMPILER:FILEPATH=$WORKSPACE/sdk/compiler"],
+)
 
-[[target]]
-name = "check"
-kind = "cmake_test"
-srcs = ["CMakeLists.txt", "value.c"]
-deps = ["tree"]
-[target.attrs]
-tests = ["value"]
-TOML
+cmake_test(
+    name = "check",
+    srcs = ["CMakeLists.txt", "value.c"],
+    deps = ["tree"],
+    tests = ["value"],
+)
+STAR
     for value in 11 29; do
       printf '#!/bin/sh\nexec "%s" -DBUILD_VALUE=%s "$@"\n' "$real_cc" "$value" > "$WORKSPACE/sdk/compiler"
       chmod +x "$WORKSPACE/sdk/compiler"
@@ -1064,7 +1048,7 @@ CMAKE
     printf 'cmake_minimum_required(VERSION 3.20)\nproject(Incremental C)\nadd_library(alpha STATIC alpha.c)\nadd_library(beta STATIC EXCLUDE_FROM_ALL beta.c)\n' > "$WORKSPACE/CMakeLists.txt"
     printf 'int alpha(void) { return 1; }\n' > "$WORKSPACE/alpha.c"
     printf 'int beta(void) { return 2; }\n' > "$WORKSPACE/beta.c"
-    printf '[[target]]\nname = "cmake"\nkind = "cmake_native_workspace"\nsrcs = ["CMakeLists.txt"]\n[target.attrs]\nconfigure_args = ["-DCMAKE_C_COMPILER_LAUNCHER=%s"]\n' "$SPEC_ROOT/launcher" > "$WORKSPACE/struo.toml"
+    printf 'cmake_native_workspace(name = "cmake", srcs = ["CMakeLists.txt"], configure_args = ["-DCMAKE_C_COMPILER_LAUNCHER=%s"])\n' "$SPEC_ROOT/launcher" > "$WORKSPACE/struo.star"
     fingerprint() { struo --format json query graph-fingerprint | "$SPEC_PYTHON3" -c 'import json, sys; print(next(c["digest"] for c in json.load(sys.stdin)["components"] if c["label"] == "alpha"))'; }
     struo --format json build alpha > /dev/null || return
     test "$(cat "$SPEC_ROOT/compiled.log")" = alpha.c || return
@@ -1095,22 +1079,20 @@ CMAKE
   copy_exported_executable() {
     printf 'cmake_minimum_required(VERSION 3.20)\nproject(Exported C)\nadd_executable(probe probe.c)\n' > "$WORKSPACE/CMakeLists.txt"
     printf '#include <stdio.h>\nint main(void) { puts("exported executable"); }\n' > "$WORKSPACE/probe.c"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "tree"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "probe.c"]
-[target.attrs]
-export_build_tree = true
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cmake_project(
+    name = "tree",
+    srcs = ["CMakeLists.txt", "probe.c"],
+    export_build_tree = True,
+)
 
-[[target]]
-name = "product"
-kind = "cmake_project"
-deps = ["tree"]
-[target.attrs]
-build_program = "struo-missing-build-program"
-products = ["probe{exe_suffix}"]
-TOML
+cmake_project(
+    name = "product",
+    deps = ["tree"],
+    build_program = "struo-missing-build-program",
+    products = ["probe{exe_suffix}"],
+)
+STAR
     struo --format json build product > /dev/null || return
     "$WORKSPACE/.struo/out/product/products/probe"
   }
@@ -1169,17 +1151,16 @@ SH
     chmod +x "$SPEC_ROOT/compiler" "$SPEC_ROOT/replacement" "$SPEC_ROOT/ninja"
     printf 'cmake_minimum_required(VERSION 3.20)\nproject(Exported C)\nadd_executable(probe probe.c)\n' > "$WORKSPACE/CMakeLists.txt"
     printf '#include <stdio.h>\nint main(void) { printf("%%d\\n", BUILD_VALUE); }\n' > "$WORKSPACE/probe.c"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "tree"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "probe.c"]
-[target.attrs]
-export_build_tree = true
-products = ["probe{exe_suffix}"]
-build_program = "$SPEC_ROOT/ninja"
-configure_args = ["-DCMAKE_C_COMPILER:FILEPATH=$SPEC_ROOT/compiler"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+cmake_project(
+    name = "tree",
+    srcs = ["CMakeLists.txt", "probe.c"],
+    export_build_tree = True,
+    products = ["probe{exe_suffix}"],
+    build_program = "$SPEC_ROOT/ninja",
+    configure_args = ["-DCMAKE_C_COMPILER:FILEPATH=$SPEC_ROOT/compiler"],
+)
+STAR
     struo --format json build tree > /dev/null || return
     "$WORKSPACE/.struo/out/tree/products/probe" || return
     touch "$SPEC_ROOT/replace"
@@ -1308,18 +1289,17 @@ CMAKE
       ln -s "$ninja_program" "$SPEC_ROOT/native=tools/ninja" || return
       ninja_program="$SPEC_ROOT/native=tools/ninja"
     fi
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "generate"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt"]
-[target.attrs]
-export_build_tree = true
-build_program = "$ninja_program"
-build_targets = ["generate"]
-products = ["generated.txt"]
-env = { NINJA_STATUS = "" }
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+cmake_project(
+    name = "generate",
+    srcs = ["CMakeLists.txt"],
+    export_build_tree = True,
+    build_program = "$ninja_program",
+    build_targets = ["generate"],
+    products = ["generated.txt"],
+    env = {"NINJA_STATUS": ""},
+)
+STAR
     printf 'before\n' > "$SPEC_ROOT/external.txt"
     touch -t 202001010000 "$SPEC_ROOT/external.txt"
     struo --format json build generate > /dev/null || return
@@ -1413,7 +1393,7 @@ CMAKE
     printf 'int outer(void) { return 1; }\n' > "$WORKSPACE/outer.c"
     printf '.globl entry\nentry:\n  ret\n' > "$WORKSPACE/entry.S"
     printf '.globl late\nlate:\n  ret\n' > "$WORKSPACE/late.S"
-    printf '[[target]]\nname = "Outer"\nkind = "cmake_project"\nsrcs = ["CMakeLists.txt", "*.c", "*.S", "ext/*"]\n[target.attrs]\nproducts = ["libouter.a", "liblate.a", "ext-prefix/src/ext-build/libext.a"]\nenv = { CFLAGS = "" }\n' > "$WORKSPACE/struo.toml"
+    printf 'cmake_project(name = "Outer", srcs = ["CMakeLists.txt", "*.c", "*.S", "ext/*"], products = ["libouter.a", "liblate.a", "ext-prefix/src/ext-build/libext.a"], env = {"CFLAGS": ""})\n' > "$WORKSPACE/struo.star"
     moved="$SPEC_ROOT/elsewhere/nested/workspace"
     mkdir -p "$SPEC_ROOT/elsewhere/nested"
     cp -R "$WORKSPACE" "$moved"
@@ -1449,16 +1429,15 @@ C
       printf '#!/bin/sh\nexec "%s" "$@"\n' "$real_cc" > "$WORKSPACE/sdk/compiler"
       chmod +x "$WORKSPACE/sdk/compiler"
     fi
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "Tests"
-kind = "$kind"
-srcs = ["CMakeLists.txt", "test.c"]
-[target.attrs]
-configure_args = ["$configure"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+$kind(
+    name = "Tests",
+    srcs = ["CMakeLists.txt", "test.c"],
+    configure_args = ["$configure"],
+)
+STAR
     if [ "$kind" = cmake_project ]; then
-      printf '%s\n' 'products = ["check_sum"]' >> "$WORKSPACE/struo.toml"
+      add_arguments Tests 'products = ["check_sum"]'
       binary="$WORKSPACE/.struo/out/Tests/products/check_sum"
     else
       binary="$WORKSPACE/.struo/out/Tests/cmake-build/check_sum"

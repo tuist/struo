@@ -138,7 +138,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_publish_artifacts",
             description: "Explicitly publish exported artifacts through named infrastructure.",
-            long_description: "Requires `struo mcp --allow-run` and authorization to publish to the selected infrastructure. Matches `struo artifact publish <target>`. Defaults to [infrastructure.artifacts]; provider overrides its name. local retains arbitrary artifact types. Check the selected provider's supported formats and retry guarantees before publishing or retrying. A cache hit never skips publication. Publishing does not run the published content. config accepts KEY=VALUE overrides; track is publication context, not content identity.",
+            long_description: "Requires `struo mcp --allow-run` and authorization to publish to the selected infrastructure. Matches `struo artifact publish <target>`. Defaults to `use_infrastructure(artifacts = ...)`; provider overrides its name. local retains arbitrary artifact types. Check the selected provider's supported formats and retry guarantees before publishing or retrying. A cache hit never skips publication. Publishing does not run the published content. config accepts KEY=VALUE overrides; track is publication context, not content identity.",
             input_schema: json!({"type": "object", "properties": {"target": {"type": "string"}, "provider": {"type": "string"}, "track": {"type": "string"}, "config": {"type": "array", "items": {"type": "string"}}}, "required": ["target"]}),
             example_return: r#"{"schema":"struo.artifact_publication.v1","provider":"local","target":"site","url":"file:///work/project/.struo/artifacts/<digest>/"}"#,
         },
@@ -150,12 +150,12 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 "type": "object",
                 "properties": {}
             }),
-            example_return: "{\n  \"root\": \"/work/project\",\n  \"configuration\": {\n    \"os\": \"linux\",\n    \"arch\": \"aarch64\",\n    \"tokens\": [\"linux-arm64\", \"linux-aarch64\", \"linux\", \"arm64\", \"aarch64\", \"default\"]\n  },\n  \"root_manifest\": { \"path\": \"/work/project/struo.toml\", \"exists\": false },\n  \"target_count\": 0,\n  \"packages\": [],\n  \"empty\": true,\n  \"suggested_calls\": [\n    { \"tool\": \"struo_list_target_kinds\", \"arguments\": {}, \"reason\": \"Discover a target kind and starter for this empty workspace.\" }\n  ]\n}",
+            example_return: "{\n  \"root\": \"/work/project\",\n  \"configuration\": {\n    \"os\": \"linux\",\n    \"arch\": \"aarch64\",\n    \"tokens\": [\"linux-arm64\", \"linux-aarch64\", \"linux\", \"arm64\", \"aarch64\", \"default\"]\n  },\n  \"root_manifest\": { \"path\": \"/work/project/struo.star\", \"exists\": false },\n  \"target_count\": 0,\n  \"packages\": [],\n  \"empty\": true,\n  \"suggested_calls\": [\n    { \"tool\": \"struo_list_target_kinds\", \"arguments\": {}, \"reason\": \"Discover a target kind and starter for this empty workspace.\" }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_query_workflows",
             description: "List the workflows a repository offers: its triggers and loops.",
-            long_description: "Reads only the root manifest, the manifest in `workflows/`, and the files they load, without walking the repository, loading the graph, or running build tools. Each record has an `id`, its `source` (`trigger` or `loop`), the `path` that declares it, the events it starts `on`, the JSON Schema of each input, and the `run` command that starts it. `source` and `id` together identify a record. Pass `at` to read the definitions from a commit. Pass `event` with `at` to add `started`, and a `reason` when it is false; the event's `revision` is the commit under test, and `at` is where the rules come from. A definition that cannot be read appears in `diagnostics`, so the list is complete only when `diagnostics` is empty. Loops in other folders still run, but are not listed. Matches `struo query workflows --at <rev> --event <path> --format json`.",
+            long_description: "Reads only the root `struo.star` and the files it loads, without walking the repository, loading the graph, or running build tools. Each record has an `id`, its `source` (`trigger` or `loop`), the `path` that declares it, the events it starts `on`, the JSON Schema of each input, and the `run` command that starts it. `source` and `id` together identify a record. Pass `at` to read the definitions from a commit. Pass `event` with `at` to add `started`, and a `reason` when it is false; the event's `revision` is the commit under test, and `at` is where the rules come from. A definition that cannot be read appears in `diagnostics`, so the list is complete only when `diagnostics` is empty. Matches `struo query workflows --at <rev> --event <path> --format json`.",
             input_schema: json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -165,7 +165,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "dependentRequired": { "event": ["at"] }
             }),
-            example_return: "{\n  \"schema\": \"struo.workflows.v1\",\n  \"definition_revision\": \"4be1c09d2a71e5f3c0b8d9a6e2f417c3b5d8a901\",\n  \"workflows\": [{\n    \"id\": \"workflows/fix-issue\",\n    \"source\": \"loop\",\n    \"path\": \"workflows/struo.star\",\n    \"on\": [],\n    \"inputs\": { \"issue\": { \"type\": \"object\" } },\n    \"run\": [\"struo\", \"run\", \"workflows/fix-issue\"]\n  }],\n  \"diagnostics\": []\n}",
+            example_return: "{\n  \"schema\": \"struo.workflows.v1\",\n  \"definition_revision\": \"4be1c09d2a71e5f3c0b8d9a6e2f417c3b5d8a901\",\n  \"workflows\": [{\n    \"id\": \"workflows/fix-issue\",\n    \"source\": \"loop\",\n    \"path\": \"struo.star\",\n    \"on\": [],\n    \"inputs\": { \"issue\": { \"type\": \"object\" } },\n    \"run\": [\"struo\", \"run\", \"workflows/fix-issue\"]\n  }],\n  \"diagnostics\": []\n}",
         },
         ToolDefinition {
             name: "struo_list_triggers",
@@ -188,7 +188,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_edit_triggers",
             description: "Atomically create, replace, or delete root trigger declarations without activating them.",
-            long_description: "Requires `struo mcp --allow-run`. Applies an ordered operation batch to the triggers in the root struo.toml or struo.star. An update replaces the complete declaration identified by id. A rejected batch leaves the manifest unchanged; no edit changes the activated snapshot. Matches `struo edit triggers --file <path>`; the CLI also accepts stdin.",
+            long_description: "Requires `struo mcp --allow-run`. Applies an ordered operation batch to the triggers in the root struo.star. An update replaces the complete declaration identified by id. A rejected batch leaves the manifest unchanged; no edit changes the activated snapshot. Matches `struo edit triggers --file <path>`; the CLI also accepts stdin.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -227,7 +227,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["operations"]
             }),
-            example_return: "{\"applied\":true,\"changed\":true,\"path\":\"/work/project/struo.toml\"}",
+            example_return: "{\"applied\":true,\"changed\":true,\"path\":\"/work/project/struo.star\"}",
         },
         ToolDefinition {
             name: "struo_activate_triggers",
@@ -320,7 +320,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_example",
             description: "Return the complete file bundle for one target kind starter example.",
-            long_description: "Returns the same record as `struo query example <kind> <slug> [--starlark] --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.",
+            long_description: "Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -331,21 +331,16 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                     "slug": {
                         "type": "string",
                         "description": "Example slug from the target kind schema."
-                    },
-                    "starlark": {
-                        "type": "boolean",
-                        "default": false,
-                        "description": "Return manifests as `struo.star` instead of `struo.toml`. Use it when the workspace declares its packages in `struo.star`."
                     }
                 },
                 "required": ["kind", "slug"]
             }),
-            example_return: "{\n  \"slug\": \"library-minimal\",\n  \"name\": \"Minimal library\",\n  \"use_when\": \"...\",\n  \"files\": [\n    { \"path\": \"packages/core/struo.toml\", \"contents\": \"[[target]]\\nname = \\\"Core\\\"\\nkind = \\\"library\\\"\\n...\" }\n  ]\n}",
+            example_return: "{\n  \"slug\": \"library-minimal\",\n  \"name\": \"Minimal library\",\n  \"use_when\": \"...\",\n  \"files\": [\n    { \"path\": \"struo.star\", \"contents\": \"library(\\n    name = \\\"Core\\\",\\n...\" }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_materialize_example",
             description: "Materialize a complete target kind starter directly inside the configured workspace.",
-            long_description: "This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. With `starlark`, each `struo.toml` in the starter is written as the `struo.star` that declares the same targets. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir> [--starlark]`.",
+            long_description: "This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. The starter's targets are added to the workspace's `struo.star`. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir>`.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -361,16 +356,11 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                         "type": "string",
                         "default": "",
                         "description": "Workspace-relative destination directory. Use an empty string for the workspace root."
-                    },
-                    "starlark": {
-                        "type": "boolean",
-                        "default": false,
-                        "description": "Write manifests as `struo.star` instead of `struo.toml`. Use it when the workspace declares its packages in `struo.star`."
                     }
                 },
                 "required": ["kind", "slug"]
             }),
-            example_return: "{\n  \"materialized\": true,\n  \"kind\": \"library\",\n  \"slug\": \"library-minimal\",\n  \"destination\": \"\",\n  \"created_files\": [\"packages/core/struo.toml\", \"packages/core/src/core.txt\"],\n  \"unchanged_files\": [],\n  \"conflicts\": [],\n  \"targets\": [\n    { \"id\": \"packages/core/Core\", \"kind\": \"library\", \"verbs\": [\"build\"] }\n  ],\n  \"workspace_validation\": { \"valid\": true, \"target_count\": 1, \"diagnostics\": [] },\n  \"suggested_calls\": [\n    { \"tool\": \"struo_validate_workspace\", \"arguments\": {}, \"reason\": \"Confirm the complete workspace after any customization.\" },\n    { \"tool\": \"struo_build_target\", \"arguments\": { \"target\": \"packages/core/Core\" }, \"reason\": \"Build the materialized `library` target.\" }\n  ]\n}",
+            example_return: "{\n  \"materialized\": true,\n  \"kind\": \"library\",\n  \"slug\": \"library-minimal\",\n  \"destination\": \"\",\n  \"created_files\": [\"struo.star\", \"packages/core/src/core.txt\"],\n  \"unchanged_files\": [],\n  \"conflicts\": [],\n  \"targets\": [\n    { \"id\": \"packages/core/Core\", \"kind\": \"library\", \"verbs\": [\"build\"] }\n  ],\n  \"workspace_validation\": { \"valid\": true, \"target_count\": 1, \"diagnostics\": [] },\n  \"suggested_calls\": [\n    { \"tool\": \"struo_validate_workspace\", \"arguments\": {}, \"reason\": \"Confirm the complete workspace after any customization.\" },\n    { \"tool\": \"struo_build_target\", \"arguments\": { \"target\": \"packages/core/Core\" }, \"reason\": \"Build the materialized `library` target.\" }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_list_target_kinds",
@@ -395,7 +385,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 "type": "object",
                 "properties": {}
             }),
-            example_return: "{\n  \"language\": \"Starlark\",\n  \"registration\": \"[modules]\\npaths = [\\\"modules/*.star\\\"]\\n\",\n  \"schema_invariants\": [\"attr.default is optional schema documentation and must be a string...\"],\n  \"context_fields\": [\n    { \"signature\": \"ctx[\\\"attr\\\"]\", \"purpose\": \"Typed target attributes.\" }\n  ],\n  \"action_primitives\": [\n    { \"signature\": \"write_path(path, content)\", \"purpose\": \"Declare a portable file-writing action.\" },\n    { \"signature\": \"materialize_host_file(source, destination)\", \"purpose\": \"Snapshot a content-verified absolute host toolchain file into a workspace output.\" },\n    { \"signature\": \"materialize_host_tree(source, destination)\", \"purpose\": \"Snapshot a content-verified absolute host directory into a workspace output.\" }\n  ],\n  \"starter\": \"def _generated_text_impl(ctx): ...\",\n  \"lint_starter\": \"def _scripted_lint_impl(ctx): ...\",\n  \"lint_target_starter\": \"[[target]]\\nname = \\\"lint\\\"\\nkind = \\\"scripted_lint\\\"\\n...\",\n  \"lint_adapter_starter\": \"import argparse\\nimport json\\n...\",\n  \"normalized_lint_result_example\": {\n    \"schema\": \"struo.lint_results.v1\",\n    \"status\": \"completed\"\n  },\n  \"test_starter\": \"def _scripted_test_impl(ctx): ...\"\n}",
+            example_return: "{\n  \"language\": \"Starlark\",\n  \"registration\": \"modules(paths = [\\\"modules/*.star\\\"])\\n\",\n  \"schema_invariants\": [\"attr.default is optional schema documentation and must be a string...\"],\n  \"context_fields\": [\n    { \"signature\": \"ctx[\\\"attr\\\"]\", \"purpose\": \"Typed target attributes.\" }\n  ],\n  \"action_primitives\": [\n    { \"signature\": \"write_path(path, content)\", \"purpose\": \"Declare a portable file-writing action.\" },\n    { \"signature\": \"materialize_host_file(source, destination)\", \"purpose\": \"Snapshot a content-verified absolute host toolchain file into a workspace output.\" },\n    { \"signature\": \"materialize_host_tree(source, destination)\", \"purpose\": \"Snapshot a content-verified absolute host directory into a workspace output.\" }\n  ],\n  \"starter\": \"def _generated_text_impl(ctx): ...\",\n  \"lint_starter\": \"def _scripted_lint_impl(ctx): ...\",\n  \"lint_target_starter\": \"load(\\\"modules/lint.star\\\", \\\"scripted_lint\\\")\\n...\",\n  \"lint_adapter_starter\": \"import argparse\\nimport json\\n...\",\n  \"normalized_lint_result_example\": {\n    \"schema\": \"struo.lint_results.v1\",\n    \"status\": \"completed\"\n  },\n  \"test_starter\": \"def _scripted_test_impl(ctx): ...\"\n}",
         },
         ToolDefinition {
             name: "struo_fetch_external_source",
@@ -719,7 +709,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                     "include_manifest": {
                         "type": "boolean",
                         "default": true,
-                        "description": "Fold the root `struo.toml` manifest into the digest."
+                        "description": "Fold the root `struo.star` manifest into the digest."
                     }
                 }
             }),
@@ -738,7 +728,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_toolchain_facts",
             description: "Report whether each toolchain instance's committed facts are valid.",
-            long_description: "Matches `struo query toolchain-facts [instance]`. Reads the root `[toolchains.<name>]` instances and their committed facts files without running any toolchain. Each instance is `valid`, `missing`, `stale` or `unsupported`; invalid ones carry a diagnostic `code`, `message` and `repairs`, such as the refresh command to run on a machine with the toolchain. `ok` is false when any instance is not valid. The family's record schema is not checked here; only the target kind that reads a record knows which schemas it accepts.",
+            long_description: "Matches `struo query toolchain-facts [instance]`. Reads the root `toolchain(...)` instances and their committed facts files without running any toolchain. Each instance is `valid`, `missing`, `stale` or `unsupported`; invalid ones carry a diagnostic `code`, `message` and `repairs`, such as the refresh command to run on a machine with the toolchain. `ok` is false when any instance is not valid. The family's record schema is not checked here; only the target kind that reads a record knows which schemas it accepts.",
             input_schema: json!({"type": "object", "properties": {"instance": {"type": "string"}}}),
             example_return: "{\n  \"schema\": \"struo.toolchain_facts.v1\",\n  \"ok\": false,\n  \"instances\": [\n    {\"instance\": {\"name\": \"compiler-12\", \"family\": \"example-compiler\"}, \"state\": \"stale\", \"code\": \"toolchain_facts_stale\", \"repairs\": [\"run `struo edit refresh-toolchain-facts compiler-12` on a machine with the toolchain\"]}\n  ]\n}",
         },
@@ -755,7 +745,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_refresh_toolchain_facts",
             description: "Regenerate and commit the facts files of toolchain instances.",
-            long_description: "Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [instance...]`. Measures each installation, evaluates its family's producer, and commits each instance's record and sidecars atomically and independently, reporting `committed`, `unchanged` or `failed` per instance. Rerunning after a lost response is safe. A concurrent edit of the facts file or of the instance in `struo.toml` fails with `toolchain_facts_conflict` and leaves the files untouched. `executors` names an infrastructure whose executor measures the installation on one of its workers, so a machine without the toolchain can refresh it; it defaults to the host Struo runs on. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`. `verify` measures and produces on two sources with different image identities, bypassing caches, and commits only when both records agree: the named executor and this host, or two named executors. It reports both sources under `sources`, and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree` without writing.",
+            long_description: "Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [instance...]`. Measures each installation, evaluates its family's producer, and commits each instance's record and sidecars atomically and independently, reporting `committed`, `unchanged` or `failed` per instance. Rerunning after a lost response is safe. A concurrent edit of the facts file or of the instance in `struo.star` fails with `toolchain_facts_conflict` and leaves the files untouched. `executors` names an infrastructure whose executor measures the installation on one of its workers, so a machine without the toolchain can refresh it; it defaults to the host Struo runs on. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`. `verify` measures and produces on two sources with different image identities, bypassing caches, and commits only when both records agree: the named executor and this host, or two named executors. It reports both sources under `sources`, and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree` without writing.",
             input_schema: json!({"type": "object", "properties": {
                 "instances": {"type": "array", "items": {"type": "string"}},
                 "executors": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
@@ -779,7 +769,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_edit_toolchain",
-            description: "Add, change or remove one toolchain instance in the root struo.toml or struo.star.",
+            description: "Add, change or remove one toolchain instance in the root struo.star.",
             long_description: "Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fields left out keep their value; `select`, `platforms` and `components` replace the whole value. `clear_components` removes `components` so the family's defaults apply, and `remove` deletes the instance. The result is validated with the rules that load the manifest; on failure the file is untouched and `diagnostics` explain the repair.",
             input_schema: json!({"type": "object", "properties": {
                 "instance": {"type": "string"},
@@ -792,7 +782,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 "default": {"type": "boolean"},
                 "remove": {"type": "boolean"}
             }, "required": ["instance"]}),
-            example_return: "{\"ok\": true, \"applied\": true, \"changed\": true, \"path\": \"/work/project/struo.toml\"}",
+            example_return: "{\"ok\": true, \"applied\": true, \"changed\": true, \"path\": \"/work/project/struo.star\"}",
         },
         ToolDefinition {
             name: "struo_validate_script",
@@ -1000,14 +990,14 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_validate_target",
-            description: "Validate a proposed `[[target]]` table against its target kind schema. Returns structured diagnostics instead of prose.",
+            description: "Validate a proposed target against its target kind schema. Returns structured diagnostics instead of prose.",
             long_description: "Schema-only validation: checks that the target declares a known target kind, every named dependency role is declared by that kind, every required attribute is present, every declared attribute is known and has the declared type, and the target name is well-formed. The check is local; it does not resolve dependency references or read other manifests. Returns `{ valid: true }` on success or `{ valid: false, diagnostics: [...] }` where each diagnostic carries a stable `code`, the offending `target` id, the offending `attribute` when applicable, and `repairs` an agent can apply.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "target": {
                         "type": "object",
-                        "description": "Raw `[[target]]` table shape with `name`, `kind`, optional `deps`, `dependencies`, `srcs`, and `attrs`."
+                        "description": "The target as an object with `name`, `kind`, optional `deps`, `dependencies`, `srcs`, and `attrs`."
                     }
                 },
                 "required": ["target"]
@@ -1016,8 +1006,8 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_apply_edit",
-            description: "Apply a batch of `create` / `update` / `delete` operations to one package manifest atomically.",
-            long_description: "Edits the package's `struo.toml` or `struo.star` and applies the operations only if every operation succeeds. A package without a manifest gets a `struo.star` when the workspace root has one, otherwise a `struo.toml`. In `struo.star`, only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in untouched arguments stay; a target declared by a macro or loop is refused with `declared_indirectly`, and the caller edits the file directly. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.",
+            description: "Apply a batch of `create` / `update` / `delete` operations to the targets of one directory atomically.",
+            long_description: "Edits what the root `struo.star` declares in `package` and applies the operations only if every operation succeeds. A directory without targets gets a function and the `directory(...)` call that names it. Only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in untouched arguments stay; a target declared by a macro or loop is refused with `declared_indirectly`, and the caller edits the file directly. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1033,7 +1023,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["package", "operations"]
             }),
-            example_return: "{\n  \"applied\": true,\n  \"changed\": true,\n  \"path\": \"packages/core/struo.toml\"\n}",
+            example_return: "{\n  \"applied\": true,\n  \"changed\": true,\n  \"path\": \"struo.star\"\n}",
         },
     ]
 }

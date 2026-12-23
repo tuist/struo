@@ -130,31 +130,28 @@ defmodule Helper.MixProject do
 end
 EX
     printf '%%{}\n' > "$WORKSPACE/mix.lock"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "dependencies"
-kind = "mix_dependencies"
-srcs = ["mix.exs", "mix.lock"]
-[target.attrs]
-mix_env = "prod"
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+mix_dependencies(
+    name = "dependencies",
+    srcs = ["mix.exs", "mix.lock"],
+    mix_env = "prod",
+)
 
-[[target]]
-name = "application"
-kind = "mix_project"
-srcs = ["lib/**/*.ex", "mix.exs"]
-deps = ["dependencies"]
-[target.attrs]
-app_name = "resource_project"
-mix_env = "prod"
+mix_project(
+    name = "application",
+    srcs = ["lib/**/*.ex", "mix.exs"],
+    deps = ["dependencies"],
+    app_name = "resource_project",
+    mix_env = "prod",
+)
 
-[[target]]
-name = "release"
-kind = "mix_release"
-deps = ["application"]
-[target.attrs]
-pre_tasks = [["assets.validate"]]
-cacheable = false
-TOML
+mix_release(
+    name = "release",
+    deps = ["application"],
+    pre_tasks = [["assets.validate"]],
+    cacheable = False,
+)
+STAR
   }
 
   release_and_restore_build_root_resources() {
@@ -263,7 +260,7 @@ PY
     second="$SPEC_ROOT/deep/other-checkout"
     mkdir -p "$second"
     cp -R "$WORKSPACE/deps" "$WORKSPACE/mix.exs" "$WORKSPACE/mix.lock" \
-      "$WORKSPACE/mix-dependencies.json" "$WORKSPACE/struo.toml" "$WORKSPACE/lib" \
+      "$WORKSPACE/mix-dependencies.json" "$WORKSPACE/struo.star" "$WORKSPACE/lib" \
       "$WORKSPACE/local_helper" "$second/" || return
     WORKSPACE="$second"
   }

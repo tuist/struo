@@ -14,13 +14,11 @@ export XDG_CACHE_HOME=$HOME/cache XDG_STATE_HOME=$HOME/state XDG_CONFIG_HOME=$HO
 mkdir -p "$HOME" "$work/parent/scratch" "$work/modules" "$state/outside"
 printf 'keep\n' > "$state/outside/sentinel"
 mount --bind "$state/outside" "$work/parent/scratch"
-cat > "$work/struo.toml" <<'TOML'
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "app"
-kind = "fixture"
-TOML
+cat > "$work/struo.star" <<'STAR'
+load("modules/fixture.star", "fixture")
+
+fixture(name = "app")
+STAR
 cat > "$work/modules/fixture.star" <<'STAR'
 def _impl(ctx):
     output = declare_output("result")

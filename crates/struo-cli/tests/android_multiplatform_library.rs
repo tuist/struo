@@ -29,44 +29,39 @@ fn write_workspace(root: &Path) {
         std::fs::write(path, source).unwrap();
     }
     std::fs::write(
-        root.join("lib/struo.toml"),
-        r#"[[target]]
-name = "Lib"
-kind = "android_library"
-srcs = ["src/androidMain/**/*.kt"]
+        root.join("struo.star"),
+        r#"def lib():
+    android_library(
+        name = "Lib",
+        srcs = ["src/androidMain/**/*.kt"],
+        manifest = "LibManifest.xml",
+        namespace = "dev.struo.lib",
+        source_sets = {"commonMain": ["src/commonMain/**/*.kt"]},
+    )
 
-[target.attrs]
-namespace = "dev.struo.lib"
-manifest = "LibManifest.xml"
-source_sets = { commonMain = ["src/commonMain/**/*.kt"] }
+    android_library(
+        name = "Other",
+        srcs = ["src/other/**/*.kt"],
+        manifest = "OtherManifest.xml",
+        namespace = "dev.struo.other",
+    )
 
-[[target]]
-name = "Other"
-kind = "android_library"
-srcs = ["src/other/**/*.kt"]
+    android_binary(
+        name = "App",
+        srcs = ["src/app/**/*.kt"],
+        application_id = "dev.struo.app.debug",
+        namespace = "dev.struo.app",
+        signing = "none",
+    )
 
-[target.attrs]
-namespace = "dev.struo.other"
-manifest = "OtherManifest.xml"
+    android_local_test(
+        name = "LibTests",
+        srcs = ["src/test/**/*.kt"],
+        deps = ["./Lib"],
+        source_sets = {"commonTest": ["src/commonTest/**/*.kt"]},
+    )
 
-[[target]]
-name = "App"
-kind = "android_binary"
-srcs = ["src/app/**/*.kt"]
-
-[target.attrs]
-namespace = "dev.struo.app"
-application_id = "dev.struo.app.debug"
-signing = "none"
-
-[[target]]
-name = "LibTests"
-kind = "android_local_test"
-srcs = ["src/test/**/*.kt"]
-deps = ["./Lib"]
-
-[target.attrs]
-source_sets = { commonTest = ["src/commonTest/**/*.kt"] }
+directory("lib", lib)
 "#,
     )
     .unwrap();

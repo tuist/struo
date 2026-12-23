@@ -86,7 +86,7 @@ Describe 'nx native project'
     printf 'miss hit miss hit; failure propagated\n'
   }
 
-  It 'derives Nx tasks with no struo.toml present'
+  It 'derives Nx tasks with no struo.star present'
     Skip if 'node and npm are required' nx_toolchain_unavailable
     copy_fixture nx_hello
 
@@ -96,7 +96,7 @@ Describe 'nx native project'
     The stdout should include 'nx_task hello_world__build'
     The stdout should include 'nx_test hello_world__test'
     The stdout should include 'nx_task greeter__build'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'restores files matched by Nx output brace globs on a cache hit'
@@ -143,13 +143,9 @@ miss'
     cat > "$WORKSPACE/graph.json" <<'JSON'
 {"nodes":{"app":{"type":"app","data":{"root":"app","targets":{"build":{"executor":"nx:run-commands","options":{"command":"cat dist/manual/config.js"}}}}},"other":{"type":"lib","data":{"root":"other","targets":{"generate":{"executor":"nx:run-commands","options":{"command":"false"},"outputs":["{workspaceRoot}/dist/**/*.{js,ts}","!{workspaceRoot}/dist/{manual,fixtures}/**/*"]}}}}},"dependencies":{}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     offline_brace_outputs() (
       struo --format json build app__build | jq -er .cache || return
@@ -173,13 +169,9 @@ miss'
       cd "$WORKSPACE" || return
       mkdir -p generated || return
       jq -n '[range(1400) | {key:("optional-" + tostring),value:{executor:"nx:run-commands", options:{command:"false"}, outputs:[("{workspaceRoot}/generated/" + ("a" * 85) + tostring + ".{js,ts}")]}}] | from_entries | {nodes:{app:{type:"app",data:{root:".",targets:(. + {build:{executor:"nx:run-commands",options:{command:"touch generated/actual.js"},outputs:["{workspaceRoot}/generated/actual.{js,ts}"]}})}}},dependencies:{}}' > graph.json || return
-      cat > struo.toml <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+      cat > struo.star <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
       struo --format json build app__build >/dev/null || return
       rm generated/actual.js || return
       struo --format json build app__build | jq -er .cache || return
@@ -284,20 +276,19 @@ miss'
     printf '#!/bin/sh\nprintf workspace\n' > "$WORKSPACE/node_modules/.bin/nx-probe"
     printf '#!/bin/sh\nprintf package > result.txt\n' > "$WORKSPACE/packages/app/node_modules/.bin/nx-probe"
     chmod +x "$WORKSPACE/node_modules/.bin/nx-probe" "$WORKSPACE/packages/app/node_modules/.bin/nx-probe"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "probe"
-kind = "nx_task"
-[target.attrs]
-project = "app"
-project_root = "packages/app"
-task = "build"
-runnable = true
-executor = "nx:run-commands"
-commands = ["nx-probe"]
-command_cwd = "packages/app"
-outputs = ["packages/app/result.txt"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "app",
+    project_root = "packages/app",
+    task = "build",
+    runnable = True,
+    executor = "nx:run-commands",
+    commands = ["nx-probe"],
+    command_cwd = "packages/app",
+    outputs = ["packages/app/result.txt"],
+)
+STAR
 
     When call rebuild_without_output
     The status should be success
@@ -309,19 +300,18 @@ TOML
 
   It 'keeps a generated package under node_modules out of action inputs'
     Skip if 'node is required' missing_command node
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "probe"
-kind = "nx_task"
-[target.attrs]
-project = "app"
-project_root = "packages/app"
-task = "build"
-runnable = true
-commands = ["mkdir -p node_modules/generated && printf generated > node_modules/generated/index.js"]
-outputs = ["node_modules/generated"]
-workspace_outputs = ["node_modules/generated", "packages/app/node_modules/installed"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "app",
+    project_root = "packages/app",
+    task = "build",
+    runnable = True,
+    commands = ["mkdir -p node_modules/generated && printf generated > node_modules/generated/index.js"],
+    outputs = ["node_modules/generated"],
+    workspace_outputs = ["node_modules/generated", "packages/app/node_modules/installed"],
+)
+STAR
     mkdir -p "$WORKSPACE/packages/app/node_modules/installed"
     printf original > "$WORKSPACE/packages/app/node_modules/installed/index.js"
 
@@ -347,18 +337,17 @@ TOML
 
   It 'tracks installed files not captured by Nx output globs'
     Skip if 'node is required' missing_command node
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "probe"
-kind = "nx_task"
-[target.attrs]
-project = "app"
-project_root = "packages/app"
-task = "build"
-runnable = true
-commands = ["cat packages/app/node_modules/generated/index.js > result.txt"]
-outputs = ["result.txt", "packages/app/node_modules/generated/**/*.js"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "app",
+    project_root = "packages/app",
+    task = "build",
+    runnable = True,
+    commands = ["cat packages/app/node_modules/generated/index.js > result.txt"],
+    outputs = ["result.txt", "packages/app/node_modules/generated/**/*.js"],
+)
+STAR
     mkdir -p "$WORKSPACE/node_modules/nx/src" "$WORKSPACE/packages/app/node_modules/generated"
     # Nx's native output walker skips node_modules, but captures the explicit result.
     printf '%s\n' 'exports.expandOutputs = () => ["result.txt"];' > "$WORKSPACE/node_modules/nx/src/native.js"
@@ -390,20 +379,19 @@ if (mode === 'present') {
   fs.writeFileSync('coverage/result.txt', 'actual coverage');
 }
 JS
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "probe"
-kind = "nx_task"
-[target.attrs]
-project = "app"
-project_root = "packages/app"
-task = "test"
-runnable = true
-executor = "nx:run-commands"
-commands = ["node probe.js"]
-command_cwd = "packages/app"
-outputs = ["packages/app/coverage"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "app",
+    project_root = "packages/app",
+    task = "test",
+    runnable = True,
+    executor = "nx:run-commands",
+    commands = ["node probe.js"],
+    command_cwd = "packages/app",
+    outputs = ["packages/app/coverage"],
+)
+STAR
 
     When call optional_outputs
     The status should be success
@@ -423,18 +411,17 @@ TOML
     Skip if 'npm is required' missing_command npm
     printf '%s\n' '{"name":"probe","private":true,"scripts":{"build":"node build.js"}}' > "$WORKSPACE/package.json"
     printf '%s\n' "require('node:fs').writeFileSync('result.txt', 'built')" > "$WORKSPACE/build.js"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "probe"
-kind = "nx_task"
-[target.attrs]
-project = "probe"
-task = "build"
-runnable = true
-executor = "nx:run-script"
-commands = ["npm run build"]
-outputs = ["result.txt"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "probe",
+    task = "build",
+    runnable = True,
+    executor = "nx:run-script",
+    commands = ["npm run build"],
+    outputs = ["result.txt"],
+)
+STAR
 
     When call path_changes
     The status should be success
@@ -456,33 +443,31 @@ hit'
 
   It 'invalidates consumers when generated dependency contents change without source changes'
     Skip if 'node is required' missing_command node
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "generate"
-kind = "nx_task"
-[target.attrs]
-project = "app"
-task = "generate"
-runnable = true
-executor = "nx:run-commands"
-commands = ["printf %s \"$SEED\" > generated.txt"]
-env_inherit = ["SEED"]
-outputs = ["generated.txt"]
-workspace_outputs = ["generated.txt", "result.txt"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "generate",
+    project = "app",
+    task = "generate",
+    runnable = True,
+    executor = "nx:run-commands",
+    commands = ["printf %s \"$SEED\" > generated.txt"],
+    env_inherit = ["SEED"],
+    outputs = ["generated.txt"],
+    workspace_outputs = ["generated.txt", "result.txt"],
+)
 
-[[target]]
-name = "consumer"
-kind = "nx_task"
-deps = ["generate"]
-[target.attrs]
-project = "app"
-task = "build"
-runnable = true
-executor = "nx:run-commands"
-commands = ["cp generated.txt result.txt"]
-outputs = ["result.txt"]
-workspace_outputs = ["generated.txt", "result.txt"]
-TOML
+nx_task(
+    name = "consumer",
+    deps = ["generate"],
+    project = "app",
+    task = "build",
+    runnable = True,
+    executor = "nx:run-commands",
+    commands = ["cp generated.txt result.txt"],
+    outputs = ["result.txt"],
+    workspace_outputs = ["generated.txt", "result.txt"],
+)
+STAR
 
     When call generated_dependency_changes
     The status should be success
@@ -492,29 +477,27 @@ TOML
 
   It 'does not skip failing test prerequisites of builds'
     Skip if 'node is required' missing_command node
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "check"
-kind = "nx_test"
-[target.attrs]
-project = "app"
-task = "test"
-runnable = true
-executor = "nx:run-commands"
-commands = ["exit 7"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_test(
+    name = "check",
+    project = "app",
+    task = "test",
+    runnable = True,
+    executor = "nx:run-commands",
+    commands = ["exit 7"],
+)
 
-[[target]]
-name = "consumer"
-kind = "nx_task"
-deps = ["check"]
-[target.attrs]
-project = "app"
-task = "build"
-runnable = true
-executor = "nx:run-commands"
-commands = ["printf built > result.txt"]
-outputs = ["result.txt"]
-TOML
+nx_task(
+    name = "consumer",
+    deps = ["check"],
+    project = "app",
+    task = "build",
+    runnable = True,
+    executor = "nx:run-commands",
+    commands = ["printf built > result.txt"],
+    outputs = ["result.txt"],
+)
+STAR
 
     When call struo build consumer
     The status should be failure
@@ -581,13 +564,9 @@ JS
       }
       require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ graph: { nodes: projects, externalNodes, dependencies: {} } }));
     ' "$WORKSPACE/graph.json"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     # Each task encoding the graph again needed about 5 GiB of address space.
     # Two malloc arenas keep the reservation independent of the CPU count.
@@ -611,13 +590,9 @@ TOML
   "other":{"data":{"root":"libs/other","targets":{"test":{"executor":"nx:run-commands","options":{"command":"true"}}}}}
 }}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
     cat > "$SPEC_ROOT/bin/node" <<SH
 #!/bin/sh
 printf 'node invoked\n' >> '$SPEC_ROOT/node-invocations'
@@ -649,19 +624,15 @@ SH
   "core":{"data":{"root":"libs/core","targets":{"test":{"executor":"nx:run-commands","options":{"command":"jest"}}}}}
 }}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     compare_selection() (
       set -o pipefail
       printf 'ordinary: '; affected_by config/shared.js || return
       printf '\ncoverage: '
-      printf 'coverage_per_test = true\ncoverage_sources = ["libs/core/index.ts"]\n' >> "$WORKSPACE/struo.toml"
+      add_arguments nx 'coverage_per_test = True, coverage_sources = ["libs/core/index.ts"]'
       affected_by config/shared.js
     )
     When call compare_selection
@@ -680,14 +651,9 @@ TOML
   "other":{"name":"other","type":"lib","data":{"root":"libs/other","targets":{"test":{"executor":"nx:run-commands","options":{"command":"true"}}}}}
 },"dependencies":{}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-srcs = ["nx.json"]
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", srcs = ["nx.json"], graph_file = "graph.json")
+STAR
 
     selections() {
       printf 'shared: '; affected_by config/shared.ts && echo
@@ -729,13 +695,9 @@ TOML
   "core": [], "other": [], "tools": [{"source": "tools", "target": "other", "type": "static"}]
 }}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     selections() {
       affected_by libs/core/index.ts && echo
@@ -760,14 +722,13 @@ TOML
   "test:lib:dev": {"executor": "nx:run-commands", "options": {"command": "sleep 600"}}
 }}}}, "dependencies": {"core": []}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-test_targets = ["test:lib"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(
+    name = "nx",
+    graph_file = "graph.json",
+    test_targets = ["test:lib"],
+)
+STAR
 
     named_tests() {
       target_ids | grep core__ || return
@@ -802,14 +763,9 @@ TOML
   "base": []
 }}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-targets = []
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json", targets = [])
+STAR
 
     edges_of() {
       struo query "MATCH (a:Target)-[:DEPENDS_ON]->(b:Target) WHERE a.id = \"$1\" RETURN b.id" --format json |
@@ -839,13 +795,9 @@ TOML
   }}}
 },"dependencies":{}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     When call struo --format json build app__build
     The status should be success
@@ -868,13 +820,9 @@ TOML
   "build":{"executor":"nx:run-commands","options":{"command":"cli","cwd":"app"},"outputs":["{workspaceRoot}/output"]}
 }}}},"dependencies":{}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     graph_sources() {
       first=$(struo --format json query graph-fingerprint) || return
@@ -906,13 +854,9 @@ TOML
   "lint": {"executor": "nx:run-commands", "options": {"command": "true"}}
 }}}}, "dependencies": {}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     lint_around_build() {
       build_cache app__lint && build_cache app__build >/dev/null && build_cache app__lint
@@ -933,13 +877,9 @@ hit'
   "lint": {"executor": "nx:run-commands", "options": {"command": "true"}}
 }}}}, "dependencies": {}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     typecheck_writes() {
       build_cache app__lint || return
@@ -967,13 +907,9 @@ miss'
   "lint": {"executor": "nx:run-commands", "options": {"command": "true"}}
 }}}}, "dependencies": {}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     install_state() {
       build_cache app__lint || return
@@ -1015,13 +951,9 @@ miss'
   "lint": {"executor": "nx:run-commands", "options": {"command": "true"}}
 }}}}, "dependencies": {}}}
 JSON
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_workspace(name = "nx", graph_file = "graph.json")
+STAR
 
     ignored_writes() {
       build_cache app__lint || return
@@ -1060,18 +992,17 @@ exports.runExecutor = async function* () {
   return { success: true };
 };
 JS
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "probe"
-kind = "nx_task"
-[target.attrs]
-project = "app"
-task = "build"
-runnable = true
-executor = "probe:return"
-outputs = ["result.txt"]
-executor_graph = '{"nodes":{"app":{"name":"app","type":"app","data":{"root":".","targets":{"build":{"executor":"probe:return"}}}}},"dependencies":{}}'
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "app",
+    task = "build",
+    runnable = True,
+    executor = "probe:return",
+    outputs = ["result.txt"],
+    executor_graph = "{\"nodes\":{\"app\":{\"name\":\"app\",\"type\":\"app\",\"data\":{\"root\":\".\",\"targets\":{\"build\":{\"executor\":\"probe:return\"}}}}},\"dependencies\":{}}",
+)
+STAR
 
     When call struo --format json build probe
     The status should be success
@@ -1096,18 +1027,17 @@ exports.runExecutor = async function* () {
 };
 JS
     printf '%s\n' "require('node:fs').writeFileSync('result.txt', 'forked')" > "$WORKSPACE/node_modules/@nx/devkit/worker.js"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "probe"
-kind = "nx_task"
-[target.attrs]
-project = "app"
-task = "build"
-runnable = true
-executor = "probe:fork"
-outputs = ["result.txt"]
-executor_graph = '{"nodes":{"app":{"name":"app","type":"app","data":{"root":".","targets":{"build":{"executor":"probe:fork"}}}}},"dependencies":{}}'
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "app",
+    task = "build",
+    runnable = True,
+    executor = "probe:fork",
+    outputs = ["result.txt"],
+    executor_graph = "{\"nodes\":{\"app\":{\"name\":\"app\",\"type\":\"app\",\"data\":{\"root\":\".\",\"targets\":{\"build\":{\"executor\":\"probe:fork\"}}}}},\"dependencies\":{}}",
+)
+STAR
 
     When call struo --format json build probe
     The status should be success

@@ -29,45 +29,41 @@ PLIST
         touch "$WORKSPACE/Parts/Part$i.swift" || return
         i=$((i + 1))
       done
-      cat >> "$WORKSPACE/struo.toml" <<'TOML'
-_xcode_batch_swift_framework = true
-swift_flags = ["-enable-batch-mode"]
-TOML
+      add_arguments Consumer '_xcode_batch_swift_framework = True, swift_flags = ["-enable-batch-mode"]' || return
     fi
     case "$variant" in
       testing)
         # Xcode's XCTest.framework is the same-named decoy in the Testing path.
-        printf '%s\n' 'xctest_support = true' >> "$WORKSPACE/struo.toml" || return
+        add_arguments Consumer 'xctest_support = True' || return
         ;;
       earlier)
         make_xcframework_slice Earlier &&
           xcrun clang -mmacosx-version-min=26.0 -dynamiclib \
             -install_name @rpath/Earlier.framework/Earlier "$WORKSPACE/Earlier.c" \
             -o "$WORKSPACE/Earlier.xcframework/macos/XCTest.framework/XCTest" &&
-          sed -i '' 's/deps = \["Twin"\]/deps = ["Earlier", "Twin"]/' "$WORKSPACE/struo.toml" || return
+          sed -i '' 's/deps = \["Twin"\]/deps = ["Earlier", "Twin"]/' "$WORKSPACE/struo.star" || return
         ;;
       sdk|dependency_sdk|unnamed)
-        sed -i '' 's/, "-framework", "XCTest"//' "$WORKSPACE/struo.toml" || return
+        perl -0pi -e 's/ *"-framework",\n *"XCTest",\n//' "$WORKSPACE/struo.star" || return
         if [ "$variant" = sdk ]; then
-          printf '%s\n' 'sdk_frameworks = ["XCTest"]' >> "$WORKSPACE/struo.toml" || return
+          add_arguments Consumer 'sdk_frameworks = ["XCTest"]' || return
         elif [ "$variant" = dependency_sdk ]; then
-          sed -i '' 's/deps = \["Twin"\]/deps = ["Twin", "Support"]/' "$WORKSPACE/struo.toml" || return
-          cat >> "$WORKSPACE/struo.toml" <<'TOML'
-
-[[target]]
-name = "Support"
-kind = "apple_library"
-srcs = ["Earlier.c"]
-[target.attrs]
-platform = "macos"
-minimum_os = "26.0"
-sdk_frameworks = ["XCTest"]
-TOML
+          sed -i '' 's/deps = \["Twin"\]/deps = ["Twin", "Support"]/' "$WORKSPACE/struo.star" || return
+          cat >> "$WORKSPACE/struo.star" <<'STAR'
+apple_library(
+    name = "Support",
+    srcs = ["Earlier.c"],
+    platform = "macos",
+    minimum_os = "26.0",
+    sdk_frameworks = ["XCTest"],
+)
+STAR
         fi
         ;;
       mixed)
         sed -i '' -e 's/"Consumer.swift", "Parts\/\*.swift"/"Earlier.c"/' \
-          -e 's/"-ObjC".*/"-all_load", "-framework", "XCTest"]/' "$WORKSPACE/struo.toml" || return
+          -e 's/"-ObjC"/"-all_load"/' "$WORKSPACE/struo.star" || return
+        perl -0pi -e 's/("XCTest",\n).*?( *\],)/$1$2/s' "$WORKSPACE/struo.star" || return
         ;;
     esac
     struo --format json build Consumer > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/build.err" || {

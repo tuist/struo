@@ -46,7 +46,7 @@ def main():
             cmd = ["cargo", "build", "--locked", "--quiet", "--jobs", str(args.slots)]
             executable = root / "target/debug/cas-leaf"
         else:
-            (root / "struo.toml").write_text('[local_execution_state]\nenabled = true\nmax_size = "2GiB"\n')
+            (root / "struo.star").write_text('local_execution_state(enabled = True, max_size = "2GiB")\n')
             target = "cargo_cas_leaf_bin_cas_leaf"
             cmd = [binary.resolve(), "--cpu-limit", str(args.slots), "--memory-limit", "4GiB", "build", target, "--quiet"]
             executable = root / ".struo/out" / target / "cas-leaf"

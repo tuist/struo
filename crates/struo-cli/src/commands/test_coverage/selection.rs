@@ -163,7 +163,7 @@ fn measured_targets(
         .collect()
 }
 
-/// The files graph loading read, such as `struo.toml`, Starlark modules
+/// The files graph loading read, such as `struo.star`, Starlark modules
 /// and resolver manifests: a change to one can change what any test builds
 /// or runs without showing in coverage. Sources some target's coverage
 /// evidence covers stay out. The root manifest's configured patterns come
@@ -190,12 +190,12 @@ fn workspace_tracked(
         .collect()
 }
 
-/// The root manifest's `[coverage] paths`, from the repository root and
+/// The root manifest's `coverage(paths = ...)`, from the repository root and
 /// capped.
 pub(super) fn coverage_paths(repository: &Repository, configured: &[String]) -> Vec<String> {
     capped(
         "the workspace",
-        "[coverage] paths",
+        "coverage(paths = ...)",
         configured.iter().map(|pattern| repository.pattern(pattern)),
     )
 }

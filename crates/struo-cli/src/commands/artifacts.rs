@@ -167,7 +167,7 @@ fn resolve_provider(
 ) -> Result<(NamedCacheProviderConfig, InfrastructureProviderConfig)> {
     let config = struo_frontend::load_infrastructure_config(workspace)?;
     let binding = explicit.map(|name| NamedCacheProviderConfig { name: name.into(), account: None, project: None })
-        .or_else(|| config.artifacts.clone()).context("artifact publication is not configured; set [infrastructure.artifacts] name = <provider>, or pass --provider local")?;
+        .or_else(|| config.artifacts.clone()).context("artifact publication is not configured; set `use_infrastructure(artifacts = {\"name\": \"<provider>\"})`, or pass --provider local")?;
     let provider = if binding.name == "local" {
         InfrastructureProviderConfig::Local
     } else {
@@ -177,7 +177,7 @@ fn resolve_provider(
             .cloned()
             .with_context(|| {
                 format!(
-                    "artifact infrastructure `{}` is not defined in [infrastructures]",
+                    "artifact infrastructure `{}` is not declared with `infrastructure(...)`",
                     binding.name
                 )
             })?

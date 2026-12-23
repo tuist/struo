@@ -4,7 +4,7 @@
 //!
 //! Nothing here knows what a toolchain family means. Families own their
 //! `select` fields, components and record schema; these commands only handle
-//! `[toolchains.<name>]` entries and the records they reference.
+//! `toolchain(...)` entries and the records they reference.
 
 use std::path::Path;
 
@@ -185,7 +185,7 @@ pub(crate) fn status_value(workspace: &Path, instance: Option<&str>) -> Result<V
     }))
 }
 
-/// `struo edit toolchain`: add, change or remove one `[toolchains.<name>]`.
+/// `struo edit toolchain`: add, change or remove one `toolchain(...)`.
 pub(crate) fn edit_value(workspace: &Path, edit: &ToolchainEdit) -> Result<Value> {
     let manifest = struo_frontend::EditableManifest::open(workspace, "")?;
     let path = &manifest.path;
@@ -516,12 +516,14 @@ fn selected_instances(workspace: &Path, names: &[String]) -> Result<Vec<Toolchai
     let source = struo_frontend::read_root_manifest(workspace)
         .context("reading the root manifest")?
         .unwrap_or_default();
-    let instances =
-        struo_frontend::load_toolchains_toml_str(struo_frontend::TOML_BUILD_FILE_NAME, &source)?;
+    let instances = struo_frontend::load_toolchains_toml_str(
+        struo_frontend::STARLARK_BUILD_FILE_NAME,
+        &source,
+    )?;
     if names.is_empty() {
         anyhow::ensure!(
             !instances.is_empty(),
-            "the root struo.toml declares no [toolchains.<name>] instances; add one with `struo edit toolchain <name> --family <family> --facts <path>`"
+            "struo.star declares no `toolchain(...)`; add one with `struo edit toolchain <name> --family <family> --facts <path>`"
         );
         return Ok(instances);
     }
@@ -535,7 +537,7 @@ fn selected_instances(workspace: &Path, names: &[String]) -> Result<Vec<Toolchai
                 .ok_or_else(|| {
                     let known: Vec<_> = instances.iter().map(|i| i.name.as_str()).collect();
                     anyhow::anyhow!(
-                        "no [toolchains.{name}] in the root struo.toml; declared instances: {}",
+                        "no `toolchain(name = \"{name}\")` in struo.star; declared instances: {}",
                         if known.is_empty() {
                             "none".to_string()
                         } else {

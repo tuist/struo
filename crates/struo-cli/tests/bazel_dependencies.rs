@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -43,6 +44,50 @@ fn preimage<'a>(proposal: &'a serde_json::Value, path: &str) -> &'a serde_json::
         .unwrap()["expected"]
 }
 
+/// The targets of `manifest` as a root `struo.star` that declares them for
+/// `package`.
+fn starlark(manifest: &serde_json::Value, package: &str) -> String {
+    fn literal(value: &serde_json::Value) -> String {
+        match value {
+            serde_json::Value::Null => "None".to_owned(),
+            serde_json::Value::Bool(true) => "True".to_owned(),
+            serde_json::Value::Bool(false) => "False".to_owned(),
+            serde_json::Value::Array(items) => {
+                format!(
+                    "[{}]",
+                    items.iter().map(literal).collect::<Vec<_>>().join(", ")
+                )
+            }
+            serde_json::Value::Object(fields) => {
+                let fields = fields
+                    .iter()
+                    .map(|(key, field)| format!("{key:?}: {}", literal(field)));
+                format!("{{{}}}", fields.collect::<Vec<_>>().join(", "))
+            }
+            scalar => scalar.to_string(),
+        }
+    }
+    let mut source = String::from("def targets():\n");
+    for target in manifest["target"].as_array().unwrap() {
+        let mut fields = target.as_object().unwrap().clone();
+        let kind = fields.remove("kind").unwrap();
+        if let Some(serde_json::Value::Object(attrs)) = fields.remove("attrs") {
+            fields.extend(attrs);
+        }
+        let fields = fields
+            .iter()
+            .map(|(key, field)| format!("{key} = {}", literal(field)));
+        let fields = fields.collect::<Vec<_>>().join(", ");
+        writeln!(source, "    {}({fields})", kind.as_str().unwrap()).unwrap();
+    }
+    source
+        + &if package.is_empty() {
+            "\ntargets()\n".to_owned()
+        } else {
+            format!("\ndirectory({package:?}, targets)\n")
+        }
+}
+
 #[test]
 fn bazel_workspace_only_builds_without_invoking_native_bazel() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -53,13 +98,6 @@ fn bazel_workspace_only_builds_without_invoking_native_bazel() {
             let home = tempfile::tempdir().unwrap();
             let root = workspace.path().join(package);
             std::fs::create_dir_all(&root).unwrap();
-            if !package.is_empty() {
-                std::fs::write(
-                    workspace.path().join("struo.toml"),
-                    "[workspace]\ninclude=['app/struo.toml']\n",
-                )
-                .unwrap();
-            }
             let invoked = home.path().join("native-invoked");
             let executable = home.path().join("bazel");
             std::fs::write(
@@ -72,8 +110,11 @@ fn bazel_workspace_only_builds_without_invoking_native_bazel() {
             let manifest = serde_json::json!({"target":[{"name":"native", "kind":"bazel_workspace", "attrs":{
                 "bazel":executable.to_str().unwrap(), "resolver_inputs":[marker],
             }}]});
-            let manifest: toml::Value = serde_json::from_value(manifest).unwrap();
-            std::fs::write(root.join("struo.toml"), toml::to_string(&manifest).unwrap()).unwrap();
+            std::fs::write(
+                workspace.path().join("struo.star"),
+                starlark(&manifest, package),
+            )
+            .unwrap();
             let target = if package.is_empty() {
                 "native"
             } else {
@@ -104,13 +145,6 @@ fn bazel_workspace_rejects_protocol_flags_and_unlisted_native_configuration() {
         let home = tempfile::tempdir().unwrap();
         let root = workspace.path().join(package);
         std::fs::create_dir_all(root.join("tools")).unwrap();
-        if !package.is_empty() {
-            std::fs::write(
-                workspace.path().join("struo.toml"),
-                "[workspace]\ninclude=['app/struo.toml']\n",
-            )
-            .unwrap();
-        }
         std::fs::write(
             root.join("MODULE.bazel"),
             "module(name='app')\nlocal_path_override(module_name='bazel_tools', path='tools')\n",
@@ -139,8 +173,11 @@ fn bazel_workspace_rejects_protocol_flags_and_unlisted_native_configuration() {
                     "native_flags": if flag.is_empty() { vec![] } else { vec![flag] },
                 },
             }]});
-            let manifest: toml::Value = serde_json::from_value(manifest).unwrap();
-            std::fs::write(root.join("struo.toml"), toml::to_string(&manifest).unwrap()).unwrap();
+            std::fs::write(
+                workspace.path().join("struo.star"),
+                starlark(&manifest, package),
+            )
+            .unwrap();
             let expected = if flag.is_empty() {
                 std::fs::write(root.join(".bazelrc"), "build --compilation_mode=opt\n").unwrap();
                 "bazel_rc_graph_unsupported"
@@ -263,8 +300,7 @@ fn run_bazel_registry_overlap(shared_source: bool) {
         "native_flags":["--host_platform=//:host", "--platforms=//:host"],
         "native_tool":{"install_base":install, "bridge":std::env::var("STRUO_BAZEL_BRIDGE_CLASSPATH").unwrap(), "driver":Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/bazel/driver.py").canonicalize().unwrap().to_str().unwrap(), "python":std::env::var("STRUO_BAZEL_PYTHON").unwrap_or_else(|_| "/usr/bin/python3".into())},
     }}]});
-    let manifest: toml::Value = serde_json::from_value(manifest).unwrap();
-    std::fs::write(root.join("struo.toml"), toml::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), starlark(&manifest, "")).unwrap();
     let stopped = AtomicBool::new(false);
     let slow_started = AtomicBool::new(false);
     let compiled_before_release = AtomicBool::new(false);
@@ -391,8 +427,7 @@ fn bazel_workspace_demands_individual_direct_repository_rules() {
         "bazel":"/NATIVE_SELECTION_MUST_NOT_RUN", "resolver_inputs":["MODULE.bazel", "tools/MODULE.bazel"], "native_flags":["--host_platform=//:host", "--platforms=//:host", "--repo_env=REPO_TEXT"], "env":{"REPO_TEXT":"expected"},
         "native_tool":{"install_base":std::env::var("STRUO_BAZEL_INSTALL_BASE").unwrap(), "bridge":std::env::var("STRUO_BAZEL_BRIDGE_CLASSPATH").unwrap(), "driver":Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/bazel/driver.py").canonicalize().unwrap().to_str().unwrap(), "python":std::env::var("STRUO_BAZEL_PYTHON").unwrap_or_else(|_| "/usr/bin/python3".into())},
     }}]});
-    let manifest: toml::Value = serde_json::from_value(manifest).unwrap();
-    std::fs::write(root.join("struo.toml"), toml::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), starlark(&manifest, "")).unwrap();
     assert_success(&invoke_local(root, home.path(), &["build", "bz_copy"]));
     assert!(walkdir::WalkDir::new(root.join(".struo/out"))
         .into_iter()
@@ -402,15 +437,15 @@ fn bazel_workspace_demands_individual_direct_repository_rules() {
                 == b"direct repository source\nz,a\nexpected\n"));
     assert!(!root.join("MODULE.bazel.lock").exists());
     std::fs::write(root.join("seed.txt"), "changed direct source\n").unwrap();
-    let config = root.join("struo.toml");
+    let config = root.join("struo.star");
     let mut manifest = manifest.clone();
-    manifest["target"][0]["attrs"]["native_flags"] = toml::Value::Array(vec![
+    manifest["target"][0]["attrs"]["native_flags"] = serde_json::Value::Array(vec![
         "--host_platform=//:host".into(),
         "--platforms=//:host".into(),
         "--repo_env=REPO_TEXT=first".into(),
         "--repo_env=REPO_TEXT=updated".into(),
     ]);
-    std::fs::write(&config, toml::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&config, starlark(&manifest, "")).unwrap();
     assert_success(&invoke_local(root, home.path(), &["build", "bz_copy"]));
     assert!(walkdir::WalkDir::new(root.join(".struo/out"))
         .into_iter()
@@ -442,13 +477,12 @@ fn bazel_workspace_demands_individual_direct_repository_rules() {
         build.replace("@generated//:data.txt", "@lib//:forward"),
     )
     .unwrap();
-    let mut manifest: toml::Value =
-        toml::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+    let mut manifest = manifest;
     manifest["target"][0]["attrs"]["resolver_inputs"]
         .as_array_mut()
         .unwrap()
         .push("lib/MODULE.bazel".into());
-    std::fs::write(&config, toml::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&config, starlark(&manifest, "")).unwrap();
     assert_success(&invoke_local(root, home.path(), &["build", "bz_copy"]));
     assert!(walkdir::WalkDir::new(root.join(".struo/out"))
         .into_iter()
@@ -522,7 +556,7 @@ fn bazel_workspace_demands_individual_direct_repository_rules() {
         .as_array_mut()
         .unwrap()
         .push("MODULE.bazel.lock".into());
-    std::fs::write(&config, toml::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(&config, starlark(&manifest, "")).unwrap();
     assert_success(&invoke_local(root, home.path(), &["build", "bz_copy"]));
     assert!(walkdir::WalkDir::new(root.join(".struo/out"))
         .into_iter()
@@ -672,8 +706,7 @@ fn run_bazel_registry_build(dangling_link: bool) {
         "bazel":"/NATIVE_SELECTION_MUST_NOT_RUN", "resolver_inputs":["MODULE.bazel", "MODULE.bazel.lock", "tools/MODULE.bazel"], "native_flags":["--host_platform=//:host", "--platforms=//:host"],
         "native_tool":{"install_base":install, "bridge":std::env::var("STRUO_BAZEL_BRIDGE_CLASSPATH").unwrap(), "driver":Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/bazel/driver.py").canonicalize().unwrap().to_str().unwrap(), "python":std::env::var("STRUO_BAZEL_PYTHON").unwrap_or_else(|_| "/usr/bin/python3".into())},
     }}]});
-    let manifest: toml::Value = serde_json::from_value(manifest).unwrap();
-    std::fs::write(root.join("struo.toml"), toml::to_string(&manifest).unwrap()).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), starlark(&manifest, "")).unwrap();
     assert_success(&invoke_local(root, home.path(), &["build", "bz_copy"]));
     let output = walkdir::WalkDir::new(root.join(".struo/out"))
         .into_iter()
@@ -706,11 +739,6 @@ fn run_bazel_workspace_build(package: &str) {
     let package_root = workspace.path().join(package);
     std::fs::create_dir_all(&package_root).unwrap();
     if !package.is_empty() {
-        std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[workspace]\ninclude=['app/struo.toml']\n",
-        )
-        .unwrap();
         std::fs::write(workspace.path().join("BUILD.bazel"), "ROOT_DECOY\n").unwrap();
     }
     let target = if package.is_empty() {
@@ -770,10 +798,9 @@ cross_rule = rule(implementation=_cross, attrs={'other': attr.label(cfg='exec')}
             },
         },
     }]});
-    let manifest: toml::Value = serde_json::from_value(manifest).unwrap();
     std::fs::write(
-        package_root.join("struo.toml"),
-        toml::to_string(&manifest).unwrap(),
+        workspace.path().join("struo.star"),
+        starlark(&manifest, package),
     )
     .unwrap();
     let output = invoke_local(workspace.path(), home.path(), &["build", target]);
@@ -878,11 +905,6 @@ fn bazel_selected_native_repository_stage_materializes_only_its_declared_tree() 
         let root = workspace.path().join(package);
         std::fs::create_dir_all(&root).unwrap();
         if !package.is_empty() {
-            std::fs::write(
-                workspace.path().join("struo.toml"),
-                "[workspace]\ninclude = ['app/struo.toml']\n",
-            )
-            .unwrap();
             std::fs::write(workspace.path().join("BUILD.bazel"), "ROOT_DECOY\n").unwrap();
             std::fs::write(workspace.path().join(".bazelrc"), "ROOT_DECOY\n").unwrap();
         }
@@ -931,8 +953,11 @@ fn bazel_selected_native_repository_stage_materializes_only_its_declared_tree() 
             "name":"published", "kind":"bazel_module_metadata", "deps":["./native"],
             "attrs":{"_phase":"native_result", "_native_result_path":format!(".struo/out/{target}/result")},
         }));
-        let manifest: toml::Value = serde_json::from_value(manifest).unwrap();
-        std::fs::write(root.join("struo.toml"), toml::to_string(&manifest).unwrap()).unwrap();
+        std::fs::write(
+            workspace.path().join("struo.star"),
+            starlark(&manifest, package),
+        )
+        .unwrap();
         let published = if package.is_empty() {
             "published"
         } else {
@@ -1069,8 +1094,8 @@ fn bazel_module_metadata_converges_in_graph_and_replays_without_its_registry() {
     }
     let source = "module(name = 'app')\nbazel_dep(name = 'lib', version = '1', repo_name = 'renamed')\nbazel_dep(name = 'bridge', version = '1')\ne = use_extension('@renamed//:ext.bzl', 'files')\nuse_repo(e, renamed_data = 'data')\nwrite = use_repo_rule('//:repo.bzl', 'write')\nwrite(name = 'data', text = 'root')\n";
     std::fs::write(workspace.path().join("MODULE.bazel"), source).unwrap();
-    std::fs::write(workspace.path().join("struo.toml"), format!(
-        "[[target]]\nname = 'modules'\nkind = 'bazel_module_resolution'\nsrcs = ['MODULE.bazel']\n[target.attrs]\nregistries = ['file://{0}/absent', 'file://{0}']\n",
+    std::fs::write(workspace.path().join("struo.star"), format!(
+        "bazel_module_resolution(name = 'modules', srcs = ['MODULE.bazel'], registries = ['file://{0}/absent', 'file://{0}'])\n",
         registry.path().display()
     )).unwrap();
     let invoke_raw = |args: &[&str]| {
@@ -1146,11 +1171,6 @@ fn bazel_module_metadata_honors_fallback_lock_pins_and_cache_only_in_a_package()
         let home = tempfile::tempdir().unwrap();
         let package = workspace.path().join("nested");
         std::fs::create_dir(&package).unwrap();
-        std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[workspace]\ninclude = ['nested/struo.toml']\n",
-        )
-        .unwrap();
         let metadata = "module(name = 'lib', version = '1')\n";
         let registry = MetadataRegistry::new(metadata);
         std::fs::write(
@@ -1188,9 +1208,9 @@ fn bazel_module_metadata_honors_fallback_lock_pins_and_cache_only_in_a_package()
             registries.push(format!("{}/absent", registry.url));
         }
         registries.push(registry.url.clone());
-        std::fs::write(package.join("struo.toml"), format!(
-            "[[target]]\nname = 'modules'\nkind = 'bazel_module_resolution'\nsrcs = ['MODULE.bazel', 'MODULE.bazel.lock']\n[target.attrs]\nregistries = {}\ncache_only = {}\n",
-            serde_json::to_string(&registries).unwrap(), mode == "cache-only"
+        std::fs::write(workspace.path().join("struo.star"), format!(
+            "directory('nested', lambda: bazel_module_resolution(name = 'modules', srcs = ['MODULE.bazel', 'MODULE.bazel.lock'], registries = {}, cache_only = {}))\n",
+            serde_json::to_string(&registries).unwrap(), if mode == "cache-only" { "True" } else { "False" }
         )).unwrap();
         let invoke = || {
             invoke_local(
@@ -1212,9 +1232,7 @@ fn bazel_module_metadata_honors_fallback_lock_pins_and_cache_only_in_a_package()
                 "not found"
             );
             let proposal = read_json(outputs.join("source_transaction.json"));
-            for path in ["struo.toml", "nested/struo.toml"] {
-                assert_eq!(preimage(&proposal, path)["kind"], "sha256", "{path}");
-            }
+            assert_eq!(preimage(&proposal, "struo.star")["kind"], "sha256");
         } else {
             assert!(!output.status.success(), "{mode} must fail");
             let diagnostic = if mode == "cache-only" {
@@ -1230,10 +1248,10 @@ fn bazel_module_metadata_honors_fallback_lock_pins_and_cache_only_in_a_package()
         );
         if mode == "recorded-miss" {
             drop(registry);
-            let manifest = package.join("struo.toml");
+            let manifest = workspace.path().join("struo.star");
             let policy = std::fs::read_to_string(&manifest)
                 .unwrap()
-                .replace("cache_only = false", "cache_only = true");
+                .replace("cache_only = False", "cache_only = True");
             std::fs::write(manifest, policy).unwrap();
             let offline = invoke();
             assert_success(&offline);
@@ -1252,9 +1270,13 @@ fn bazel_module_metadata_restores_in_a_fresh_checkout_without_origin_or_local_ca
             "module(name = 'app')\nbazel_dep(name = 'lib', version = '1')\n",
         )
         .unwrap();
-        std::fs::write(workspace.join("struo.toml"), format!(
-            "[infrastructure.cache]\nprovider = 'shared'\n[infrastructures.shared]\nkind = 'object_store'\nurl = 'file://{}'\n[[target]]\nname = 'modules'\nkind = 'bazel_module_resolution'\nsrcs = ['MODULE.bazel']\n[target.attrs]\nregistries = ['{registry_url}']\ncache_only = {cache_only}\n",
-            shared.display()
+        std::fs::write(workspace.join("struo.star"), format!(
+            r"use_infrastructure(cache = {{'provider': 'shared'}})
+infrastructure(name = 'shared', kind = 'object_store', url = 'file://{}')
+bazel_module_resolution(name = 'modules', srcs = ['MODULE.bazel'], registries = ['{registry_url}'], cache_only = {})
+",
+            shared.display(),
+            if cache_only { "True" } else { "False" }
         )).unwrap();
         Command::new(env!("CARGO_BIN_EXE_struo"))
             .arg("-C")
@@ -1311,8 +1333,8 @@ fn bazel_registry_lock_proposal_has_exact_preimages_and_explicit_native_writebac
     let registry = MetadataRegistry::new(metadata);
     let source = "module(name = 'app')\nbazel_dep(name = 'lib', version = '1')\n";
     std::fs::write(workspace.path().join("MODULE.bazel"), source).unwrap();
-    std::fs::write(workspace.path().join("struo.toml"), format!(
-        "[[target]]\nname = 'modules'\nkind = 'bazel_module_resolution'\nsrcs = ['MODULE.bazel']\n[target.attrs]\nresolver_inputs = ['MODULE.bazel', 'MODULE.bazel.lock']\nregistries = ['{}']\n", registry.url
+    std::fs::write(workspace.path().join("struo.star"), format!(
+        "bazel_module_resolution(name = 'modules', srcs = ['MODULE.bazel'], resolver_inputs = ['MODULE.bazel', 'MODULE.bazel.lock'], registries = ['{}'])\n", registry.url
     )).unwrap();
     let invoke = |args: &[&str]| invoke_local(workspace.path(), home.path(), args);
     let built = invoke(&["build", "modules"]);
@@ -1367,7 +1389,7 @@ fn bazel_registry_lock_proposal_has_exact_preimages_and_explicit_native_writebac
         b"concurrent lock"
     );
     std::fs::remove_file(workspace.path().join("MODULE.bazel.lock")).unwrap();
-    let config = workspace.path().join("struo.toml");
+    let config = workspace.path().join("struo.star");
     let original_config = std::fs::read_to_string(&config).unwrap();
     std::fs::write(
         &config,
@@ -1397,7 +1419,7 @@ fn bazel_registry_lock_proposal_has_exact_preimages_and_explicit_native_writebac
         source
     );
     drop(registry);
-    std::fs::write(config, format!("{original_config}cache_only = true\n")).unwrap();
+    std::fs::write(config, format!("{original_config}cache_only = True\n")).unwrap();
     let locked_offline = invoke(&["build", "modules"]);
     assert_success(&locked_offline);
     assert_eq!(
@@ -1434,9 +1456,9 @@ fn bazel_repository_content_restores_native_cache_files_without_the_origin() {
     let source = origin.path().join("archive");
     std::fs::write(&source, bytes).unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
+        workspace.path().join("struo.star"),
         format!(
-            "[[target]]\nname = 'content'\nkind = 'bazel_repository_content'\n[target.attrs]\nurls = ['file://{}']\nalgorithm = 'sha256'\ndigest = '{digest}'\ncanonical_ids = ['repository-id']\n",
+            "bazel_repository_content(name = 'content', urls = ['file://{}'], algorithm = 'sha256', digest = '{digest}', canonical_ids = ['repository-id'])\n",
             source.display()
         ),
     ).unwrap();
@@ -1472,7 +1494,7 @@ fn bazel_repository_content_restores_native_cache_files_without_the_origin() {
     std::fs::remove_file(&source).unwrap();
     std::fs::remove_file(&output).unwrap();
     std::fs::remove_file(&marker_path).unwrap();
-    let manifest = workspace.path().join("struo.toml");
+    let manifest = workspace.path().join("struo.star");
     let changed = std::fs::read_to_string(&manifest)
         .unwrap()
         .replace(

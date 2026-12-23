@@ -1,4 +1,0 @@
-[[target]]
-name = "tests"
-kind = "pytest_test"
-srcs = ["tests/**/*.py"]

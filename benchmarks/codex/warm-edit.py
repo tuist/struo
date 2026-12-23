@@ -104,7 +104,7 @@ def main():
     assert args.scratch.is_dir() if args.reuse_scratch else not args.scratch.exists()
     assert not (args.reference / "codex-rs/target").exists()
     assert not (args.reference / "codex-rs/.struo").exists()
-    assert not (args.reference / "codex-rs/struo.toml").exists()
+    assert not (args.reference / "codex-rs/struo.star").exists()
     args.scratch.mkdir(parents=True, exist_ok=args.reuse_scratch)
     args.results.mkdir(parents=True)
     shutil.copy2(__file__, args.results / "run.py")
@@ -169,14 +169,14 @@ def main():
         environments[variant] = env
         originals[variant] = (checkout / edit_path).read_text()
         if variant == "incremental":
-            manifest = checkout / "codex-rs/struo.toml"
-            expected = '[local_execution_state]\nenabled = true\nmax_size = ' + json.dumps(args.state_max_size) + '\n'
+            manifest = checkout / "codex-rs/struo.star"
+            expected = 'local_execution_state(enabled = True, max_size = ' + json.dumps(args.state_max_size) + ')\n'
             if args.reuse_scratch:
                 assert manifest.read_text() == expected
             else:
                 manifest.write_text(expected)
         else:
-            assert not (checkout / "codex-rs/struo.toml").exists()
+            assert not (checkout / "codex-rs/struo.star").exists()
         (args.results / variant).mkdir()
 
     meta["initial_cache_state"] = {}

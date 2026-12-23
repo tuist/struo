@@ -10,8 +10,12 @@ fn kotlin_jvm_tests_run_with_assertions_enabled_like_gradle() {
     )
     .unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = \"Tests\"\nkind = \"kotlin_jvm_test\"\nsrcs = [\"*.kt\"]\n",
+        workspace.path().join("struo.star"),
+        r#"kotlin_jvm_test(
+    name = "Tests",
+    srcs = ["*.kt"],
+)
+"#,
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))

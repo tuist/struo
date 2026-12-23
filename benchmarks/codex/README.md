@@ -48,7 +48,7 @@ These are exploratory runs, with single cold observations and three successive w
 
 ## Comparing local incremental state
 
-`warm-edit.py` compares Cargo's defaults with the same Struo executable in stateless and managed-incremental modes. All three routes build the root CLI from separate checkouts and caches. The incremental route adds only `[local_execution_state]` with `enabled = true` and a `16GiB` disk budget to `codex-rs/struo.toml`. The script clears inherited compiler/profile overrides and puts the supplied Rust toolchain first on `PATH`.
+`warm-edit.py` compares Cargo's defaults with the same Struo executable in stateless and managed-incremental modes. All three routes build the root CLI from separate checkouts and caches. The incremental route adds only `[local_execution_state]` with `enabled = true` and a `16GiB` disk budget to `codex-rs/struo.star`. The script clears inherited compiler/profile overrides and puts the supplied Rust toolchain first on `PATH`.
 
 Prepare a clean checkout at the pinned Codex revision, install Rust 1.99.1 and its native dependencies, and build Struo from the recorded source revision. Use a Linux host with enough physical disk for all three sets of outputs, downloads and incremental state together. Keep other builds and profiling off the host while timing. A CPU-affinity restriction on the driver applies to every route; record the host's CPU and memory limits alongside the results.
 

@@ -263,34 +263,33 @@ snapshots:
         };
         let berry = if manager == "berry" {
             format!(
-                "berry_yarn = {}\n",
+                ", berry_yarn = {}",
                 serde_json::to_string(&managers.berry_cli()).unwrap()
             )
         } else {
             String::new()
         };
-        format!("[target.attrs]\nlockfile = '{filename}'\nresolution = 'update'\nmetadata_generation = 'test-1'\n{berry}")
+        format!(
+            "lockfile = '{filename}', resolution = 'update', metadata_generation = 'test-1'{berry}"
+        )
     } else if react_native {
-        "[target.attrs]\nresolver_inputs = ['package.json', 'pnpm-lock.yaml']\n".to_owned()
+        "resolver_inputs = ['package.json', 'pnpm-lock.yaml']".to_owned()
     } else {
         String::new()
     };
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
-            r"[[target]]
-name = 'dependencies'
-kind = '{dependency_kind}'
-{update_attrs}
-[[target]]
-name = 'compile'
-kind = 'javascript_build'
-deps = ['{dependency}']
-srcs = ['package.json', 'build.cjs']
-[target.attrs]
-script = 'build'
-outputs = ['dist']
-",
+            r#"{dependency_kind}(name = "dependencies", {update_attrs})
+
+javascript_build(
+    name = "compile",
+    deps = ["{dependency}"],
+    srcs = ["package.json", "build.cjs"],
+    script = "build",
+    outputs = ["dist"],
+)
+"#,
             dependency_kind = if react_native {
                 "react_native_dependencies"
             } else {

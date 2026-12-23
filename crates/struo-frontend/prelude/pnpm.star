@@ -11,10 +11,7 @@ def _pnpm_workspace_closure(edges, member):
     return sorted(seen.keys())
 
 def _pnpm_existing_dependency_owner(ctx):
-    manifest = _js_owner_path(ctx, "struo.toml")
-    if not host_file_exists(manifest):
-        return ""
-    owners = [target for target in toml_decode(host_file_read(manifest)).get("target", []) if target.get("kind") == "javascript_dependencies"]
+    owners = [target for target in declared_targets(ctx["label"]["package"]) if target["kind"] == "javascript_dependencies"]
     if len(owners) > 1:
         _diagnostic_fail("pnpm.dependency_owner", "deps", "There is more than one JavaScript dependency resolver in this workspace.", ["Keep one javascript_dependencies target for the pnpm lockfile"])
     if not owners:
@@ -162,7 +159,7 @@ def _pnpm_task_impl(ctx, is_test):
     if verb not in ["build", "test"] and not is_test:
         return {"label_id": ctx["label"]["id"], "target_kind": "pnpm_build"}
     if not is_test and not _javascript_attr(ctx, "outputs", []):
-        _diagnostic_fail("pnpm.build_outputs", "outputs", "No graph-owned outputs declared for `" + ctx["label"]["id"] + "`.", ["Declare the package's output paths in `pnpm_workspace` `build_outputs` in struo.toml"])
+        _diagnostic_fail("pnpm.build_outputs", "outputs", "No graph-owned outputs declared for `" + ctx["label"]["id"] + "`.", ["Declare the package's output paths in `pnpm_workspace` `build_outputs` in struo.star"])
     if not any([dep.get("javascript_dependency_set") for dep in ctx["deps"]]):
         _diagnostic_fail("pnpm.lockfile_required", "deps", "A pnpm lockfile is required to run `" + ctx["label"]["id"] + "` against graph-owned dependencies.", ["Generate pnpm-lock.yaml with `pnpm install --lockfile-only`"])
     if any([dep["javascript_tools"]["name"] != "pnpm" for dep in ctx["deps"] if dep.get("javascript_dependency_set")]):

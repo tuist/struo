@@ -42,7 +42,7 @@ pub(super) async fn begin(
     let manager = context
         .producers
         .local_state()
-        .context("local state requires [local_execution_state] enabled = true in struo.toml")?;
+        .context("local state requires [local_execution_state] enabled = true in struo.star")?;
     let inputs = state
         .compatibility_inputs
         .iter()

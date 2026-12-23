@@ -82,7 +82,7 @@ pub struct NativeProjectExport {
 
 /// Mirror every native project under `directory` into `output`.
 ///
-/// Files matching a project's declared `manifests`, every `struo.toml`,
+/// Files matching a project's declared `manifests`, the root `struo.star`,
 /// configured project-local modules, and committed toolchain facts with their
 /// sidecars are copied, with credentials removed from
 /// URLs in them. Every other file is written empty at the same path, so globs,
@@ -627,25 +627,15 @@ fn export_filtered_links(
     Ok(())
 }
 
-/// Every manifest in the workspace, every `.star` file a `struo.star` loads
-/// and every pin under `struo.lock`, workspace-relative. The root manifest
-/// is included even when the workspace scan cannot load, because a broken
-/// root manifest is worth reporting.
+/// The root `struo.star`, every `.star` file it loads and every pin under
+/// `struo.lock`, workspace-relative. The root file is included even when it
+/// does not parse, because a broken one is worth reporting.
 fn workspace_manifests(workspace: &Path) -> Vec<String> {
-    let entries = crate::workspace::load_workspace_scan(workspace)
-        .and_then(|scan| crate::workspace::manifest_entries(workspace, &scan))
-        .unwrap_or_default();
-    let mut paths = entries
-        .iter()
-        .map(|(_, path)| slash_path(path.strip_prefix(workspace).unwrap_or(path)))
-        .collect::<Vec<_>>();
-    if let Ok((_, loaded)) = crate::starlark_manifest::loaded_files(workspace, &entries, None) {
+    let mut paths = Vec::new();
+    if let Ok((_, loaded)) = crate::starlark_manifest::loaded_files(workspace, None) {
         paths.extend(loaded);
-    }
-    for root_manifest in [crate::TOML_BUILD_FILE_NAME, crate::STARLARK_BUILD_FILE_NAME] {
-        if workspace.join(root_manifest).is_file() {
-            paths.push(root_manifest.to_string());
-        }
+    } else if workspace.join(crate::STARLARK_BUILD_FILE_NAME).is_file() {
+        paths.push(crate::STARLARK_BUILD_FILE_NAME.to_string());
     }
     paths.extend(
         walkdir::WalkDir::new(workspace.join("struo.lock"))
@@ -877,16 +867,23 @@ mod tests {
     fn a_root_manifest_is_exported_with_a_nested_native_project() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path();
-        write(root, "struo.toml", "[modules]\npaths = [\"defs.star\"]\n");
+        write(
+            root,
+            "struo.star",
+            r#"modules(
+    paths = ["defs.star"],
+)
+"#,
+        );
         write(root, "defs.star", "x = 1\n");
         write(root, "tools/Cargo.toml", "[package]\nname = \"tools\"\n");
         write(root, "struo.lock/crates/tools/serde.toml", "[\"1.0.0\"]\n");
 
         let (export, output) = export(root);
 
-        assert!(export.copied.contains(&"struo.toml".to_string()));
+        assert!(export.copied.contains(&"struo.star".to_string()));
         assert!(export.copied.contains(&"defs.star".to_string()));
-        assert!(output.path().join("struo.toml").is_file());
+        assert!(output.path().join("struo.star").is_file());
         assert!(export
             .copied
             .contains(&"struo.lock/crates/tools/serde.toml".to_string()));
@@ -898,10 +895,15 @@ mod tests {
         let root = workspace.path();
         write(
             root,
-            "struo.toml",
-            "[toolchains.compiler-12]\nfamily = \"fixture\"\nfacts = \"toolchains/compiler-12.facts.json\"\n",
+            "struo.star",
+            r#"toolchain(
+    name = "compiler-12",
+    facts = "toolchains/compiler-12.facts.json",
+    family = "fixture",
+)
+"#,
         );
-        let record = r#"{"format":1,"sidecars":[{"name":"sdks","path":"compiler-12.sdks.json","sha256":"x"},{"name":"escape","path":"../struo.toml","sha256":"x"}]}"#;
+        let record = r#"{"format":1,"sidecars":[{"name":"sdks","path":"compiler-12.sdks.json","sha256":"x"},{"name":"escape","path":"../struo.star","sha256":"x"}]}"#;
         write(root, "toolchains/compiler-12.facts.json", record);
         write(root, "toolchains/compiler-12.sdks.json", "{\"sdk\":1}");
         write(root, "toolchains/unlisted.json", "{}");
@@ -929,7 +931,14 @@ mod tests {
     fn explicit_export_roots_keep_graph_inputs_without_exporting_sibling_caches() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path();
-        write(root, "struo.toml", "[modules]\npaths = ['native.star']\n");
+        write(
+            root,
+            "struo.star",
+            r#"modules(
+    paths = ["native.star"],
+)
+"#,
+        );
         write(
             root,
             "native.star",
@@ -987,14 +996,17 @@ native = native_project(
         let root = workspace.path();
         write(
             root,
-            "struo.toml",
-            "[modules]\npaths = [\"missing.star\"]\n",
+            "struo.star",
+            r#"modules(
+    paths = ["missing.star"],
+)
+"#,
         );
 
         let (export, _output) = export(root);
 
         assert!(export.discovery_error.unwrap().contains("missing.star"));
-        assert_eq!(export.copied, ["struo.toml"]);
+        assert_eq!(export.copied, ["struo.star"]);
     }
 
     #[test]

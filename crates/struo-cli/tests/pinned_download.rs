@@ -99,25 +99,15 @@ impl Workspace {
             .collect::<Vec<_>>()
             .join(", ");
         std::fs::write(
-            self.root.path().join("struo.toml"),
+            self.root.path().join("struo.star"),
             format!(
-                r#"[modules]
-paths = ["modules/*.star"]
+                r#"load("modules/kinds.star", "consumer", "package")
 
-[[target]]
-name = "app"
-kind = "consumer"
+modules(paths = ["modules/*.star"])
 
-[target.dependencies]
-packages = ["./demo"]
+consumer(name = "app", dependencies = {{"packages": ["./demo"]}})
 
-[[target]]
-name = "demo"
-kind = "package"
-
-[target.attrs]
-urls = [{urls}]
-sha256 = "{sha256}"
+package(name = "demo", urls = [{urls}], sha256 = "{sha256}")
 "#
             ),
         )
@@ -289,9 +279,17 @@ async fn pinned_archives_and_extracted_sources_restore_from_remote_cache_without
         use_extraction(workspace);
         let mut manifest = std::fs::OpenOptions::new()
             .append(true)
-            .open(workspace.path().join("struo.toml"))
+            .open(workspace.path().join("struo.star"))
             .unwrap();
-        write!(manifest, "\n[infrastructure.cache]\nprovider = \"tuist\"\n[infrastructures.tuist]\nkind = \"tuist\"\nurl = {:?}\naccount = \"test\"\nproject = \"download\"\n", server.url).unwrap();
+        write!(
+            manifest,
+            r"
+use_infrastructure(cache = {{'provider': 'tuist'}})
+infrastructure(name = 'tuist', kind = 'tuist', url = {:?}, account = 'test', project = 'download')
+",
+            server.url
+        )
+        .unwrap();
     };
     use_remote(&first);
     let output = tokio::task::block_in_place(|| first.build_remote(&server.grpc));

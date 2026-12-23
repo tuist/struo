@@ -6,16 +6,14 @@ Describe 'struo query graph-fingerprint'
   AfterEach 'cleanup_workspace'
 
   setup_graph_workspace() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[workspace]
-include = ["struo.toml", "pkg/struo.toml"]
-EOF
+    : > "$WORKSPACE/struo.star"
     mkdir -p "$WORKSPACE/pkg"
-    cat > "$WORKSPACE/pkg/struo.toml" <<'EOF'
-[[target]]
-name = "lib"
-kind = "rust_library"
-srcs = ["lib.rs"]
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+
+def pkg():
+    rust_library(name = "lib", srcs = ["lib.rs"])
+
+directory("pkg", pkg)
 EOF
     printf '%s\n' 'fn lib() {}' > "$WORKSPACE/pkg/lib.rs"
     cat > "$WORKSPACE/mise.toml" <<'EOF'
@@ -55,11 +53,8 @@ EOF
   End
 
   fingerprint_with_scratch_input() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "lib"
-kind = "rust_library"
-srcs = ["**/*"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+rust_library(name = "lib", srcs = ["**/*"])
 EOF
     struo query graph-fingerprint --format json > "$SPEC_ROOT/before" || return
     mkdir -p "$WORKSPACE/pkg/.struo-scratch-abandoned/test/lib"
@@ -88,6 +83,7 @@ EOF
   End
 
   validate_first_party_gradle_inputs() {
+    declare_projects app other
     mkdir -p "$WORKSPACE/app/src/main/java/pkg/node_modules" "$WORKSPACE/other/src/main/java" || return
     printf "plugins { id 'java' }\n" > "$WORKSPACE/app/build.gradle" || return
     printf 'plugins { java }\n' > "$WORKSPACE/other/build.gradle.kts" || return
@@ -111,10 +107,7 @@ EOF
   End
 
   It 'changes the digest when the Mise toolchain declaration changes'
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[workspace]
-include = ["struo.toml"]
-EOF
+    : > "$WORKSPACE/struo.star"
     cat > "$WORKSPACE/mise.toml" <<'EOF'
 [tools]
 rust = "1.96.0"

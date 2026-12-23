@@ -89,9 +89,9 @@ fn nested_hex_package_accepts_extracted_sources_during_graph_validation() {
     std::fs::write(root.path().join(&source).join("lib/bandit.ex"), "").unwrap();
     std::fs::create_dir_all(root.path().join("web")).unwrap();
     std::fs::write(
-        root.path().join("web/struo.toml"),
+        root.path().join("struo.star"),
         format!(
-            "[[target]]\nname = \"mix-test-bandit\"\nkind = \"mix_package\"\nsrcs = {}\n",
+            "directory(\"web\", lambda: mix_package(name = \"mix-test-bandit\", srcs = {}))\n",
             expansion["targets"][0]["srcs"]
         ),
     )

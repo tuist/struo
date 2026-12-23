@@ -12,17 +12,17 @@ fn installed_dependency_inventory_uses_selected_manifests_not_lockfile_versions(
     for (kind, attrs) in [
         (
             "nx_task",
-            "project = 'app'\ntask = 'build'\nproject_root = 'app'",
+            "project = 'app', task = 'build', project_root = 'app'",
         ),
         (
             "turbo_task",
-            "package = 'app'\ntask = 'build'\ncommand = 'compile'\nsource_dirs = ['app']",
+            "package = 'app', task = 'build', command = 'compile', source_dirs = ['app']",
         ),
     ] {
         let workspace = TempDir::new().unwrap();
         fs::write(
-            workspace.path().join("struo.toml"),
-            format!("[[target]]\nname = 'app'\nkind = '{kind}'\nsrcs = ['asset.bin']\n[target.attrs]\n{attrs}\n"),
+            workspace.path().join("struo.star"),
+            format!("{kind}(name = 'app', srcs = ['asset.bin'], {attrs})\n"),
         )
         .unwrap();
         fs::File::create(workspace.path().join("asset.bin"))
@@ -146,8 +146,9 @@ fn coverage_opt_in_reaches_only_generated_test_targets() {
     }}}, "dependencies": {}});
     fs::write(workspace.path().join("graph.json"), graph.to_string()).unwrap();
     for enabled in [false, true] {
-        fs::write(workspace.path().join("struo.toml"), format!(
-            "[[target]]\nname = 'nx'\nkind = 'nx_workspace'\n[target.attrs]\ngraph_file = 'graph.json'\ncoverage_per_test = {enabled}\ncoverage_sources = ['app/product.js']\n"
+        fs::write(workspace.path().join("struo.star"), format!(
+            "nx_workspace(name = 'nx', graph_file = 'graph.json', coverage_per_test = {}, coverage_sources = ['app/product.js'])\n",
+            if enabled { "True" } else { "False" }
         )).unwrap();
         let targets = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
         let test = targets.iter().find(|t| t.label.id == "app__test").unwrap();
@@ -178,14 +179,12 @@ fn task_filter_preserves_transitive_dependencies_without_including_unrelated_tas
         fs::write(workspace.path().join(path).join("index.js"), "").unwrap();
     }
     fs::write(
-        workspace.path().join("struo.toml"),
-        r#"
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-[target.attrs]
-graph_file = "graph.json"
-targets = ["build"]
+        workspace.path().join("struo.star"),
+        r#"nx_workspace(
+    name = "nx",
+    graph_file = "graph.json",
+    targets = ["build"],
+)
 "#,
     )
     .unwrap();
@@ -272,8 +271,12 @@ fn plugin_outputs_resolve_nested_default_configuration_options() {
     fs::create_dir_all(workspace.path().join("app")).unwrap();
     fs::write(workspace.path().join("app/index.js"), "").unwrap();
     fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = 'nx'\nkind = 'nx_workspace'\n[target.attrs]\ngraph_file = 'graph.json'\n",
+        workspace.path().join("struo.star"),
+        r#"nx_workspace(
+    name = "nx",
+    graph_file = "graph.json",
+)
+"#,
     )
     .unwrap();
     let graph = json!({"nodes": {"app": {"type": "app", "data": {
@@ -326,9 +329,14 @@ fn test_tasks_report_suite_success_and_failure_without_hashing_generated_outputs
     )
     .unwrap();
     fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = 'nx'\nkind = 'nx_workspace'\n[target.attrs]\ngraph_file = 'graph.json'\n",
-    ).unwrap();
+        workspace.path().join("struo.star"),
+        r#"nx_workspace(
+    name = "nx",
+    graph_file = "graph.json",
+)
+"#,
+    )
+    .unwrap();
     for (exit_code, expected) in [(0, "passed"), (7, "failed")] {
         let graph = json!({"nodes": {"app": {"type": "app", "data": {
             "root": "app", "targets": {

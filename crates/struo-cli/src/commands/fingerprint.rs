@@ -17,7 +17,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use struo_cas::Digest;
 use struo_core::{digest_source_path, InputDigestBuilder, InputFingerprintComponent};
-use struo_frontend::{AttrValue, GraphTarget, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
+use struo_frontend::{AttrValue, GraphTarget, STARLARK_BUILD_FILE_NAME};
 
 /// Wire schema for the graph fingerprint record.
 pub const GRAPH_FINGERPRINT_SCHEMA: &str = "struo.graph_fingerprint.v1";
@@ -104,10 +104,6 @@ pub fn graph_fingerprint(
     }
 
     if options.include_manifest {
-        if let Some(digest) = optional_digest(workspace_root, TOML_BUILD_FILE_NAME)? {
-            let manifest = TOML_BUILD_FILE_NAME;
-            builder.push_keyed_component("manifest", manifest, manifest.as_bytes(), &digest);
-        }
         // A root struo.star can take its settings from the files it loads, so
         // digest what it evaluates to.
         if workspace_root.join(STARLARK_BUILD_FILE_NAME).is_file() {
@@ -441,7 +437,13 @@ mod tests {
         let graph = vec![target("pkg/a", "pkg", "a", "library", &["a.swift"])];
         let tmp = empty_workspace();
         write_source(&tmp, "pkg/a.swift", b"fn a() {}");
-        std::fs::write(tmp.path().join("struo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(
+            tmp.path().join("struo.star"),
+            r"workspace(
+)
+",
+        )
+        .unwrap();
         std::fs::write(tmp.path().join("mise.toml"), "[tools]\n").unwrap();
         std::fs::write(tmp.path().join("mise.lock"), "# lock\n").unwrap();
 

@@ -160,6 +160,7 @@ SH
 
   parent_graph() {
     write_hello_package
+    declare_projects packages/hello
     install_stub_darwin_toolchain
     STRUO_LOG=trace build_inventory packages/hello/swift_package --graph-inventory-srcs || return
     manifest_action_trace true || return
@@ -176,6 +177,7 @@ SH
 
   named_target_build() {
     write_hello_package
+    declare_projects packages/hello
     install_stub_darwin_toolchain
     build_inventory "${catalog}_hello_HelloKit" || return
     jq -c --arg id "${catalog}_hello_HelloKit" '[.graph_inventory.targets[] | select(.id == $id) | .kind]' "$SPEC_ROOT/inventory.json"
@@ -191,6 +193,7 @@ SH
 
   cold_parent_query() {
     write_hello_package
+    declare_projects packages/hello
     install_stub_darwin_toolchain
     rm "$SPEC_ROOT/dump-package.json"
     STRUO_LOG=trace STRUO_CHANGE_TRACKER=0 struo --format json query 'MATCH (t:Target) RETURN t.id, t.kind, t.srcs' || status=$?
@@ -209,6 +212,7 @@ SH
 
   sqlite_graph() {
     write_sqlite_package
+    declare_projects sqlite
     install_stub_darwin_toolchain
     build_inventory sqlite/swift_package --graph-inventory-srcs || return
     jq -c --arg catalog "$catalog" '
@@ -262,20 +266,19 @@ JSON
     revision=$(git -C "$parent" rev-parse HEAD) || return
     printf 'newer\n' > "$child/source.txt"
     git -C "$child" -c user.name=Test -c user.email=test@example.test commit -qam newer || return
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "Metadata"
-kind = "swift_package_metadata"
-[target.attrs]
-operation = "source"
-location = "$parent"
-revision = "$revision"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+swift_package_metadata(
+    name = "Metadata",
+    operation = "source",
+    location = "$parent",
+    revision = "$revision",
+)
+STAR
     STRUO_CHANGE_TRACKER=0 struo build Metadata > "$SPEC_ROOT/build.out" 2>&1 || { cat "$SPEC_ROOT/build.out"; return 1; }
     [ "$(cat "$WORKSPACE/.struo/out/Metadata/source/Sources/Vendored/source.txt")" = pinned ] || return 1
     mv "$child" "$child-away" && mv "$parent" "$parent-away" || return
     rm -rf "$WORKSPACE/.struo/out/Metadata/source"
-    printf 'cache_only = true\n' >> "$WORKSPACE/struo.toml"
+    add_arguments Metadata 'cache_only = True'
     STRUO_CHANGE_TRACKER=0 struo build Metadata > "$SPEC_ROOT/build.out" 2>&1 || { cat "$SPEC_ROOT/build.out"; return 1; }
     cat "$WORKSPACE/.struo/out/Metadata/source/Sources/Vendored/source.txt"
   }

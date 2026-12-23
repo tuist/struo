@@ -5,8 +5,12 @@ use tempfile::TempDir;
 
 fn write_seed(workspace: &TempDir, graph: &serde_json::Value) {
     fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = 'turbo'\nkind = 'turbo_workspace'\n[target.attrs]\ngraph_file = 'graph.json'\n",
+        workspace.path().join("struo.star"),
+        r#"turbo_workspace(
+    name = "turbo",
+    graph_file = "graph.json",
+)
+"#,
     )
     .unwrap();
     fs::write(workspace.path().join("graph.json"), graph.to_string()).unwrap();
@@ -446,6 +450,7 @@ fn oracle_workspace() -> TempDir {
 
 #[test]
 #[ignore = "requires STRUO_TURBO_ORACLE pointing at pinned native Turbo; optional STRUO_TURBO_PROJECT"]
+#[allow(clippy::too_many_lines)]
 fn owned_graph_matches_native_oracle_and_records_loading_timings() {
     use std::process::Command;
     use std::time::Instant;
@@ -534,7 +539,16 @@ fn owned_graph_matches_native_oracle_and_records_loading_timings() {
         json!({"packages":query["data"]["packages"]["items"], "dry":dry}).to_string(),
     )
     .unwrap();
-    let seeds = struo_frontend::load_toml_str("struo.toml", "[[target]]\nname = 'turbo'\nkind = 'turbo_workspace'\n[target.attrs]\ngraph_file = 'struo-turbo-oracle-graph.json'\n").unwrap();
+    let manifest = root.join("struo.star");
+    assert!(!manifest.exists(), "oracle declares its own target");
+    fs::write(
+        &manifest,
+        "turbo_workspace(name = 'turbo', graph_file = 'struo-turbo-oracle-graph.json')\n",
+    )
+    .unwrap();
+    let seeds = struo_frontend::load_workspace(root);
+    fs::remove_file(&manifest).unwrap();
+    let seeds = seeds.unwrap();
     let engine = struo_frontend::analysis::AnalysisEngine::for_workspace(root).unwrap();
     let expected = engine.load_graph_workspace_from_targets(root, seeds);
     fs::remove_file(&graph_file).unwrap();
@@ -640,12 +654,12 @@ fn coverage_opt_in_reaches_only_generated_test_targets() {
     ]}});
     for enabled in [false, true] {
         write_seed(&workspace, &graph);
-        let manifest = workspace.path().join("struo.toml");
-        let original = fs::read_to_string(&manifest).unwrap();
+        let manifest = workspace.path().join("struo.star");
         fs::write(
             &manifest,
             format!(
-                "{original}coverage_per_test = {enabled}\ncoverage_sources = ['app/product.js']\n"
+                "turbo_workspace(name = 'turbo', graph_file = 'graph.json', coverage_per_test = {}, coverage_sources = ['app/product.js'])\n",
+                if enabled { "True" } else { "False" }
             ),
         )
         .unwrap();

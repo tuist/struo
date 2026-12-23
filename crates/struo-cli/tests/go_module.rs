@@ -68,6 +68,7 @@ func TestValue(t *testing.T) {
 "#,
         ),
         ("fixtures/data.txt", "data\n"),
+        ("struo.star", "workspace(projects = ['.', 'nested'])\n"),
         (
             "nested/go.mod",
             "module example.com/nested\n\ngo 1.26.0\n\nrequire example.com/native v0.0.0\n\nreplace example.com/native => ../\n",
@@ -118,7 +119,7 @@ fn affected(root: &Path, path: &str) -> Vec<String> {
 }
 
 #[test]
-fn go_module_without_struo_toml_tests_in_package_directory_and_selects_by_package() {
+fn go_module_tests_in_package_directory_and_select_by_package() {
     let root = workspace();
     let output = struo(root.path(), &["test", "--sandbox", "copied-inputs"]);
     success(&output);
@@ -337,8 +338,7 @@ fn go_module_uses_short_test_scratch_in_deep_workspaces() {
 fn go_module_tracks_cgo_headers_outside_the_module() {
     let root = tempfile::tempdir().unwrap();
     for (path, contents) in [
-        ("struo.toml", "[workspace]\ninclude = ['app/struo.toml']\n"),
-        ("app/struo.toml", "[[target]]\nname = 'go'\nkind = 'go_workspace'\nsrcs = ['go.mod', '**/*.go']\n"),
+        ("struo.star", "directory('app', lambda: go_workspace(name = 'go', srcs = ['go.mod', '**/*.go']))\n"),
         ("app/go.mod", "module example.com/cgo\n\ngo 1.26.0\n"),
         ("app/add.go", "package cgo\n// #cgo CFLAGS: -I${SRCDIR}/../shared\n// #include \"offset.h\"\n// int value(void) { return OFFSET; }\nimport \"C\"\nfunc Value() int { return int(C.value()) }\n"),
         ("app/add_test.go", "package cgo\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value() != 17 { t.Fatal(\"value\") } }\n"),
@@ -589,7 +589,7 @@ fn go_graph_starters_build_and_discover_packages_through_a_symlink() {
             assert_eq!(packages["ImportPath"], "example.com/struo-go-resolution");
             assert_eq!(packages["GoFiles"], serde_json::json!(["hello.go"]));
         } else {
-            std::fs::remove_file(real.join("struo.toml")).unwrap();
+            std::fs::remove_file(real.join("struo.star")).unwrap();
             success(&struo(
                 &link,
                 &["build", "go_greeting", "--sandbox", "copied-inputs"],

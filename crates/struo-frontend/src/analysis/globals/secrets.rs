@@ -59,7 +59,7 @@ fn with_secret_providers<T>(
     })
 }
 
-/// The kinds a `[secret_providers.<name>]` entry may name, sorted.
+/// The kinds a `secret_provider(...)` entry may name, sorted.
 #[must_use]
 pub fn secret_provider_kinds() -> Vec<String> {
     let mut kinds = with_secret_providers(|providers, _| {
@@ -218,7 +218,7 @@ pub(super) fn secret_globals(builder: &mut GlobalsBuilder) {
     }
 
     /// A source that reads `reference` from the secrets manager the workspace
-    /// root declares as `[secret_providers.<provider>]`.
+    /// root declares as `secret_provider(...)`.
     fn secret_from_provider<'v>(
         provider: &str,
         reference: &str,

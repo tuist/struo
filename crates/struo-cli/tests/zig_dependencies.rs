@@ -84,29 +84,27 @@ impl Workspace {
         )).unwrap();
         let mut manifest = format!(
             r#"
-[[target]]
-name = "dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon"]
-[target.attrs]
-vendor_dir = "zig-pkg"
-zig = {zig:?}
+zig_dependencies(
+    name = "dependencies",
+    srcs = ["build.zig.zon"],
+    vendor_dir = "zig-pkg",
+    zig = {zig:?},
+)
 
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["test.zig"]
-deps = ["dependencies"]
-[target.attrs]
-main = "test.zig"
-zig = {zig:?}
-strip = true
+zig_test(
+    name = "tests",
+    srcs = ["test.zig"],
+    deps = ["dependencies"],
+    main = "test.zig",
+    zig = {zig:?},
+    strip = True,
+)
 "#
         );
         if let Some(server) = server {
-            write!(manifest, "\n[infrastructure.cache]\nprovider = \"tuist\"\n[infrastructures.tuist]\nkind = \"tuist\"\nurl = {:?}\naccount = \"test\"\nproject = \"zig\"\n", server.url).unwrap();
+            write!(manifest, "\nuse_infrastructure(cache = {{'provider': 'tuist'}})\ninfrastructure(name = 'tuist', kind = 'tuist', url = {:?}, account = 'test', project = 'zig')\n", server.url).unwrap();
         }
-        std::fs::write(root.path().join("struo.toml"), manifest).unwrap();
+        std::fs::write(root.path().join("struo.star"), manifest).unwrap();
         Self {
             root,
             home: tempfile::tempdir().unwrap(),
@@ -176,7 +174,7 @@ fn zig_compiles_a_ready_package_while_its_selected_set_is_still_downloading() {
             ),
         )
         .unwrap();
-        let mut config = std::fs::read_to_string(root.join("struo.toml")).unwrap();
+        let mut config = std::fs::read_to_string(root.join("struo.star")).unwrap();
         let graph = struo_frontend::load_graph_workspace(root).unwrap();
         let fast = graph
             .iter()
@@ -189,12 +187,8 @@ fn zig_compiles_a_ready_package_while_its_selected_set_is_still_downloading() {
             "deps = [\"dependencies\"]",
             &format!("deps = [{:?}]", fast.label.id),
         );
-        config.push_str("\n[[target]]\nname = \"all\"\nkind = \"readiness_group\"\ndeps = [\"tests\", \"dependencies\"]\n");
-        std::fs::write(
-            root.join("struo.toml"),
-            format!("[modules]\npaths = [\"readiness.star\"]\n\n{config}"),
-        )
-        .unwrap();
+        config.push_str("\nload('readiness.star', 'readiness_group')\nmodules(paths = ['readiness.star'])\nreadiness_group(name = 'all', deps = ['tests', 'dependencies'])\n");
+        std::fs::write(root.join("struo.star"), config).unwrap();
         std::fs::write(root.join("readiness.star"), r#"
 def _readiness_group(ctx):
     return {}
@@ -306,9 +300,12 @@ fn zig_updates_propose_native_pins_without_mutating_sources_or_reusing_stale_met
         .replace(&format!(", .hash = \"{first_pin}\""), "")
         .replace(".{ .dependencies", "// untouched\r\n.{ .dependencies");
     std::fs::write(root.join("build.zig.zon"), &original).unwrap();
-    let mut config = std::fs::read_to_string(root.join("struo.toml")).unwrap();
-    write!(config, "\n[[target]]\nname = \"update\"\nkind = \"zig_dependency_update\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\nzig = {zig:?}\n\n[[target]]\nname = \"update_mid\"\nkind = \"zig_dependency_update\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\npackages = [\"mid\"]\nzig = {zig:?}\n").unwrap();
-    std::fs::write(root.join("struo.toml"), config).unwrap();
+    let mut config = std::fs::read_to_string(root.join("struo.star")).unwrap();
+    write!(config, r"
+zig_dependency_update(name = 'update', srcs = ['build.zig.zon'], zig = {zig:?})
+zig_dependency_update(name = 'update_mid', srcs = ['build.zig.zon'], packages = ['mid'], zig = {zig:?})
+").unwrap();
+    std::fs::write(root.join("struo.star"), config).unwrap();
     let build = || {
         succeeds(
             Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -361,9 +358,9 @@ fn zig_updates_propose_native_pins_without_mutating_sources_or_reusing_stale_met
         "pub const value: u32 = 19;\n",
     );
     assert_ne!(first_pin, second_pin);
-    let config = std::fs::read_to_string(root.join("struo.toml")).unwrap();
+    let config = std::fs::read_to_string(root.join("struo.star")).unwrap();
     std::fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         config.replace(
             "vendor_dir = \"zig-pkg\"",
             "vendor_dir = \"third_party/zig\"",
@@ -395,7 +392,7 @@ fn zig_updates_select_lazy_sources_and_convert_native_locations_in_nested_packag
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     std::fs::create_dir(root.join("app")).unwrap();
-    std::fs::write(root.join("struo.toml"), "").unwrap();
+    std::fs::write(root.join("struo.star"), "").unwrap();
     let original = format!(
         r#"// preserve
 .{{ .@"\xff" = 1, .dependencies = .{{
@@ -411,23 +408,19 @@ fn zig_updates_select_lazy_sources_and_convert_native_locations_in_nested_packag
     );
     std::fs::write(root.join("app/build.zig.zon"), &original).unwrap();
     std::fs::write(
-        root.join("app/struo.toml"),
+        root.join("struo.star"),
         format!(
-            r#"[[target]]
-name = "update"
-kind = "zig_dependency_update"
-srcs = ["build.zig.zon"]
-[target.attrs]
-zig = {zig:?}
-packages = ["selected"]
-remove = ["removed"]
-[target.attrs.updates.to_local]
-path = "new-local"
-lazy = false
-[target.attrs.updates.flag_only]
-lazy = false
-[target.attrs.updates.to_remote]
-url = "file://{}"
+            r#"def app():
+    zig_dependency_update(
+        name = "update",
+        srcs = ["build.zig.zon"],
+        zig = {zig:?},
+        packages = ["selected"],
+        remove = ["removed"],
+        updates = {{"to_local": {{"path": "new-local", "lazy": False}}, "flag_only": {{"lazy": False}}, "to_remote": {{"url": "file://{}"}}}},
+    )
+
+directory("app", app)
 "#,
             archive.display()
         ),
@@ -469,10 +462,13 @@ url = "file://{}"
         std::fs::read_to_string(root.join("app/build.zig.zon")).unwrap(),
         original
     );
-    let config = std::fs::read_to_string(root.join("app/struo.toml")).unwrap();
+    let config = std::fs::read_to_string(root.join("struo.star")).unwrap();
     std::fs::write(
-        root.join("app/struo.toml"),
-        format!("{config}hash = \"wrong-pin\"\n"),
+        root.join("struo.star"),
+        config.replace(
+            "name = \"update\",",
+            "name = \"update\", hash = \"wrong-pin\",",
+        ),
     )
     .unwrap();
     let rejected = run();
@@ -514,7 +510,7 @@ fn zig_updates_accept_native_file_uris_and_bind_the_archive_bytes_probed() {
     std::fs::write(&wrapper, format!("#!/bin/sh\nif [ \"$1\" = fetch ]; then printf changed > {local:?}; fi\nexec {zig:?} \"$@\"\n")).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let config = format!(
-        "[[target]]\nname = \"update\"\nkind = \"zig_dependency_update\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\nzig = {wrapper:?}\n"
+        "def update():\n    zig_dependency_update(name = 'update', srcs = ['build.zig.zon'], zig = {wrapper:?})\n\n"
     );
     for (package, uri) in [
         ("", "file:vendor/source%20package.tar.gz".to_string()),
@@ -540,8 +536,12 @@ fn zig_updates_accept_native_file_uris_and_bind_the_archive_bytes_probed() {
     ] {
         std::fs::copy(&archive, &local).unwrap();
         std::fs::create_dir_all(root.join(package)).unwrap();
-        std::fs::write(root.join("struo.toml"), "").unwrap();
-        std::fs::write(root.join(package).join("struo.toml"), &config).unwrap();
+        let declaration = if package.is_empty() {
+            "update()\n".to_owned()
+        } else {
+            format!("directory({package:?}, update)\n")
+        };
+        std::fs::write(root.join("struo.star"), format!("{config}{declaration}")).unwrap();
         let selected = if package.is_empty() {
             "update"
         } else {
@@ -622,7 +622,16 @@ fn zig_updates_reject_ambiguous_file_uris_without_acquisition() {
     std::fs::write(root.join("archive.tar.gz"), b"different archive").unwrap();
     std::fs::write(root.join("nested/archive.tar.gz"), b"native archive").unwrap();
     std::fs::write(root.join("nested\\archive.tar.gz"), b"backslash archive").unwrap();
-    std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"update\"\nkind = \"zig_dependency_update\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\nzig = \"/missing-zig-must-not-run\"\n").unwrap();
+    std::fs::write(
+        root.join("struo.star"),
+        r#"zig_dependency_update(
+    name = "update",
+    srcs = ["build.zig.zon"],
+    zig = "/missing-zig-must-not-run",
+)
+"#,
+    )
+    .unwrap();
     for (uri, code) in [
         (
             format!("file://ignored?x={}/archive.tar.gz", root.display()),
@@ -690,10 +699,9 @@ fn zig_updates_without_acquisition_bind_manifest_and_configuration_preimages() {
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     std::fs::create_dir_all(root.join("team/app")).unwrap();
-    let config = "[[target]]\nname = \"update\"\nkind = \"zig_dependency_update\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\nzig = \"/missing-zig-must-not-run\"\n[target.attrs.updates.local]\npath = \"new\"\n";
+    let config = "directory('team/app', lambda: zig_dependency_update(name = 'update', srcs = ['build.zig.zon'], zig = '/missing-zig-must-not-run', updates = {'local': {'path': 'new'}}))\n";
     let source = ".{ .dependencies = .{ .local = .{ .path = \"old\", .lazy = true } } }\n";
-    std::fs::write(root.join("struo.toml"), "").unwrap();
-    std::fs::write(root.join("team/app/struo.toml"), config).unwrap();
+    std::fs::write(root.join("struo.star"), config).unwrap();
     std::fs::write(root.join("team/app/build.zig.zon"), source).unwrap();
     succeeds(
         Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -713,11 +721,7 @@ fn zig_updates_without_acquisition_bind_manifest_and_configuration_preimages() {
     let reads = transaction["reads"]
         .as_array()
         .expect("semantic input read set");
-    for (path, bytes) in [
-        ("struo.toml", ""),
-        ("team/app/struo.toml", config),
-        ("team/app/build.zig.zon", source),
-    ] {
+    for (path, bytes) in [("struo.star", config), ("team/app/build.zig.zon", source)] {
         let read = reads.iter().find(|read| read["path"] == path).unwrap();
         assert_eq!(read["expected"]["kind"], "sha256");
         assert_eq!(
@@ -725,11 +729,6 @@ fn zig_updates_without_acquisition_bind_manifest_and_configuration_preimages() {
             hex::encode(Sha256::digest(bytes.as_bytes()))
         );
     }
-    let absence = reads
-        .iter()
-        .find(|read| read["path"] == "team/struo.toml")
-        .unwrap();
-    assert_eq!(absence["expected"]["kind"], "absent");
     let retained = std::fs::read(proposal.join("transaction.json")).unwrap();
     std::fs::remove_dir_all(root.join(".struo/out")).unwrap();
     succeeds(
@@ -779,16 +778,8 @@ fn zig_updates_without_acquisition_bind_manifest_and_configuration_preimages() {
     );
     for (path, changed) in [
         (
-            "struo.toml",
-            "# changed workspace configuration\n".to_string(),
-        ),
-        (
-            "team/struo.toml",
-            "# newly introduced ancestor\n".to_string(),
-        ),
-        (
-            "team/app/struo.toml",
-            format!("{config}# changed package configuration\n"),
+            "struo.star",
+            format!("{config}# changed workspace configuration\n"),
         ),
         (
             "team/app/build.zig.zon",
@@ -796,7 +787,7 @@ fn zig_updates_without_acquisition_bind_manifest_and_configuration_preimages() {
         ),
     ] {
         let path = root.join(path);
-        let before = std::fs::read(&path).ok();
+        let before = std::fs::read(&path).unwrap();
         std::fs::write(&path, &changed).unwrap();
         for check in [true, false] {
             let rejected = publish(check);
@@ -807,11 +798,7 @@ fn zig_updates_without_acquisition_bind_manifest_and_configuration_preimages() {
             );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), changed);
         }
-        if let Some(before) = before {
-            std::fs::write(&path, before).unwrap();
-        } else {
-            std::fs::remove_file(&path).unwrap();
-        }
+        std::fs::write(&path, before).unwrap();
     }
     let original_proposal = std::fs::read(proposal.join("proposed.zon")).unwrap();
     std::fs::write(proposal.join("proposed.zon"), b"tampered proposal").unwrap();
@@ -835,11 +822,8 @@ fn zig_updates_without_acquisition_bind_manifest_and_configuration_preimages() {
     );
     assert!(recovered.contains("false"), "{recovered}");
     std::fs::write(
-        root.join("team/app/struo.toml"),
-        config.replace(
-            "path = \"new\"",
-            "url = \"/bare-path-is-not-a-manifest-uri\"",
-        ),
+        root.join("struo.star"),
+        config.replace("'path': 'new'", "'url': '/bare-path-is-not-a-manifest-uri'"),
     )
     .unwrap();
     let rejected = Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -885,10 +869,10 @@ fn zig_local_metadata_inputs_and_transitive_lazy_aliases_preserve_native_modules
         .unwrap();
     }
     std::fs::write(root.join("test.zig"), "const std = @import(\"std\"); test \"lazy diamond\" { try std.testing.expectEqual(@as(u32, 8), @import(\"b\").value); }\n").unwrap();
-    let mut config = std::fs::read_to_string(root.join("struo.toml")).unwrap();
-    write!(config, "\n[[target]]\nname = \"other\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\npackages = [\"a\"]\nzig = {zig:?}\n").unwrap();
+    let mut config = std::fs::read_to_string(root.join("struo.star")).unwrap();
+    write!(config, "\nzig_dependencies(name = 'other', srcs = ['build.zig.zon'], packages = ['a'], zig = {zig:?})\n").unwrap();
     std::fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         config.replace(
             "srcs = [\"build.zig.zon\"]",
             "srcs = [\"build.zig.zon\", \"a/build.zig.zon\", \"b/build.zig.zon\"]",
@@ -896,7 +880,7 @@ fn zig_local_metadata_inputs_and_transitive_lazy_aliases_preserve_native_modules
     )
     .unwrap();
     succeeds(workspace.test(None));
-    std::fs::write(root.join("struo.toml"), config).unwrap();
+    std::fs::write(root.join("struo.star"), config).unwrap();
     succeeds(workspace.test(None));
     let mut remote = Vec::new();
     for (name, alias, lazy) in [("a", "leaf", ""), ("b", "renamed", ", .lazy = true")] {
@@ -936,8 +920,12 @@ fn zig_manual_vendor_selection_excludes_unselected_packages_and_rejects_unknown_
     .unwrap();
     std::fs::write(root.join("build.zig.zon"), ".{ .dependencies = .{ .fast = .{ .path = \"fast\" }, .broken = .{ .path = \"missing\" } } }").unwrap();
     std::fs::write(root.join("test.zig"), "const std = @import(\"std\"); test \"selected\" { try std.testing.expectEqual(@as(u32, 8), @import(\"fast\").value); }\n").unwrap();
-    let config = format!("[[target]]\nname = \"dependencies\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\nvendor_dir = \"manual\"\npackages = [\"fast\"]\nzig = {zig:?}\n\n[[target]]\nname = \"tests\"\nkind = \"zig_test\"\nsrcs = [\"test.zig\"]\ndeps = [\"dependencies\"]\n[target.attrs]\nmain = \"test.zig\"\nstrip = true\nzig = {zig:?}\n");
-    std::fs::write(root.join("struo.toml"), &config).unwrap();
+    let config = format!(
+        r"zig_dependencies(name = 'dependencies', srcs = ['build.zig.zon'], vendor_dir = 'manual', packages = ['fast'], zig = {zig:?})
+zig_test(name = 'tests', srcs = ['test.zig'], deps = ['dependencies'], main = 'test.zig', strip = True, zig = {zig:?})
+"
+    );
+    std::fs::write(root.join("struo.star"), &config).unwrap();
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_struo"))
             .arg("-C")
@@ -966,11 +954,11 @@ fn zig_manual_vendor_selection_excludes_unselected_packages_and_rejects_unknown_
     )
     .unwrap();
     std::fs::write(root.join("build.zig.zon"), ".{ .dependencies = .{ .fast = .{ .path = \"fast\" }, .other = .{ .path = \"other\" }, .broken = .{ .path = \"missing\" } } }").unwrap();
-    std::fs::write(root.join("struo.toml"), format!("{config}\n[[target]]\nname = \"other_dependencies\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n[target.attrs]\nvendor_dir = \"manual\"\npackages = [\"other\"]\nzig = {zig:?}\n")).unwrap();
+    std::fs::write(root.join("struo.star"), format!("{config}\nzig_dependencies(name = 'other_dependencies', srcs = ['build.zig.zon'], vendor_dir = 'manual', packages = ['other'], zig = {zig:?})\n")).unwrap();
     succeeds(run());
     std::fs::write(
-        root.join("struo.toml"),
-        config.replace("packages = [\"fast\"]", "packages = [\"typo\"]"),
+        root.join("struo.star"),
+        config.replace("packages = ['fast']", "packages = ['typo']"),
     )
     .unwrap();
     let unknown = run();
@@ -994,17 +982,24 @@ fn zig_verified_alias_types_ignore_helper_import_order() {
     let root = workspace.root.path();
     std::fs::write(root.join("build.zig.zon"), format!(".{{ .dependencies = .{{ .a = .{{ .url = \"file://{}\", .hash = \"{pin}\" }}, .b = .{{ .url = \"file://{}\", .hash = \"{pin}\" }} }} }}", archive.display(), archive.display())).unwrap();
     std::fs::write(root.join("test.zig"), "const std = @import(\"std\"); test \"same native package\" { try std.testing.expect(@import(\"a\").Token == @import(\"b\").Token); }\n").unwrap();
-    let mut config = std::fs::read_to_string(root.join("struo.toml")).unwrap();
-    config = config.replace("[[target]]\nname = \"tests\"", "[target.attrs.package_deps]\na = [\"one\", \"two\"]\nb = [\"two\", \"one\"]\n\n[[target]]\nname = \"tests\"");
+    let mut config = std::fs::read_to_string(root.join("struo.star")).unwrap();
+    config = config.replace(
+        "name = \"dependencies\",",
+        "name = \"dependencies\",\n    package_deps = {\"a\": [\"one\", \"two\"], \"b\": [\"two\", \"one\"]},",
+    );
     for name in ["one", "two"] {
         std::fs::write(
             root.join(format!("{name}.zig")),
             "pub const value: u32 = 1;\n",
         )
         .unwrap();
-        write!(config, "\n[[target]]\nname = \"{name}\"\nkind = \"zig_library\"\nsrcs = [\"{name}.zig\"]\n[target.attrs]\nmain = \"{name}.zig\"\n").unwrap();
+        write!(
+            config,
+            "\nzig_library(name = '{name}', srcs = ['{name}.zig'], main = '{name}.zig')\n"
+        )
+        .unwrap();
     }
-    std::fs::write(root.join("struo.toml"), config).unwrap();
+    std::fs::write(root.join("struo.star"), config).unwrap();
     succeeds(workspace.test(None));
 }
 
@@ -1022,9 +1017,9 @@ fn resolved_zig_graph_replays_for_queries_and_affected_tests_without_acquisition
     );
     let workspace = Workspace::new(&zig, &archive, &pin, "replay", None);
     let root = workspace.root.path();
-    let mut config = std::fs::read_to_string(root.join("struo.toml")).unwrap();
-    write!(config, "\n[[target]]\nname = \"control\"\nkind = \"zig_test\"\nsrcs = [\"control.zig\"]\n[target.attrs]\nmain = \"control.zig\"\nzig = {zig:?}\n").unwrap();
-    std::fs::write(root.join("struo.toml"), config).unwrap();
+    let mut config = std::fs::read_to_string(root.join("struo.star")).unwrap();
+    write!(config, "\nzig_test(name = 'control', srcs = ['control.zig'], main = 'control.zig', zig = {zig:?})\n").unwrap();
+    std::fs::write(root.join("struo.star"), config).unwrap();
     std::fs::write(root.join("control.zig"), "test \"independent\" {}\n").unwrap();
     succeeds(workspace.test(None));
     let query = |args: &[&str]| {

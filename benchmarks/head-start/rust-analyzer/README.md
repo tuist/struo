@@ -19,7 +19,7 @@ provenance, validation evidence, and limitations.
 | Subrosa (`subrosa`) | `sr build --locked -p rust-analyzer --kind bin` (Subrosa 0.2.0) | native default (machine-wide store + per-crate incremental state) | excluded (requires Landlock ABI 3+ on Linux and shares release libraries only, not binaries/proc-macros/build-scripts) | none; Subrosa reads the Cargo manifests |
 | Subrosa CI (`subrosa-ci`) | same command with `CI=true` | off (stateless CI cold baseline) | excluded (see above) | none; Subrosa reads the Cargo manifests |
 | Struo (`struo`) | `struo build cargo_rust_analyzer_bin_rust_analyzer` | off (default zero-config native Cargo graph) | S3 on versitygw 1.12.0 | none; Struo reads the Cargo manifests |
-| Struo stateful (`struo-stateful`) | same command with `[local_execution_state] enabled = true` in `struo.toml` | on (both cold and incremental runs measured openly) | none | `struo.toml` opt-in only |
+| Struo stateful (`struo-stateful`) | same command with `local_execution_state(enabled = True)` in `struo.star` | on (both cold and incremental runs measured openly) | none | `struo.star` opt-in only |
 
 All builds compile with the same `rustc 1.100.1` and rust-analyzer's dev
 profile: `debug = 1`, and `opt-level = 3` for the eight packages the profile

@@ -157,6 +157,7 @@ SH
   owned_go_workspace_without_native_loader() {
     install_go_graph_guard
     mkdir -p "$WORKSPACE/lib" "$WORKSPACE/tool"
+    declare_projects lib tool
     printf 'go 1.27\nuse (\n ./lib\n ./tool\n)\n' > "$WORKSPACE/go.work"
     printf 'module example.test/work/lib\n\ngo 1.24\n' > "$WORKSPACE/lib/go.mod"
     printf 'package lib\nconst Number = 19\n' > "$WORKSPACE/lib/lib.go"

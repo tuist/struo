@@ -209,16 +209,15 @@ def main():
             with tarfile.open(fileobj=io.BytesIO(fixture)) as archive:
                 archive.extractall(roots[mode], filter="data")
             if mode == "after" and args.after_managed_metro:
-                manifest = roots[mode] / "struo.toml"
+                subprocess.run([str(binary), "-C", str(roots[mode]), "edit", "migrate"], check=True)
+                manifest = roots[mode] / "struo.star"
                 original = manifest.read_text()
-                target = 'name = "AndroidBundle"'
+                target = 'name = "AndroidBundle",'
                 require(original.count(target) == 1, "candidate target moved")
-                head, tail = original.split(target, 1)
-                require("[target.attrs]" in tail.split("[[target]]", 1)[0], "candidate attributes moved")
-                updated = ('[local_execution_state]\nenabled = true\nmax_size = "2GiB"\n\n' + head + target
-                           + tail.replace("[target.attrs]", "[target.attrs]\nmetro_transform_cache = true", 1))
+                updated = (original.replace(target, target + " metro_transform_cache = True,")
+                           + '\nlocal_execution_state(enabled = True, max_size = "2GiB")\n')
                 manifest.write_text(updated)
-                (raws[mode] / "struo.toml").write_text(updated)
+                (raws[mode] / "struo.star").write_text(updated)
             source = (roots[mode] / "App.tsx").read_text()
             require(source.count('templateFileName="App.tsx"') == 1, "fixture edit site moved")
             if binary is None:

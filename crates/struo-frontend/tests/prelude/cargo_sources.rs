@@ -169,12 +169,12 @@ pub(super) fn bound_cargo_example() -> TempDir {
             std::fs::copy(entry.path(), destination).unwrap();
         }
     }
-    let manifest = workspace.path().join("struo.toml");
+    let manifest = workspace.path().join("struo.star");
     std::fs::write(
         &manifest,
         std::fs::read_to_string(&manifest).unwrap().replace(
             "lockfile = \"Cargo.lock\"",
-            "lockfile = \"Cargo.lock\"\nmetadata_file = \"cargo-metadata.json\"",
+            "lockfile = \"Cargo.lock\",\n    metadata_file = \"cargo-metadata.json\"",
         ),
     )
     .unwrap();

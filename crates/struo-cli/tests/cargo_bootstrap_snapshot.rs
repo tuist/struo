@@ -1,16 +1,31 @@
 use std::process::Command;
 
 const HARNESS: &str = r#"
-import glob, json, os, pathlib, shutil, subprocess, sys, tempfile, tomllib
+import ast, glob, json, os, pathlib, shutil, subprocess, sys, tempfile
 
 repo = pathlib.Path(sys.argv[1])
 struo = pathlib.Path(sys.argv[2])
+
+def dependency_sets(source):
+    # Python parses these declarations too, since their arguments are literal.
+    calls = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)
+             and getattr(node.func, 'id', '') == 'cargo_dependencies']
+    return [(ast.get_source_segment(source, call),
+             {k.arg: ast.literal_eval(k.value) for k in call.keywords}) for call in calls]
+
+def declared(source, name):
+    return next(attrs for _, attrs in dependency_sets(source) if attrs['name'] == name)
+
+# The fixture has none of the crates that the other targets compile.
+def only_dependency_sets(source):
+    return '\n'.join(text + '\n' for text, _ in dependency_sets(source))
+
 with tempfile.TemporaryDirectory() as directory:
     root = pathlib.Path(directory)
     script = root / 'mise/tasks/release/prepare-rust-graph-deps.sh'
     script.parent.mkdir(parents=True)
     shutil.copyfile(repo / script.relative_to(root), script)
-    shutil.copyfile(repo / 'struo.toml', root / 'struo.toml')
+    (root / 'struo.star').write_text(only_dependency_sets((repo / 'struo.star').read_text()))
     for name in ['Cargo.toml', 'Cargo.lock', 'crates/demo/Cargo.toml',
                  'third_party/libsqlite3-sys/Cargo.toml']:
         path = root / name
@@ -71,10 +86,8 @@ else:
     def vendor_count():
         return sum(call[2:4] == ['cargo', 'vendor'] for call in calls())
     def check(target=''):
-        graph = tomllib.loads((root / 'struo.toml').read_text())
-        dependency = next(t for t in graph['target'] if t['name'] == 'cargo_dependencies')
-        attrs = dependency['attrs']
-        paths = {p for pattern in attrs.get('resolver_inputs', dependency['srcs'])
+        attrs = declared((root / 'struo.star').read_text(), 'cargo_dependencies')
+        paths = {p for pattern in attrs.get('resolver_inputs', attrs['srcs'])
                  for p in glob.glob(pattern, root_dir=root) if (root / p).is_file()}
         snapshots = [attrs['metadata_file'], attrs['host_metadata_file']]
         assert set(snapshots) <= paths, 'snapshots must be declared resolver inputs'
@@ -136,11 +149,11 @@ else:
     prepare()
     check()
     assert vendor_count() > count
-    manifest = root / 'struo.toml'
+    manifest = root / 'struo.star'
     manifest.write_text(manifest.read_text().replace(
         'host_metadata_file = "third_party/rust/src/host-metadata.json"',
-        'host_metadata_file = "third_party/rust/src/host-metadata.json"\n'
-        'features = ["extra", "extra"]\nall_features = true\nno_default_features = true'))
+        'host_metadata_file = "third_party/rust/src/host-metadata.json", '
+        'features = ["extra", "extra"], all_features = True, no_default_features = True'))
     prepare()
     check()
     target = 'aarch64-apple-ios'
@@ -251,7 +264,7 @@ else:
     assert not (root / 'third_party/rust/.prepared').exists()
     del env['FIXTURE_TREE_FAIL']
     # Exercise release consumer generation separately from feature mutation cases.
-    manifest.write_text((repo / 'struo.toml').read_text())
+    manifest.write_text(only_dependency_sets((repo / 'struo.star').read_text()))
     compiler = subprocess.check_output(['rustc', '-vV'], text=True)
     compiler_bin = pathlib.Path(subprocess.check_output(
         ['rustc', '--print', 'sysroot'], text=True).strip()) / 'bin'
@@ -283,13 +296,6 @@ else:
                                            'dependencies': [], 'deps': []}]}}))
     writer = script.with_name('write-rust-release-manifests.sh')
     shutil.copyfile(repo / writer.relative_to(root), writer)
-    release_manifests = ['crates/' + name + '/struo.toml' for name in [
-        'struo-cache-core', 'struo-cas', 'struo-host-tree', 'struo-toolchain-guard', 'struo-core',
-        'struo-presentation', 'struo-events-client', 'struo-frontend', 'struo', 'struo-cli']]
-    for path in release_manifests:
-        file = root / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text('')
     formulas = root / 'third_party/rust/src/formulas/example.rs'
     formulas.parent.mkdir(parents=True, exist_ok=True)
     formulas.write_text('// build input, not resolver provenance\n')
@@ -304,11 +310,9 @@ else:
         result = subprocess.run(args, cwd=root, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         dependency_name = 'cargo_dependencies_' + ('bootstrap_' if bootstrap else '') + target.replace('.', '_').replace('-', '_')
-        graph = tomllib.loads(manifest.read_text())
-        dependency = next(t for t in graph['target'] if t['name'] == dependency_name)
-        attrs = dependency['attrs']
+        attrs = declared(manifest.read_text(), dependency_name)
         assert attrs['target'] == target
-        assert 'third_party/rust/src/formulas/**' in dependency['srcs']
+        assert 'third_party/rust/src/formulas/**' in attrs['srcs']
         paths = {p for pattern in attrs['resolver_inputs']
                  for p in glob.glob(pattern, root_dir=root) if (root / p).is_file()}
         pair = [attrs['metadata_file'], attrs['host_metadata_file']]
@@ -321,9 +325,7 @@ else:
                 'features': [], 'all_features': False, 'no_default_features': False,
                 'target': target, 'host': host,
                 'host_triple': env['FIXTURE_HOST'] if host else ''}}
-    # Import only root targets, not release source targets outside this fixture.
-    for path in release_manifests:
-        (root / path).unlink()
+    manifest.write_text(only_dependency_sets(manifest.read_text()))
     importer_env = dict(env, STRUO_CACHE_PROVIDER='local', STRUO_CHANGE_TRACKER='0',
                         XDG_CACHE_HOME=str(root / 'cache'), XDG_STATE_HOME=str(root / 'state'))
     importer_env['PATH'] = str(compiler_bin) + os.pathsep + importer_env['PATH']

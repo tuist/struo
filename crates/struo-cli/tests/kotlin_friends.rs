@@ -12,24 +12,22 @@ fn kotlin_associates_make_multiple_modules_internal_declarations_visible() {
         std::fs::write(workspace.path().join(file), source).unwrap();
     }
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        r#"[[target]]
-name = "Left"
-kind = "kotlin_jvm_library"
-srcs = ["Left.kt"]
+        workspace.path().join("struo.star"),
+        r#"kotlin_jvm_library(
+    name = "Left",
+    srcs = ["Left.kt"],
+)
 
-[[target]]
-name = "Right"
-kind = "kotlin_jvm_library"
-srcs = ["Right.kt"]
+kotlin_jvm_library(
+    name = "Right",
+    srcs = ["Right.kt"],
+)
 
-[[target]]
-name = "Consumer"
-kind = "kotlin_jvm_library"
-srcs = ["Consumer.kt"]
-
-[target.dependencies]
-associates = ["./Left", "./Right"]
+kotlin_jvm_library(
+    name = "Consumer",
+    srcs = ["Consumer.kt"],
+    dependencies = {"associates": ["./Left", "./Right"]},
+)
 "#,
     )
     .unwrap();

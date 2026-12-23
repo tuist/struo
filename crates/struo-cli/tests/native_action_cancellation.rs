@@ -210,11 +210,11 @@ async fn start(reporting: Reporting, own_group: bool) -> Scenario {
         Reporting::Streaming => {
             let url = serve(collector.clone()).await;
             format!(
-                "[infrastructure.cache]\nprovider = \"tuist\"\n\n[infrastructures.tuist]\nkind = \"tuist\"\nurl = \"{url}\"\naccount = \"acme\"\nproject = \"app\"\n"
+                "use_infrastructure(cache = {{'provider': 'tuist'}})\ninfrastructure(name = 'tuist', kind = 'tuist', url = '{url}', account = 'acme', project = 'app')\n"
             )
         }
     };
-    std::fs::write(workspace.path().join("struo.toml"), manifest).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), manifest).unwrap();
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
     command

@@ -69,7 +69,7 @@ Moving the entry to a role during loading, rather than storing a new kind of
 unchanged: `struo query target` shows `dependencies.srcs`, query expressions
 follow `DEPENDS_ON`, and affected-test selection reports the dependency input
 that changed. `struo edit` rewrites manifests, not loaded graphs, so it keeps
-the entry as written in `struo.star` and `struo.toml`.
+the entry as written in `struo.star`.
 
 ## Kinds see generated files through `glob()`
 

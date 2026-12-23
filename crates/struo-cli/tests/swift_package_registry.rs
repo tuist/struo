@@ -131,9 +131,10 @@ fn check_registry_graph(native: bool, registered: bool) {
         )
         .unwrap();
     }
-    let configure = |cache_only| {
+    let configure = |cache_only: bool| {
         if registered {
-            std::fs::write(root.path().join("struo.toml"), format!("[[target]]\nname = \"swift_package\"\nkind = \"swift_package_workspace\"\nsrcs = [\"Package.swift\", \"Sources/**/*.swift\"]\n[target.attrs]\nresolver_inputs = [\"Package.swift\", \"Sources/**/*.swift\"]\nswift = {}\ndependency_cache_only = {cache_only}\n", serde_json::to_string(root.path().join("swift-evaluator").to_str().unwrap()).unwrap())).unwrap();
+            std::fs::write(root.path().join("struo.star"), format!(r"swift_package_workspace(name = 'swift_package', srcs = ['Package.swift', 'Sources/**/*.swift'], resolver_inputs = ['Package.swift', 'Sources/**/*.swift'], swift = {}, dependency_cache_only = {})
+", serde_json::to_string(root.path().join("swift-evaluator").to_str().unwrap()).unwrap(), if cache_only { "True" } else { "False" })).unwrap();
             return;
         }
         let state = serde_json::json!({
@@ -144,7 +145,7 @@ fn check_registry_graph(native: bool, registered: bool) {
             "fixture_evaluation":!native,
             "registry_configuration":{"registries":{"[default]":{"url":endpoint}}, "authentication":{}}
         });
-        std::fs::write(root.path().join("struo.toml"), format!("[modules]\npaths = [\"fixture.star\"]\n[[target]]\nname = \"app\"\nkind = \"registry_project\"\n[target.attrs]\nstate = {}\n", serde_json::to_string(&state.to_string()).unwrap())).unwrap();
+        std::fs::write(root.path().join("struo.star"), format!("load('fixture.star', 'registry_project')\nmodules(paths = ['fixture.star'])\nregistry_project(name = 'app', state = {})\n", serde_json::to_string(&state.to_string()).unwrap())).unwrap();
     };
     let build = |home: &std::path::Path| {
         Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -307,7 +308,20 @@ def _write(ctx):
 configuration_capture = target_kind(attrs = [attr("contents", "string", required = True)], verbs = [verb("build", ["default"])], impl = _write)
 configuration_project = target_kind(verbs = [verb("build", ["default"])], resolver = _capture)
 "#).unwrap();
-    std::fs::write(root.join("struo.toml"), "[modules]\npaths = [\"fixture.star\"]\n[[target]]\nname = \"project\"\nkind = \"configuration_project\"\n").unwrap();
+    std::fs::write(
+        root.join("struo.star"),
+        r#"load("fixture.star", "configuration_project")
+
+modules(
+    paths = ["fixture.star"],
+)
+
+configuration_project(
+    name = "project",
+)
+"#,
+    )
+    .unwrap();
     let build = |mirror: Option<&std::path::Path>| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
         command
@@ -397,19 +411,22 @@ fn check_dependency_manifest_mirrors(nested: bool) {
         root.clone()
     };
     std::fs::create_dir_all(&owner).unwrap();
-    if nested {
-        std::fs::write(
-            root.join("struo.toml"),
-            "[workspace]\ninclude = [\"struo.toml\", \"packages/*/struo.toml\"]\n",
-        )
-        .unwrap();
-    }
     let source = if nested {
         "dependency"
     } else {
         dependency.to_str().unwrap()
     };
-    std::fs::write(owner.join("struo.toml"), format!("[[target]]\nname = \"manifest\"\nkind = \"swift_package_metadata\"\n[target.attrs]\noperation = \"manifest\"\nsource = {}\nswift = \"/usr/bin/swift\"\ntoolchain_identity = \"fixture\"\nenvironment = {{ HOME = {home}, CFFIXED_USER_HOME = {home} }}\n", serde_json::to_string(source).unwrap(), home = serde_json::to_string(home.to_str().unwrap()).unwrap())).unwrap();
+    let target = format!(
+        r"swift_package_metadata(name = 'manifest', operation = 'manifest', source = {}, swift = '/usr/bin/swift', toolchain_identity = 'fixture', environment = {{'HOME': {home}, 'CFFIXED_USER_HOME': {home}}})",
+        serde_json::to_string(source).unwrap(),
+        home = serde_json::to_string(home.to_str().unwrap()).unwrap()
+    );
+    let manifest = if nested {
+        format!("directory('packages/A', lambda: {target})\n")
+    } else {
+        format!("{target}\n")
+    };
+    std::fs::write(root.join("struo.star"), manifest).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))
         .current_dir(&root)
         .args([

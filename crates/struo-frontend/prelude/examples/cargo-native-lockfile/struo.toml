@@ -1,4 +1,0 @@
-[[target]]
-name = "lock"
-kind = "cargo_lockfile"
-srcs = ["Cargo.toml"]

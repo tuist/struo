@@ -570,7 +570,7 @@ message SecretAccessed {
   SecretAccessOutcome outcome = 2;
   // The kind of source that produced the value, such as env or command.
   string source_kind = 3;
-  // The [secret_providers.<name>] entry the value came through, if any.
+  // The `secret_provider` entry the value came through, if any.
   string provider = 4;
   bool from_user_config = 5;
   // Why the request was refused. Names sources, never values.

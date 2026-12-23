@@ -221,14 +221,16 @@ fn workspace_module_paths_extend_graph_schemas() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(tmp.path().join("modules")).unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[modules]
-paths = ["modules/*.star"]
+        tmp.path().join("struo.star"),
+        r#"load("modules/demo.star", "demo_kind")
 
-[[target]]
-name = "Hello"
-kind = "demo_kind"
+modules(
+    paths = ["modules/*.star"],
+)
+
+demo_kind(
+    name = "Hello",
+)
 "#,
     )
     .unwrap();
@@ -262,8 +264,8 @@ fn workspace_target_kind_examples_resolve_relative_to_module_file() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(tmp.path().join("modules/examples/demo/src")).unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n",
+        tmp.path().join("struo.star"),
+        "modules(paths = [\"modules/*.star\"])\n",
     )
     .unwrap();
     std::fs::write(
@@ -284,8 +286,8 @@ examples = [
     )
     .unwrap();
     std::fs::write(
-        tmp.path().join("modules/examples/demo/struo.toml"),
-        "[[target]]\nname = \"Demo\"\nkind = \"demo_kind\"\n",
+        tmp.path().join("modules/examples/demo/struo.star"),
+        "load(\"../../demo.star\", \"demo_kind\")\ndemo_kind(name = \"Demo\")\n",
     )
     .unwrap();
     std::fs::write(
@@ -304,7 +306,7 @@ examples = [
     let bundle = crate::examples::load_target_kind_example(&schema, "minimal").unwrap();
 
     assert_eq!(bundle.name, "Minimal demo");
-    assert!(bundle.files.iter().any(|file| file.path == "struo.toml"));
+    assert!(bundle.files.iter().any(|file| file.path == "struo.star"));
     assert!(bundle.files.iter().any(|file| file.path == "src/main.txt"));
 }
 
@@ -313,8 +315,11 @@ fn workspace_target_kind_examples_reject_paths_outside_module_package() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(tmp.path().join("modules")).unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n",
+        tmp.path().join("struo.star"),
+        r#"modules(
+    paths = ["modules/*.star"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(
@@ -347,8 +352,11 @@ fn workspace_module_paths_reject_duplicate_kinds() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(tmp.path().join("modules")).unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n",
+        tmp.path().join("struo.star"),
+        r#"modules(
+    paths = ["modules/*.star"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(

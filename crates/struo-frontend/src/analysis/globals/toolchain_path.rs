@@ -2,7 +2,7 @@
 //! action use them.
 //!
 //! Where a toolchain is installed differs between machines, so analysis never
-//! sees it. A `toolchain_path` names a root of a `[toolchains.<name>]`
+//! sees it. A `toolchain_path` names a root of a `toolchain(...)`
 //! instance and a path inside it, and renders as a placeholder that only the
 //! toolchain guard on the executing host resolves.
 
@@ -621,7 +621,7 @@ fn execution_identity(
     let platforms = record.get("platforms").and_then(JsonValue::as_array);
     ensure!(
         platforms.is_some_and(|list| list.iter().any(|item| item == platform)),
-        "toolchain instance `{instance}` does not list platform `{platform}`; add it to `platforms` in [toolchains.{instance}] and refresh its facts"
+        "toolchain instance `{instance}` does not list platform `{platform}`; add it to `platforms` in `toolchain(name = \"{instance}\")` and refresh its facts"
     );
     let variant = object(record.get("variants"))
         .and_then(|variants| object(variants.get(platform)))
@@ -647,7 +647,7 @@ fn execution_identity(
             .and_then(|all| object(all.get(component)))
             .ok_or_else(|| {
                 anyhow!(
-                    "toolchain instance `{instance}` has no component `{component}` on `{platform}`; list it in `components` of [toolchains.{instance}] and refresh its facts"
+                    "toolchain instance `{instance}` has no component `{component}` on `{platform}`; list it in `components` of `toolchain(name = \"{instance}\")` and refresh its facts"
                 )
             })?;
         component_digests.insert(

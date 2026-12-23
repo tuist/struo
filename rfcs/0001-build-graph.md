@@ -40,7 +40,7 @@ for coding agents from the beginning.
 - Buck2, Bazel, BUILD file, or Starlark compatibility.
 - A full external dependency implementation in the first code slice.
 - Arbitrary graph macros in target declarations.
-- Direct agent editing of TOML text as the primary workflow.
+- Direct agent editing of manifest text as the primary workflow.
 - Shipping every Apple target kind shape before the graph, capability, and query model
   exist.
 
@@ -65,9 +65,9 @@ structured test results.
 
 ## Graph Source Of Truth
 
-Canonical `struo.toml` files are the at-rest source of truth. The graph is
-loaded from files, but agents should not edit those files directly. Agents use
-validated graph operations that rewrite canonical files and return semantic and
+The root `struo.star` is the at-rest source of truth. The graph is loaded from
+it, but agents should not edit it directly. Agents use validated graph
+operations that rewrite the file and return semantic and
 textual diffs for review.
 
 Target ids stay path-like for human and CLI ergonomics:
@@ -89,18 +89,16 @@ id = "apps/ios/app"
 
 Target declarations use one canonical shape:
 
-```toml
-[[target]]
-name = "App"
-kind = "apple_application"
-deps = ["apps/ios/AppKit"]
-
-[target.attrs]
-platform = "ios"
-bundle_id = "dev.struo.App"
-minimum_os = "17.0"
-resources = ["Resources/**"]
-entitlements = "App.entitlements"
+```starlark
+apple_application(
+    name = "App",
+    deps = ["apps/ios/AppKit"],
+    platform = "ios",
+    bundle_id = "dev.struo.App",
+    minimum_os = "17.0",
+    resources = ["Resources/**"],
+    entitlements = "App.entitlements",
+)
 ```
 
 This example is illustrative. The implementation should define a typed graph
@@ -236,7 +234,7 @@ visibility.
 
 ## Agent API
 
-Agents interact with the graph through operations, not TOML edits. The same
+Agents interact with the graph through operations, not text edits. The same
 operation model should be available through JSON-RPC and CLI wrappers.
 
 Representative operations:
@@ -352,7 +350,7 @@ Suggested order:
 
 1. Define typed target, label, attr, capability, output group, provider, and
    diagnostic models in Rust.
-2. Load canonical `struo.toml` target declarations without changing existing
+2. Load `struo.star` target declarations without changing existing
    script execution.
 3. Represent script adapter targets so scripts appear in graph queries.
 4. Add schema introspection for a small built-in Apple target kind set.

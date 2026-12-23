@@ -1,12 +1,14 @@
 use super::*;
 
 const MANIFEST: &str = r#"
-[toolchains.compiler-12]
-family = "fixture"
-select = { version = "26.4", build = "12.4.1" }
-platforms = ["linux-x86_64"]
-components = ["cross-arm64"]
-facts = "toolchains/compiler-12.facts.json"
+toolchain(
+    name = "compiler-12",
+    family = "fixture",
+    select = {"version": "26.4", "build": "12.4.1"},
+    platforms = ["linux-x86_64"],
+    components = ["cross-arm64"],
+    facts = "toolchains/compiler-12.facts.json",
+)
 "#;
 
 fn digest(value: &serde_json::Value) -> String {
@@ -35,7 +37,7 @@ fn valid_record(sidecar: &serde_json::Value) -> serde_json::Value {
 
 fn workspace(manifest: &str, record: Option<String>, sidecar: Option<&str>) -> TempDir {
     let workspace = TempDir::new().unwrap();
-    std::fs::write(workspace.path().join("struo.toml"), manifest).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), manifest).unwrap();
     std::fs::create_dir_all(workspace.path().join("toolchains")).unwrap();
     if let Some(record) = record {
         std::fs::write(
@@ -160,12 +162,12 @@ fn toolchain_facts_accepts_an_older_readable_schema() {
 #[test]
 fn toolchain_facts_names_instances_when_selection_is_ambiguous() {
     let manifest = format!(
-        "{MANIFEST}\n[toolchains.compiler-13]\nfamily = \"fixture\"\nfacts = \"toolchains/compiler-13.facts.json\"\n"
+        "{MANIFEST}toolchain(name = \"compiler-13\", family = \"fixture\", facts = \"toolchains/compiler-13.facts.json\")\n"
     );
     let workspace = workspace(&manifest, None, None);
     let error = facts(workspace.path(), CALL).unwrap_err();
     assert!(
-        error.contains("`compiler-12`, `compiler-13`") && error.contains("default = true"),
+        error.contains("`compiler-12`, `compiler-13`") && error.contains("default = True"),
         "{error}"
     );
     let error = facts(
@@ -173,5 +175,8 @@ fn toolchain_facts_names_instances_when_selection_is_ambiguous() {
         "toolchain_facts('fixture', schema = 'x', instance = 'missing')",
     )
     .unwrap_err();
-    assert!(error.contains("no [toolchains.missing]"), "{error}");
+    assert!(
+        error.contains("no `toolchain(name = \"missing\")`"),
+        "{error}"
+    );
 }

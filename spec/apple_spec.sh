@@ -113,18 +113,20 @@ struct App {
     static func main() {}
 }
 SWIFT
-    cat > "$WORKSPACE/apps/ios/struo.toml" <<'TOML'
-[[target]]
-name = "App"
-kind = "apple_application"
-srcs = ["Sources/App/**/*.swift"]
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
 
-[target.attrs]
-platform = "ios"
-sdk_variant = "simulator"
-bundle_id = "dev.struo.App"
-minimum_os = "17.0"
-TOML
+def apps_ios():
+    apple_application(
+        name = "App",
+        srcs = ["Sources/App/**/*.swift"],
+        platform = "ios",
+        sdk_variant = "simulator",
+        bundle_id = "dev.struo.App",
+        minimum_os = "17.0",
+    )
+
+directory("apps/ios", apps_ios)
+STAR
     cat > "$WORKSPACE/bin/codesign" <<'SH'
 #!/bin/sh
 app=""
@@ -225,18 +227,19 @@ import Testing
 
 @Test func examplePasses() {}
 SWIFT
-    cat > "$WORKSPACE/apps/ios/struo.toml" <<TOML
-[[target]]
-name = "AppTests"
-kind = "apple_test_bundle"
-srcs = ["Tests/AppTests/**/*.swift"]
+    cat > "$WORKSPACE/struo.star" <<STAR
+def ios():
+    apple_test_bundle(
+        name = "AppTests",
+        srcs = ["Tests/AppTests/**/*.swift"],
+        platform = "$platform",
+        sdk_variant = "simulator",
+        minimum_os = "$minimum_os",
+        $extra_attrs
+    )
 
-[target.attrs]
-platform = "$platform"
-sdk_variant = "simulator"
-minimum_os = "$minimum_os"
-$extra_attrs
-TOML
+directory("apps/ios", ios)
+STAR
     cat > "$WORKSPACE/bin/codesign" <<'SH'
 #!/bin/sh
 app=""
@@ -384,15 +387,14 @@ SH
     mv "$WORKSPACE/project.tmp" "$WORKSPACE/Producer.xcodeproj/project.pbxproj"
     mkdir -p "$WORKSPACE/Campaign.xcworkspace"
     printf '%s\n' '<Workspace>' '<FileRef location="group:Producer.xcodeproj"/>' '</Workspace>' > "$WORKSPACE/Campaign.xcworkspace/contents.xcworkspacedata"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Campaign"
-kind = "xcode_workspace"
-srcs = ["Producer.xcodeproj/project.pbxproj", "Campaign.xcworkspace/contents.xcworkspacedata"]
-[target.attrs]
-project = "Campaign.xcworkspace"
-build_settings = { SWIFT_ACTIVE_COMPILATION_CONDITIONS = "CAMPAIGN_OVERRIDE" }
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+xcode_workspace(
+    name = "Campaign",
+    srcs = ["Producer.xcodeproj/project.pbxproj", "Campaign.xcworkspace/contents.xcworkspacedata"],
+    project = "Campaign.xcworkspace",
+    build_settings = {"SWIFT_ACTIVE_COMPILATION_CONDITIONS": "CAMPAIGN_OVERRIDE"},
+)
+STAR
 
     When call struo --format json build Generated
     The status should be success
@@ -405,23 +407,21 @@ TOML
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
 
     verify_framework_sdk_versions() {
-      cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "SwiftFramework"
-kind = "apple_framework"
-srcs = ["Value.swift"]
-[target.attrs]
-platform = "macos"
-minimum_os = "13.0"
+      cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_framework(
+    name = "SwiftFramework",
+    srcs = ["Value.swift"],
+    platform = "macos",
+    minimum_os = "13.0",
+)
 
-[[target]]
-name = "MixedFramework"
-kind = "apple_framework"
-srcs = ["value.c"]
-[target.attrs]
-platform = "macos"
-minimum_os = "14.0"
-TOML
+apple_framework(
+    name = "MixedFramework",
+    srcs = ["value.c"],
+    platform = "macos",
+    minimum_os = "14.0",
+)
+STAR
       printf '%s\n' 'public func value() -> Int { 37 }' > "$WORKSPACE/Value.swift"
       printf '%s\n' 'int value(void) { return 41; }' > "$WORKSPACE/value.c"
       sdk_version=$(xcrun --sdk macosx --show-sdk-version) || return
@@ -445,16 +445,15 @@ TOML
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
 
     build_conditional_framework() {
-      cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Conditional"
-kind = "apple_framework"
-srcs = ["Value.swift"]
-[target.attrs]
-platform = "macos"
-defines = ["SHARED_CONDITION"]
-swift_defines = ["SWIFT_CONDITION"]
-TOML
+      cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_framework(
+    name = "Conditional",
+    srcs = ["Value.swift"],
+    platform = "macos",
+    defines = ["SHARED_CONDITION"],
+    swift_defines = ["SWIFT_CONDITION"],
+)
+STAR
       cat > "$WORKSPACE/Value.swift" <<'SWIFT'
 #if SHARED_CONDITION && SWIFT_CONDITION
 public func value() -> Int { 1 }
@@ -474,38 +473,34 @@ SWIFT
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
 
     build_framework_with_static_dependencies() {
-      cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "First"
-kind = "apple_library"
-srcs = ["first.c", "required.c"]
-[target.attrs]
-platform = "macos"
+      cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_library(
+    name = "First",
+    srcs = ["first.c", "required.c"],
+    platform = "macos",
+)
 
-[[target]]
-name = "Second"
-kind = "apple_library"
-srcs = ["second.c", "other.c"]
-deps = ["Forced"]
-[target.attrs]
-platform = "macos"
+apple_library(
+    name = "Second",
+    srcs = ["second.c", "other.c"],
+    deps = ["Forced"],
+    platform = "macos",
+)
 
-[[target]]
-name = "Forced"
-kind = "apple_library"
-srcs = ["forced.c"]
-[target.attrs]
-platform = "macos"
-alwayslink = true
+apple_library(
+    name = "Forced",
+    srcs = ["forced.c"],
+    platform = "macos",
+    alwayslink = True,
+)
 
-[[target]]
-name = "ArchiveConsumer"
-kind = "apple_framework"
-srcs = ["Answer.swift"]
-deps = ["First", "Second"]
-[target.attrs]
-platform = "macos"
-TOML
+apple_framework(
+    name = "ArchiveConsumer",
+    srcs = ["Answer.swift"],
+    deps = ["First", "Second"],
+    platform = "macos",
+)
+STAR
       printf '%s\n' 'int duplicate(void) { return 1; }' > "$WORKSPACE/first.c"
       printf '%s\n' 'int duplicate(void) { return 2; }' > "$WORKSPACE/second.c"
       printf '%s\n' 'int required_member(void) { return 42; }' > "$WORKSPACE/required.c"
@@ -536,40 +531,32 @@ SWIFT
   It 'exposes a Swift-only framework to Swift and Objective-C consumers'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
 
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "InventedFramework"
-kind = "apple_framework"
-srcs = ["Toy.swift"]
-deps = ["./Models"]
-[target.attrs]
-platform = "macos"
-exported_deps = ["./Models"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_framework(
+    name = "InventedFramework",
+    srcs = ["Toy.swift"],
+    deps = ["./Models"],
+    platform = "macos",
+    exported_deps = ["./Models"],
+)
 
-[[target]]
-name = "Models"
-kind = "apple_library"
-srcs = ["Models.swift"]
-[target.attrs]
-platform = "macos"
+apple_library(name = "Models", srcs = ["Models.swift"], platform = "macos")
 
-[[target]]
-name = "UseFramework"
-kind = "apple_library"
-srcs = ["UseFramework.m", "UseModule.m"]
-deps = ["./InventedFramework"]
-[target.attrs]
-platform = "macos"
-enable_modules = true
+apple_library(
+    name = "UseFramework",
+    srcs = ["UseFramework.m", "UseModule.m"],
+    deps = ["./InventedFramework"],
+    platform = "macos",
+    enable_modules = True,
+)
 
-[[target]]
-name = "UseSwift"
-kind = "apple_library"
-srcs = ["UseSwift.swift"]
-deps = ["./InventedFramework"]
-[target.attrs]
-platform = "macos"
-TOML
+apple_library(
+    name = "UseSwift",
+    srcs = ["UseSwift.swift"],
+    deps = ["./InventedFramework"],
+    platform = "macos",
+)
+STAR
     cat > "$WORKSPACE/Models.swift" <<'SWIFT'
 import Foundation
 @objc open class Value: NSObject {}
@@ -615,35 +602,27 @@ SWIFT
       mkdir "$WORKSPACE/$side"
       printf 'module InternalShim {}\n' > "$WORKSPACE/$side/module.modulemap"
       printf 'public func value() -> Int { 42 }\n' > "$WORKSPACE/$side.swift"
-      cat >> "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "${side}Shim"
-kind = "apple_system_module"
-[target.attrs]
-modulemap = "$side/module.modulemap"
+      cat >> "$WORKSPACE/struo.star" <<STAR
+apple_system_module(name = "${side}Shim", modulemap = "$side/module.modulemap")
 
-[[target]]
-name = "$side"
-kind = "apple_framework"
-srcs = ["$side.swift"]
-deps = ["./${side}Shim"]
-[target.attrs]
-platform = "macos"
-TOML
+apple_framework(
+    name = "$side",
+    srcs = ["$side.swift"],
+    deps = ["./${side}Shim"],
+    platform = "macos",
+)
+STAR
     done
-    cat >> "$WORKSPACE/struo.toml" <<'TOML'
-swift_objc_header_name = ""
-exported_deps = ["./RightShim"]
-
-[[target]]
-name = "Consumer"
-kind = "apple_library"
-srcs = ["Consumer.m"]
-deps = ["./Left", "./Right"]
-[target.attrs]
-platform = "macos"
-enable_modules = true
-TOML
+    add_arguments Right 'swift_objc_header_name = "", exported_deps = ["./RightShim"]'
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
+apple_library(
+    name = "Consumer",
+    srcs = ["Consumer.m"],
+    deps = ["./Left", "./Right"],
+    platform = "macos",
+    enable_modules = True,
+)
+STAR
     printf '@import Left;\nlong consume(void) { return 42; }\n' > "$WORKSPACE/Consumer.m"
 
     When call struo --format json build Consumer
@@ -662,27 +641,25 @@ TOML
     printf 'nested resource\n' > "$WORKSPACE/Payload/Headers/nested/data.txt"
     printf 'import Foundation\n@objc public final class Toy: NSObject {}\n' > "$WORKSPACE/Toy.swift"
     printf '@import HeaderKit;\nToy *makeToy(void) { return [Toy new]; }\n' > "$WORKSPACE/Use.m"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "HeaderKit"
-kind = "apple_framework"
-srcs = ["Toy.swift"]
-[target.attrs]
-platform = "macos"
-module_name = "HeaderKit"
-product_name = "DisplayKit"
-resources = ["Payload", "Headers"]
-structured_resources = ["Headers"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_framework(
+    name = "HeaderKit",
+    srcs = ["Toy.swift"],
+    platform = "macos",
+    module_name = "HeaderKit",
+    product_name = "DisplayKit",
+    resources = ["Payload", "Headers"],
+    structured_resources = ["Headers"],
+)
 
-[[target]]
-name = "Use"
-kind = "apple_library"
-srcs = ["Use.m"]
-deps = ["./HeaderKit"]
-[target.attrs]
-platform = "macos"
-enable_modules = true
-TOML
+apple_library(
+    name = "Use",
+    srcs = ["Use.m"],
+    deps = ["./HeaderKit"],
+    platform = "macos",
+    enable_modules = True,
+)
+STAR
 
     build_named_framework_with_and_without_resources() {
       headers="$WORKSPACE/.struo/out/HeaderKit/DisplayKit.framework/Headers"
@@ -697,15 +674,13 @@ TOML
       test -f "$headers/nested/data.txt" || return
       rm "$WORKSPACE/Payload/Headers/nested/data.txt"
       printf 'replacement resource\n' > "$WORKSPACE/Payload/Headers/new.txt"
-      sed 's/"Payload", "Headers"/"Headers", "Payload"/' "$WORKSPACE/struo.toml" > "$WORKSPACE/reordered.toml"
-      mv "$WORKSPACE/reordered.toml" "$WORKSPACE/struo.toml"
+      perl -pi -e 's/"Payload", "Headers"/"Headers", "Payload"/' "$WORKSPACE/struo.star"
       struo --format json build Use || return
       test "$(cat "$headers/data.txt")" = 'overlaid data' || return
       test "$(cat "$headers/entry")" = 'file entry' || return
       test ! -e "$headers/nested/data.txt" || return
       test -f "$headers/new.txt" || return
-      sed '/^resources = /d; /^structured_resources = /d' "$WORKSPACE/struo.toml" > "$WORKSPACE/no-resources.toml"
-      mv "$WORKSPACE/no-resources.toml" "$WORKSPACE/struo.toml"
+      perl -ni -e 'print unless /^ *(structured_)?resources = /' "$WORKSPACE/struo.star"
       printf '\n/* Rebuild the Objective-C consumer. */\n' >> "$WORKSPACE/Use.m"
       struo --format json build Use || return
       test ! -e "$headers/new.txt"
@@ -729,16 +704,15 @@ import PackageDescription
 let package = Package(name: "SDKProbe", products: [.library(name: "SDKProbe", targets: ["SDKProbe"])], targets: [.target(name: "SDKProbe")])
 SWIFT
     printf '%s\n' 'public func value() -> Int { 37 }' > "$WORKSPACE/Source/SDKProbe/Value.swift"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "package"
-kind = "swift_package_workspace"
-srcs = ["Package.swift", "Source/**/*.swift"]
-[target.attrs]
-platform = "ios"
-minimum_os = "13.0"
-sdk_variant = "simulator"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+swift_package_workspace(
+    name = "package",
+    srcs = ["Package.swift", "Source/**/*.swift"],
+    platform = "ios",
+    minimum_os = "13.0",
+    sdk_variant = "simulator",
+)
+STAR
 
     When call struo --format json --memory-limit 5GiB --cpu-limit 2 build package
     The status should be success
@@ -880,7 +854,7 @@ PLIST
     The status should be success
     The stdout should include '"target":"xcode"'
     The stdout should include '"status":"completed"'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
     The path "$WORKSPACE/.struo/out/Client/Client.app/Client" should be file
     The path "$WORKSPACE/.struo/out/BrowserKit/BrowserKit.a" should be file
     The path "$WORKSPACE/.struo/out/Tabs/Tabs.a" should be file
@@ -899,7 +873,7 @@ PLIST
     The stdout should include '"name":"Bookmarks","kind":"apple_library"'
     The stdout should include '"name":"ClientTests","kind":"apple_test_bundle"'
     The stdout should include 'apple_xcframework_import'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'reports the first-party test bundle for a Firefox-style native project'
@@ -909,7 +883,7 @@ PLIST
     When call struo --format json query target xcode
     The status should be success
     The stdout should include '"_default_test_roots":["ClientTests"]'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'lowers a Wikipedia-style design-system + feature modules from a real .xcodeproj'
@@ -920,7 +894,7 @@ PLIST
     The status should be success
     The stdout should include '"target":"xcode"'
     The stdout should include '"status":"completed"'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
     The path "$WORKSPACE/.struo/out/Client/Client.app/Client" should be file
     The path "$WORKSPACE/.struo/out/DesignSystem/DesignSystem.framework/DesignSystem" should be file
     End
@@ -937,7 +911,7 @@ PLIST
     The stdout should include '"name":"Search","kind":"apple_library"'
     The stdout should include '"name":"Settings","kind":"apple_library"'
     The stdout should include '"name":"ClientTests","kind":"apple_test_bundle"'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'lowers a Signal-style app with embedded extensions from a real .xcodeproj'
@@ -948,7 +922,7 @@ PLIST
     The status should be success
     The stdout should include '"target":"xcode"'
     The stdout should include '"status":"completed"'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
     The path "$WORKSPACE/.struo/out/SignalApp/SignalApp.app/SignalApp" should be file
     The path "$WORKSPACE/.struo/out/SignalShare/SignalShare.appex/SignalShare" should be file
     The path "$WORKSPACE/.struo/out/SignalNotification/SignalNotification.appex/SignalNotification" should be file
@@ -965,21 +939,19 @@ PLIST
     The stdout should include '"name":"SignalNotification","kind":"apple_application"'
     The stdout should include '"name":"SignalCore","kind":"apple_library"'
     The stdout should include '"name":"SignalAppTests","kind":"apple_test_bundle"'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'builds a cache-substituted style app graph around prebuilt XCFrameworks'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
     copy_xcode_prebuilt_cache_app_fixture
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "ClientWorkspace"
-kind = "xcode_workspace"
-srcs = ["Client.xcodeproj/project.pbxproj"]
-
-[target.attrs]
-project = "Client.xcodeproj"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+xcode_workspace(
+    name = "ClientWorkspace",
+    srcs = ["Client.xcodeproj/project.pbxproj"],
+    project = "Client.xcodeproj",
+)
+STAR
 
     When call struo --format json build ClientWorkspace
     The status should be success
@@ -1010,15 +982,13 @@ TOML
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
     Skip if 'no iOS simulator available on this host' ios_simulator_unavailable
     copy_xcode_prebuilt_cache_app_fixture
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "ClientWorkspace"
-kind = "xcode_workspace"
-srcs = ["Client.xcodeproj/project.pbxproj"]
-
-[target.attrs]
-project = "Client.xcodeproj"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+xcode_workspace(
+    name = "ClientWorkspace",
+    srcs = ["Client.xcodeproj/project.pbxproj"],
+    project = "Client.xcodeproj",
+)
+STAR
 
     When call run_apple_tests ClientTests
     The status should be success
@@ -1061,15 +1031,13 @@ TOML
   It 'lists the cache-substituted style targets with their Struo kinds'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
     copy_xcode_prebuilt_cache_app_fixture
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "ClientWorkspace"
-kind = "xcode_workspace"
-srcs = ["Client.xcodeproj/project.pbxproj"]
-
-[target.attrs]
-project = "Client.xcodeproj"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+xcode_workspace(
+    name = "ClientWorkspace",
+    srcs = ["Client.xcodeproj/project.pbxproj"],
+    project = "Client.xcodeproj",
+)
+STAR
 
     When call struo --format json query targets
     The status should be success
@@ -1157,30 +1125,28 @@ grep "simctl create\|simctl spawn" "$2/xcrun.log"' sh "$STRUO_BIN" "$WORKSPACE"
   }
 
   build_ui_test_runner() {
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "App"
-kind = "apple_application"
-srcs = ["App.swift"]
-[target.attrs]
-platform = "ios"
-sdk_variant = "simulator"
-minimum_os = "17.0"
-bundle_id = "dev.struo.uitestfixture"
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_application(
+    name = "App",
+    srcs = ["App.swift"],
+    platform = "ios",
+    sdk_variant = "simulator",
+    minimum_os = "17.0",
+    bundle_id = "dev.struo.uitestfixture",
+)
 
-[[target]]
-name = "UITests"
-kind = "apple_test_bundle"
-srcs = ["UITests.swift"]
-deps = ["App"]
-[target.attrs]
-platform = "ios"
-sdk_variant = "simulator"
-minimum_os = "17.0"
-ui_testing = true
-swift_testing = true
-swift_flags = ["-Xfrontend", "-enable-cross-import-overlays"]
-TOML
+apple_test_bundle(
+    name = "UITests",
+    srcs = ["UITests.swift"],
+    deps = ["App"],
+    platform = "ios",
+    sdk_variant = "simulator",
+    minimum_os = "17.0",
+    ui_testing = True,
+    swift_testing = True,
+    swift_flags = ["-Xfrontend", "-enable-cross-import-overlays"],
+)
+STAR
     cat > "$WORKSPACE/App.swift" <<'SWIFT'
 import SwiftUI
 
@@ -1254,16 +1220,14 @@ SWIFT
 
   It 'links and runs an Objective-C-only XCTest bundle for older macOS versions'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "ObjCTests"
-kind = "apple_test_bundle"
-srcs = ["Tests.m"]
-
-[target.attrs]
-platform = "macos"
-minimum_os = "12.0"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_test_bundle(
+    name = "ObjCTests",
+    srcs = ["Tests.m"],
+    platform = "macos",
+    minimum_os = "12.0",
+)
+STAR
     cat > "$WORKSPACE/Tests.m" <<'OBJC'
 #import <XCTest/XCTest.h>
 @interface ArithmeticTests : XCTestCase
@@ -1282,16 +1246,14 @@ OBJC
 
   It 'compiles string catalogs into localized runtime resources'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Messages"
-kind = "apple_resource_bundle"
-
-[target.attrs]
-platform = "macos"
-minimum_os = "14.0"
-resources = ["Localizable.xcstrings", "Empty.xcstrings", "Guide.help", "Arithmetic.applescript"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_resource_bundle(
+    name = "Messages",
+    platform = "macos",
+    minimum_os = "14.0",
+    resources = ["Localizable.xcstrings", "Empty.xcstrings", "Guide.help", "Arithmetic.applescript"],
+)
+STAR
     cat > "$WORKSPACE/Localizable.xcstrings" <<'JSON'
 {"sourceLanguage":"en","strings":{"greeting":{"localizations":{"en":{"stringUnit":{"state":"translated","value":"Hello"}},"fr":{"stringUnit":{"state":"translated","value":"Bonjour"}}}}},"version":"1.0"}
 JSON
@@ -1325,17 +1287,15 @@ JSON
 
   It 'links Swift runtime compatibility libraries once when all archives are loaded'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "CompatibilityTests"
-kind = "apple_test_bundle"
-srcs = ["Tests.swift"]
-
-[target.attrs]
-platform = "macos"
-minimum_os = "10.13"
-linkopts = ["-Xlinker", "-all_load"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_test_bundle(
+    name = "CompatibilityTests",
+    srcs = ["Tests.swift"],
+    platform = "macos",
+    minimum_os = "10.13",
+    linkopts = ["-Xlinker", "-all_load"],
+)
+STAR
     cat > "$WORKSPACE/Tests.swift" <<'SWIFT'
 import XCTest
 final class CompatibilityTests: XCTestCase {
@@ -1355,24 +1315,18 @@ SWIFT
     local framework_flag='"-framework", "Twin"'
     [ "$#" -lt 2 ] || framework_flag="$2"
     mkdir -p "$slice/Twin.framework" || return
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "Twin"
-kind = "apple_xcframework_import"
-[target.attrs]
-platform = "macos"
-bundle = "Twin.xcframework"
+    cat > "$WORKSPACE/struo.star" <<STAR
+apple_xcframework_import(name = "Twin", platform = "macos", bundle = "Twin.xcframework")
 
-[[target]]
-name = "Consumer"
-kind = "apple_framework"
-srcs = ["consumer.c"]
-deps = ["Twin"]
-[target.attrs]
-platform = "macos"
-minimum_os = "26.0"
-linkopts = ["-Xlinker", "-all_load", "-Xlinker", "-dead_strip", $search_flag $framework_flag]
-TOML
+apple_framework(
+    name = "Consumer",
+    srcs = ["consumer.c"],
+    deps = ["Twin"],
+    platform = "macos",
+    minimum_os = "26.0",
+    linkopts = ["-Xlinker", "-all_load", "-Xlinker", "-dead_strip", $search_flag $framework_flag],
+)
+STAR
     cat > "$WORKSPACE/Twin.xcframework/Info.plist" <<PLIST
 <plist version="1.0"><dict><key>AvailableLibraries</key><array><dict><key>LibraryIdentifier</key><string>macos</string><key>LibraryPath</key><string>Twin.framework</string><key>SupportedArchitectures</key><array><string>$(uname -m)</string></array><key>SupportedPlatform</key><string>macos</string></dict></array></dict></plist>
 PLIST
@@ -1643,17 +1597,19 @@ PLIST
       Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
       mkdir -p "$WORKSPACE/apps/ios/Bad/Sources"
       printf 'public let x = 1\n' > "$WORKSPACE/apps/ios/Bad/Sources/lib.swift"
-      cat > "$WORKSPACE/apps/ios/struo.toml" <<'EOF'
-[[target]]
-name = "Bad"
-kind = "apple_library"
-srcs = ["Bad/Sources/*.swift"]
+      cat >> "$WORKSPACE/struo.star" <<'EOF'
 
-[target.attrs]
-platform = "ios"
-sdk_variant = "simulator"
-minimum_os = "17.0"
-module_name = { select = { ios = "BadIOS", default = "Bad" } }
+def apps_ios():
+    apple_library(
+        name = "Bad",
+        srcs = ["Bad/Sources/*.swift"],
+        platform = "ios",
+        sdk_variant = "simulator",
+        minimum_os = "17.0",
+        module_name = select({"ios": "BadIOS", "default": "Bad"}),
+    )
+
+directory("apps/ios", apps_ios)
 EOF
 
       When call struo build apps/ios/Bad
@@ -1665,16 +1621,18 @@ EOF
       Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
       mkdir -p "$WORKSPACE/apps/ios/Bad/Sources"
       printf 'public let x = 1\n' > "$WORKSPACE/apps/ios/Bad/Sources/lib.swift"
-      cat > "$WORKSPACE/apps/ios/struo.toml" <<'EOF'
-[[target]]
-name = "Bad"
-kind = "apple_library"
-srcs = ["Bad/Sources/*.swift"]
+      cat >> "$WORKSPACE/struo.star" <<'EOF'
 
-[target.attrs]
-platform = { select = { default = "ios" } }
-sdk_variant = "simulator"
-minimum_os = "17.0"
+def apps_ios():
+    apple_library(
+        name = "Bad",
+        srcs = ["Bad/Sources/*.swift"],
+        platform = select({"default": "ios"}),
+        sdk_variant = "simulator",
+        minimum_os = "17.0",
+    )
+
+directory("apps/ios", apps_ios)
 EOF
 
       When call struo build apps/ios/Bad
@@ -1701,17 +1659,16 @@ EOF
 
       verify_xcode_bundle_parity() {
         printf '%s\n' 'import SwiftUI' '@main struct ReproApp: App { var body: some Scene { WindowGroup { Text("Hi") } } }' > "$WORKSPACE/App.swift"
-        cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "ReproApp"
-kind = "apple_application"
-srcs = ["App.swift"]
-[target.attrs]
-platform = "ios"
-sdk_variant = "simulator"
-bundle_id = "dev.example.repro"
-minimum_os = "17.0"
-TOML
+        cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_application(
+    name = "ReproApp",
+    srcs = ["App.swift"],
+    platform = "ios",
+    sdk_variant = "simulator",
+    bundle_id = "dev.example.repro",
+    minimum_os = "17.0",
+)
+STAR
         struo build ReproApp >/dev/null 2>&1 || return
         app="$WORKSPACE/.struo/out/ReproApp/ReproApp.app"
         [ "$(cat "$app/PkgInfo")" = 'APPL????' ] || return
@@ -1829,19 +1786,17 @@ TOML
   Describe 'native macOS application bundles'
     It 'builds and runs a Swift application with requested batch mode'
       Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
-      cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "App"
-kind = "apple_application"
-srcs = ["A.swift", "main.swift"]
-
-[target.attrs]
-platform = "macos"
-bundle_id = "dev.struo.batch"
-minimum_os = "14.0"
-swift_flags = ["-enable-batch-mode", "-j1"]
-linkopts = ["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../PrivateFrameworks"]
-TOML
+      cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_application(
+    name = "App",
+    srcs = ["A.swift", "main.swift"],
+    platform = "macos",
+    bundle_id = "dev.struo.batch",
+    minimum_os = "14.0",
+    swift_flags = ["-enable-batch-mode", "-j1"],
+    linkopts = ["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../PrivateFrameworks"],
+)
+STAR
       printf '%s\n' 'func a() -> Int { 7 }' > "$WORKSPACE/A.swift"
       printf '%s\n' 'print(a())' > "$WORKSPACE/main.swift"
 
@@ -1891,34 +1846,31 @@ PLIST
         cat > "$WORKSPACE/Vendor/Boundary.xcframework/Info.plist" <<PLIST
 <plist version="1.0"><dict><key>AvailableLibraries</key><array><dict><key>LibraryIdentifier</key><string>macos</string><key>LibraryPath</key><string>Boundary.framework</string><key>SupportedArchitectures</key><array><string>$(uname -m)</string></array><key>SupportedPlatform</key><string>macos</string></dict></array></dict></plist>
 PLIST
-        cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Boundary"
-kind = "apple_xcframework_import"
-[target.attrs]
-platform = "macos"
-bundle = "Vendor/Boundary.xcframework"
+        cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_xcframework_import(
+    name = "Boundary",
+    platform = "macos",
+    bundle = "Vendor/Boundary.xcframework",
+)
 
-[[target]]
-name = "SharedResources"
-kind = "apple_resource_bundle"
-[target.attrs]
-platform = "macos"
-bundle_name = "SharedResources"
-resources = ["shared.txt"]
+apple_resource_bundle(
+    name = "SharedResources",
+    platform = "macos",
+    bundle_name = "SharedResources",
+    resources = ["shared.txt"],
+)
 
-[[target]]
-name = "App"
-kind = "apple_application"
-srcs = ["main.swift"]
-deps = ["Boundary", "SharedResources"]
-[target.attrs]
-platform = "macos"
-bundle_id = "dev.struo.macos.bundle"
-minimum_os = "14.0"
-resources = ["message.txt"]
-asset_catalogs = ["Assets.xcassets"]
-TOML
+apple_application(
+    name = "App",
+    srcs = ["main.swift"],
+    deps = ["Boundary", "SharedResources"],
+    platform = "macos",
+    bundle_id = "dev.struo.macos.bundle",
+    minimum_os = "14.0",
+    resources = ["message.txt"],
+    asset_catalogs = ["Assets.xcassets"],
+)
+STAR
         printf app-resource > "$WORKSPACE/message.txt"
         printf shared-resource > "$WORKSPACE/shared.txt"
         mkdir -p "$WORKSPACE/Assets.xcassets/AccentColor.colorset"
@@ -1943,7 +1895,7 @@ SWIFT
         printf obsolete > "$app/obsolete.txt"
         for stage in migration cold warm restored alias; do
           if [ "$stage" = restored ]; then rm -rf "$WORKSPACE/.struo/out"; fi
-          if [ "$stage" = alias ]; then perl -pi -e 's/platform = "macos"/platform = "macosx"/' "$WORKSPACE/struo.toml"; fi
+          if [ "$stage" = alias ]; then perl -pi -e 's/platform = "macos"/platform = "macosx"/' "$WORKSPACE/struo.star"; fi
           struo --format json build App > "$WORKSPACE/$stage.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
           case "$stage" in
             warm|restored) grep -q '"cache":"hit"' "$WORKSPACE/$stage.json" || return ;;

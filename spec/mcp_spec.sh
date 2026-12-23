@@ -114,9 +114,9 @@ def query(case=None, attempt=None, summary=False, error=None, attached=False, cl
     assert value == response['structuredContent']['result'] == json.loads(response['content'][0]['text'])
     return value
 
-for manifest in (None, 'invalid [ TOML'):
+for manifest in (None, 'invalid ( Starlark'):
     if manifest is not None:
-        (root / 'struo.toml').write_text(manifest)
+        (root / 'struo.star').write_text(manifest)
     before = {str(p.relative_to(root)): (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob('*') if p.is_file()}
     first = query('retry', 1)
     latest = query('retry')

@@ -307,26 +307,18 @@ fn mention_root(package: &str, patterns: &[String]) -> String {
     shared.join("/")
 }
 
-pub(super) fn workspace_graph_input_patterns(
-    workspace: &Path,
-    graph: &[GraphTarget],
-) -> Result<Vec<InputPattern>> {
+pub(super) fn workspace_graph_input_patterns(workspace: &Path) -> Result<Vec<InputPattern>> {
     let Some(source) =
         struo_frontend::read_root_manifest(workspace).context("reading workspace manifest")?
     else {
         return Ok(Vec::new());
     };
     let value: toml::Value = toml::from_str(&source).context("parsing workspace manifest")?;
-    // Any Starlark file can be loaded by a struo.star, so each one can
-    // change the graph.
-    let starlark = std::iter::once("")
-        .chain(graph.iter().map(|target| target.label.package.as_str()))
-        .any(|package| {
-            workspace
-                .join(package)
-                .join(struo_frontend::STARLARK_BUILD_FILE_NAME)
-                .is_file()
-        })
+    // Any Starlark file can be loaded by struo.star, so each one can change
+    // the graph.
+    let starlark = workspace
+        .join(struo_frontend::STARLARK_BUILD_FILE_NAME)
+        .is_file()
         .then(|| InputPattern::Glob(glob::Pattern::new("**/*.star").expect("valid pattern")));
     let module_patterns = value
         .get("modules")
@@ -338,7 +330,7 @@ pub(super) fn workspace_graph_input_patterns(
         .filter_map(toml::Value::as_str)
         .filter_map(InputPattern::workspace_relative);
     Ok(std::iter::once(InputPattern::Exact(
-        struo_frontend::TOML_BUILD_FILE_NAME.to_string(),
+        struo_frontend::STARLARK_BUILD_FILE_NAME.to_string(),
     ))
     .chain(starlark)
     .chain(module_patterns)

@@ -40,8 +40,17 @@ def _run(ctx):
 probe = target_kind(verbs = [verb("build", ["default"])], impl = _run)
 "#, serde_json::to_string(&script).unwrap())).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            "[modules]\npaths = [\"probe.star\"]\n[[target]]\nname = \"probe\"\nkind = \"probe\"\n",
+            root.path().join("struo.star"),
+            r#"load("probe.star", "probe")
+
+modules(
+    paths = ["probe.star"],
+)
+
+probe(
+    name = "probe",
+)
+"#,
         )
         .unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -173,8 +182,8 @@ os.unlink('peer.sock')
 sys.exit(result.returncode)
 ";
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = [\"probe.star\"]\n[[target]]\nname = \"probe\"\nkind = \"probe\"\n",
+        root.path().join("struo.star"),
+        "load('probe.star', 'probe')\nmodules(paths = ['probe.star'])\nprobe(name = 'probe')\n",
     )
     .unwrap();
     for (scheduled, allow_bind) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -255,8 +264,8 @@ probe = target_kind(attrs = [], verbs = [verb("build", ["default"])], impl = _ru
     );
     std::fs::write(root.path().join("probe.star"), &module).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = [\"probe.star\"]\n[[target]]\nname = \"probe\"\nkind = \"probe\"\n",
+        root.path().join("struo.star"),
+        "load('probe.star', 'probe')\nmodules(paths = ['probe.star'])\nprobe(name = 'probe')\n",
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -343,16 +352,14 @@ probe = target_kind(attrs = [attr("root", "string", required = True)], verbs = [
     );
     std::fs::write(root.path().join("probe.star"), module).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
             r#"
-[modules]
-paths = ["probe.star"]
-[[target]]
-name = "probe"
-kind = "probe"
-[target.attrs]
-root = {:?}
+load("probe.star", "probe")
+
+modules(paths = ["probe.star"])
+
+probe(name = "probe", root = {:?})
 "#,
             root.path().to_str().unwrap()
         ),
@@ -404,8 +411,8 @@ fn foreign_proc_links_cannot_delegate_writes() {
     let home = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("sentinel"), "original").unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = [\"probe.star\"]\n[[target]]\nname = \"probe\"\nkind = \"probe\"\n",
+        root.path().join("struo.star"),
+        "load('probe.star', 'probe')\nmodules(paths = ['probe.star'])\nprobe(name = 'probe')\n",
     )
     .unwrap();
     let payload = r#"

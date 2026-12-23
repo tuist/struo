@@ -69,7 +69,7 @@ Describe 'real-world native graph shapes'
   exercise_warm_package_graph() {
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/xcode-generated-source-e2e/." "$WORKSPACE/"
     mv "$WORKSPACE/Packages/Shared/Sources" "$WORKSPACE/Packages/Shared/Source"
-    perl -pi -e 's#Packages/Shared/Sources/#Packages/Shared/Source/#' "$WORKSPACE/struo.toml"
+    perl -pi -e 's#Packages/Shared/Sources/#Packages/Shared/Source/#' "$WORKSPACE/struo.star"
     graph_inventory Generated module_name || return
     jq -e 'any(.[]; .attrs.module_name == "Shared" and .srcs == ["Packages/Shared/Source/Shared/Shared.swift"])' "$WORKSPACE/graph.json" >/dev/null || return
 
@@ -404,7 +404,7 @@ C
     printf '\nprint(greeting())\n' >> "$WORKSPACE/main.swift"
     perl -pi -e 's/children = \(/children = (SCRIPTS, / if /isa = PBXGroup/ && !$seen++; s/isa = PBXNativeTarget;/isa = PBXNativeTarget; fileSystemSynchronizedGroups = (SCRIPTS);/ if /isa = PBXNativeTarget/ && !$target++; s/com.apple.product-type.library.static/com.apple.product-type.application/; s/objects = \{/objects = { SCRIPTS = {isa = PBXFileSystemSynchronizedRootGroup; path = Scripts; sourceTree = "<group>"; };/;' "$WORKSPACE/Generated.xcodeproj/project.pbxproj" || return
     perl -pi -e 's/path = Hello.swift/path = main.swift/' "$WORKSPACE/Generated.xcodeproj/project.pbxproj" || return
-    perl -pi -e 's/"Hello.swift"/"main.swift"/' "$WORKSPACE/struo.toml" || return
+    perl -pi -e 's/"Hello.swift"/"main.swift"/' "$WORKSPACE/struo.star" || return
     STRUO_CHANGE_TRACKER=0 RUST_LOG=off struo --memory-limit 6GiB build generated --format json > "$WORKSPACE/build.json" || return
     graph_struo query evidence Generated:build > "$WORKSPACE/evidence.json" || return
     local contents=".struo/out/Generated/Generated.app/Contents" app_output
@@ -577,7 +577,7 @@ SWIFT
       [.pins[] | select(.identity == "generatorsupport")] |
       if length != 1 or .[0].state.revision != $revision or .[0].state.version != "1.0.0" or .[0].location != $url then error("expected the original locked GeneratorSupport pin") else .[0] end |
       {path: $path, pin: ., locations: [.location]} |
-      "\n[[target]]\nname = \"NoTraits\"\nkind = \"swift_package_build_tools\"\n[target.attrs]\npackage_path = \"App/Packages/Generated\"\ntarget_name = \"Generated\"\ndeclares_traits = true\n[target.attrs.dependencies]\ngeneratorsupport = \(. | tojson | @json)"' "$WORKSPACE/App/Fetch.xcworkspace/xcshareddata/swiftpm/Package.resolved" >> "$WORKSPACE/struo.toml" || return
+      "\nswift_package_build_tools(name = \"NoTraits\", package_path = \"App/Packages/Generated\", target_name = \"Generated\", declares_traits = True, attrs = {\"dependencies\": {\"generatorsupport\": \(. | tojson | @json)}})"' "$WORKSPACE/App/Fetch.xcworkspace/xcshareddata/swiftpm/Package.resolved" >> "$WORKSPACE/struo.star" || return
     graph_build NoTraits || return
     grep -q 'buildToolValue = 140' "$(find "$WORKSPACE/.struo/out/NoTraits" -path '*/Generated/destination/*/Build.swift')" || return
 
@@ -611,7 +611,7 @@ SWIFT
     perl -pi -e 's/prebuildValue = 2/prebuildValue = 3/' "$WORKSPACE/App/Packages/Generated/Tools/prebuild.swift"
     graph_build App/Fetch || return
     [ "$("$binary")" = '44:payload' ] || return 1
-    perl -pi -e 's/Development/InternalBeta/' "$WORKSPACE/App/struo.toml"
+    perl -pi -e 's/Development/InternalBeta/' "$WORKSPACE/struo.star"
     graph_build App/Fetch || return
     [ "$("$binary")" = '44:payload' ] || return 1
 

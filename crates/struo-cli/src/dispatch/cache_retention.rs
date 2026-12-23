@@ -27,7 +27,7 @@ const MAX_SIZE_ENV: &str = "STRUO_CACHE_MAX_SIZE";
 const LOCK_FILE: &str = "gc.lock";
 
 /// The local cache cap: `STRUO_CACHE_MAX_SIZE` when set, else
-/// `[local_cache] max_size` in the root `struo.toml`, else the default. `0`
+/// `local_cache(max_size = ...)` in the root `struo.star`, else the default. `0`
 /// disables automatic collection. The manifest checks its own value when it
 /// is parsed; a malformed environment value is an error naming the variable.
 pub(super) fn cap_bytes(workspace: &Path) -> Result<u64> {
@@ -179,7 +179,7 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
-    fn the_environment_overrides_struo_toml_which_overrides_the_default() {
+    fn the_environment_overrides_the_manifest_which_overrides_the_default() {
         assert_eq!(cap_from(Some("5GB"), Some(50)).unwrap(), 5_000_000_000);
         assert_eq!(cap_from(Some("0"), Some(50)).unwrap(), 0);
         assert_eq!(cap_from(None, Some(50)).unwrap(), 50);

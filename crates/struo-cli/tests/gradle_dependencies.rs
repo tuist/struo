@@ -195,38 +195,35 @@ impl Workspace {
         std::fs::write(root.path().join("gradle/verification-metadata.xml"), format!("<verification-metadata><components>{components}</components></verification-metadata>")).unwrap();
         std::fs::write(root.path().join("consumer.star"), CONSUMER).unwrap();
         let mut manifest = format!(
-            r#"[modules]
-paths = ["consumer.star"]
+            r#"load("consumer.star", "consume")
 
-[[target]]
-name = "deps"
-kind = "gradle_dependencies"
-srcs = ["gradle.lockfile", "gradle/verification-metadata.xml"]
-[target.attrs]
-repositories = ["{}/repo"]
+modules(paths = ["consumer.star"])
 
-[[target]]
-name = "app"
-kind = "consume"
-deps = ["./deps.configuration.compileClasspath"]
+gradle_dependencies(
+    name = "deps",
+    srcs = ["gradle.lockfile", "gradle/verification-metadata.xml"],
+    repositories = ["{}/repo"],
+)
+
+consume(name = "app", deps = ["./deps.configuration.compileClasspath"])
 "#,
             server.url
         );
         if slow.is_some() {
-            manifest += "\n[[target]]\nname = \"other\"\nkind = \"consume\"\ndeps = [\"./deps.configuration.otherClasspath\"]\n";
-            manifest += "\n[[target]]\nname = \"all\"\nkind = \"aggregate\"\ndeps = [\"./app\", \"./other\"]\n";
+            manifest += "\nload('consumer.star', 'consume')\nconsume(name = 'other', deps = ['./deps.configuration.otherClasspath'])\n";
+            manifest += "\nload('consumer.star', 'aggregate')\naggregate(name = 'all', deps = ['./app', './other'])\n";
             let fast_id = hex::encode(Sha256::digest(b"fast:lib:1"));
             write!(manifest,
-                "\n[[target]]\nname = \"direct\"\nkind = \"consume\"\ndeps = [\"./deps.module-{fast_id}\"]\n\n[[target]]\nname = \"unrelated\"\nkind = \"unrelated\"\n"
+                "\nload('consumer.star', 'consume', 'unrelated')\nconsume(name = 'direct', deps = ['./deps.module-{fast_id}'])\nunrelated(name = 'unrelated')\n"
             ).unwrap();
         }
         if remote {
             write!(manifest,
-                "\n[infrastructures.shared]\nkind = \"http_cache\"\nurl = \"{}/cache\"\n[infrastructure.cache]\nprovider = \"shared\"\n",
+                "\ninfrastructure(name = 'shared', kind = 'http_cache', url = '{}/cache')\nuse_infrastructure(cache = {{'provider': 'shared'}})\n",
                 server.url
             ).unwrap();
         }
-        std::fs::write(root.path().join("struo.toml"), manifest).unwrap();
+        std::fs::write(root.path().join("struo.star"), manifest).unwrap();
         Self {
             root,
             home: tempfile::tempdir().unwrap(),
@@ -251,29 +248,29 @@ deps = ["./deps.configuration.compileClasspath"]
             std::fs::write(verification_path, verification).unwrap();
             std::fs::write(self.root.path().join(format!("{group}.module")), source).unwrap();
         }
-        let path = self.root.path().join("struo.toml");
+        let path = self.root.path().join("struo.star");
         let manifest = std::fs::read_to_string(&path).unwrap();
         let mut attrs = String::from(
-            "[target.attrs]\nlock_mode = \"update\"\nrequirements = { compileClasspath = [\"fast:lib:1\"]",
+            "    lock_mode = \"update\",\n    requirements = {\"compileClasspath\": [\"fast:lib:1\"]",
         );
         if slow {
-            attrs += ", otherClasspath = [\"slow:lib:1\"]";
+            attrs += ", \"otherClasspath\": [\"slow:lib:1\"]";
         }
-        attrs += " }\nmodule_metadata = { \"fast:lib:1\" = \"fast.module\"";
+        attrs += "},\n    module_metadata = {\"fast:lib:1\": \"fast.module\"";
         if slow {
-            attrs += ", \"slow:lib:1\" = \"slow.module\"";
+            attrs += ", \"slow:lib:1\": \"slow.module\"";
         }
-        attrs += " }\nconfiguration_attributes = { compileClasspath = { \"org.gradle.usage\" = \"java-runtime\" }";
+        attrs += "},\n    configuration_attributes = {\"compileClasspath\": {\"org.gradle.usage\": \"java-runtime\"}";
         if slow {
-            attrs += ", otherClasspath = { \"org.gradle.usage\" = \"java-runtime\" }";
+            attrs += ", \"otherClasspath\": {\"org.gradle.usage\": \"java-runtime\"}";
         }
-        attrs += " }\n";
+        attrs += "},\n    repositories = [";
         let manifest = manifest
             .replace(
                 "srcs = [\"gradle.lockfile\", \"gradle/verification-metadata.xml\"]",
                 "srcs = [\"gradle.lockfile\", \"gradle/verification-metadata.xml\", \"*.module\"]",
             )
-            .replace("[target.attrs]\n", &attrs);
+            .replace("    repositories = [", &attrs);
         let manifest = manifest.replace(
             &hex::encode(Sha256::digest(b"fast:lib:1")),
             &hex::encode(Sha256::digest(
@@ -312,13 +309,13 @@ deps = ["./deps.configuration.compileClasspath"]
                 .insert(format!("/repo/{group}/lib/1/lib-1.pom"), pom.into_bytes());
             std::fs::remove_file(path).unwrap();
         }
-        let path = self.root.path().join("struo.toml");
+        let path = self.root.path().join("struo.star");
         let manifest = std::fs::read_to_string(&path).unwrap().lines()
-            .filter(|line| !line.starts_with("module_metadata ="))
+            .filter(|line| !line.starts_with("    module_metadata ="))
             .collect::<Vec<_>>().join("\n")
             .replace(", \"*.module\"", "")
             .replace("./deps.module-", "./deps.configuration.compileClasspath.module-")
-            .replace("[target.attrs]\n", "[target.attrs]\nmetadata_mode = \"repository\"\nmetadata_refresh = \"fixture-v1\"\n");
+            .replace("    repositories = [", "    metadata_mode = \"repository\",\n    metadata_refresh = \"fixture-v1\",\n    repositories = [");
         std::fs::write(path, manifest).unwrap();
         std::fs::write(
             self.root.path().join("gradlew"),
@@ -1028,23 +1025,22 @@ async fn assert_aar_contents(
 async fn assert_aar_android_packaging(workspace: &Workspace) {
     if let Ok(sdk) = std::env::var("STRUO_TEST_ANDROID_SDK") {
         std::fs::write(workspace.root.path().join("AndroidManifest.xml"), "<manifest xmlns:android='http://schemas.android.com/apk/res/android' package='fixture.app'><application/></manifest>").unwrap();
-        let path = workspace.root.path().join("struo.toml");
+        let path = workspace.root.path().join("struo.star");
         let mut manifest = std::fs::read_to_string(&path).unwrap();
         write!(
             manifest,
             r#"
-[[target]]
-name = "apk"
-kind = "android_binary"
-srcs = ["AndroidManifest.xml"]
-deps = ["./deps.configuration.compileClasspath"]
-[target.attrs]
-android_sdk = {sdk:?}
-compile_sdk = 35
-build_tools_version = "35.0.0"
-namespace = "fixture.app"
-application_id = "fixture.app"
-signing = "none"
+android_binary(
+    name = "apk",
+    srcs = ["AndroidManifest.xml"],
+    deps = ["./deps.configuration.compileClasspath"],
+    android_sdk = {sdk:?},
+    compile_sdk = 35,
+    build_tools_version = "35.0.0",
+    namespace = "fixture.app",
+    application_id = "fixture.app",
+    signing = "none",
+)
 "#
         )
         .unwrap();
@@ -1052,9 +1048,9 @@ signing = "none"
         success(&workspace.command(&["build", "apk"]).output().await.unwrap());
         let bridge = std::fs::File::create(workspace.root.path().join("bridge.jar")).unwrap();
         zip::ZipWriter::new(bridge).finish().unwrap();
-        let path = workspace.root.path().join("struo.toml");
-        let manifest = std::fs::read_to_string(&path).unwrap().replace("name = \"apk\"\nkind = \"android_binary\"\nsrcs = [\"AndroidManifest.xml\"]\ndeps = [\"./deps.configuration.compileClasspath\"]", "name = \"apk\"\nkind = \"android_binary\"\nsrcs = [\"AndroidManifest.xml\"]\ndeps = [\"./bridge\"]");
-        std::fs::write(path, format!("{manifest}\n[[target]]\nname = \"bridge\"\nkind = \"java_import\"\ndeps = [\"./deps.configuration.compileClasspath\"]\n[target.attrs]\njars = [\"bridge.jar\"]\n")).unwrap();
+        let path = workspace.root.path().join("struo.star");
+        let manifest = std::fs::read_to_string(&path).unwrap().replace("srcs = [\"AndroidManifest.xml\"],\n    deps = [\"./deps.configuration.compileClasspath\"]", "srcs = [\"AndroidManifest.xml\"],\n    deps = [\"./bridge\"]");
+        std::fs::write(path, format!("{manifest}\njava_import(name = 'bridge', deps = ['./deps.configuration.compileClasspath'], jars = ['bridge.jar'])\n")).unwrap();
         success(&workspace.command(&["build", "apk"]).output().await.unwrap());
         let file =
             std::fs::File::open(workspace.root.path().join(".struo/out/apk/unsigned.apk")).unwrap();
@@ -1252,12 +1248,12 @@ async fn catalog_bundle_order_survives_provider_lowering() {
     let slow = server.publish("slow", b"first declared in classpath");
     let workspace = Workspace::new(&server, &fast, Some(&slow), false);
     workspace.enable_selection(true);
-    let manifest = workspace.root.path().join("struo.toml");
+    let manifest = workspace.root.path().join("struo.star");
     let source = std::fs::read_to_string(&manifest)
         .unwrap()
         .replace(
-            "compileClasspath = [\"fast:lib:1\"]",
-            "compileClasspath = [{ bundle = \"ordered\" }]",
+            "\"compileClasspath\": [\"fast:lib:1\"]",
+            "\"compileClasspath\": [{\"bundle\": \"ordered\"}]",
         )
         .replace(
             "\"*.module\"]",
@@ -1347,7 +1343,7 @@ async fn direct_metadata_response_defaults_to_online_acquisition() {
         home: tempfile::tempdir().unwrap(),
         memory_limit: "2GiB",
     };
-    std::fs::write(workspace.root.path().join("struo.toml"), format!("[[target]]\nname = 'metadata'\nkind = 'gradle_metadata_response'\n[target.attrs]\nurl = '{}/repo/sample.pom'\ntrust_identity = 'fixture-trust'\nrefresh_identity = 'fixture-v1'\n", server.url)).unwrap();
+    std::fs::write(workspace.root.path().join("struo.star"), format!("gradle_metadata_response(name = 'metadata', url = '{}/repo/sample.pom', trust_identity = 'fixture-trust', refresh_identity = 'fixture-v1')\n", server.url)).unwrap();
     success(
         &workspace
             .command(&["build", "metadata"])
@@ -1389,20 +1385,18 @@ async fn native_lock_proposals_fail_before_declaration_execution() {
     )
     .unwrap();
     std::fs::write(
-        workspace.root.path().join("struo.toml"),
-        r#"
-[[target]]
-name = "deps"
-kind = "gradle_dependencies"
-srcs = ["build.gradle", "gradle.lockfile"]
-[target.attrs]
-metadata_mode = "native"
-metadata_refresh = "fixture-v1"
-lock_mode = "update"
-lock_proposal = true
-java_home = "/unavailable-java"
-gradle_home = "/unavailable-gradle"
-configurations = ["compileClasspath"]
+        workspace.root.path().join("struo.star"),
+        r#"gradle_dependencies(
+    name = "deps",
+    srcs = ["build.gradle", "gradle.lockfile"],
+    configurations = ["compileClasspath"],
+    gradle_home = "/unavailable-gradle",
+    java_home = "/unavailable-java",
+    lock_mode = "update",
+    lock_proposal = True,
+    metadata_mode = "native",
+    metadata_refresh = "fixture-v1",
+)
 "#,
     )
     .unwrap();
@@ -1456,11 +1450,11 @@ async fn native_dependency_locking_uses_pins_and_rejects_incomplete_state() {
     std::fs::write(workspace.root.path().join("build.gradle"), format!(
         "plugins {{ id 'java-library' }}\nrepositories {{ maven {{ url = uri('{}/repo'); allowInsecureProtocol = true }} }}\ndependencyLocking {{ lockAllConfigurations(); lockMode = LockMode.STRICT }}\ndependencies {{ implementation 'fast:lib:0' }}\ntasks.register('verifyNativeLock') {{ doLast {{ assert configurations.compileClasspath.files*.name == ['lib-1.jar'] }} }}\n", server.url
     )).unwrap();
-    let manifest_path = workspace.root.path().join("struo.toml");
+    let manifest_path = workspace.root.path().join("struo.star");
     let manifest = std::fs::read_to_string(&manifest_path).unwrap().lines()
-        .filter(|line| !line.starts_with("requirements =") && !line.starts_with("configuration_attributes =") && !line.starts_with("repositories ="))
+        .filter(|line| !line.starts_with("    requirements =") && !line.starts_with("    configuration_attributes =") && !line.starts_with("    repositories ="))
         .collect::<Vec<_>>().join("\n")
-        .replace("metadata_mode = \"repository\"", &format!("metadata_mode = \"native\"\njava_home = {java_home:?}\ngradle_home = {:?}\nconfigurations = [\"compileClasspath\"]", gradle_home.to_str().unwrap()))
+        .replace("metadata_mode = \"repository\"", &format!("metadata_mode = \"native\",\n    java_home = {java_home:?},\n    gradle_home = {:?},\n    configurations = [\"compileClasspath\"]", gradle_home.to_str().unwrap()))
         .replace("lock_mode = \"update\"", "lock_mode = \"locked\"")
         .replace("srcs = [\"gradle.lockfile\", \"gradle/verification-metadata.xml\"]", "srcs = [\"build.gradle\", \"settings.gradle\", \"gradle.lockfile\", \"gradle/verification-metadata.xml\"]");
     std::fs::write(&manifest_path, &manifest).unwrap();
@@ -1513,7 +1507,7 @@ async fn native_dependency_locking_uses_pins_and_rejects_incomplete_state() {
 }
 
 async fn assert_native_lock_policy_rejections(workspace: &Workspace, manifest: &str, lock: &str) {
-    let manifest_path = workspace.root.path().join("struo.toml");
+    let manifest_path = workspace.root.path().join("struo.star");
     let lock_path = workspace.root.path().join("gradle.lockfile");
     std::fs::write(workspace.root.path().join("custom.lockfile"), lock).unwrap();
     std::fs::write(
@@ -1521,7 +1515,7 @@ async fn assert_native_lock_policy_rejections(workspace: &Workspace, manifest: &
         manifest
             .replace(
                 "lock_mode = \"locked\"",
-                "lock_mode = \"locked\"\nlockfile = \"custom.lockfile\"",
+                "lock_mode = \"locked\",\n    lockfile = \"custom.lockfile\"",
             )
             .replace(
                 "\"gradle.lockfile\",",
@@ -1610,11 +1604,11 @@ dependencies {{
         ),
     )
     .unwrap();
-    let manifest_path = workspace.root.path().join("struo.toml");
+    let manifest_path = workspace.root.path().join("struo.star");
     let manifest = std::fs::read_to_string(&manifest_path).unwrap().lines()
-        .filter(|line| !line.starts_with("requirements =") && !line.starts_with("configuration_attributes =") && !line.starts_with("repositories ="))
+        .filter(|line| !line.starts_with("    requirements =") && !line.starts_with("    configuration_attributes =") && !line.starts_with("    repositories ="))
         .collect::<Vec<_>>().join("\n")
-        .replace("metadata_mode = \"repository\"", &format!("metadata_mode = \"native\"\njava_home = {java_home:?}\ngradle_home = {:?}\nconfigurations = [\"compileClasspath\", \"otherClasspath\"]", gradle_home.to_str().unwrap()))
+        .replace("metadata_mode = \"repository\"", &format!("metadata_mode = \"native\",\n    java_home = {java_home:?},\n    gradle_home = {:?},\n    configurations = [\"compileClasspath\", \"otherClasspath\"]", gradle_home.to_str().unwrap()))
         .replace("srcs = [\"gradle.lockfile\", \"gradle/verification-metadata.xml\"]", "srcs = [\"build.gradle\", \"settings.gradle\", \"gradle.lockfile\", \"gradle/verification-metadata.xml\", \"gradle/libs.versions.toml\"]");
     std::fs::write(&manifest_path, manifest).unwrap();
     assert_native_declaration_independence(&workspace, &server, old_lock).await;
@@ -1758,7 +1752,7 @@ async fn assert_native_local_repositories_and_properties(
     build_source: &str,
 ) {
     let build_path = workspace.root.path().join("build.gradle");
-    let manifest_path = workspace.root.path().join("struo.toml");
+    let manifest_path = workspace.root.path().join("struo.star");
     {
         let state = server.state.lock().unwrap();
         for (path, bytes) in &state.files {
@@ -1935,11 +1929,11 @@ async fn repository_selection_waits_for_late_diamond_conflicts_before_publishing
         verification,
     )
     .unwrap();
-    let path = workspace.root.path().join("struo.toml");
+    let path = workspace.root.path().join("struo.star");
     let manifest = std::fs::read_to_string(&path).unwrap().replace(
         &format!("repositories = [\"{}/repo\"]", server.url),
         &format!(
-            "repositories = [{{url = \"{}/repo\", metadata_sources = [\"gradleMetadata\"]}}]",
+            "repositories = [{{\"url\": \"{}/repo\", \"metadata_sources\": [\"gradleMetadata\"]}}]",
             server.url
         ),
     );
@@ -1977,17 +1971,21 @@ async fn repository_configurations_can_share_the_same_selected_variant() {
         let pin = server.publish("fast", b"shared artifact");
         let workspace = Workspace::new(&server, &pin, None, false);
         workspace.enable_acquisition(&server, false);
-        let path = workspace.root.path().join("struo.toml");
+        let path = workspace.root.path().join("struo.star");
         let mut manifest = std::fs::read_to_string(&path).unwrap()
-            .replace("requirements = { compileClasspath = [\"fast:lib:1\"] }", "requirements = { compileClasspath = [\"fast:lib:1\"], otherClasspath = [\"fast:lib:1\"] }")
-            .replace("configuration_attributes = { compileClasspath = { \"org.gradle.usage\" = \"java-runtime\" } }", "configuration_attributes = { compileClasspath = { \"org.gradle.usage\" = \"java-runtime\" }, otherClasspath = { \"org.gradle.usage\" = \"java-runtime\" } }");
+            .replace("requirements = {\"compileClasspath\": [\"fast:lib:1\"]}", "requirements = {\"compileClasspath\": [\"fast:lib:1\"], \"otherClasspath\": [\"fast:lib:1\"]}")
+            .replace("configuration_attributes = {\"compileClasspath\": {\"org.gradle.usage\": \"java-runtime\"}}", "configuration_attributes = {\"compileClasspath\": {\"org.gradle.usage\": \"java-runtime\"}, \"otherClasspath\": {\"org.gradle.usage\": \"java-runtime\"}}");
         if reverse {
             manifest = manifest.replace(
                 "metadata_mode =",
-                "configurations = [\"otherClasspath\", \"compileClasspath\"]\nmetadata_mode =",
+                "configurations = [\"otherClasspath\", \"compileClasspath\"],\n    metadata_mode =",
             );
         }
-        manifest += "\n[[target]]\nname = \"other\"\nkind = \"consume\"\ndeps = [\"./deps.configuration.otherClasspath\"]\n[[target]]\nname = \"all\"\nkind = \"aggregate\"\ndeps = [\"./app\", \"./other\"]\n";
+        manifest += r"
+load('consumer.star', 'aggregate', 'consume')
+consume(name = 'other', deps = ['./deps.configuration.otherClasspath'])
+aggregate(name = 'all', deps = ['./app', './other'])
+";
         std::fs::write(path, manifest).unwrap();
         success(&workspace.command(&["build", "all"]).output().await.unwrap());
         for consumer in ["app", "other"] {
@@ -2028,10 +2026,10 @@ async fn repository_metadata_restores_across_checkouts_from_a_conditional_store(
     for cold in [false, true] {
         let workspace = Workspace::new(&server, &pin, None, false);
         workspace.enable_acquisition(&server, false);
-        let path = workspace.root.path().join("struo.toml");
+        let path = workspace.root.path().join("struo.star");
         let mut manifest = std::fs::read_to_string(&path).unwrap();
         write!(manifest,
-            "\n[infrastructures.shared]\nkind = \"object_store\"\nurl = \"file://{}\"\n[infrastructure.cache]\nprovider = \"shared\"\n",
+            "\ninfrastructure(name = 'shared', kind = 'object_store', url = 'file://{}')\nuse_infrastructure(cache = {{'provider': 'shared'}})\n",
             store.path().display()
         ).unwrap();
         std::fs::write(path, manifest).unwrap();
@@ -2075,10 +2073,10 @@ async fn repository_pom_acquisition_resolves_parent_and_imported_bom_without_fet
     let pin = server.publish("fast", b"root artifact");
     let workspace = Workspace::new(&server, &pin, None, false);
     workspace.enable_acquisition(&server, false);
-    let path = workspace.root.path().join("struo.toml");
+    let path = workspace.root.path().join("struo.star");
     let manifest = std::fs::read_to_string(&path).unwrap().replace(
-        "\"org.gradle.usage\" = \"java-runtime\"",
-        "\"org.gradle.usage\" = \"java-runtime\", \"org.gradle.category\" = \"library\", \"org.gradle.jvm.version\" = 17, \"org.gradle.libraryelements\" = \"jar\", \"org.gradle.dependency.bundling\" = \"external\", \"org.gradle.jvm.environment\" = \"standard-jvm\"",
+        "\"org.gradle.usage\": \"java-runtime\"",
+        "\"org.gradle.usage\": \"java-runtime\", \"org.gradle.category\": \"library\", \"org.gradle.jvm.version\": 17, \"org.gradle.libraryelements\": \"jar\", \"org.gradle.dependency.bundling\": \"external\", \"org.gradle.jvm.environment\": \"standard-jvm\"",
     );
     std::fs::write(path, manifest).unwrap();
     let poms = [
@@ -2172,10 +2170,11 @@ async fn repository_lock_proposal_preserves_native_state_and_rejects_stale_selec
     let lock_path = workspace.root.path().join("gradle.lockfile");
     let before = "unrelated:module:9=untouched\nempty=emptyConfiguration\n";
     std::fs::write(&lock_path, before).unwrap();
-    let manifest_path = workspace.root.path().join("struo.toml");
-    let manifest = std::fs::read_to_string(&manifest_path)
-        .unwrap()
-        .replace("metadata_mode =", "lock_proposal = true\nmetadata_mode =");
+    let manifest_path = workspace.root.path().join("struo.star");
+    let manifest = std::fs::read_to_string(&manifest_path).unwrap().replace(
+        "metadata_mode =",
+        "lock_proposal = True,\n    metadata_mode =",
+    );
     std::fs::write(&manifest_path, &manifest).unwrap();
     success(
         &workspace
@@ -2229,11 +2228,14 @@ async fn repository_lock_creation_requires_absence_and_explicit_apply() {
     workspace.enable_acquisition(&server, false);
     let lock_path = workspace.root.path().join("gradle.lockfile");
     std::fs::remove_file(&lock_path).unwrap();
-    let manifest_path = workspace.root.path().join("struo.toml");
+    let manifest_path = workspace.root.path().join("struo.star");
     let manifest = std::fs::read_to_string(&manifest_path)
         .unwrap()
         .replace("\"gradle.lockfile\", ", "")
-        .replace("metadata_mode =", "lock_proposal = true\nmetadata_mode =");
+        .replace(
+            "metadata_mode =",
+            "lock_proposal = True,\n    metadata_mode =",
+        );
     std::fs::write(&manifest_path, manifest).unwrap();
     success(
         &workspace
@@ -2286,8 +2288,8 @@ async fn obsolete_lock_configurations_are_removed_only_by_guarded_explicit_apply
     let lock = workspace.root.path().join("gradle.lockfile");
     let before = "g:old:1=obsolete\nempty=unused\n";
     std::fs::write(&lock, before).unwrap();
-    let manifest_path = workspace.root.path().join("struo.toml");
-    let manifest = "[[target]]\nname = 'deps'\nkind = 'gradle_dependencies'\nsrcs = ['gradle.lockfile']\n[target.attrs]\nlock_mode = 'update'\nlock_proposal = true\nremove_configurations = ['obsolete']\n";
+    let manifest_path = workspace.root.path().join("struo.star");
+    let manifest = "gradle_dependencies(name = 'deps', srcs = ['gradle.lockfile'], lock_mode = 'update', lock_proposal = True, remove_configurations = ['obsolete'])\n";
     std::fs::write(&manifest_path, manifest).unwrap();
     success(
         &workspace
@@ -2368,11 +2370,14 @@ async fn verification_pins_and_lock_publish_together_without_implicit_trust_enro
     std::fs::write(&verification_path, &before).unwrap();
     let lock_path = workspace.root.path().join("gradle.lockfile");
     let before_lock = std::fs::read_to_string(&lock_path).unwrap();
-    let manifest_path = workspace.root.path().join("struo.toml");
+    let manifest_path = workspace.root.path().join("struo.star");
     let original_manifest = std::fs::read_to_string(&manifest_path).unwrap();
     std::fs::write(
         &manifest_path,
-        original_manifest.replace("metadata_mode =", "lock_proposal = true\nmetadata_mode ="),
+        original_manifest.replace(
+            "metadata_mode =",
+            "lock_proposal = True,\n    metadata_mode =",
+        ),
     )
     .unwrap();
     assert!(!workspace
@@ -2382,7 +2387,7 @@ async fn verification_pins_and_lock_publish_together_without_implicit_trust_enro
         .unwrap()
         .status
         .success());
-    let manifest = original_manifest.replace("metadata_mode =", &format!("lock_proposal = true\nverification_additions = {{ 'fast:lib:1' = {{ 'lib-1.jar' = {{sha256 = '{pin}'}} }} }}\nmetadata_mode ="));
+    let manifest = original_manifest.replace("metadata_mode =", &format!("lock_proposal = True,\n    verification_additions = {{'fast:lib:1': {{'lib-1.jar': {{'sha256': '{pin}'}}}}}},\n    metadata_mode ="));
     std::fs::write(&manifest_path, manifest).unwrap();
     for (invalid, code) in [
         (before.replace("<verification-metadata>", "<verification-metadata><configuration><verify-metadata>false</verify-metadata><verify-metadata>true</verify-metadata></configuration>"), "gradle_verification_metadata_invalid"),
@@ -2464,16 +2469,16 @@ async fn verification_creation_guards_absence_before_joint_lock_publication() {
                 let filename = format!("lib-1.{extension}");
                 let bytes = &state.files[&format!("/repo/fast/lib/1/{filename}")];
                 format!(
-                    "'{filename}' = {{sha256 = '{}' }}",
+                    "'{filename}': {{'sha256': '{}'}}",
                     hex::encode(Sha256::digest(bytes))
                 )
             })
             .join(", ")
     };
-    let manifest_path = workspace.root.path().join("struo.toml");
+    let manifest_path = workspace.root.path().join("struo.star");
     let manifest = std::fs::read_to_string(&manifest_path).unwrap()
         .replace(", \"gradle/verification-metadata.xml\"", "")
-        .replace("metadata_mode =", &format!("lock_proposal = true\nverification_additions = {{ 'fast:lib:1' = {{ {additions} }} }}\nmetadata_mode ="));
+        .replace("metadata_mode =", &format!("lock_proposal = True,\n    verification_additions = {{'fast:lib:1': {{{additions}}}}},\n    metadata_mode ="));
     std::fs::write(&manifest_path, manifest).unwrap();
     success(
         &workspace
@@ -2533,10 +2538,10 @@ async fn repository_cache_only_reuses_observations_but_never_refreshes_on_a_miss
     let workspace = Workspace::new(&server, &pin, None, false);
     workspace.enable_acquisition(&server, false);
     success(&workspace.command(&["build", "app"]).output().await.unwrap());
-    let path = workspace.root.path().join("struo.toml");
+    let path = workspace.root.path().join("struo.star");
     let manifest = std::fs::read_to_string(&path).unwrap().replace(
         "metadata_mode =",
-        "metadata_cache_only = true\nmetadata_mode =",
+        "metadata_cache_only = True,\n    metadata_mode =",
     );
     std::fs::write(&path, &manifest).unwrap();
     {
@@ -2558,7 +2563,7 @@ async fn repository_cache_only_reuses_observations_but_never_refreshes_on_a_miss
     assert!(server.state.lock().unwrap().requests.is_empty());
     std::fs::write(
         &path,
-        refreshed.replace("metadata_cache_only = true", "metadata_cache_only = false"),
+        refreshed.replace("metadata_cache_only = True", "metadata_cache_only = False"),
     )
     .unwrap();
     assert!(!workspace

@@ -95,32 +95,32 @@ IO.binwrite(System.get_env("MIX_HOME") || Path.dirname(Mix.path_for(:archives)))
     }
     let manifest = format!(
         r#"
-[[target]]
-name = "deps"
-kind = "mix_dependencies"
-srcs = ["mix.exs"]
-[target.attrs]
-resolver_inputs = ["mix.exs", "mix.lock"]
+mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs"],
+    resolver_inputs = ["mix.exs", "mix.lock"],
+)
 
-[[target]]
-name = "consumer"
-kind = "elixir_library"
-srcs = ["consumer.ex"]
-deps = ["./deps"]
-[target.attrs]
-app_name = "consumer"
+elixir_library(
+    name = "consumer",
+    srcs = ["consumer.ex"],
+    deps = ["./deps"],
+    app_name = "consumer",
+)
 
-[infrastructure.cache]
-provider = "tuist"
-[infrastructures.tuist]
-kind = "tuist"
-url = {:?}
-account = "test"
-project = "mix"
+use_infrastructure(cache = {{"provider": "tuist"}})
+
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = {:?},
+    account = "test",
+    project = "mix",
+)
 "#,
         server.url
     );
-    std::fs::write(first.path().join("struo.toml"), &manifest).unwrap();
+    std::fs::write(first.path().join("struo.star"), &manifest).unwrap();
     write_consumer(first.path(), "first");
     let run = |root: &Path, home: &Path, remote: bool, offline: bool| -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
@@ -163,7 +163,7 @@ project = "mix"
     std::fs::remove_dir_all(first_home.path().join("hex")).unwrap();
     let second = tempfile::tempdir().unwrap();
     let second_home = tempfile::tempdir().unwrap();
-    for file in ["struo.toml", "mix.exs", "mix.lock"] {
+    for file in ["struo.star", "mix.exs", "mix.lock"] {
         std::fs::copy(first.path().join(file), second.path().join(file)).unwrap();
     }
     write_consumer(second.path(), "second");
@@ -206,7 +206,7 @@ project = "mix"
     );
     let control = tempfile::tempdir().unwrap();
     let control_home = tempfile::tempdir().unwrap();
-    for file in ["struo.toml", "mix.exs", "mix.lock", "consumer.ex"] {
+    for file in ["struo.star", "mix.exs", "mix.lock", "consumer.ex"] {
         std::fs::copy(second.path().join(file), control.path().join(file)).unwrap();
     }
     let output =

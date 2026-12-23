@@ -79,11 +79,11 @@ def main():
         workspace.mkdir(parents=True)
         (workspace / "Dockerfile").write_text(recipe)
         if mode != "buildx":
-            (workspace / "struo.toml").write_text(
-                '[[target]]\nname = "image"\nkind = "dockerfile_image"\n[target.attrs]\n'
-                f'execution_mode = {json.dumps("auto" if args.instructions else "buildkit")}\n'
-                'format = "oci"\nplatform = "linux/amd64"\n'
-                f'builder = {json.dumps(args.builder)}\ncacheable = true\npull = false\n'
+            (workspace / "struo.star").write_text(
+                'dockerfile_image(\n    name = "image",\n'
+                f'    execution_mode = {json.dumps("auto" if args.instructions else "buildkit")},\n'
+                '    format = "oci",\n    platform = "linux/amd64",\n'
+                f'    builder = {json.dumps(args.builder)},\n    cacheable = True,\n    pull = False,\n)\n'
             )
     raw = out / "raw"
     raw.mkdir()

@@ -82,7 +82,7 @@ SWIFT
 
   check_native_configuration_aliases() {
     copy_native_package
-    rm "$WORKSPACE/struo.toml"
+    rm "$WORKSPACE/struo.star"
     local CFFIXED_USER_HOME="$SPEC_ROOT/native-home"
     ln -s "$HOME" "$CFFIXED_USER_HOME"
     export CFFIXED_USER_HOME
@@ -115,7 +115,7 @@ SWIFT
 
   check_versioned_manifest_inputs() {
     copy_native_package
-    rm "$WORKSPACE/struo.toml"
+    rm "$WORKSPACE/struo.star"
     local dependency="$WORKSPACE/Local[fixture]"
     mkdir -p "$dependency/Sources/Support" "$WORKSPACE/Fixtures"
     sed -e 's/^    name: "StruoNativeSwiftPackage",/    name: "Versioned",/' \
@@ -464,7 +464,7 @@ SWIFT
 
   check_graph_owned_compatibility() {
     copy_native_package
-    rm "$WORKSPACE/struo.toml"
+    rm "$WORKSPACE/struo.star"
     local dependency="$SPEC_ROOT/RemoteDependency"
     mkdir -p "$dependency/Sources/RemoteDependency" "$dependency/Tests/RemoteDependencyTests"
     cat > "$dependency/Package.swift" <<'SWIFT'
@@ -788,7 +788,7 @@ SWIFT
   It 'builds and tests a discovered Swift package without a Struo manifest'
     Skip if 'Apple Swift toolchain unavailable on this host' swift_package_tools_unavailable
     copy_native_package
-    rm "$WORKSPACE/struo.toml"
+    rm "$WORKSPACE/struo.star"
 
     When call /bin/sh -c '
       "$1" -C "$2" build --quiet && "$1" -C "$2" test --quiet &&
@@ -798,7 +798,7 @@ SWIFT
     The status should be success
     The stdout should include 'struo: build swift_package (swift_package_workspace)'
     The stdout should include 'test batches'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'tracks versioned Swift package manifests as workspace sources and in test selection'

@@ -8,16 +8,18 @@ use tempfile::TempDir;
 fn sprites_provider_can_be_selected_for_execution_and_caching() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[infrastructures.cloud]
-kind = "sprites"
-cache_max_size_bytes = 4096
-read_only = true
-[infrastructure.execution]
-name = "cloud"
-[infrastructure.cache]
-name = "cloud"
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    cache = {"name": "cloud"},
+    execution = {"name": "cloud"},
+)
+
+infrastructure(
+    name = "cloud",
+    cache_max_size_bytes = 4096,
+    kind = "sprites",
+    read_only = True,
+)
 "#,
     )
     .unwrap();
@@ -41,8 +43,16 @@ name = "cloud"
 fn execution_only_sprites_keeps_defaults_and_does_not_select_remote_cache() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[infrastructures.cloud]\nkind = 'sprites'\n[infrastructure.execution]\nname = 'cloud'",
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    execution = {"name": "cloud"},
+)
+
+infrastructure(
+    name = "cloud",
+    kind = "sprites",
+)
+"#,
     )
     .unwrap();
     let infrastructure = load_infrastructure_config(tmp.path()).unwrap();
@@ -86,27 +96,31 @@ fn sprites_user_selection_preserves_current_and_legacy_config_conventions() {
 
 #[test]
 fn sprites_options_reject_unknown_fields_and_invalid_types() {
-    for options in [
-        "cache_max_size_byte = 123",
-        "cache_max_size_bytes = -1",
-        "cache_max_size_bytes = '123'",
-        "read_only = 'true'",
-        "image = 'custom'",
+    for (key, value) in [
+        ("cache_max_size_byte", "123"),
+        ("cache_max_size_bytes", "-1"),
+        ("cache_max_size_bytes", "'123'"),
+        ("read_only", "'true'"),
+        ("image", "'custom'"),
     ] {
         let tmp = TempDir::new().unwrap();
-        let body = format!("[infrastructures.cloud]\nkind = 'sprites'\n{options}");
-        std::fs::write(tmp.path().join("struo.toml"), &body).unwrap();
-        assert!(load_infrastructure_config(tmp.path()).is_err(), "{options}");
-        std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
+        let manifest = tmp.path().join("struo.star");
+        std::fs::write(
+            &manifest,
+            format!("infrastructure(name = 'cloud', kind = 'sprites', {key} = {value})\n"),
+        )
+        .unwrap();
+        assert!(load_infrastructure_config(tmp.path()).is_err(), "{key}");
+        std::fs::remove_file(manifest).unwrap();
         let user_path = tmp.path().join("user.toml");
         std::fs::write(
             &user_path,
-            format!("[infrastructure.cache]\nname = 'cloud'\n{body}"),
+            format!("[infrastructure.cache]\nname = 'cloud'\n[infrastructures.cloud]\nkind = 'sprites'\n{key} = {value}"),
         )
         .unwrap();
         assert!(
             resolve_cache_provider(tmp.path(), &user_path, None).is_err(),
-            "{options}"
+            "{key}"
         );
     }
 }

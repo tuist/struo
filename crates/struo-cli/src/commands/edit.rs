@@ -44,7 +44,7 @@ pub async fn apply(workspace: &Path, output: Output, file: Option<PathBuf>) -> R
             struo_frontend::EDIT_ATTRS_HINT
         )
     })?;
-    let package_dir = resolve_package_dir(workspace, &input.package)?;
+    resolve_package_dir(workspace, &input.package)?;
     let manifest = struo_frontend::EditableManifest::open(workspace, &input.package)?;
     let manifest_path = &manifest.path;
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)
@@ -53,9 +53,6 @@ pub async fn apply(workspace: &Path, output: Output, file: Option<PathBuf>) -> R
         Ok(new_src) => {
             let changed = new_src != manifest.source;
             if changed {
-                std::fs::create_dir_all(&package_dir).with_context(|| {
-                    format!("creating package directory `{}`", package_dir.display())
-                })?;
                 std::fs::write(manifest_path, &new_src)
                     .with_context(|| format!("writing `{}`", manifest_path.display()))?;
             }
@@ -79,9 +76,8 @@ pub async fn materialize_example(
     kind: &str,
     slug: &str,
     destination: &str,
-    starlark: bool,
 ) -> Result<()> {
-    let result = example::materialize_example_value(workspace, kind, slug, destination, starlark)?;
+    let result = example::materialize_example_value(workspace, kind, slug, destination)?;
     write_body(
         output,
         || example::render_materialize_example_human(&result),

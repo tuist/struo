@@ -1,12 +1,14 @@
 use super::*;
 
 const MANIFEST: &str = r#"
-[toolchains.compiler-12]
-family = "fixture"
-select = { build = "12.4.1" }
-platforms = ["linux-x86_64"]
-components = ["cross-arm64"]
-facts = "toolchains/compiler-12.facts.json"
+toolchain(
+    name = "compiler-12",
+    family = "fixture",
+    select = {"build": "12.4.1"},
+    platforms = ["linux-x86_64"],
+    components = ["cross-arm64"],
+    facts = "toolchains/compiler-12.facts.json",
+)
 "#;
 
 const INSTALL: &str = "{{struo.toolchain:compiler-12:install}}";
@@ -60,7 +62,7 @@ fn record(variant_digest: &str, version: &str) -> serde_json::Value {
 
 fn workspace(record: &serde_json::Value) -> TempDir {
     let workspace = TempDir::new().unwrap();
-    std::fs::write(workspace.path().join("struo.toml"), MANIFEST).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), MANIFEST).unwrap();
     std::fs::create_dir_all(workspace.path().join("toolchains")).unwrap();
     std::fs::write(
         workspace.path().join("toolchains/compiler-12.facts.json"),

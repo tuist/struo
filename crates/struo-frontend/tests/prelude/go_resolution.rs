@@ -143,7 +143,6 @@ fn explicit_go_vendor_inventory_preserves_replacements_and_owner_identity() {
             std::fs::create_dir_all(&directory).unwrap();
             std::fs::write(directory.join("value.go"), "package value\n").unwrap();
         }
-        std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"go_dependencies\"\nsrcs = [\"go.mod\", \"go.sum\", \"vendor/modules.txt\"]\n").unwrap();
         std::fs::write(root.join("go.mod"), "module app\ngo 1.22\nrequire example.com/old v1.0.0\nrequire example.com/local v1.0.0\nreplace example.com/old => example.com/new v1.8.1\nreplace example.com/local => ./local\n").unwrap();
         std::fs::write(
             root.join("go.sum"),
@@ -152,6 +151,11 @@ fn explicit_go_vendor_inventory_preserves_replacements_and_owner_identity() {
         .unwrap();
         std::fs::write(root.join("vendor/modules.txt"), "# example.com/old v1.0.0 => example.com/new v1.8.1\n## explicit\nexample.com/old/sub\n# example.com/local v1.0.0 => ./local\n## explicit\nexample.com/local\n").unwrap();
     }
+    std::fs::write(
+        temp.path().join("struo.star"),
+        "def deps():\n    go_dependencies(name = \"deps\", srcs = [\"go.mod\", \"go.sum\", \"vendor/modules.txt\"])\n\ndirectory(\"a\", deps)\ndirectory(\"b\", deps)\n",
+    )
+    .unwrap();
     let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
     let diagnostics = struo_frontend::validate_workspace_graph(temp.path(), &graph).unwrap();
     assert!(diagnostics.is_empty(), "{diagnostics:?}");

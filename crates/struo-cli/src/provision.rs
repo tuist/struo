@@ -56,7 +56,7 @@ impl ProjectRef {
     }
 }
 
-/// A provider that can provision a project and be written into `struo.toml`.
+/// A provider that can provision a project and be written into `struo.star`.
 ///
 /// Dispatch is intentionally a closed enum: the only provisioning provider
 /// today is Tuist, and pretending otherwise with a trait would hide that a new
@@ -67,14 +67,14 @@ pub enum Provisioner {
 }
 
 impl Provisioner {
-    /// Instance name the provider is known by in `struo.toml`.
+    /// Instance name the provider is known by in `struo.star`.
     pub fn provider_name(&self) -> &str {
         match self {
             Self::Tuist(projects) => projects.provider_name(),
         }
     }
 
-    /// Provider kind written as `kind = "<kind>"` in `struo.toml`.
+    /// Provider kind written as `kind = "<kind>"` in `struo.star`.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Tuist(_) => "tuist",

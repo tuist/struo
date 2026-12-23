@@ -509,8 +509,8 @@ fn every_schema_example_carries_meta() {
                 schema.kind
             );
             assert!(
-                bundle.files.iter().any(|f| f.path.ends_with("struo.toml")),
-                "example `{}` (target kind `{}`) ships no struo.toml manifest",
+                bundle.files.iter().any(|f| f.path == "struo.star"),
+                "example `{}` (target kind `{}`) ships no struo.star",
                 example.slug,
                 schema.kind
             );
@@ -557,7 +557,7 @@ fn go_native_project_loads_through_a_symlinked_workspace_path() {
     let tmp = TempDir::new().expect("tempdir");
     let real = tmp.path().join("real");
     materialize(&real, &bundle);
-    fs::remove_file(real.join("struo.toml")).expect("remove explicit Struo manifest");
+    fs::remove_file(real.join("struo.star")).expect("remove explicit Struo manifest");
     let link = tmp.path().join("link");
     std::os::unix::fs::symlink(&real, &link).expect("symlink workspace");
 
@@ -610,10 +610,10 @@ fn cargo_native_project_loads_without_a_struo_manifest() {
         .expect("Cargo native project example materializes");
     let tmp = TempDir::new().expect("tempdir");
     materialize(tmp.path(), &bundle);
-    fs::remove_file(tmp.path().join("struo.toml")).expect("remove explicit Struo manifest");
+    fs::remove_file(tmp.path().join("struo.star")).expect("remove explicit Struo manifest");
 
     let graph = struo_frontend::load_graph_workspace(tmp.path())
-        .expect("Cargo native project graph loads without struo.toml");
+        .expect("Cargo native project graph loads without struo.star");
     let kinds_by_id = graph
         .iter()
         .map(|target| (target.label.id.as_str(), target.kind.as_str()))
@@ -708,14 +708,12 @@ fn check_swift_package_workspace_alias() {
     let tmp = TempDir::new_in("/var/tmp").expect("tempdir under the macOS /var alias");
     let root = tmp.path().join(".");
     fs::write(
-        root.join("struo.toml"),
-        r#"
-[[target]]
-name = "project"
-kind = "swift_package_workspace"
-[target.attrs]
-package_path = "package"
-resolver_inputs = ["package/Package.swift"]
+        root.join("struo.star"),
+        r#"swift_package_workspace(
+    name = "project",
+    package_path = "package",
+    resolver_inputs = ["package/Package.swift"],
+)
 "#,
     )
     .unwrap();
@@ -776,7 +774,7 @@ fn swift_package_native_project_loads_without_a_struo_manifest() {
         .expect("Swift Package Manager native project example materializes");
     let tmp = TempDir::new().expect("tempdir");
     materialize(tmp.path(), &bundle);
-    fs::remove_file(tmp.path().join("struo.toml")).expect("remove explicit Struo manifest");
+    fs::remove_file(tmp.path().join("struo.star")).expect("remove explicit Struo manifest");
 
     let graph = build_deferred_example_projected(
         tmp.path(),

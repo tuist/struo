@@ -164,7 +164,7 @@ def _nix_closure_resolver(ctx):
     system = ctx["attr"]["system"]
     seed = ctx["attr"]["seed_export"]
     if not seed or any([part in ["", ".", ".."] for part in seed.split("/")]) or any([c in seed for c in ["*", "?", "[", "]", "\\", ":"]]):
-        _diagnostic_fail("nix_seed_export", "seed_export", "Expected a literal package-relative seed export path.", "Set seed_export to the path of seed.export relative to the declaring struo.toml.")
+        _diagnostic_fail("nix_seed_export", "seed_export", "Expected a literal package-relative seed export path.", "Set seed_export to the path of seed.export relative to the declaring struo.star.")
     queue = [root]
     seen = {root: True}
     targets = []

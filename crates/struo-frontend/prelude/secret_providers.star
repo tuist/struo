@@ -1,4 +1,4 @@
-# Secret provider modules. A root `[secret_providers.<name>]` entry names one
+# Secret provider modules. A root `secret_provider(...)` entry names one
 # of these kinds and its settings; `secret_from_provider(name, reference)`
 # resolves by calling the kind's function with `(settings, reference)`. Each
 # function returns a generic source, so Struo's own rules for that source

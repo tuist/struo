@@ -16,15 +16,14 @@ scoping already use.
 The root manifest declares flags. Each one has a type, a default, and for
 strings an optional list of allowed values:
 
-```toml
-[flags.mode]
-type = "string"
-default = "fastbuild"
-values = ["fastbuild", "dbg", "opt"]
+```starlark
+string_flag(
+    name = "mode",
+    default = "fastbuild",
+    values = ["fastbuild", "dbg", "opt"],
+)
 
-[flags.lto]
-type = "bool"
-default = false
+bool_flag(name = "lto", default = False)
 ```
 
 In a root `struo.star` the same tables come from `string_flag`, `bool_flag`,

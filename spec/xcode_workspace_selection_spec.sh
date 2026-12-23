@@ -39,7 +39,7 @@ SH
     The stdout should include '"name":"DesignSystem","kind":"apple_library"'
     The stdout should not include '"name":"Demo"'
     The stdout should not include '"name":"Playground"'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'resolves a root workspace whose projects all live in subdirectories'
@@ -67,6 +67,7 @@ SH
 
   It 'recovers cross-project product dependencies from install-only copy phases'
     cp -R "$REPO_ROOT/fixtures/native_graphs/tuist_packages/." "$WORKSPACE/"
+    declare_projects app
     install_xcode_stand_ins
 
     When call tuist_package_edges
@@ -91,6 +92,7 @@ SH
 
     It 'honors copy-product platform filters for libraries and test dependency closures'
       cp -R "$REPO_ROOT/fixtures/native_graphs/tuist_packages/." "$WORKSPACE/"
+    declare_projects app
       install_xcode_stand_ins
 
       When call filtered_copy_edges "$1"
@@ -116,6 +118,7 @@ SH
 
   It 'reloads generated package projects from a redacted export without unrelated caches'
     cp -R "$REPO_ROOT/fixtures/native_graphs/tuist_packages/." "$WORKSPACE/"
+    declare_projects app
     install_xcode_stand_ins
     mkdir -p "$WORKSPACE/app/Tuist/.build/repositories" "$WORKSPACE/app/Tuist/.build/artifacts" "$WORKSPACE/app/Tuist/.build/debug"
     printf cache > "$WORKSPACE/app/Tuist/.build/repositories/cache"
@@ -135,8 +138,8 @@ SH
       ! struo --format json query targets > /dev/null 2> "$SPEC_ROOT/ambiguous.err" || return 1
       diagnostic="$(grep '^{' "$SPEC_ROOT/ambiguous.err" | jq -c '.error.diagnostics[] | select(.code == "native_entry_point_ambiguous" and .target == "xcode" and .attribute == "project")')"
       [ -n "$diagnostic" ] || { cat "$SPEC_ROOT/ambiguous.err"; return 1; }
-      printf '%s' "$diagnostic" | jq -r '.repairs[] | select(contains("`Tools.xcworkspace`"))' | sed 1,2d > "$WORKSPACE/struo.toml"
-      grep -q 'project = "Tools.xcworkspace"' "$WORKSPACE/struo.toml" || { cat "$WORKSPACE/struo.toml"; return 1; }
+      printf '%s' "$diagnostic" | jq -r '.repairs[] | select(contains("`Tools.xcworkspace`"))' | sed 1,2d > "$WORKSPACE/struo.star"
+      grep -q 'project = "Tools.xcworkspace"' "$WORKSPACE/struo.star" || { cat "$WORKSPACE/struo.star"; return 1; }
       struo --format json query targets
     }
 

@@ -1,5 +1,5 @@
 //! Committed toolchain facts records: reading and checking them against their
-//! `[toolchains.<name>]` instance, independently of the family that reads
+//! `toolchain(...)` instance, independently of the family that reads
 //! them.
 //!
 //! Callers pass the function that reads files, so analysis can record each
@@ -241,17 +241,21 @@ pub(crate) fn read_instances(
     root: &Path,
     read: ReadFile<'_>,
 ) -> Result<Option<Vec<ToolchainInstance>>> {
-    let Some(manifest) = read(&root.join(crate::TOML_BUILD_FILE_NAME))? else {
-        return Ok(None);
+    let manifest = match read(&root.join(crate::STARLARK_BUILD_FILE_NAME))? {
+        Some(_) => crate::read_root_manifest(root)?.unwrap_or_default(),
+        None => return Ok(None),
     };
-    let manifest = String::from_utf8(manifest).context("root struo.toml is not UTF-8")?;
+    // The caller's reader notes what the answer depends on.
+    for file in crate::starlark_manifest::loaded_files(root, None)?.1 {
+        read(&root.join(file))?;
+    }
     Ok(Some(crate::load_toolchains_toml_str(
-        crate::TOML_BUILD_FILE_NAME,
+        crate::STARLARK_BUILD_FILE_NAME,
         &manifest,
     )?))
 }
 
-/// The workspace-relative facts file of every `[toolchains.<name>]`
+/// The workspace-relative facts file of every `toolchain(...)`
 /// instance and each sidecar file it lists, for copying a workspace's
 /// toolchain records. Best effort: a record that does not parse still names
 /// itself, and paths that leave the workspace are left out.
@@ -306,7 +310,7 @@ pub fn refresh_command(instance: &str) -> String {
 pub(crate) fn stale_error(instance: &ToolchainInstance) -> impl Fn(String) -> anyhow::Error + '_ {
     move |reason| {
         anyhow!(
-            "toolchain_facts_stale: [toolchains.{}] facts file `{}` {reason}; run `{}` on a machine with the toolchain",
+            "toolchain_facts_stale: `toolchain(name = \"{}\")` facts file `{}` {reason}; run `{}` on a machine with the toolchain",
             instance.name,
             instance.facts,
             refresh_command(&instance.name)
@@ -476,7 +480,7 @@ pub fn toolchain_facts_status(
     if let Some(name) = only {
         if !instances.iter().any(|instance| instance.name == name) {
             bail!(
-                "no [toolchains.{name}] in the root struo.toml; declared instances: {}",
+                "no `toolchain(name = \"{name}\")` in struo.star; declared instances: {}",
                 names(&instances)
             );
         }

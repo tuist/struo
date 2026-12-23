@@ -1,4 +1,4 @@
-//! The [`Target`] record produced by loading a `struo.toml` file.
+//! The [`Target`] record that a `struo.star` declares.
 
 use std::collections::BTreeMap;
 
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::target_ref::target_id;
 
-/// A script-like target declared by a `struo.toml` file.
+/// A script-like target declared by a `struo.star` file.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Target {
     pub package: String,

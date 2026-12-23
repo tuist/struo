@@ -7,10 +7,8 @@ def _zig_update_resolver(ctx):
     reads = [{"path": destination, "expected": {"kind": "sha256", "digest": content_digest(source, "sha256")}}]
     package = [part for part in ctx["label"]["package"].split("/") if part]
     preimages = ctx.get("configuration_preimages")
-    for end in range(len(package) + 1):
-        path = "/".join(package[:end] + ["struo.toml"])
-        if preimages == None or path not in preimages:
-            _diagnostic_fail("zig_update_configuration_unknown", "manifest", "The parsed configuration preimage is unavailable for `" + path + "`", "Reload the workspace with configuration provenance before proposing source changes")
+    if preimages == None or "struo.star" not in preimages:
+        _diagnostic_fail("zig_update_configuration_unknown", "manifest", "The parsed configuration preimage is unavailable for `struo.star`", "Reload the workspace with configuration provenance before proposing source changes")
     for path in sorted(preimages):
         digest = preimages[path]
         reads.append({"path": path, "expected": {"kind": "sha256", "digest": digest} if digest != None else {"kind": "absent"}})

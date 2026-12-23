@@ -22,12 +22,11 @@ def setup(root, shellspec, workload):
     if workload == "shellspec":
         (root / "spec").mkdir()
         (root / ".shellspec").write_text("--format documentation\n")
-        (root / "struo.toml").write_text(f'''[[target]]
-name = "checks"
-kind = "shellspec_test"
-srcs = ["spec/*_spec.sh"]
-[target.attrs]
-shellspec = {json.dumps(str(shellspec))}
+        (root / "struo.star").write_text(f'''shellspec_test(
+    name = "checks",
+    srcs = ["spec/*_spec.sh"],
+    shellspec = {json.dumps(str(shellspec))},
+)
 ''')
     else:
         (root / "input").mkdir()

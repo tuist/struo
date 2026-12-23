@@ -24,7 +24,7 @@ the requested application build. A tiny C archive is packaged as a binary
 framework for macOS and the iPhone simulator during fixture setup, exercising
 destination-specific imports without downloading vendor binaries.
 
-Both fixtures are offline, use real native manifests, and need no `struo.toml`.
+Both fixtures are offline, use real native manifests, and need no `struo.star`.
 Tests compile only the requested small macOS closure. They inspect the iPhone
 graph without starting a simulator or compiling that application. Implicit
 compiler modules keep this graph-focused suite independent of the more

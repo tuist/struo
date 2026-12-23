@@ -32,13 +32,11 @@ use engine::Run;
 use state::{now_ms, RunRecord, RunStatus, RunStore, RUN_SCHEMA};
 
 /// The loop target `id`, or `None` when the target is not a loop. An id names
-/// its package, so that manifest answers first, and only a target it does not
-/// declare needs the whole graph.
+/// a target the root manifest declares, and only one it does not declare needs
+/// the whole graph.
 pub(crate) fn find_loop(workspace: &Path, id: &str) -> Result<Option<(GraphTarget, LoopSpec)>> {
     let id = id.trim_start_matches("//");
-    let package = id.rsplit_once('/').map_or("", |(package, _)| package);
-    let declared = struo_frontend::load_package_targets(workspace, package)?
-        .unwrap_or_default()
+    let declared = struo_frontend::load_declared_targets(workspace)?
         .into_iter()
         .find(|target| target.id() == id);
     let target = if let Some(target) = declared {
@@ -137,11 +135,11 @@ fn definition_digest(
     package: &str,
     spec: &LoopSpec,
 ) -> Result<String> {
-    let mut args = vec!["ls-tree", "-r", revision, "--", "struo.toml", "struo.star"];
+    let mut args = vec!["ls-tree", "-r", revision, "--", "struo.star"];
     if !package.is_empty() {
         args.push(package);
     }
-    let files = function_files(workspace, package, spec)?;
+    let files = function_files(workspace, spec)?;
     args.extend(files.iter().map(String::as_str));
     let listing = git::git(workspace, &args)?;
     let mut hasher = blake3::Hasher::new();
@@ -158,11 +156,11 @@ fn definition_digest(
 }
 
 /// Every `.star` file a loop function comes from; none for a `steps` loop.
-fn function_files(root: &Path, package: &str, spec: &LoopSpec) -> Result<BTreeSet<String>> {
+fn function_files(root: &Path, spec: &LoopSpec) -> Result<BTreeSet<String>> {
     if spec.run.is_none() {
         return Ok(BTreeSet::new());
     }
-    Ok(LoopFunction::files(root, package)?)
+    Ok(LoopFunction::files(root)?)
 }
 
 /// Commits, protected paths, and the steps' copies of the code are all paths
@@ -171,7 +169,7 @@ pub(crate) fn require_repository_root(workspace: &Path) -> Result<()> {
     let prefix = git::git(workspace, &["rev-parse", "--show-prefix"])?;
     if !prefix.trim().is_empty() {
         bail!(
-            "loops run from a workspace at the root of its Git repository, but this one is in `{}`; move the workspace's root `struo.toml` to the repository root",
+            "loops run from a workspace at the root of its Git repository, but this one is in `{}`; move the workspace's `struo.star` to the repository root",
             prefix.trim().trim_end_matches('/')
         );
     }
@@ -298,7 +296,7 @@ fn open_run(
         Some((server, epoch)) => (Some(server), epoch),
         None => (None, 0),
     };
-    let function_files = function_files(&definition, &target.label.package, &spec)?;
+    let function_files = function_files(&definition, &spec)?;
     Ok(Run {
         function_files,
         workspace: workspace.to_path_buf(),

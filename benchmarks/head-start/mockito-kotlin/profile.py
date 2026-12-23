@@ -65,9 +65,9 @@ def main():
             with urllib.request.urlopen("https://repo.maven.apache.org/maven2/" + artifact, timeout=60) as response, path.open("wb") as stream:
                 shutil.copyfileobj(response, stream, 65536)
             assert startup.digest(path) == expected
-        manifest = '[local_execution_state]\nenabled = true\nmax_size = "512MiB"\n' + startup.MANIFEST
-        (work / "struo.toml").write_text(manifest)
-        (results / "struo.toml").write_text(manifest)
+        manifest = 'local_execution_state(enabled = True, max_size = "512MiB")\n\n' + startup.MANIFEST
+        (work / "struo.star").write_text(manifest)
+        (results / "struo.star").write_text(manifest)
         home = root / "home"
         env = dict(os.environ, HOME=str(home), XDG_CACHE_HOME=str(home / "cache"), XDG_CONFIG_HOME=str(home / "config"), XDG_STATE_HOME=str(home / "state"), STRUO_CHANGE_TRACKER="0", STRUO_CACHE_PROVIDER="local")
         baseline = (work / startup.EDIT).read_text()

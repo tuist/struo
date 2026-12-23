@@ -926,14 +926,16 @@ custom = target_kind(
     )
     .unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        r#"
-[modules]
-paths = ["module.star"]
+        workspace.path().join("struo.star"),
+        r#"load("module.star", "custom")
 
-[[target]]
-name = "root"
-kind = "custom"
+modules(
+    paths = ["module.star"],
+)
+
+custom(
+    name = "root",
+)
 "#,
     )
     .unwrap();
@@ -998,8 +1000,17 @@ def _impl(ctx):
 custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("answer", "string"), attr("state", "string")], verbs = [verb("build", [])])
 "#, probe = probe.display().to_string(), state = state.display().to_string())).unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = ['module.star']\n[[target]]\nname = 'root'\nkind = 'custom'\n",
+        workspace.path().join("struo.star"),
+        r#"load("module.star", "custom")
+
+modules(
+    paths = ["module.star"],
+)
+
+custom(
+    name = "root",
+)
+"#,
     )
     .unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
@@ -1082,8 +1093,17 @@ def _impl(ctx):
 custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("state", "string")], verbs = [verb("build", [])])
 "#, state = state.display().to_string())).unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = ['module.star']\n[[target]]\nname = 'root'\nkind = 'custom'\n",
+        workspace.path().join("struo.star"),
+        r#"load("module.star", "custom")
+
+modules(
+    paths = ["module.star"],
+)
+
+custom(
+    name = "root",
+)
+"#,
     )
     .unwrap();
     let mut resolved =
@@ -1269,8 +1289,8 @@ async fn a_reused_outcome_needs_its_absent_intermediate_outputs_in_the_local_cac
 async fn raw_graph_convenience_does_not_authorize_source_guards_handoff_or_replay() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = [\"defs.star\"]\n[[target]]\nname = \"probe\"\nkind = \"guarded\"\n",
+        workspace.path().join("struo.star"),
+        "load('defs.star', 'guarded')\nguarded(name = 'probe')\n",
     )
     .unwrap();
     std::fs::write(workspace.path().join("defs.star"), "def _resolve(ctx):\n    return {\"attrs\": {\"guard\": \"known\" if ctx[\"configuration_preimages\"] != None else \"unknown\"}}\nguarded = target_kind(attrs = [attr(\"guard\", \"string\")], resolver = _resolve)\n").unwrap();

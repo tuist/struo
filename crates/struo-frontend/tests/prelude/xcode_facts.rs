@@ -1,12 +1,14 @@
 use super::*;
 
 const MANIFEST: &str = r#"
-[toolchains.xcode-27]
-family = "xcode"
-select = { version = "27.3", build = "27C5035i" }
-platforms = ["macos-arm64"]
-components = ["iphonesimulator"]
-facts = "toolchains/xcode-27.facts.json"
+toolchain(
+    name = "xcode-27",
+    family = "xcode",
+    select = {"version": "27.3", "build": "27C5035i"},
+    platforms = ["macos-arm64"],
+    components = ["iphonesimulator"],
+    facts = "toolchains/xcode-27.facts.json",
+)
 "#;
 
 const DEVELOPER: &str = "{{struo.toolchain:xcode-27:developer_dir}}";
@@ -62,7 +64,7 @@ pub(super) fn workspace() -> TempDir {
         }},
     });
     let workspace = TempDir::new().unwrap();
-    std::fs::write(workspace.path().join("struo.toml"), MANIFEST).unwrap();
+    std::fs::write(workspace.path().join("struo.star"), MANIFEST).unwrap();
     std::fs::create_dir_all(workspace.path().join("toolchains")).unwrap();
     std::fs::write(
         workspace.path().join("toolchains/xcode-27.facts.json"),
@@ -108,7 +110,8 @@ fn xcode_settings_come_from_toolchain_facts_without_probing_the_host() {
     .unwrap_err();
     assert!(
         missing.contains("toolchain_component_missing")
-            && missing.contains("add `iphoneos` to `components` in [toolchains.xcode-27]"),
+            && missing
+                .contains("add `iphoneos` to `components` in `toolchain(name = \\\"xcode-27\\\")`"),
         "{missing}"
     );
 }

@@ -133,8 +133,10 @@ struct TriggerManifest {
 /// Read trigger declarations without loading target kinds or project modules.
 /// `path` is used for diagnostics; the caller supplies the root manifest source.
 pub fn load_triggers_toml_str(path: &str, src: &str) -> Result<Vec<TriggerSpec>, Vec<Diagnostic>> {
-    let manifest = toml::from_str::<TriggerManifest>(src)
-        .map_err(|error| vec![parse_diagnostic(path, error)])?;
+    let manifest = toml::from_str::<TriggerManifest>(src).map_err(|error| {
+        let message = crate::starlark_manifest::invalid_declaration(src, &error);
+        vec![parse_diagnostic(path, message)]
+    })?;
     let diagnostics = validate_triggers(&manifest.trigger);
     if diagnostics.is_empty() {
         Ok(manifest.trigger)
@@ -149,16 +151,16 @@ fn parse_diagnostic(path: &str, error: impl std::fmt::Display) -> Diagnostic {
         format!("could not parse trigger declarations in `{path}`: {error}"),
     )
     .with_attribute("trigger")
-    .with_repair("Use [[trigger]] with id, on = { event, refs }, and invoke entries containing target (or affected = true), verb, and explicit configuration = { os, arch, tokens }")
+    .with_repair("Use trigger(id = ..., on = {\"event\": ..., \"refs\": [...]}, invoke = [...]), where every invoke entry has target (or affected = True), verb, and configuration with os, arch and tokens")
 }
 
 pub(crate) fn root_only_diagnostic() -> Diagnostic {
     Diagnostic::new(
         "trigger_root_only",
-        "trigger declarations are only allowed in the root struo.toml",
+        "trigger declarations are only allowed at the top level of struo.star",
     )
     .with_attribute("trigger")
-    .with_repair("Move [[trigger]] declarations to the workspace root struo.toml")
+    .with_repair("Move the trigger(...) calls out of directory(...) to the top level of struo.star")
 }
 
 #[cfg(test)]

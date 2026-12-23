@@ -1,7 +1,0 @@
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "src/**/*.rs"]
-
-[target.attrs]
-resolver_inputs = ["Cargo.toml"]

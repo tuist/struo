@@ -91,7 +91,7 @@ fn reject_native_selection(kind: &str, overrides: &str) {
             "[package]\nname='dep'\nversion='1.0.0'\nedition='2021'\n",
         );
         write_file(root.path(), "replacement/src/lib.rs", "");
-        write_file(root.path(), "struo.toml", &format!("[[target]]\nname='seed'\nkind='{kind}'\nsrcs=['Cargo.toml','Cargo.lock']\n[target.attrs]\nvendor_dir='vendor'\n"));
+        write_file(root.path(), "struo.star", &format!("{kind}(name = 'seed', srcs = ['Cargo.toml', 'Cargo.lock'], vendor_dir = 'vendor')\n"));
         let lock = b"# Retained native bytes\r\nversion = 4\r\n\r\n[[package]]\r\nname = 'app'\r\nversion = '1.0.0'\r\n";
         if locked {
             std::fs::write(root.path().join("Cargo.lock"), lock).unwrap();

@@ -22,8 +22,11 @@ fn fixture(script: &str) -> tempfile::TempDir {
     );
     write(
         root.path(),
-        "struo.toml",
-        "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+        "struo.star",
+        r#"javascript_dependencies(
+    name = "dependencies",
+)
+"#,
     );
     write(
         root.path(),
@@ -77,8 +80,11 @@ fn no_hook_packages_reuse_and_restore_exact_content() {
     );
     write(
         root.path(),
-        "struo.toml",
-        "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+        "struo.star",
+        r#"javascript_dependencies(
+    name = "dependencies",
+)
+"#,
     );
     let run = || {
         let output = Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -136,8 +142,11 @@ fn warm_materialization_never_skips_transitive_hooks() {
     );
     write(
         root.path(),
-        "struo.toml",
-        "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+        "struo.star",
+        r#"javascript_dependencies(
+    name = "dependencies",
+)
+"#,
     );
     write(
         root.path(),
@@ -247,8 +256,11 @@ fn unsupported_workspace_entrypoints_fail_before_publishing_a_layout() {
         );
         write(
             root.path(),
-            "struo.toml",
-            "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+            "struo.star",
+            r#"javascript_dependencies(
+    name = "dependencies",
+)
+"#,
         );
         if manager == "pnpm" {
             std::fs::remove_file(root.path().join("package-lock.json")).unwrap();

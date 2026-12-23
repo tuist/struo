@@ -1,5 +1,0 @@
-[[target]]
-name = "gradle"
-kind = "gradle_workspace"
-[target.attrs]
-resolver_inputs = ["*.gradle", "src/**/*.java"]

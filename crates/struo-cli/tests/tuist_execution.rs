@@ -61,23 +61,15 @@ distributed = target_kind(
 
 /// Independent targets, so their actions can run at the same time.
 const PIECES: &str = r#"
-[target.dependencies]
-pieces = ["./a", "./b", "./c"]
-[[target]]
-name = "a"
-kind = "piece"
-[target.attrs]
-stem = "a"
-[[target]]
-name = "b"
-kind = "piece"
-[target.attrs]
-stem = "b"
-[[target]]
-name = "c"
-kind = "piece"
-[target.attrs]
-stem = "c"
+load("modules/distributed.star", "piece")
+
+distributed(name = "app", dependencies = {"pieces": ["./a", "./b", "./c"]})
+
+piece(name = "a", stem = "a")
+
+piece(name = "b", stem = "b")
+
+piece(name = "c", stem = "c")
 "#;
 
 const ABSENT: &str = r#"
@@ -102,8 +94,12 @@ fn workspace(url: &str, module: &str, targets: &str) -> tempfile::TempDir {
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/distributed.star"), module).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        manifest(url, tuist_execution::IMAGE) + targets,
+        root.path().join("struo.star"),
+        if targets.is_empty() {
+            manifest(url, tuist_execution::IMAGE)
+        } else {
+            manifest(url, tuist_execution::IMAGE).replace("distributed(name = \"app\")\n", targets)
+        },
     )
     .unwrap();
     root
@@ -122,21 +118,25 @@ fn manifest(url: &str, image: &str) -> String {
     };
     format!(
         r#"
-[modules]
-paths = ["modules/*.star"]
-[infrastructure.cache]
-provider = "tuist"
-[infrastructure.execution]
-provider = "tuist"
-[infrastructures.tuist]
-kind = "tuist"
-url = "{url}"
-account = "acme"
-project = "app"
-{pin}
-[[target]]
-name = "app"
-kind = "distributed"
+load("modules/distributed.star", "distributed")
+
+modules(paths = ["modules/*.star"])
+
+use_infrastructure(
+    cache = {{"provider": "tuist"}},
+    execution = {{"provider": "tuist"}},
+)
+
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = "{url}",
+    account = "acme",
+    project = "app",
+    {pin}
+)
+
+distributed(name = "app")
 "#
     )
 }
@@ -283,7 +283,7 @@ async fn graph_actions_run_on_the_tuist_execution_service_and_restore_from_its_c
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/distributed.star"), MODULE).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         manifest(&server.url, tuist_execution::IMAGE),
     )
     .unwrap();
@@ -432,7 +432,7 @@ async fn a_pinned_image_must_match_and_an_unpinned_one_follows_the_service() {
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/distributed.star"), MODULE).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         manifest(&server.url, "sha-stale"),
     )
     .unwrap();
@@ -448,7 +448,7 @@ async fn a_pinned_image_must_match_and_an_unpinned_one_follows_the_service() {
     );
     assert!(server.service.state.lock().await.executed.is_empty());
 
-    std::fs::write(root.path().join("struo.toml"), manifest(&server.url, "")).unwrap();
+    std::fs::write(root.path().join("struo.star"), manifest(&server.url, "")).unwrap();
     let output = build(root.path(), home.path()).await;
     assert!(output.status.success(), "{}", stderr(&output));
     let state = server.service.state.lock().await;
@@ -467,7 +467,7 @@ async fn an_execution_endpoint_override_replaces_an_unreachable_advertised_one()
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/distributed.star"), MODULE).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         manifest(&server.url, tuist_execution::IMAGE),
     )
     .unwrap();
@@ -666,7 +666,7 @@ async fn more_remote_actions_run_at_once_than_the_host_capture_budget_holds() {
     // back as digests, so it must not cap remote work below the account.
     let stems = (0..10).map(|index| format!("p{index}")).collect::<Vec<_>>();
     let mut pieces = format!(
-        "[target.dependencies]\npieces = [{}]\n",
+        "load('modules/distributed.star', 'piece')\ndistributed(name = 'app', dependencies = {{'pieces': [{}]}})\n",
         stems
             .iter()
             .map(|stem| format!("\"./{stem}\""))
@@ -674,11 +674,7 @@ async fn more_remote_actions_run_at_once_than_the_host_capture_budget_holds() {
             .join(", ")
     );
     for stem in &stems {
-        write!(
-            pieces,
-            "[[target]]\nname = \"{stem}\"\nkind = \"piece\"\n[target.attrs]\nstem = \"{stem}\"\n"
-        )
-        .unwrap();
+        writeln!(pieces, "piece(name = '{stem}', stem = '{stem}')").unwrap();
     }
     let server = tuist_execution::start_with(None, stems.len(), false, true).await;
     let module = PARALLEL.replace("\"tr a-z", "\"sleep 2; tr a-z");
@@ -965,7 +961,7 @@ async fn graph_actions_run_in_a_simulated_linux_tuist_worker() {
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(root.path().join("modules/distributed.star"), MODULE).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         manifest(&server.url, tuist_execution::IMAGE),
     )
     .unwrap();

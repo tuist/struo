@@ -83,7 +83,7 @@ pub struct SecretAccessEvent {
     pub outcome: AccessOutcome,
     /// The kind of generic source that produced the value, when granted.
     pub source_kind: Option<&'static str>,
-    /// The `[secret_providers.<name>]` entry the value came through.
+    /// The `secret_provider(...)` entry the value came through.
     pub provider: Option<String>,
     pub from_user_config: bool,
     /// The value's fingerprint, when granted. See [`Fingerprinter`].

@@ -199,7 +199,7 @@ Rust gets generic pieces:
 - the secret resolver contract and access records;
 - fingerprint-based reuse.
 
-Starlark owns everything that names a tool: harness modules such as `amp` and `claude`, forge modules with their actions, conditions, and question delivery, secret source modules such as 1Password or Vault, which an infrastructure entry in the root `struo.toml` selects, and tracker adapters.
+Starlark owns everything that names a tool: harness modules such as `amp` and `claude`, forge modules with their actions, conditions, and question delivery, secret source modules such as 1Password or Vault, which an infrastructure entry in the root `struo.star` selects, and tracker adapters.
 
 ## Open questions
 

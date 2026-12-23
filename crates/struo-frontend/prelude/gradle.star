@@ -143,7 +143,7 @@ def _gradle_artifact_file(ctx, key, module, artifacts):
             "gradle_artifact_ambiguous",
             "artifacts",
             ctx["label"]["id"] + ": `" + key + ":" + module["version"] + "` has several verified archives (" + ", ".join(candidates) + "); verification metadata does not identify the selected variant",
-            ["Use a separate dependency owner for each configuration's artifact selection:\n\n[target.attrs.artifacts]\n\"" + key + "\" = \"" + candidate + "\"" for candidate in candidates],
+            ["Use a separate dependency owner for each configuration's artifact selection, such as artifacts = {\"" + key + "\": \"" + candidate + "\"}" for candidate in candidates],
         )
     _diagnostic_fail("gradle_artifact_selection_required", "artifacts", ctx["label"]["id"] + ": `" + key + ":" + module["version"] + "` has no verified JAR or AAR; verification metadata does not establish that this module is metadata-only", "If native Gradle confirms a platform or metadata redirect, set artifacts[\"" + key + "\"] = \"\"; otherwise generate verification metadata by running the native tasks that consume its archives")
 

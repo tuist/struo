@@ -4212,6 +4212,8 @@ mix = native_project(
     workspace_markers = [".git"],
     # An umbrella child compiles against the dependencies its root locks.
     enclosing_on_demand = True,
+    # Where `mix new --umbrella` puts the children.
+    members = ["apps/*"],
     inputs = ["mix.lock", ".formatter.exs", "config/**/*.exs"],
     manifests = ["**/mix.exs", "**/mix.lock", "**/.formatter.exs"],
     input_exclude = ["_build", ".elixir_ls", ".git"],

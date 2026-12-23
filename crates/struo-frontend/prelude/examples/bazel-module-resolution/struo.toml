@@ -1,4 +1,0 @@
-[[target]]
-name = "Modules"
-kind = "bazel_module_resolution"
-srcs = ["MODULE.bazel"]

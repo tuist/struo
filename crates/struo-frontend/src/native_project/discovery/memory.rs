@@ -272,6 +272,7 @@ mod tests {
             owned_descendant_dirs: Vec::new(),
             workspace_markers: Vec::new(),
             enclosing_on_demand: false,
+            members: Vec::new(),
             claimed_by: Vec::new(),
             package_claimed_by: Vec::new(),
             manifests: Vec::new(),

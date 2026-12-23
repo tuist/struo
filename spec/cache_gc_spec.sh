@@ -55,22 +55,22 @@ Describe 'struo cache gc'
     The stdout should include 'actions: 1 '
   End
 
-  It 'defaults to [local_cache] max_size from struo.toml'
-    printf '[local_cache]\nmax_size = "3GB"\n' > "$WORKSPACE/struo.toml"
+  It 'defaults to the local_cache max_size in struo.star'
+    printf 'local_cache(max_size = "3GB")\n' > "$WORKSPACE/struo.star"
     When call "$STRUO_BIN" --format json -C "$WORKSPACE" cache gc --dry-run
     The status should be success
     The stdout should include '"max_size":3000000000'
   End
 
-  It 'lets STRUO_CACHE_MAX_SIZE override struo.toml'
-    printf '[local_cache]\nmax_size = "3GB"\n' > "$WORKSPACE/struo.toml"
+  It 'lets STRUO_CACHE_MAX_SIZE override struo.star'
+    printf 'local_cache(max_size = "3GB")\n' > "$WORKSPACE/struo.star"
     When call env STRUO_CACHE_MAX_SIZE=5GB "$STRUO_BIN" --format json -C "$WORKSPACE" cache gc --dry-run
     The status should be success
     The stdout should include '"max_size":5000000000'
   End
 
   It 'rejects a malformed [local_cache] max_size when the manifest loads'
-    printf '[local_cache]\nmax_size = "lots"\n' > "$WORKSPACE/struo.toml"
+    printf 'local_cache(max_size = "lots")\n' > "$WORKSPACE/struo.star"
     When call struo exec -e PATH=/usr/bin:/bin -- /bin/sh -c 'printf hi'
     The status should not equal 0
     The stderr should include 'invalid size `lots`'

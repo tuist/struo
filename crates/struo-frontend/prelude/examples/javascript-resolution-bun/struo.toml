@@ -1,8 +1,0 @@
-[[target]]
-name = "dependencies"
-kind = "javascript_dependencies"
-
-[target.attrs]
-lockfile = "bun.lock"
-resolution = "update"
-metadata_generation = "example-1"

@@ -337,7 +337,7 @@ def _apple_check_module_dependencies(ctx, records, main):
                 "message": ctx["label"]["id"] + " imports undeclared module " + name,
                 "target": ctx["label"]["id"],
                 "attribute": "deps",
-                "repairs": ["Add " + name + " to this target's dependencies in its native manifest or struo.toml"],
+                "repairs": ["Add " + name + " to this target's dependencies in its native manifest or struo.star"],
             }
 
 def _apple_check_module_inputs(ctx, records):

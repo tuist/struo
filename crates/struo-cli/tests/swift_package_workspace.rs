@@ -153,9 +153,6 @@ fn check_registered_workspace(dependency: &str) {
     let revision = git(&repository, &["rev-parse", "HEAD"]);
     let package = workspace.path().join(if nested { "App" } else { "" });
     let root = package.as_path();
-    if nested {
-        std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
-    }
     std::fs::create_dir_all(root.join("Sources/Root")).unwrap();
     if dependency == "local" {
         let local = root.join("Packages/Library");
@@ -320,9 +317,9 @@ fn check_registered_workspace(dependency: &str) {
         "swift_package_workspace"
     };
     let attrs = if selected_workspace {
-        "project = \"Selected.xcworkspace\"\n"
+        "project = 'Selected.xcworkspace'"
     } else if xcode {
-        "project = \"Root.xcodeproj\"\n"
+        "project = 'Root.xcodeproj'"
     } else {
         ""
     };
@@ -333,7 +330,16 @@ fn check_registered_workspace(dependency: &str) {
     } else {
         "[\"Package.swift\", \"Package.resolved\", \"Sources/**/*.swift\"]"
     };
-    std::fs::write(root.join("struo.toml"), format!("[[target]]\nname = \"app\"\nkind = {kind:?}\nsrcs = {sources}\n[target.attrs]\n{attrs}swift = {}\n", serde_json::to_string(wrapper.to_str().unwrap()).unwrap())).unwrap();
+    let target = format!(
+        "{kind}(name = 'app', srcs = {sources}, swift = {}, {attrs})",
+        serde_json::to_string(wrapper.to_str().unwrap()).unwrap()
+    );
+    let manifest = if nested {
+        format!("directory('App', lambda: {target})\n")
+    } else {
+        format!("{target}\n")
+    };
+    std::fs::write(workspace.path().join("struo.star"), manifest).unwrap();
     if dependency == "none" {
         std::fs::rename(&repository, origin.path().join("unavailable")).unwrap();
     }
@@ -473,13 +479,13 @@ if 'dump-package' in sys.argv:
 os.execv({swift:?}, [{swift:?}] + sys.argv[1:])
 "#, root = root.to_str().unwrap(), temporary = scratch.to_str().unwrap())).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let targets = ["Fast", "Slow"].map(|name| format!("[[target]]\nname = {name:?}\nkind = \"swift_package_workspace\"\nsrcs = [\"{name}/**/*\"]\n[target.attrs]\npackage_path = {name:?}\nswift = {}\n", serde_json::to_string(wrapper.to_str().unwrap()).unwrap())).join("\n");
+    let targets = ["Fast", "Slow"].map(|name| format!("swift_package_workspace(name = {name:?}, srcs = ['{name}/**/*'], package_path = {name:?}, swift = {})\n", serde_json::to_string(wrapper.to_str().unwrap()).unwrap())).join("\n");
     std::fs::create_dir(root.join("modules")).unwrap();
     std::fs::write(
         root.join("modules/aggregate.star"),
         "def _aggregate(ctx):\n    return {}\naggregate = target_kind(deps = [dep(\"deps\", [\"swift_package_workspace\"])], verbs = [verb(\"build\", [\"default\"])], impl = _aggregate)\n",
     ).unwrap();
-    std::fs::write(root.join("struo.toml"), format!("[modules]\npaths = [\"modules/*.star\"]\n{targets}\n[[target]]\nname = \"Both\"\nkind = \"aggregate\"\ndeps = [\"./Fast\", \"./Slow\"]\n")).unwrap();
+    std::fs::write(root.join("struo.star"), format!("load('modules/aggregate.star', 'aggregate')\n{targets}\naggregate(name = 'Both', deps = ['./Fast', './Slow'])\n")).unwrap();
     let output = struo_command(home.path())
         .args([
             "-C",

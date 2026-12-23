@@ -1,7 +1,0 @@
-[[target]]
-name = "Extract"
-kind = "archive_extract"
-srcs = ["example.zip"]
-
-[target.attrs]
-source = "example.zip"

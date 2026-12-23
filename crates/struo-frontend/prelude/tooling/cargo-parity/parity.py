@@ -192,7 +192,7 @@ def seed_error(root, seed):
         file.write_text(text.replace(before, after))
 
     if seed == "feature":
-        replace("struo.toml", 'features = ["extra"]', "features = []")
+        replace("struo.star", 'features = ["extra"]', "features = []")
     elif seed == "source":
         replace(
             "src/lib.rs", "mod selected;", "mod selected { pub const VALUE: u32 = 7; }"

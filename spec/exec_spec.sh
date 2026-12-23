@@ -289,7 +289,7 @@ EOF
   End
 
   It 'runs a named local executor through the infrastructure binding'
-    printf '[infrastructures.native]\nkind = "local"\n' > "$WORKSPACE/struo.toml"
+    printf 'infrastructure(name = "native", kind = "local")\n' > "$WORKSPACE/struo.star"
     When call struo exec --remote --compute native -e PATH=/usr/bin:/bin -- /bin/sh -c 'printf native-output'
     The status should be success
     The stdout should equal 'native-output'
@@ -298,7 +298,7 @@ EOF
 
   It 'resolves native tools and inputs for a script using a local executor alias'
     copy_exec_fixture annotated_script
-    printf '[infrastructures.native]\nkind = "local"\n' > "$WORKSPACE/struo.toml"
+    printf 'infrastructure(name = "native", kind = "local")\n' > "$WORKSPACE/struo.star"
     printf 'native-script-input\n' > "$WORKSPACE/input.txt"
     When call struo exec --remote --compute native -- bash scripts/build.sh
     The status should be success
@@ -387,13 +387,15 @@ EOF
   End
 
   It 'resolves LangSmith infrastructure without provisioning when credentials are missing'
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[infrastructures.remote_tests]
-kind = "langsmith"
-snapshot = "node-tests:v1"
-[infrastructure.execution]
-provider = "remote_tests"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+infrastructure(
+    name = "remote_tests",
+    kind = "langsmith",
+    snapshot = "node-tests:v1",
+)
+
+use_infrastructure(execution = {"provider": "remote_tests"})
+STAR
     When call env -u LANGSMITH_API_KEY -u STRUO_LANGSMITH_API_KEY "$STRUO_BIN" -C "$WORKSPACE" exec --remote -- sh -c 'printf must-not-run'
     The status should be failure
     The stdout should equal ''
@@ -401,14 +403,16 @@ TOML
   End
 
   It 'resolves Tensorlake infrastructure without provisioning when credentials are missing'
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[infrastructures.remote_tests]
-kind = "tensorlake"
-image = "node-tests-v1"
-namespace = "test-namespace"
-[infrastructure.execution]
-provider = "remote_tests"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+infrastructure(
+    name = "remote_tests",
+    kind = "tensorlake",
+    image = "node-tests-v1",
+    namespace = "test-namespace",
+)
+
+use_infrastructure(execution = {"provider": "remote_tests"})
+STAR
     When call env -u TENSORLAKE_API_KEY -u STRUO_TENSORLAKE_API_KEY "$STRUO_BIN" -C "$WORKSPACE" exec --remote -- sh -c 'printf must-not-run'
     The status should be failure
     The stdout should equal ''
@@ -416,13 +420,15 @@ TOML
   End
 
   It 'resolves Together infrastructure and reports missing sandbox credentials'
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[infrastructures.remote_tests]
-kind = "together"
-snapshot = "12d5c7bb-dab3-46da-a795-445644447243"
-[infrastructure.execution]
-provider = "remote_tests"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+infrastructure(
+    name = "remote_tests",
+    kind = "together",
+    snapshot = "12d5c7bb-dab3-46da-a795-445644447243",
+)
+
+use_infrastructure(execution = {"provider": "remote_tests"})
+STAR
     unset TOGETHER_API_KEY STRUO_TOGETHER_API_KEY
     When call struo exec --remote --compute remote_tests -- node --version
     The status should be failure

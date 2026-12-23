@@ -6,7 +6,7 @@ Describe 'command exit policies'
 
   create_exit_policy_workspace() {
     mkdir -p "$WORKSPACE/modules"
-    printf '[modules]\npaths = ["modules/*.star"]\n' > "$WORKSPACE/struo.toml"
+    printf 'modules(paths = ["modules/*.star"])\n' > "$WORKSPACE/struo.star"
     cat > "$WORKSPACE/modules/policy.star" <<'EOF'
 def _impl(ctx):
     run_action(
@@ -27,8 +27,11 @@ exit_policy = target_kind(
 )
 EOF
     mkdir -p "$WORKSPACE/task"
-    printf '[[target]]\nname = "Policy"\nkind = "exit_policy"\n[target.attrs]\ncode = %s\ncacheable = %s\n' \
-      "$1" "$2" > "$WORKSPACE/task/struo.toml"
+    cat >> "$WORKSPACE/struo.star" <<EOF
+load("modules/policy.star", "exit_policy")
+
+directory("task", lambda: exit_policy(name = "Policy", code = $1, cacheable = $2))
+EOF
   }
 
   build_policy_twice() {
@@ -41,7 +44,7 @@ EOF
   }
 
   It 'rejects an excluded zero on repeated cacheable builds'
-    create_exit_policy_workspace 0 true
+    create_exit_policy_workspace 0 True
 
     When call build_policy_twice
     The stdout should include 'first=failure'
@@ -50,7 +53,7 @@ EOF
   End
 
   It 'rejects an excluded zero in uncached graph actions'
-    create_exit_policy_workspace 0 false
+    create_exit_policy_workspace 0 False
 
     When call struo build task/Policy
     The status should be failure
@@ -58,7 +61,7 @@ EOF
   End
 
   It 'reuses accepted nonzero-only policies on subsequent builds'
-    create_exit_policy_workspace 7 true
+    create_exit_policy_workspace 7 True
     When call build_policy_twice --format json
     The stdout should include 'first=success'
     The status should be success

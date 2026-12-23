@@ -1116,24 +1116,19 @@ mod tests {
     }
 
     fn configuration_fixture(root: &Path) -> String {
-        let manifest = r#"[workspace.configuration]
-tokens = ["baseline"]
-[modules]
-paths = ["defs.star"]
-[[target]]
-name = "settings"
-kind = "configured_set"
-[target.attrs]
-choice = "first"
+        let manifest = r#"load("defs.star", "configured_set")
+
+workspace(configuration = {"tokens": ["baseline"]})
+configured_set(name = "settings", choice = "first")
 "#;
-        write(root.join("struo.toml"), manifest);
+        write(root.join("struo.star"), manifest);
         write(
             root.join("defs.star"),
             r#"def _resolve(ctx):
     preimages = ctx["configuration_preimages"]
     return {"attrs": {
         "selected": "override" if "override" in ctx["configuration"]["tokens"] else "baseline",
-        "guard": preimages["struo.toml"] if preimages != None else "unknown",
+        "guard": preimages["struo.star"] if preimages != None else "unknown",
     }}
 configured_set = target_kind(
     attrs = [attr("choice", "string"), attr("selected", "string"), attr("guard", "string")],
@@ -1148,12 +1143,16 @@ configured_set = target_kind(
     fn workspace_resolver_can_emit_a_target_with_another_resolver() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["defs.star"]
-[[target]]
-name = "root"
-kind = "first_kind"
+            temp.path().join("struo.star"),
+            r#"load("defs.star", "first_kind")
+
+modules(
+    paths = ["defs.star"],
+)
+
+first_kind(
+    name = "root",
+)
 "#,
         );
         write(
@@ -1266,7 +1265,7 @@ second_kind = target_kind(resolver = _second, attrs = [attr("marker", "string")]
                 engine = engine.with_configuration(configuration, String::new());
             }
             write(
-                temp.path().join("struo.toml"),
+                temp.path().join("struo.star"),
                 &manifest.replace("baseline", "replacement"),
             );
             let error = engine.load_graph_workspace(temp.path()).unwrap_err();
@@ -1330,7 +1329,7 @@ second_kind = target_kind(resolver = _second, attrs = [attr("marker", "string")]
             AttrValue::String("first".into())
         );
         write(
-            temp.path().join("struo.toml"),
+            temp.path().join("struo.star"),
             &manifest.replace("first", "second"),
         );
         let engine = AnalysisEngine::for_workspace(temp.path())
@@ -1343,7 +1342,7 @@ second_kind = target_kind(resolver = _second, attrs = [attr("marker", "string")]
         let failure = crate::analysis::AnalysisFailure::find(&error).unwrap();
         assert_eq!(failure.diagnostic.code, "loading_snapshot_changed");
         assert_eq!(
-            loading.configuration_preimages(temp.path()).unwrap()["struo.toml"],
+            loading.configuration_preimages(temp.path()).unwrap()["struo.star"],
             Some(crate::loading::sha256(manifest.as_bytes()))
         );
     }
@@ -1408,12 +1407,16 @@ second_kind = target_kind(resolver = _second, attrs = [attr("marker", "string")]
     fn fallback_targets_reject_affected_dependency_edges() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["defs.star"]
-[[target]]
-name = "owner"
-kind = "resolved_set"
+            temp.path().join("struo.star"),
+            r#"load("defs.star", "resolved_set")
+
+modules(
+    paths = ["defs.star"],
+)
+
+resolved_set(
+    name = "owner",
+)
 "#,
         );
         write(
@@ -1438,13 +1441,16 @@ resolved_leaf = target_kind(attrs = [attr("_affected_deps", "list<string>")])
     fn selected_execution_context_reaches_resolver_callbacks() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"
-[modules]
-paths = ["defs.star"]
-[[target]]
-name = "owner"
-kind = "resolved_set"
+            temp.path().join("struo.star"),
+            r#"load("defs.star", "resolved_set")
+
+modules(
+    paths = ["defs.star"],
+)
+
+resolved_set(
+    name = "owner",
+)
 "#,
         );
         write(
@@ -1494,14 +1500,17 @@ resolved_set = target_kind(attrs = [attr("selected", "string")], resolver = _res
     fn expands_resolver_targets_and_merges_owner_metadata() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["deps.star"]
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "resolved_set")
 
-[[target]]
-name = "packages"
-kind = "resolved_set"
-srcs = ["deps.lock"]
+modules(
+    paths = ["deps.star"],
+)
+
+resolved_set(
+    name = "packages",
+    srcs = ["deps.lock"],
+)
 "#,
         );
         write(temp.path().join("deps.lock"), "locked-v1\n");
@@ -1557,16 +1566,17 @@ resolved_leaf = target_kind(
     fn resolver_attributes_cannot_overwrite_owner_values() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["deps.star"]
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "resolved_set")
 
-[[target]]
-name = "packages"
-kind = "resolved_set"
+modules(
+    paths = ["deps.star"],
+)
 
-[target.attrs]
-resolution = "declared"
+resolved_set(
+    name = "packages",
+    resolution = "declared",
+)
 "#,
         );
         write(
@@ -1595,17 +1605,18 @@ resolved_set = target_kind(
     fn invalid_resolver_owner_attributes_return_structured_diagnostics() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["deps.star"]
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "resolved_set")
 
-[[target]]
-name = "packages"
-kind = "resolved_set"
+modules(
+    paths = ["deps.star"],
+)
 
-[target.attrs]
-manifest = { select = { default = "deps.lock" } }
-vendour_dir = "deps"
+resolved_set(
+    name = "packages",
+    manifest = select({"default": "deps.lock"}),
+    vendour_dir = "deps",
+)
 "#,
         );
         write(
@@ -1651,13 +1662,16 @@ resolved_set = target_kind(
     fn resolver_failures_take_precedence_over_side_effect_diagnostics() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["deps.star"]
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "resolved_set")
 
-[[target]]
-name = "packages"
-kind = "resolved_set"
+modules(
+    paths = ["deps.star"],
+)
+
+resolved_set(
+    name = "packages",
+)
 "#,
         );
         write(
@@ -1690,22 +1704,25 @@ resolved_set = target_kind(resolver = _resolve)
     fn structured_resolver_failures_are_scoped_to_their_owner() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["deps.star"]
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "resolved_set", "plain")
 
-[[target]]
-name = "packages"
-kind = "resolved_set"
+modules(
+    paths = ["deps.star"],
+)
 
-[[target]]
-name = "available"
-kind = "plain"
+resolved_set(
+    name = "packages",
+)
 
-[[target]]
-name = "consumer"
-kind = "plain"
-deps = ["packages"]
+plain(
+    name = "available",
+)
+
+plain(
+    name = "consumer",
+    deps = ["packages"],
+)
 "#,
         );
         write(
@@ -1744,17 +1761,20 @@ resolved_set = target_kind(resolver = _resolve)
     fn missing_resolver_tools_do_not_block_unrelated_targets() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["deps.star"]
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "plain", "resolved_set")
 
-[[target]]
-name = "available"
-kind = "plain"
+modules(
+    paths = ["deps.star"],
+)
 
-[[target]]
-name = "unavailable"
-kind = "resolved_set"
+plain(
+    name = "available",
+)
+
+resolved_set(
+    name = "unavailable",
+)
 "#,
         );
         write(
@@ -1789,13 +1809,16 @@ resolved_set = target_kind(resolver = _resolve)
     fn successful_resolvers_cannot_declare_outputs() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["deps.star"]
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "resolved_set")
 
-[[target]]
-name = "packages"
-kind = "resolved_set"
+modules(
+    paths = ["deps.star"],
+)
+
+resolved_set(
+    name = "packages",
+)
 "#,
         );
         write(
@@ -1819,14 +1842,14 @@ resolved_set = target_kind(resolver = _resolve)
     fn duplicate_manifest_targets_reach_workspace_validation() {
         let temp = tempfile::tempdir().unwrap();
         write(
-            temp.path().join("struo.toml"),
-            r#"[[target]]
-name = "duplicate"
-kind = "rust_library"
+            temp.path().join("struo.star"),
+            r#"rust_library(
+    name = "duplicate",
+)
 
-[[target]]
-name = "duplicate"
-kind = "rust_library"
+rust_library(
+    name = "duplicate",
+)
 "#,
         );
 

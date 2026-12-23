@@ -40,17 +40,16 @@ XML
           actions='prepackage_actions = ['"'"'{"outputs":[".struo/out/Localized/Localized.bundle/Generated.txt"],"contents":"generated"}'"'"']'
           ;;
       esac
-      cat >> "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "$target"
-kind = "apple_resource_bundle"
-[target.attrs]
-platform = "watchos"
-sdk_variant = "device"
-minimum_os = "10.0"
-resources = $resources
-$actions
-TOML
+      cat >> "$WORKSPACE/struo.star" <<STAR
+apple_resource_bundle(
+    name = "$target",
+    platform = "watchos",
+    sdk_variant = "device",
+    minimum_os = "10.0",
+    resources = $resources,
+    $actions
+)
+STAR
     done
     failed=0
     for target in Flat Localized; do
@@ -92,7 +91,7 @@ TOML
       mkdir "$SPEC_ROOT/shared"
       printf 'do not remove\n' > "$SPEC_ROOT/shared/Interface.plist"
       ln -s "$SPEC_ROOT/shared" "$bundle/Other.lproj"
-      perl -pi -e 's/"Base\.lproj\/Interface\.storyboard", "Base\.lproj\/Secondary\.storyboard", //' "$WORKSPACE/struo.toml"
+      perl -pi -e 's/"Base\.lproj\/Interface\.storyboard", "Base\.lproj\/Secondary\.storyboard", //' "$WORKSPACE/struo.star"
       (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo --format json build Localized > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" </dev/null) || {
         cat "$WORKSPACE/build.err" >&2
         return 1
@@ -194,19 +193,18 @@ TOML
     fixture="$REPO_ROOT/fixtures/xcode_watch_storyboard"
     cp "$fixture/main.swift" "$fixture/Message.txt" "$WORKSPACE/" || return 1
     app="$WORKSPACE/.struo/out/ExampleWatch/ExampleWatch.app"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "ExampleWatch"
-kind = "apple_application"
-srcs = ["main.swift"]
-[target.attrs]
-platform = "watchos"
-sdk_variant = "simulator"
-minimum_os = "10.0"
-bundle_id = "com.example.demo.watchkitapp"
-resources = ["Message.txt"]
-prepackage_actions = ['{"shell":"/bin/sh","script":"echo generated > .struo/out/ExampleWatch/ExampleWatch.app/Interface.plist"}']
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_application(
+    name = "ExampleWatch",
+    srcs = ["main.swift"],
+    platform = "watchos",
+    sdk_variant = "simulator",
+    minimum_os = "10.0",
+    bundle_id = "com.example.demo.watchkitapp",
+    resources = ["Message.txt"],
+    prepackage_actions = ["{\"shell\":\"/bin/sh\",\"script\":\"echo generated > .struo/out/ExampleWatch/ExampleWatch.app/Interface.plist\"}"],
+)
+STAR
     build_watch_app || return 1
     [ "$(cat "$app/Interface.plist")" = generated ]
   }
@@ -218,18 +216,17 @@ TOML
   check_ios_app_without_storyboards() {
     printf 'print("hello")\n' > "$WORKSPACE/main.swift"
     printf 'ordinary resource\n' > "$WORKSPACE/Message.txt"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Phone"
-kind = "apple_application"
-srcs = ["main.swift"]
-[target.attrs]
-platform = "ios"
-sdk_variant = "simulator"
-minimum_os = "17.0"
-bundle_id = "com.example.demo.phone"
-resources = ["Message.txt"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_application(
+    name = "Phone",
+    srcs = ["main.swift"],
+    platform = "ios",
+    sdk_variant = "simulator",
+    minimum_os = "17.0",
+    bundle_id = "com.example.demo.phone",
+    resources = ["Message.txt"],
+)
+STAR
     (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo --format json build Phone > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" </dev/null) || {
       cat "$WORKSPACE/build.err" >&2
       return 1
@@ -278,16 +275,15 @@ TOML
     mkdir -p "$WORKSPACE/Resources/Base.lproj"
     write_storyboard "$WORKSPACE/Resources/Base.lproj/Renamed.storyboard" 'initialViewController="AgC-eL-Hgc"'
     printf 'ordinary resource\n' > "$WORKSPACE/Resources/Base.lproj/Interface.plist"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Collision"
-kind = "apple_resource_bundle"
-[target.attrs]
-platform = "watchos"
-sdk_variant = "device"
-minimum_os = "10.0"
-resources = ["Resources"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_resource_bundle(
+    name = "Collision",
+    platform = "watchos",
+    sdk_variant = "device",
+    minimum_os = "10.0",
+    resources = ["Resources"],
+)
+STAR
     When call struo build Collision
     The status should be failure
     The stderr should include 'resource output collision for `Base.lproj/Interface.plist` with the WatchKit storyboard linker'
@@ -296,18 +292,17 @@ TOML
   It 'rejects an equivalent Unicode spelling of the bundle in script outputs'
     Skip if 'requires the watchOS Xcode toolchain' watch_toolchain_unavailable
     write_storyboard "$WORKSPACE/Interface.storyboard" 'initialViewController="AgC-eL-Hgc"'
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "Alias"
-kind = "apple_resource_bundle"
-[target.attrs]
-platform = "watchos"
-sdk_variant = "device"
-minimum_os = "10.0"
-bundle_name = "Caf\u00e9"
-resources = ["Interface.storyboard"]
-prepackage_actions = ['{"outputs":[".struo/out/Alias/Cafe\u0301.bundle/Ge\u0301nerated.txt"],"contents":"generated"}']
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+apple_resource_bundle(
+    name = "Alias",
+    platform = "watchos",
+    sdk_variant = "device",
+    minimum_os = "10.0",
+    bundle_name = "Café",
+    resources = ["Interface.storyboard"],
+    prepackage_actions = ["{\"outputs\":[\".struo/out/Alias/Cafe\\u0301.bundle/Ge\\u0301nerated.txt\"],\"contents\":\"generated\"}"],
+)
+STAR
     When call struo build Alias
     The status should be failure
     The stderr should include "must use the bundle path spelling \`.struo/out/Alias/$(printf 'Caf\303\251.bundle/Ge\314\201nerated.txt')\`"

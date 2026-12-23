@@ -1,5 +1,5 @@
 //! `struo query workflows` lists triggers and loops from the root manifest
-//! and `workflows/`, and nothing else in the repository.
+//! and the files it loads, and nothing else in the repository.
 
 use std::fs;
 use std::path::Path;
@@ -8,37 +8,35 @@ use std::process::{Command, Output};
 use serde_json::{json, Value};
 
 const ROOT: &str = r#"
-[workspace]
-include = ["app/struo.toml"]
+trigger(
+    id = "verify-main",
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+    invoke = [{"target": "app/tests", "verb": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+)
 
-[[trigger]]
-id = "verify-main"
-on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-[[trigger.invoke]]
-target = "app/tests"
-verb = "test"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+trigger(
+    id = "verify-changes",
+    on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
+    invoke = [{"affected": True, "verb": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+)
 
-[[trigger]]
-id = "verify-changes"
-on = { event = "vcs.change_proposed", refs = ["refs/heads/main"] }
-[[trigger.invoke]]
-affected = true
-verb = "test"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+workspace(projects = ["app"])
+
+load("workflows/loops.star", "loops")
+directory("workflows", loops)
 "#;
 
 const LOOPS: &str = r#"
 load("./lib/release.star", "release")
 
-glob(["schemas/*.json"], allow_empty = False)
-
-loop(
-    name = "release",
-    inputs = {"version": "schemas/version.json"},
-    key = "version",
-    run = release,
-)
+def loops():
+    glob(["schemas/*.json"], allow_empty = False)
+    loop(
+        name = "release",
+        inputs = {"version": "schemas/version.json"},
+        key = "version",
+        run = release,
+    )
 "#;
 
 fn write(root: &Path, path: &str, contents: &str) {
@@ -99,13 +97,13 @@ fn ids(value: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// A repository whose `app/` manifest is broken, so a command that loads
+/// A repository whose `app/` project is broken, so a command that loads
 /// more than the workflow definitions fails.
 fn repository(root: &Path) -> String {
     write(root, ".gitignore", ".struo/\n");
-    write(root, "struo.toml", ROOT);
-    write(root, "app/struo.toml", "not a manifest");
-    write(root, "workflows/struo.star", LOOPS);
+    write(root, "struo.star", ROOT);
+    write(root, "app/Cargo.toml", "not a manifest");
+    write(root, "workflows/loops.star", LOOPS);
     write(
         root,
         "workflows/lib/release.star",
@@ -140,7 +138,7 @@ fn definitions_come_from_the_fixed_places_at_the_chosen_commit() {
         json!({
             "id": "workflows/release",
             "source": "loop",
-            "path": "workflows/struo.star",
+            "path": "struo.star",
             "on": [],
             "inputs": {"version": {"type": "string"}},
             "run": ["struo", "run", "workflows/release"],
@@ -149,7 +147,7 @@ fn definitions_come_from_the_fixed_places_at_the_chosen_commit() {
 
     // A change that removes a trigger and the loop does not change what the
     // approved commit offers, even in a repository without a checkout.
-    write(&root, "struo.toml", "");
+    write(&root, "struo.star", "");
     fs::remove_dir_all(root.join("workflows")).unwrap();
     git(&root, &["commit", "-qam", "remove the rules"]);
     let proposed = git(&root, &["rev-parse", "HEAD"]);
@@ -211,15 +209,15 @@ fn definitions_come_from_the_fixed_places_at_the_chosen_commit() {
 }
 
 #[test]
-fn a_broken_definition_fails_the_list_without_hiding_the_rest() {
+fn an_invalid_loop_is_reported_and_a_parse_error_names_its_file() {
     let (temp, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let root = temp.path();
     repository(root);
     write(
         root,
-        "workflows/struo.star",
+        "workflows/loops.star",
         &format!(
-            "{LOOPS}\nloop(name = \"escape\", inputs = {{\"secret\": \"../../secret.json\"}}, run = release)\n"
+            "{LOOPS}    loop(name = \"escape\", inputs = {{\"secret\": \"../../secret.json\"}}, run = release)\n"
         ),
     );
     let output = struo(root, home.path(), &["query", "workflows"]);
@@ -229,15 +227,20 @@ fn a_broken_definition_fails_the_list_without_hiding_the_rest() {
         ids(&value),
         ["verify-main", "verify-changes", "workflows/release"]
     );
-    assert_eq!(value["diagnostics"][0]["path"], "workflows/struo.star");
+    assert_eq!(value["diagnostics"][0]["path"], "struo.star");
     assert_eq!(value["diagnostics"][0]["target"], "workflows/escape");
 
-    write(root, "workflows/struo.star", "loop(");
+    write(root, "workflows/loops.star", "loop(");
     let output = struo(root, home.path(), &["query", "workflows"]);
     let value = json_of(&output);
     assert!(!output.status.success());
-    assert_eq!(ids(&value), ["verify-main", "verify-changes"]);
+    assert_eq!(ids(&value), Vec::<&str>::new());
     assert_eq!(value["diagnostics"].as_array().unwrap().len(), 1);
+    let message = value["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("parse error in workflows/loops.star"),
+        "{message}"
+    );
 }
 
 #[test]

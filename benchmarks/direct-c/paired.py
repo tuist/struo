@@ -66,10 +66,10 @@ def setup(upstream, path, home, cc, cxx, ar, deterministic):
     }
     if deterministic:
         attrs["deterministic_archive"] = True
-    (path / "struo.toml").write_text(
-        '[[target]]\nname = "zlib"\nkind = "c_library"\n'
-        + f"srcs = {json.dumps(srcs)}\n[target.attrs]\n"
-        + "".join(f"{k} = {json.dumps(v)}\n" for k, v in attrs.items())
+    (path / "struo.star").write_text(
+        f'c_library(\n    name = "zlib",\n    srcs = {json.dumps(srcs)},\n'
+        + "".join(f"    {k} = {v if isinstance(v, bool) else json.dumps(v)},\n" for k, v in attrs.items())
+        + ")\n"
     )
     (home / "probe.cc").write_text(PROBE)
     run([cxx, "-I", path, "-c", "probe.cc", "-o", "probe.o"], cwd=home)

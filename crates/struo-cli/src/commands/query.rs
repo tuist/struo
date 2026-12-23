@@ -98,8 +98,17 @@ struct ModuleDiagnostic {
 pub async fn targets(workspace: &Path, output: Output, kind: Option<&str>) -> Result<()> {
     let (_, graph) = crate::native_invocation::query_graph(workspace).context("loading graph")?;
     ensure_graph_discoverable(&graph)?;
+    let empty = graph.is_empty();
     let records = target_records(graph, kind);
-    write_body(output, || render_targets_human(&records), &records).await
+    let human = || {
+        let mut human = render_targets_human(&records);
+        if empty {
+            human.push_str(super::suggest::NO_TARGETS_HELP);
+            human.push('\n');
+        }
+        human
+    };
+    write_body(output, human, &records).await
 }
 
 /// A target that could not load only because this host lacks a tool its
@@ -543,30 +552,19 @@ pub async fn schema(workspace: &Path, output: Output, kind: &str) -> Result<()> 
     write_body(output, || render_schema_human(&schema), &schema).await
 }
 
-pub async fn example(
-    workspace: &Path,
-    output: Output,
-    kind: &str,
-    slug: &str,
-    starlark: bool,
-) -> Result<()> {
-    let example = example_bundle(workspace, kind, slug, starlark)?;
+pub async fn example(workspace: &Path, output: Output, kind: &str, slug: &str) -> Result<()> {
+    let example = example_bundle(workspace, kind, slug)?;
     write_body(output, || render_example_human(&example), &example).await
 }
 
-/// A starter's files, with its manifests as `struo.star` when `starlark`.
+/// A starter's files.
 pub(crate) fn example_bundle(
     workspace: &Path,
     kind: &str,
     slug: &str,
-    starlark: bool,
 ) -> Result<struo_frontend::TargetKindExampleBundle> {
     let schema = crate::commands::suggest::find_target_kind(workspace, kind)?;
-    let mut example = struo_frontend::load_target_kind_example(&schema, slug)?;
-    if starlark {
-        struo_frontend::convert_example_manifests_to_starlark(&mut example.files)?;
-    }
-    Ok(example)
+    Ok(struo_frontend::load_target_kind_example(&schema, slug)?)
 }
 
 #[derive(Debug, Serialize)]

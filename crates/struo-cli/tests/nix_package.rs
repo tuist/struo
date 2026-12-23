@@ -54,18 +54,19 @@ fn configure(
     let cache = server.map_or_default(|server| {
         format!(
             r#"
-[infrastructure.cache]
-provider = "tuist"
+use_infrastructure(
+    cache = {{"provider": "tuist"}},
+    execution = {{"provider": "tuist"}},
+)
 
-[infrastructure.execution]
-provider = "tuist"
-
-[infrastructures.tuist]
-kind = "tuist"
-url = {:?}
-account = "acme"
-project = "app"
-execution_image = "{}"
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = {:?},
+    account = "acme",
+    project = "app",
+    execution_image = "{}",
+)
 "#,
             server.url,
             remote_cache::IMAGE
@@ -73,34 +74,27 @@ execution_image = "{}"
     });
     let mirror = reqwest::Url::from_directory_path(mirror).unwrap();
     fs::write(
-        root.join("struo.toml"),
+        root.join("struo.star"),
         format!(
             r#"
-[modules]
-paths = ["consumer.star"]
+load("consumer.star", "consumer")
+
+modules(paths = ["consumer.star"])
 {cache}
-[[target]]
-name = "package"
-kind = "system_dependency"
-srcs = ["output.narinfo"]
 
-[target.attrs]
-binary_caches = ["{mirror}"]
+system_dependency(
+    name = "package",
+    srcs = ["output.narinfo"],
+    binary_caches = ["{mirror}"],
+)
 
-[[target]]
-name = "unrelated"
-kind = "system_dependency"
-srcs = ["nonportable.narinfo"]
+system_dependency(name = "unrelated", srcs = ["nonportable.narinfo"])
 
-[[target]]
-name = "report"
-kind = "consumer"
-
-[target.attrs]
-marker = "{marker}"
-
-[target.dependencies]
-artifact_tools = ["./package"]
+consumer(
+    name = "report",
+    dependencies = {{"artifact_tools": ["./package"]}},
+    marker = "{marker}",
+)
 "#
         ),
     )
@@ -160,27 +154,34 @@ fn command(
     command
 }
 
+/// Declares `targets` for `directory` in the root file.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn in_directory(directory: &str, targets: &str) -> String {
+    let body = targets.trim().replace('\n', "\n    ");
+    format!("\ndef {directory}():\n    {body}\n\ndirectory({directory:?}, {directory})\n")
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const CARGO_WORKSPACE: &str = r#"
-[[target]]
-name = "rust"
-kind = "system_dependency"
-attrs.package = "rust"
-attrs.binary_caches = ["file:///mirror"]
+system_dependency(
+    name = "rust",
+    package = "rust",
+    binary_caches = ["file:///mirror"],
+)
 
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock", "app/Cargo.toml"]
-attrs.toolchain = "rust"
-attrs.build_script_tools = ["external-helper"]
-attrs.bind.app = { MUSL_ROOT = "musl" }
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock", "app/Cargo.toml"],
+    toolchain = "rust",
+    build_script_tools = ["external-helper"],
+    bind = {"app": {"MUSL_ROOT": "musl"}},
+)
 
-[[target]]
-name = "musl"
-kind = "system_dependency"
-attrs.package = "musl-1.2.5-x86_64-linux"
-attrs.binary_caches = ["file:///mirror"]
+system_dependency(
+    name = "musl",
+    package = "musl-1.2.5-x86_64-linux",
+    binary_caches = ["file:///mirror"],
+)
 "#;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -213,10 +214,10 @@ reports = target_kind(resolver = _reports)
 "#).unwrap();
         fs::OpenOptions::new()
             .append(true)
-            .open(root.path().join("struo.toml"))
+            .open(root.path().join("struo.star"))
             .unwrap()
             .write_all(
-                format!("{CARGO_WORKSPACE}\n[[target]]\nname = 'reports'\nkind = 'reports'\n")
+                format!("load('consumer.star', 'reports')\n{CARGO_WORKSPACE}\nreports(name = 'reports')\n")
                     .as_bytes(),
             )
             .unwrap();
@@ -245,7 +246,7 @@ reports = target_kind(resolver = _reports)
 #[test]
 fn declared_compiler_rejects_unsupported_pins_before_discovery() {
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("struo.toml"), CARGO_WORKSPACE).unwrap();
+    fs::write(root.path().join("struo.star"), CARGO_WORKSPACE).unwrap();
     for (pin, message) in [
         ("channel = '1.83.0'", "1.82.0"),
         ("channel = '1.82.0'\ncomponents = ['clippy']", "components"),
@@ -278,8 +279,8 @@ fn toolchain_declared_in_a_nested_package_is_found_before_discovery() {
             &format!("toolchain = \"{reference}\""),
         )
     };
-    let undeclared = "[[target]]\nname = 'host'\nkind = 'cargo_workspace'\nsrcs = ['Cargo.toml']\n";
-    // Each case: root struo.toml, extra package manifests, rust-toolchain.toml
+    let undeclared = "cargo_workspace(name = 'host', srcs = ['Cargo.toml'])\n";
+    // Each case: root targets, targets by directory, rust-toolchain.toml
     // channel, target (None builds everything), and the expected outcome.
     let cases: [Case; 6] = [
         (
@@ -331,17 +332,18 @@ fn toolchain_declared_in_a_nested_package_is_found_before_discovery() {
     ];
     for (root_manifest, packages, channel, target, expected) in cases {
         let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join("struo.toml"), root_manifest).unwrap();
         fs::write(root.path().join("Cargo.toml"), "[workspace]\nmembers = []").unwrap();
         fs::write(
             root.path().join("rust-toolchain.toml"),
             format!("[toolchain]\nchannel = '{channel}'"),
         )
         .unwrap();
-        for (package, manifest) in &packages {
+        let mut manifest = root_manifest.to_owned();
+        for (package, targets) in &packages {
             fs::create_dir(root.path().join(package)).unwrap();
-            fs::write(root.path().join(package).join("struo.toml"), manifest).unwrap();
+            manifest += &in_directory(package, targets);
         }
+        fs::write(root.path().join("struo.star"), manifest).unwrap();
         let home = tempfile::tempdir().unwrap();
         let output = cli(
             root.path(),
@@ -379,7 +381,7 @@ fn cargo_builds_without_host_tools_and_restores_the_compiler_offline() {
     let project = root.path();
     fs::create_dir_all(project.join("app/src")).unwrap();
     for (path, text) in [
-        ("struo.toml", CARGO_WORKSPACE),
+        ("struo.star", CARGO_WORKSPACE),
         ("mise.toml", "[tools]\nrust = '1.83.0'\n"),
         (
             "app/build.rs",
@@ -526,7 +528,7 @@ fn the_toolchain_never_hides_a_host_store_or_trusts_inherited_mounts() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let project = root.path();
-    fs::write(project.join("struo.toml"), CARGO_WORKSPACE).unwrap();
+    fs::write(project.join("struo.star"), CARGO_WORKSPACE).unwrap();
     fs::write(
         project.join("rust-toolchain.toml"),
         "[toolchain]\nchannel = '1.82.0'",
@@ -612,21 +614,37 @@ fn a_target_that_reaches_both_toolchains_is_rejected() {
     }
     // Both workspaces bind the same system dependency, which never makes
     // the one without a toolchain part of a build that selects only the other.
-    let seed = "[[target]]\nname = 'cargo'\nkind = 'cargo_workspace'\nsrcs = ['Cargo.toml', 'Cargo.lock']\nattrs.resolver_inputs = ['Cargo.toml', 'Cargo.lock', '**/Cargo.toml']\nattrs.bind.app = { MUSL_ROOT = 'musl' }\n";
-    fs::write(
-        project.join("native/struo.toml"),
-        format!("{seed}attrs.toolchain = './rust'\n\n[[target]]\nname = 'rust'\nkind = 'system_dependency'\nattrs.package = 'rust-1.82.0'\nattrs.binary_caches = ['file:///mirror']\n"),
-    )
-    .unwrap();
-    fs::write(project.join("host/struo.toml"), seed).unwrap();
+    let seed = r"cargo_workspace(name = 'cargo', srcs = ['Cargo.toml', 'Cargo.lock'], resolver_inputs = ['Cargo.toml', 'Cargo.lock', '**/Cargo.toml'], bind = {'app': {'MUSL_ROOT': 'musl'}})
+";
+    let native = seed.replace("name = 'cargo'", "name = 'cargo', toolchain = './rust'")
+        + "system_dependency(name = 'rust', package = 'rust-1.82.0', binary_caches = ['file:///mirror'])\n";
     fs::write(
         project.join("bundle.star"),
         "bundle = target_kind(deps = [dep('deps', [])], verbs = [verb('build', ['default'])])\n",
     )
     .unwrap();
     fs::write(
-        project.join("struo.toml"),
-        "[modules]\npaths = ['bundle.star']\n\n[[target]]\nname = 'bundle'\nkind = 'bundle'\ndeps = ['native/cargo_app_bin_app', 'host/cargo_app_bin_app']\n\n[[target]]\nname = 'musl'\nkind = 'system_dependency'\nattrs.package = 'musl-1.2.5-x86_64-linux'\nattrs.binary_caches = ['file:///mirror']\n",
+        project.join("struo.star"),
+        r#"load("bundle.star", "bundle")
+
+modules(
+    paths = ["bundle.star"],
+)
+
+bundle(
+    name = "bundle",
+    deps = ["native/cargo_app_bin_app", "host/cargo_app_bin_app"],
+)
+
+system_dependency(
+    name = "musl",
+    binary_caches = ["file:///mirror"],
+    package = "musl-1.2.5-x86_64-linux",
+)
+"#
+        .to_owned()
+            + &in_directory("native", &native)
+            + &in_directory("host", seed),
     )
     .unwrap();
     // The test target comes from the same seed as the binary, so a build that
@@ -661,14 +679,14 @@ fn named_system_dependencies_are_discoverable_and_reject_conflicting_pins() {
     assert!(schema.status.success(), "{schema:?}");
     let schema = String::from_utf8(schema.stdout).unwrap();
     assert!(schema.contains("publicsuffix-list-2024-10-25"));
-    let manifest = root.path().join("struo.toml");
+    let manifest = root.path().join("struo.star");
     fs::write(
         &manifest,
-        r#"[[target]]
-name = "lib"
-kind = "system_dependency"
-attrs.package = "musl-1.2.5-x86_64-linux"
-srcs = ["missing.narinfo"]
+        r#"system_dependency(
+    name = "lib",
+    srcs = ["missing.narinfo"],
+    package = "musl-1.2.5-x86_64-linux",
+)
 "#,
     )
     .unwrap();
@@ -680,7 +698,7 @@ srcs = ["missing.narinfo"]
     );
     fs::write(
         manifest,
-        "[[target]]\nname = 'lib'\nkind = 'system_dependency'\nattrs.package = 'not-listed'\n",
+        "system_dependency(name = 'lib', package = 'not-listed')\n",
     )
     .unwrap();
     let output = build(root.path(), "lib", None);
@@ -705,11 +723,11 @@ async fn unpinned_script_and_tool_follow_the_advertised_image() {
     for image in [remote_cache::IMAGE, "sha-next"] {
         let server = remote_cache::start_with_image(image).await;
         configure(root.path(), mirror.path(), TOOL.0, "unused", Some(&server));
-        let manifest = root.path().join("struo.toml");
+        let manifest = root.path().join("struo.star");
         let text = fs::read_to_string(&manifest).unwrap();
         fs::write(
             manifest,
-            text.replace(&format!("execution_image = {:?}", remote_cache::IMAGE), ""),
+            text.replace(&format!("execution_image = {:?},", remote_cache::IMAGE), ""),
         )
         .unwrap();
         for _ in 0..2 {
@@ -920,22 +938,14 @@ async fn frozen_derivation_runs_remotely_once_and_restores_for_a_new_consumer() 
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         configure(root.path(), worker.path(), TOOL.0, marker, Some(&server));
-        let manifest = root.path().join("struo.toml");
+        let manifest = root.path().join("struo.star");
         let text = fs::read_to_string(&manifest).unwrap();
         fs::write(
             &manifest,
             text.replace(
-                "[infrastructures.tuist]",
+                r#"execution = {"provider": "tuist"}"#,
                 &format!(
-                    r#"
-[infrastructure.execution.properties.nix]
-schema_version = 1
-system = "x86_64-linux"
-environment = {:?}
-realizer = {:?}
-
-[infrastructures.tuist]
-"#,
+                    r#"execution = {{"provider": "tuist", "properties": {{"nix": {{"schema_version": 1, "system": "x86_64-linux", "environment": {:?}, "realizer": {:?}}}}}}}"#,
                     remote_cache::IMAGE,
                     realizer.to_str().unwrap()
                 ),
@@ -946,7 +956,7 @@ realizer = {:?}
                     "binary_caches = [\"{}\"]",
                     reqwest::Url::from_directory_path(worker.path()).unwrap()
                 ),
-                &format!("derivation = {drv:?}\nstore_output = {out:?}\nsystem = \"x86_64-linux\""),
+                &format!("derivation = {drv:?},\n    store_output = {out:?},\n    system = \"x86_64-linux\""),
             ),
         )
         .unwrap();
@@ -1101,40 +1111,33 @@ esac
     for marker in ["closure-cold", "closure-restored"] {
         let root = tempfile::tempdir().unwrap();
         configure(root.path(), worker.path(), TOOL.0, marker, Some(&server));
-        let manifest = root.path().join("struo.toml");
+        let manifest = root.path().join("struo.star");
         let text = fs::read_to_string(&manifest).unwrap();
-        let (before, package) = text.split_once("[[target]]\nname = \"package\"").unwrap();
-        let (_, after) = package
-            .split_once("[[target]]\nname = \"unrelated\"")
+        let start = text
+            .find("system_dependency(\n    name = \"package\"")
             .unwrap();
+        let end = text.find("system_dependency(name = \"unrelated\"").unwrap();
+        let package = format!(
+            r#"nix_closure(
+    name = "package",
+    srcs = ["graph.json"],
+    seed_export = "seed.export",
+    derivation = {drv:?},
+    store_output = {out:?},
+    system = "x86_64-linux",
+)
+
+"#
+        );
+        let nix = format!(
+            r#"execution = {{"provider": "tuist", "properties": {{"nix": {{"schema_version": 2, "system": "x86_64-linux", "environment": {:?}, "realizer": {:?}}}}}}}"#,
+            remote_cache::IMAGE,
+            realizer.to_str().unwrap()
+        );
         fs::write(
             &manifest,
-            format!(
-                r#"
-{before}
-[infrastructure.execution.properties.nix]
-schema_version = 2
-system = "x86_64-linux"
-environment = {:?}
-realizer = {:?}
-
-[[target]]
-name = "package"
-kind = "nix_closure"
-srcs = ["graph.json"]
-
-[target.attrs]
-seed_export = "seed.export"
-derivation = {drv:?}
-store_output = {out:?}
-system = "x86_64-linux"
-
-[[target]]
-name = "unrelated"{after}
-"#,
-                remote_cache::IMAGE,
-                realizer.to_str().unwrap()
-            ),
+            format!("{}{package}{}", &text[..start], &text[end..])
+                .replace(r#"execution = {"provider": "tuist"}"#, &nix),
         )
         .unwrap();
         fs::write(root.path().join("seed.export"), &seed).unwrap();
@@ -1549,17 +1552,15 @@ fn activated_trigger_restores_its_selected_targets_package() {
     configure(root.path(), mirror.path(), TOOL.0, "event", None);
     fs::OpenOptions::new()
         .append(true)
-        .open(root.path().join("struo.toml"))
+        .open(root.path().join("struo.star"))
         .unwrap()
         .write_all(
             br#"
-[[trigger]]
-id = "report-main"
-on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-[[trigger.invoke]]
-target = "report"
-verb = "build"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+trigger(
+    id = "report-main",
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+    invoke = [{"target": "report", "verb": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+)
 "#,
         )
         .unwrap();
@@ -1600,12 +1601,12 @@ configuration = { os = "linux", arch = "x86_64", tokens = [] }
         let revision = if marker == "event" {
             revision.clone()
         } else {
-            let path = root.path().join("struo.toml");
+            let path = root.path().join("struo.star");
             let manifest = fs::read_to_string(&path)
                 .unwrap()
                 .replace("marker = \"event\"", "marker = \"next-event\"");
             fs::write(path, manifest).unwrap();
-            git(&["add", "struo.toml"]);
+            git(&["add", "struo.star"]);
             git(&[
                 "-c",
                 "user.name=Test",
@@ -1656,18 +1657,17 @@ fn only_the_bound_cargo_workspace_package_needs_the_tool() {
     configure(root.path(), mirror.path(), TOOL.0, "unused", None);
     fs::OpenOptions::new()
         .append(true)
-        .open(root.path().join("struo.toml"))
+        .open(root.path().join("struo.star"))
         .unwrap()
         .write_all(
             br#"
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock"]
-[target.attrs]
-resolver_inputs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml"]
-build_script_tools = ["basename"]
-bind.codegen = { CODEGEN_ROOT = "package" }
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock"],
+    resolver_inputs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml"],
+    build_script_tools = ["basename"],
+    bind = {"codegen": {"CODEGEN_ROOT": "package"}},
+)
 "#,
         )
         .unwrap();
@@ -1771,17 +1771,16 @@ fn xcode_phase_uses_the_package_as_a_build_input() {
     configure(root.path(), mirror.path(), TOOL.0, "unused", None);
     fs::OpenOptions::new()
         .append(true)
-        .open(root.path().join("struo.toml"))
+        .open(root.path().join("struo.star"))
         .unwrap()
         .write_all(
-            br#"
-[[target]]
-name = "xcode"
-kind = "xcode_workspace"
-srcs = ["Generated.xcodeproj/project.pbxproj", "Hello.swift"]
-[target.attrs]
-project = "Generated.xcodeproj"
-bind.Generated."Generate greeting" = { CODEGEN_ROOT = "package" }
+            r#"
+xcode_workspace(
+    name = "xcode",
+    srcs = ["Generated.xcodeproj/project.pbxproj", "Hello.swift"],
+    project = "Generated.xcodeproj",
+    bind = {"Generated": {"Generate greeting": {"CODEGEN_ROOT": "package"}}},
+)
 "#,
         )
         .unwrap();
@@ -1798,17 +1797,19 @@ bind.Generated."Generate greeting" = { CODEGEN_ROOT = "package" }
             .unwrap();
         let mut manifest = fs::OpenOptions::new()
             .append(true)
-            .open(root.path().join("struo.toml"))
+            .open(root.path().join("struo.star"))
             .unwrap();
         writeln!(
             manifest,
             r#"
-[toolchains.selected]
-family = "xcode"
-select = {{ version = "{release}", build = "{build}" }}
-platforms = ["macos-arm64"]
-components = ["macosx"]
-facts = "toolchains/xcode.facts.json"
+toolchain(
+    name = "selected",
+    family = "xcode",
+    select = {{"version": "{release}", "build": "{build}"}},
+    platforms = ["macos-arm64"],
+    components = ["macosx"],
+    facts = "toolchains/xcode.facts.json",
+)
 "#
         )
         .unwrap();

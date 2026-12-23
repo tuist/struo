@@ -44,15 +44,16 @@ impl Workspace {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir(root.path().join("modules")).unwrap();
         std::fs::write(root.path().join("modules/selectors.star"), module).unwrap();
-        let targets = "[[target]]\nname = \"app\"\nkind = \"project\"\n\n[[target]]\nname = \"other\"\nkind = \"project\"\n";
-        let mut manifest = "[modules]\npaths = [\"modules/*.star\"]\n".to_string();
+        let mut manifest = "load('modules/selectors.star', 'project')\ndef projects():\n    project(name = 'app')\n    project(name = 'other')\n\n".to_string();
         if package.is_empty() {
-            manifest.push_str(targets);
+            manifest.push_str("projects()\n");
         } else {
             std::fs::create_dir_all(root.path().join(package)).unwrap();
-            std::fs::write(root.path().join(package).join("struo.toml"), targets).unwrap();
+            manifest += "directory('";
+            manifest += package;
+            manifest += "', projects)\n";
         }
-        std::fs::write(root.path().join("struo.toml"), manifest).unwrap();
+        std::fs::write(root.path().join("struo.star"), manifest).unwrap();
         Self {
             root,
             home: tempfile::tempdir().unwrap(),

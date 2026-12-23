@@ -1070,7 +1070,13 @@ fn gradle_owned_public_loading_preserves_sources_edges_and_rejects_settings_chan
         std::fs::write(root.path().join(settings), setting).unwrap();
         std::fs::create_dir_all(root.path().join("src/main/java")).unwrap();
         std::fs::write(root.path().join("src/main/java/Main.java"), "class Main {}").unwrap();
-        std::fs::write(root.path().join("struo.toml"), "[[target]]\nname='gradle'\nkind='gradle_workspace'\n[target.attrs]\nresolver_inputs=['*.gradle', '*.gradle.kts', 'src/**/*.java']\ngradle_home='/must-not-invoke-gradle'\njava_home='/must-not-invoke-java-during-loading'\n").unwrap();
+        std::fs::write(root.path().join("struo.star"), r#"gradle_workspace(
+    name = "gradle",
+    gradle_home = "/must-not-invoke-gradle",
+    java_home = "/must-not-invoke-java-during-loading",
+    resolver_inputs = ["*.gradle", "*.gradle.kts", "src/**/*.java"],
+)
+"#).unwrap();
         let graph = struo_frontend::load_graph_workspace(root.path()).unwrap();
         assert_eq!(graph.len(), 3, "{graph:?}");
         assert!(graph
@@ -1087,7 +1093,7 @@ fn gradle_owned_public_loading_preserves_sources_edges_and_rejects_settings_chan
             .find(|target| target.kind == "gradle_workspace")
             .unwrap();
         assert_eq!(owner.deps, ["compileJava"]);
-        std::fs::remove_file(root.path().join("struo.toml")).unwrap();
+        std::fs::remove_file(root.path().join("struo.star")).unwrap();
         let started = std::time::Instant::now();
         let native_graph = struo_frontend::load_graph_workspace(root.path()).unwrap();
         let initial = started.elapsed();
@@ -1141,9 +1147,9 @@ fn gradle_discovery_respects_explicit_android_application_inputs() {
                 std::fs::write(root.path().join(directory).join(script), "").unwrap();
             }
             std::fs::write(
-                root.path().join("struo.toml"),
+                root.path().join("struo.star"),
                 format!(
-                    "[[target]]\nname='mobile'\nkind='react_native_android_application'\nsrcs=['{inputs}']\n[target.attrs]\nexclude_srcs=['sibling/**/*']\n"
+                    "workspace(projects = ['android', 'sibling'])\nreact_native_android_application(name='mobile', srcs=['{inputs}'], exclude_srcs=['sibling/**/*'])\n"
                 ),
             )
             .unwrap();

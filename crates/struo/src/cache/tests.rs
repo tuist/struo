@@ -46,8 +46,11 @@ fn workspace_constructor_uses_explicit_local_provider() {
     let tmp = tempfile::TempDir::new().unwrap();
     std::env::set_var("XDG_CACHE_HOME", tmp.path().join("cache-home"));
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[cache_provider]\nkind = \"local\"\n",
+        tmp.path().join("struo.star"),
+        r#"cache_provider(
+    kind = "local",
+)
+"#,
     )
     .unwrap();
 

@@ -1282,8 +1282,11 @@ fn native_pnpm_accepts_starlark_written_peer_and_workspace_locks() {
         "native frozen install must preserve graph and lock bytes' meaning"
     );
     fs::write(
-        root.path().join("struo.toml"),
-        "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+        root.path().join("struo.star"),
+        r#"javascript_dependencies(
+    name = "dependencies",
+)
+"#,
     )
     .unwrap();
     let graph = struo_frontend::load_graph_workspace(root.path()).unwrap();

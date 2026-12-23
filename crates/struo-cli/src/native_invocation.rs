@@ -42,11 +42,8 @@ pub(crate) fn prepare(directory: &Path, command: &mut Cmd) -> Result<Option<Nati
         _ => return Ok(None),
     };
     if directory
-        .join(struo_frontend::TOML_BUILD_FILE_NAME)
+        .join(struo_frontend::STARLARK_BUILD_FILE_NAME)
         .exists()
-        || directory
-            .join(struo_frontend::STARLARK_BUILD_FILE_NAME)
-            .exists()
     {
         return Ok(None);
     }

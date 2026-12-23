@@ -25,16 +25,17 @@ trap cleanup EXIT
 tar -C "$fixture" --exclude=.git --exclude=.struo --exclude=node_modules -cf - . | tar -C "$workspace" -xf -
 cd "$workspace"
 printf '.struo/\nnode_modules/\n' >> .gitignore
-cat >> struo.toml <<EOF
+cat >> struo.star <<EOF
 
-[infrastructure.cache]
-provider = "tuist"
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = "$TUIST_URL",
+    account = "$TUIST_ACCOUNT",
+    project = "$TUIST_PROJECT",
+)
 
-[infrastructures.tuist]
-kind = "tuist"
-url = "$TUIST_URL"
-account = "$TUIST_ACCOUNT"
-project = "$TUIST_PROJECT"
+use_infrastructure(cache = {"provider": "tuist"})
 EOF
 export STRUO_CACHE_PROVIDER=local
 if [[ -n ${STRUO_FIXTURE_SETUP:-} ]]; then bash -c "$STRUO_FIXTURE_SETUP"; fi

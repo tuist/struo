@@ -7,7 +7,7 @@ Describe 'Dockerfile native project'
   discover_image_without_manifest() {
     cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/dockerfile-image-instructions/Dockerfile" "$WORKSPACE/Dockerfile"
     cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/dockerfile-image-instructions/message.txt" "$WORKSPACE/message.txt"
-    test ! -e "$WORKSPACE/struo.toml" || return
+    test ! -e "$WORKSPACE/struo.star" || return
     local report
     report=$(struo --format json query targets) || return
     jq -e 'any(.[]; .kind == "dockerfile_image" and .id == "image")' <<< "$report" || return
@@ -17,7 +17,7 @@ Describe 'Dockerfile native project'
     jq -e '.status == "completed"' <<< "$report" || return
   }
 
-  It 'discovers and lints an image with no struo.toml'
+  It 'discovers and lints an image with no struo.star'
     When call discover_image_without_manifest
     The status should be success
     The stdout should include 'true'
@@ -25,6 +25,7 @@ Describe 'Dockerfile native project'
 
   lint_compose_build_context() {
     git -C "$WORKSPACE" init -q || return
+    declare_projects 'apps/*'
     mkdir -p "$WORKSPACE/apps/web" "$WORKSPACE/deploy" "$WORKSPACE/vendor" "$WORKSPACE/empty"
     printf 'shared\n' > "$WORKSPACE/shared.txt"
     printf 'vendor source\n' > "$WORKSPACE/vendor/source.txt"
@@ -84,6 +85,7 @@ EOF_COMPOSE
 
   lint_unsupported_context_hint() {
     git -C "$WORKSPACE" init -q || return
+    declare_projects 'apps/*'
     mkdir -p "$WORKSPACE/apps/web" "$WORKSPACE/deploy" || return
     printf 'FROM scratch\n' > "$WORKSPACE/apps/web/Dockerfile"
     printf 'services:\n  web:\n    build:\n      context: ..\n      dockerfile: apps/web/Dockerfile\n' > "$WORKSPACE/deploy/compose.yaml"
@@ -126,6 +128,7 @@ EOF_BAKE
 
   export_external_effective_ignore() {
     git -C "$WORKSPACE" init -q || return
+    declare_projects 'apps/*'
     mkdir -p "$WORKSPACE/apps/web"
     printf 'FROM scratch\n' > "$WORKSPACE/apps/web/Dockerfile"
     printf 'shared.txt\n' > "$SPEC_ROOT/external.rules"
@@ -151,6 +154,7 @@ EOF_BAKE
 
   lint_linked_context_parent() {
     git -C "$WORKSPACE" init -q || return
+    declare_projects 'apps/*'
     mkdir -p "$WORKSPACE/apps/web" "$WORKSPACE/apps/worker" "$WORKSPACE/real/sub"
     printf 'FROM scratch\n' > "$WORKSPACE/Dockerfile"
     printf 'ignored.txt\n' > "$WORKSPACE/real/rules"
@@ -202,18 +206,15 @@ EOF_DOCKER
 
   It 'selects the discovered image when resolver fallback is ambiguous'
     prepare_image_build_probe
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[modules]
-paths = ["empty.star"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("empty.star", "empty_workspace")
 
-[[target]]
-name = "first"
-kind = "empty_workspace"
+modules(paths = ["empty.star"])
 
-[[target]]
-name = "second"
-kind = "empty_workspace"
-TOML
+empty_workspace(name = "first")
+
+empty_workspace(name = "second")
+STAR
     cat > "$WORKSPACE/empty.star" <<'STAR'
 def _resolve(ctx):
     return {"targets": [], "roots": []}
@@ -240,6 +241,7 @@ STAR
   End
 
   discover_lowercase_dockerfiles() {
+    declare_projects docker both named
     mkdir -p "$WORKSPACE/docker" "$WORKSPACE/both" "$WORKSPACE/named"
     printf 'FROM scratch\n' > "$WORKSPACE/docker/dockerfile"
     printf 'FROM scratch\n' > "$WORKSPACE/docker/builder-go.dockerfile"
@@ -294,12 +296,8 @@ STAR
     mkdir -p "$WORKSPACE/.struo-scratch-abandoned/nested"
     printf 'not a context input\n' > "$WORKSPACE/.struo-scratch-abandoned/nested/output"
     printf 'FROM scratch\nCOPY output /output\n' > "$WORKSPACE/Dockerfile"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "image"
-kind = "dockerfile_image"
-[target.attrs]
-context = ".struo-scratch-abandoned/nested"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+dockerfile_image(name = "image", context = ".struo-scratch-abandoned/nested")
 EOF
     local report
     report=$(struo --format json lint --fail-on error image) || return
@@ -370,6 +368,7 @@ EOF_RECIPE
     printf 'FROM scratch\nCOPY payload /payload\n' > "$WORKSPACE/7.4/alpine/Dockerfile"
     printf 'FROM scratch\n' > "$WORKSPACE/Dockerfile.template.debug"
     printf 'data\n' > "$WORKSPACE/payload"
+    declare_projects 7.4/alpine
     printf '{"target":{"alpine":{"context":".","dockerfile":"7.4/alpine/Dockerfile"}}}\n' > "$WORKSPACE/docker-bake.json"
     local targets replay recipe report directory
     targets=$(struo --format json query targets) || return
@@ -389,13 +388,12 @@ EOF_RECIPE
       jq -e '.status == "completed" and all(.findings[]; .rule_id != "missing_copy_source")' <<< "$report" || return
     done
     printf 'FROM scratch\nCOPY missing /missing\n' > "$WORKSPACE/Dockerfile.template"
-    cat > "$WORKSPACE/struo.toml" <<'EOF_TOML'
-[[target]]
-name = "explicit_template_name"
-kind = "dockerfile_image"
-[target.attrs]
-dockerfile = "Dockerfile.template"
-EOF_TOML
+    cat > "$WORKSPACE/struo.star" <<'EOF_STAR'
+dockerfile_image(
+    name = "explicit_template_name",
+    dockerfile = "Dockerfile.template",
+)
+EOF_STAR
     report=$(struo --format json lint --fail-on error explicit_template_name) || return
     jq -e 'any(.findings[]; .rule_id == "missing_copy_source" and .location.path == "Dockerfile.template")' <<< "$report"
   }
@@ -559,7 +557,7 @@ EOF_BAKE
     printf 'default builder\n' > "$WORKSPACE/message.txt"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
     unset BUILDX_BUILDER
-    test ! -e "$WORKSPACE/struo.toml" || return
+    test ! -e "$WORKSPACE/struo.star" || return
     local report
     report=$(struo --format json build image) || return
     jq -e '.status == "completed"' <<< "$report" || return
@@ -591,34 +589,31 @@ Describe 'Dockerfile image layer caches'
   build_and_restore_images() {
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/dockerfile-image-layer-cache/." "$WORKSPACE/"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
-    cat > "$WORKSPACE/struo.toml" <<EOF_MANIFEST
-[[target]]
-name = "base_image"
-kind = "dockerfile_image"
-srcs = ["Dockerfile", "message.txt"]
-[target.attrs]
-execution_mode = "buildkit"
-builder = "$STRUO_DOCKER_TEST_BUILDER"
-cacheable = true
-platform = "linux/arm64"
-export_cache = true
-pull = false
-network = "none"
+    cat > "$WORKSPACE/struo.star" <<EOF_MANIFEST
+dockerfile_image(
+    name = "base_image",
+    srcs = ["Dockerfile", "message.txt"],
+    execution_mode = "buildkit",
+    builder = "$STRUO_DOCKER_TEST_BUILDER",
+    cacheable = True,
+    platform = "linux/arm64",
+    export_cache = True,
+    pull = False,
+    network = "none",
+)
 
-[[target]]
-name = "image"
-kind = "dockerfile_image"
-srcs = ["context.Dockerfile", "message.txt"]
-[target.dependencies]
-caches = ["base_image"]
-[target.attrs]
-execution_mode = "buildkit"
-dockerfile = "context.Dockerfile"
-builder = "$STRUO_DOCKER_TEST_BUILDER"
-cacheable = true
-platform = "linux/arm64"
-pull = false
-network = "none"
+dockerfile_image(
+    name = "image",
+    srcs = ["context.Dockerfile", "message.txt"],
+    dependencies = {"caches": ["base_image"]},
+    execution_mode = "buildkit",
+    dockerfile = "context.Dockerfile",
+    builder = "$STRUO_DOCKER_TEST_BUILDER",
+    cacheable = True,
+    platform = "linux/arm64",
+    pull = False,
+    network = "none",
+)
 EOF_MANIFEST
     build_image_expect_cache miss || return
     test -s "$WORKSPACE/.struo/out/base_image/layer-cache/index.json" || return
@@ -685,17 +680,16 @@ CMD ["/result.txt"]
 EOF_RECIPE
     printf 'early\n' > "$WORKSPACE/early.txt"
     printf 'late\n' > "$WORKSPACE/late.txt"
-    cat > "$WORKSPACE/struo.toml" <<EOF_MANIFEST
-[[target]]
-name = "image"
-kind = "dockerfile_image"
-srcs = ["Dockerfile", "early.txt", "late.txt"]
-[target.attrs]
-builder = "$STRUO_DOCKER_TEST_BUILDER"
-platform = "linux/arm64"
-cacheable = true
-pull = false
-network = "none"
+    cat > "$WORKSPACE/struo.star" <<EOF_MANIFEST
+dockerfile_image(
+    name = "image",
+    srcs = ["Dockerfile", "early.txt", "late.txt"],
+    builder = "$STRUO_DOCKER_TEST_BUILDER",
+    platform = "linux/arm64",
+    cacheable = True,
+    pull = False,
+    network = "none",
+)
 EOF_MANIFEST
     build_instruction_image miss || return
     test -s "$WORKSPACE/.struo/out/image/instructions/4/image/index.json" || return
@@ -734,16 +728,15 @@ COPY early.txt /early.txt
 EOF_RECIPE
     printf 'early\n' > "$WORKSPACE/early.txt"
     printf 'README.md\n' > "$WORKSPACE/.dockerignore"
-    cat > "$WORKSPACE/struo.toml" <<EOF_MANIFEST
-[[target]]
-name = "cached_image"
-kind = "dockerfile_image"
-[target.attrs]
-builder = "$STRUO_DOCKER_TEST_BUILDER"
-platform = "linux/arm64"
-cacheable = true
-pull = false
-network = "none"
+    cat > "$WORKSPACE/struo.star" <<EOF_MANIFEST
+dockerfile_image(
+    name = "cached_image",
+    builder = "$STRUO_DOCKER_TEST_BUILDER",
+    platform = "linux/arm64",
+    cacheable = True,
+    pull = False,
+    network = "none",
+)
 EOF_MANIFEST
     struo --format json build cached_image >/dev/null || return
     printf 'docs/\n' >> "$WORKSPACE/.dockerignore"

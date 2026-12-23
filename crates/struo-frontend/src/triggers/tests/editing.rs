@@ -30,7 +30,7 @@ custom = { nested = [1, 2, 3] }
     )
     .unwrap();
     assert_eq!(
-        load_triggers_toml_str("struo.toml", &edited).unwrap(),
+        load_triggers_toml_str("struo.star", &edited).unwrap(),
         [replacement]
     );
     assert!(edited.contains(target), "{edited}");
@@ -70,7 +70,7 @@ tokens = []
     )
     .unwrap();
     assert!(edited.contains(untouched), "{edited}");
-    let loaded = load_triggers_toml_str("struo.toml", &edited).unwrap();
+    let loaded = load_triggers_toml_str("struo.star", &edited).unwrap();
     assert_eq!(loaded.len(), 2);
     assert!(loaded.contains(&replacement));
     assert_eq!(
@@ -106,7 +106,7 @@ fn operations_and_invalid_final_state_abort_the_entire_batch() {
         ];
         assert!(apply_trigger_operations(SOURCE, &operations).is_err());
         assert_eq!(
-            load_triggers_toml_str("struo.toml", SOURCE).unwrap(),
+            load_triggers_toml_str("struo.star", SOURCE).unwrap(),
             [trigger()]
         );
     }
@@ -137,7 +137,7 @@ fn validates_the_complete_final_list_and_allows_repairing_invalid_existing_recor
     )
     .unwrap();
     assert_eq!(
-        load_triggers_toml_str("struo.toml", &repaired).unwrap(),
+        load_triggers_toml_str("struo.star", &repaired).unwrap(),
         [trigger()]
     );
     let removed = apply_trigger_operations(
@@ -145,7 +145,7 @@ fn validates_the_complete_final_list_and_allows_repairing_invalid_existing_recor
         &[TriggerEditOperation::Delete { id: trigger().id }],
     )
     .unwrap();
-    assert!(load_triggers_toml_str("struo.toml", &removed)
+    assert!(load_triggers_toml_str("struo.star", &removed)
         .unwrap()
         .is_empty());
 }
@@ -156,7 +156,7 @@ fn full_replacement_or_delete_can_repair_structurally_invalid_records() {
         SOURCE.replace("id =", "unknown = true\nid ="),
         SOURCE.replace(", tokens = []", ""),
     ] {
-        assert!(load_triggers_toml_str("struo.toml", &invalid).is_err());
+        assert!(load_triggers_toml_str("struo.star", &invalid).is_err());
         let repaired = apply_trigger_operations(
             &invalid,
             &[TriggerEditOperation::Update {
@@ -166,7 +166,7 @@ fn full_replacement_or_delete_can_repair_structurally_invalid_records() {
         )
         .unwrap();
         assert_eq!(
-            load_triggers_toml_str("struo.toml", &repaired).unwrap(),
+            load_triggers_toml_str("struo.star", &repaired).unwrap(),
             [trigger()]
         );
         let removed = apply_trigger_operations(
@@ -174,7 +174,7 @@ fn full_replacement_or_delete_can_repair_structurally_invalid_records() {
             &[TriggerEditOperation::Delete { id: trigger().id }],
         )
         .unwrap();
-        assert!(load_triggers_toml_str("struo.toml", &removed)
+        assert!(load_triggers_toml_str("struo.star", &removed)
             .unwrap()
             .is_empty());
     }
@@ -221,7 +221,7 @@ fn can_create_and_delete_the_first_trigger_and_noop_is_byte_preserving() {
         apply_trigger_operations(src, &[TriggerEditOperation::Create { trigger: trigger() }])
             .unwrap();
     assert_eq!(
-        load_triggers_toml_str("struo.toml", &created).unwrap(),
+        load_triggers_toml_str("struo.star", &created).unwrap(),
         [trigger()]
     );
     assert!(created.contains(src));

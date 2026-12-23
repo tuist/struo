@@ -13,14 +13,13 @@ Describe 'Bazel single-version override patches'
     printf 'module(name = "leaf", version = "2.0")\n' > "$SPEC_ROOT/registry/modules/leaf/2.0/MODULE.bazel"
     printf 'module(name = "leaf", version = "3.0")\n' > "$SPEC_ROOT/registry/modules/leaf/3.0/MODULE.bazel"
     printf 'module(name = "untouched", version = "3.0")\n' > "$SPEC_ROOT/registry/modules/untouched/3.0/MODULE.bazel"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "resolve"
-kind = "bazel_module_resolution"
-[target.attrs]
-registries = ["file://$SPEC_ROOT/registry"]
-resolver_inputs = ["MODULE.bazel", "MODULE.bazel.lock"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+bazel_module_resolution(
+    name = "resolve",
+    registries = ["file://$SPEC_ROOT/registry"],
+    resolver_inputs = ["MODULE.bazel", "MODULE.bazel.lock"],
+)
+STAR
     mkdir -p "$WORKSPACE/patches"
     touch "$WORKSPACE/BUILD.bazel" "$WORKSPACE/patches/BUILD.bazel"
     cat > "$WORKSPACE/MODULE.bazel" <<'BZL'
@@ -198,14 +197,13 @@ single_version_override(module_name = "leaf", registry = "file://$SPEC_ROOT/regi
 single_version_override(module_name = "untouched", registry = "file://$SPEC_ROOT/registry")
 local_path_override(module_name = "bazel_tools", path = "tools")
 BZL
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "bazel"
-kind = "bazel_workspace"
-[target.attrs]
-resolver_inputs = ["MODULE.bazel", "tools/MODULE.bazel"]
-native_flags = ["--host_platform=//:host", "--platforms=//:host"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+bazel_workspace(
+    name = "bazel",
+    resolver_inputs = ["MODULE.bazel", "tools/MODULE.bazel"],
+    native_flags = ["--host_platform=//:host", "--platforms=//:host"],
+)
+STAR
   }
 
   built_products() {

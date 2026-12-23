@@ -1712,8 +1712,17 @@ fn resolver_commands_are_shared_with_analysis_but_not_fresh_engines() {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[modules]\npaths = ['local.star']\n[[target]]\nname = 'root'\nkind = 'custom'\n",
+        tmp.path().join("struo.star"),
+        r#"load("local.star", "custom")
+
+modules(
+    paths = ["local.star"],
+)
+
+custom(
+    name = "root",
+)
+"#,
     )
     .unwrap();
     std::fs::write(
@@ -3195,8 +3204,17 @@ custom = {
 fn project_modules_written_with_capability_names_still_load() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[modules]\npaths = ['local.star']\n[[target]]\nname = 'root'\nkind = 'legacy'\n",
+        tmp.path().join("struo.star"),
+        r#"load("local.star", "legacy")
+
+modules(
+    paths = ["local.star"],
+)
+
+legacy(
+    name = "root",
+)
+"#,
     )
     .unwrap();
     std::fs::write(
@@ -3409,21 +3427,21 @@ fn workspace_configuration_drives_common_select_resolution() {
     let workspace = TempDir::new().unwrap();
     std::fs::create_dir_all(workspace.path().join("modules")).unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        r#"[workspace.configuration]
-os = "linux"
-arch = "arm64"
-tokens = ["release"]
+        workspace.path().join("struo.star"),
+        r#"load("modules/configured.star", "configured")
 
-[modules]
-paths = ["modules/*.star"]
+modules(
+    paths = ["modules/*.star"],
+)
 
-[[target]]
-name = "Configured"
-kind = "configured"
+workspace(
+    configuration = {"arch": "arm64", "os": "linux", "tokens": ["release"]},
+)
 
-[target.attrs]
-mode = { select = { release = "fast", default = "safe" } }
+configured(
+    name = "Configured",
+    mode = select({"default": "safe", "release": "fast"}),
+)
 "#,
     )
     .unwrap();
@@ -3570,13 +3588,16 @@ fn workspace_analysis_engine_runs_custom_target_kind_impl() {
     let tmp = TempDir::new().unwrap();
     std::fs::create_dir(tmp.path().join("modules")).unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"[modules]
-paths = ["modules/*.star"]
+        tmp.path().join("struo.star"),
+        r#"load("modules/demo.star", "demo_kind")
 
-[[target]]
-name = "Sample"
-kind = "demo_kind"
+modules(
+    paths = ["modules/*.star"],
+)
+
+demo_kind(
+    name = "Sample",
+)
 "#,
     )
     .unwrap();

@@ -1,6 +1,6 @@
 ---
 name: struo-rust-review
-description: Project-specific PR-review rules for the tuist/struo Rust workspace. Focuses on script caching, build graph work, runtime execution, `struo.toml` placement, toolchain pinning, shellspec coverage, and crate structure.
+description: Project-specific PR-review rules for the tuist/struo Rust workspace. Focuses on script caching, build graph work, runtime execution, `struo.star` placement, toolchain pinning, shellspec coverage, and crate structure.
 ---
 
 # Struo Rust Review
@@ -47,9 +47,9 @@ workflow.
 
 ---
 
-## 2. Project manifests live in `struo.toml`
+## 2. Project manifests live in `struo.star`
 
-Per-project configuration is `struo.toml`. Runtime cache state and output
+Configuration is the `struo.star` at the workspace root. Runtime cache state and output
 directories are not source-controlled manifest locations.
 
 ### Flag

@@ -383,7 +383,7 @@ def _nx_workspace_resolver(ctx):
     resolved_outputs = graph_root.get("resolvedOutputs") or {}
     project_dependencies = _nx_project_dependencies(graph_root)
     graph_file = _nx_attr(ctx, "graph_file", "")
-    global_inputs = ["nx.json", "package-lock.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lock", "bun.lockb", "tsconfig.json", "tsconfig.base.json", "struo.toml", "**/package.json", "**/project.json"] + ([graph_file] if graph_file else [])
+    global_inputs = ["nx.json", "package-lock.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lock", "bun.lockb", "tsconfig.json", "tsconfig.base.json", "struo.star", "**/package.json", "**/project.json"] + ([graph_file] if graph_file else [])
     project_inputs = {
         project: _nx_workspace_input_patterns(node.get("data") or {}, graph_root.get("namedInputs") or {})
         for project, node in nodes.items()

@@ -1941,8 +1941,11 @@ mod tests {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path();
         std::fs::write(
-            root.join("struo.toml"),
-            "[workspace.configuration]\ntokens = ['metadata']\n",
+            root.join("struo.star"),
+            r#"workspace(
+    configuration = {"tokens": ["metadata"]},
+)
+"#,
         )
         .unwrap();
         let scoped = |kinds: &[&str]| {
@@ -1975,8 +1978,11 @@ mod tests {
         );
 
         std::fs::write(
-            root.join("struo.toml"),
-            "[modules]\npaths = ['local.star']\n",
+            root.join("struo.star"),
+            r#"modules(
+    paths = ["local.star"],
+)
+"#,
         )
         .unwrap();
         std::fs::write(
@@ -1998,8 +2004,11 @@ mod tests {
     fn target_kind_metadata_does_not_compile_the_prelude() {
         let workspace = tempfile::tempdir().unwrap();
         std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[modules]\npaths = ['local.star']\n",
+            workspace.path().join("struo.star"),
+            r#"modules(
+    paths = ["local.star"],
+)
+"#,
         )
         .unwrap();
         std::fs::write(
@@ -2065,13 +2074,17 @@ mod tests {
     #[test]
     fn workspace_analysis_refreshes_configuration_and_modules() {
         let workspace = tempfile::tempdir().unwrap();
-        let manifest = workspace.path().join("struo.toml");
-        std::fs::write(&manifest, "[workspace.configuration]\ntokens = ['first']\n").unwrap();
+        let manifest = workspace.path().join("struo.star");
+        std::fs::write(
+            &manifest,
+            "workspace(configuration = {\"tokens\": [\"first\"]})\n",
+        )
+        .unwrap();
         let first = AnalysisEngine::for_workspace(workspace.path()).unwrap();
 
         std::fs::write(
             &manifest,
-            "[workspace.configuration]\ntokens = ['second']\n",
+            "workspace(configuration = {\"tokens\": [\"second\"]})\n",
         )
         .unwrap();
         let second = AnalysisEngine::for_workspace(workspace.path()).unwrap();
@@ -2084,7 +2097,7 @@ mod tests {
             second.implementation_fingerprint()
         );
 
-        std::fs::write(&manifest, "[modules]\npaths = ['local.star']\n").unwrap();
+        std::fs::write(&manifest, "modules(paths = [\"local.star\"])\n").unwrap();
         std::fs::write(
             workspace.path().join("local.star"),
             "def _impl(ctx):\n    return {}\nlocal = target_kind(impl = _impl)\n",

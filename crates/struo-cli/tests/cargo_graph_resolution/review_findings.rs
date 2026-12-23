@@ -143,7 +143,15 @@ fn cargo_lock_matching_distinguishes_identical_packages_from_different_sources()
     assert!(!native_rejected.status.success());
     assert!(String::from_utf8_lossy(&native_rejected.stderr).contains("locked to 1.9.0"));
     assert!(String::from_utf8_lossy(&native_rejected.stderr).contains("compat"));
-    write_file(root.path(), "struo.toml", "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['Cargo.toml','Cargo.lock','.cargo/config.toml']\n");
+    write_file(
+        root.path(),
+        "struo.star",
+        r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml"],
+)
+"#,
+    );
     let rejected = invoke(root.path(), home.path(), &["build", "lock"]);
     println!(
         "$ struo --format json build lock\nstatus: {}\nstdout: {}\nstderr: {}",
@@ -222,8 +230,8 @@ fn cargo_workspace_metadata_refresh_reobserves_an_unchanged_origin() {
             registry.url
         ),
     );
-    let seed = "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','.cargo/config.toml']\n";
-    write_file(root.path(), "struo.toml", seed);
+    let seed = "cargo_workspace(name = 'cargo', srcs = ['Cargo.toml', '.cargo/config.toml'])\n";
+    write_file(root.path(), "struo.star", seed);
     let missing = invoke(root.path(), home.path(), &["build", "cargo_app_bin_app"]);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("late"));
@@ -240,8 +248,11 @@ fn cargo_workspace_metadata_refresh_reobserves_an_unchanged_origin() {
     assert_eq!(registry.requests.lock().unwrap().len(), observations);
     write_file(
         root.path(),
-        "struo.toml",
-        &format!("{seed}[target.attrs]\nmetadata_refresh='fresh-v2'\n"),
+        "struo.star",
+        &seed.replace(
+            "name = 'cargo'",
+            "name = 'cargo', metadata_refresh = 'fresh-v2'",
+        ),
     );
     success(&invoke(
         root.path(),
@@ -265,8 +276,11 @@ fn cargo_workspace_metadata_refresh_reobserves_an_unchanged_origin() {
     for invalid in ["42", "''", "'   '"] {
         write_file(
             root.path(),
-            "struo.toml",
-            &format!("{seed}[target.attrs]\nmetadata_refresh={invalid}\n"),
+            "struo.star",
+            &seed.replace(
+                "name = 'cargo'",
+                &format!("name = 'cargo', metadata_refresh = {invalid}"),
+            ),
         );
         let rejected = invoke(root.path(), home.path(), &["build", "cargo_app_bin_app"]);
         assert!(!rejected.status.success(), "accepted {invalid}");
@@ -302,8 +316,8 @@ fn cargo_workspace_metadata_refresh_reobserves_a_moving_git_branch() {
         "src/main.rs",
         "fn main() { println!(\"{}\", fast::value()); }\n",
     );
-    let seed = "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml']\n";
-    write_file(root.path(), "struo.toml", seed);
+    let seed = "cargo_workspace(name = 'cargo', srcs = ['Cargo.toml'])\n";
+    write_file(root.path(), "struo.star", seed);
     for (step, expected) in [b"41\n", b"41\n", b"42\n", b"42\n"].into_iter().enumerate() {
         match step {
             1 => {
@@ -316,8 +330,11 @@ fn cargo_workspace_metadata_refresh_reobserves_a_moving_git_branch() {
             }
             2 => write_file(
                 root.path(),
-                "struo.toml",
-                &format!("{seed}[target.attrs]\nmetadata_refresh='fresh-v2'\n"),
+                "struo.star",
+                &seed.replace(
+                    "name = 'cargo'",
+                    "name = 'cargo', metadata_refresh = 'fresh-v2'",
+                ),
             ),
             3 => std::fs::remove_dir_all(repository.path()).unwrap(),
             _ => {}

@@ -151,14 +151,14 @@ task = target_kind(
         ),
     )
     .unwrap();
-    let path = workspace.join("struo.toml");
+    let path = workspace.join("struo.star");
     writeln!(
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)
             .unwrap(),
-        "\n[modules]\npaths = [\"modules/*.star\"]\n\n[[target]]\nname = \"Task\"\nkind = \"task\""
+        "\nload('modules/task.star', 'task')\nmodules(paths = ['modules/*.star'])\ntask(name = 'Task')\n"
     )
     .unwrap();
 }

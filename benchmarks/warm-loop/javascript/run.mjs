@@ -53,14 +53,12 @@ function prepare(mode) {
     STRUO_CHANGE_TRACKER: '0', STRUO_CACHE_PROVIDER: 'local', LANG: 'C.UTF-8', CI: '1' }
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(fixture, file), path.join(root, file))
   cmd('install', mode, null, null, 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: root, env })
-  fs.writeFileSync(path.join(root, 'struo.toml'), runners.map(runner => `[[target]]
-name = "${runner}"
-kind = "${runner}_test"
-srcs = ["tests/${runner}.test.cjs"]
-
-[target.attrs]
-node = ${JSON.stringify(process.execPath)}
-args = ${runner === 'vitest' ? '["--globals", "--maxWorkers=1"]' : '[]'}
+  fs.writeFileSync(path.join(root, 'struo.star'), runners.map(runner => `${runner}_test(
+    name = "${runner}",
+    srcs = ["tests/${runner}.test.cjs"],
+    node = ${JSON.stringify(process.execPath)},
+    args = ${runner === 'vitest' ? '["--globals", "--maxWorkers=1"]' : '[]'},
+)
 `).join('\n'))
   return { root, env }
 }

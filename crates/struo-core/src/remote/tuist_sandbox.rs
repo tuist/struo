@@ -247,7 +247,7 @@ pub(super) struct Session {
 }
 
 impl Session {
-    /// The platform the sandboxes run, in the `[toolchains]` vocabulary.
+    /// The platform the sandboxes run, in the vocabulary of `toolchain(...)`.
     pub(super) const PLATFORM: &'static str = "macos-arm64";
 
     pub(super) async fn open(remote: &RemoteExecution, cache: &CacheProvider) -> Result<Self> {

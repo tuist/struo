@@ -1,6 +1,8 @@
 //! The globals a `struo.star` file evaluates with, and the record they fill.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::path::{Component, Path};
 use std::sync::LazyLock;
 
 use anyhow::{anyhow, bail, Context};
@@ -15,7 +17,7 @@ use starlark::values::{Value, ValueLike};
 
 use super::select::Select;
 
-/// Target fields that `struo.toml` keeps outside `[target.attrs]`.
+/// Target fields that a declared document keeps outside `attrs`.
 pub(super) const TARGET_FIELDS: [&str; 5] = [
     "srcs",
     "deps",
@@ -25,8 +27,8 @@ pub(super) const TARGET_FIELDS: [&str; 5] = [
 ];
 
 /// Root settings, as `function name -> (table, keyed by name)`. Each one
-/// writes the `struo.toml` table of the same shape.
-pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 13] = [
+/// writes the table of the same shape.
+pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 15] = [
     ("workspace", "workspace", false),
     ("modules", "modules", false),
     ("reporting", "reporting", false),
@@ -35,6 +37,8 @@ pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 13] = [
     ("coverage", "coverage", false),
     ("test_selection", "test_selection", false),
     ("use_infrastructure", "infrastructure", false),
+    ("cache_provider", "cache_provider", false),
+    ("secret_fingerprints", "secret_fingerprints", false),
     ("infrastructure", "infrastructures", true),
     ("toolchain", "toolchains", true),
     ("secret_provider", "secret_providers", true),
@@ -50,6 +54,64 @@ pub(super) const FLAG_DECLARERS: [(&str, &str); 3] = [
     ("int_flag", "int"),
 ];
 
+/// Explains why `document`, which a `struo.star` declared, is invalid. Names the
+/// call and argument to change, because nobody wrote the document itself.
+pub(crate) fn invalid_declaration(document: &str, error: &toml::de::Error) -> String {
+    let call = error
+        .span()
+        .and_then(|span| declaring_call(document, span.start));
+    match call {
+        Some(call) => format!("{call}: {}", error.message()),
+        None => error.message().to_owned(),
+    }
+}
+
+fn declaring_call(document: &str, offset: usize) -> Option<String> {
+    let end = document.get(offset..)?.find('\n').unwrap_or(0) + offset;
+    let is_header = |line: &&str| line.starts_with('[') && line.ends_with(']');
+    let lines = document[..end.max(offset)].lines().collect::<Vec<_>>();
+    let header = lines.iter().rposition(&is_header)?;
+    let mut path = Vec::new();
+    let mut table =
+        toml::from_str::<toml::Table>(&format!("[{}]", lines[header].trim_matches(['[', ']'])))
+            .ok()?;
+    while let Some((key, value)) = std::mem::take(&mut table).into_iter().next() {
+        path.push(key);
+        if let toml::Value::Table(inner) = value {
+            table = inner;
+        }
+    }
+    let field = lines
+        .last()
+        .filter(|line| !is_header(line))
+        .and_then(|line| line.split_once(" = "))
+        .map(|(field, _)| field.to_owned());
+    let mut path = path.into_iter().chain(field);
+    let kind = path.next()?;
+    let call = match kind.as_str() {
+        "target" => {
+            let start = lines.iter().rposition(|line| *line == "[[target]]")?;
+            let name = document
+                .lines()
+                .skip(start + 1)
+                .take_while(|line| *line != "[[target]]")
+                .find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'));
+            name.map_or_else(|| "a target".to_owned(), |name| format!("target `{name}`"))
+        }
+        "trigger" => "`trigger(...)`".to_owned(),
+        "flags" => format!("flag `{}`", path.next()?),
+        table => match ROOT_SETTINGS.iter().find(|(_, known, _)| *known == table) {
+            Some((function, _, true)) => format!("`{function}(name = \"{}\")`", path.next()?),
+            Some((function, ..)) => format!("`{function}(...)`"),
+            None => return None,
+        },
+    };
+    Some(match path.find(|key| key != "attrs") {
+        Some(argument) => format!("`{argument}` in {call}"),
+        None => call,
+    })
+}
+
 const HELPERS: &str = r#"
 def select(branches):
     return _struo_select(branches)
@@ -62,6 +124,11 @@ def package(**fields):
 
 def package_name():
     return _struo_package_name()
+
+def directory(path, declare, *args, **kwargs):
+    previous = _struo_enter(path)
+    declare(*args, **kwargs)
+    _struo_leave(previous)
 
 def trigger(**fields):
     _struo_trigger(fields)
@@ -76,20 +143,30 @@ def int_flag(**fields):
     _struo_flag("int", fields)
 "#;
 
-/// What evaluating one `struo.star` declared.
+/// What evaluating the root `struo.star` declared.
 #[derive(Default)]
 pub(super) struct Record {
     pub(super) root: std::path::PathBuf,
+    /// The directory whose targets are being declared, empty at the root.
     pub(super) package: String,
+    /// What each directory declares, by its workspace-relative path.
+    pub(super) packages: BTreeMap<String, toml::Table>,
     /// Each `glob(exclude = ...)` expansion, so loading notices files that
     /// start or stop matching.
     pub(super) globs: Vec<Glob>,
     /// Nonzero while a loaded file's top level runs.
     pub(super) loading: usize,
-    pub(super) manifest: toml::Table,
+}
+
+impl Record {
+    /// What the current directory declared so far.
+    pub(super) fn manifest(&mut self) -> &mut toml::Table {
+        self.packages.entry(self.package.clone()).or_default()
+    }
 }
 
 pub(super) struct Glob {
+    pub(super) package: String,
     pub(super) include: Vec<String>,
     pub(super) exclude: Vec<String>,
     /// Workspace-relative matches, sorted.
@@ -121,11 +198,11 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         let recorder = recorder(eval)?;
         let mut record = recorder.0.borrow_mut();
         if record.loading > 0 {
-            bail!("`{kind}(...)` declares a target, so call it from a struo.star file or from a function it calls, not at the top level of a loaded file");
+            bail!("`{kind}(...)` declares a target, so call it from struo.star or from a function it calls, not at the top level of a loaded file");
         }
         let target = target_table(kind, to_toml(fields)?)?;
         record
-            .manifest
+            .manifest()
             .entry("target")
             .or_insert_with(|| toml::Value::Array(Vec::new()))
             .as_array_mut()
@@ -146,17 +223,17 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
             .find(|(name, ..)| *name == function)
             .with_context(|| format!("unknown setting `{function}`"))?;
         if !record.package.is_empty() {
-            bail!("`{function}(...)` is a workspace setting, so only the struo.star at the workspace root can call it");
+            bail!("`{function}(...)` is a workspace setting, so call it at the top level of struo.star, outside directory(...)");
         }
         let toml::Value::Table(mut fields) = to_toml(fields)? else {
             bail!("`{function}(...)` takes keyword arguments");
         };
         if !*keyed {
-            if record.manifest.contains_key(*table) {
+            if record.manifest().contains_key(*table) {
                 bail!("`{function}(...)` is called twice; pass every field in one call");
             }
             record
-                .manifest
+                .manifest()
                 .insert((*table).to_owned(), toml::Value::Table(fields));
             return Ok(NoneType);
         }
@@ -165,7 +242,7 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
             _ => bail!("`{function}(...)` needs a non-empty `name`"),
         };
         let entries = record
-            .manifest
+            .manifest()
             .entry(*table)
             .or_insert_with(|| toml::Value::Table(toml::Table::new()))
             .as_table_mut()
@@ -183,9 +260,12 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<NoneType> {
         let recorder = recorder(eval)?;
         let mut record = recorder.0.borrow_mut();
+        if !record.package.is_empty() {
+            bail!("`trigger(...)` declares a workspace trigger, so call it at the top level of struo.star, outside directory(...)");
+        }
         let fields = to_toml(fields)?;
         record
-            .manifest
+            .manifest()
             .entry("trigger")
             .or_insert_with(|| toml::Value::Array(Vec::new()))
             .as_array_mut()
@@ -204,7 +284,7 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         let mut record = recorder.0.borrow_mut();
         let function = format!("{kind}_flag");
         if !record.package.is_empty() {
-            bail!("`{function}(...)` declares a workspace flag, so only the struo.star at the workspace root can call it");
+            bail!("`{function}(...)` declares a workspace flag, so call it at the top level of struo.star, outside directory(...)");
         }
         let toml::Value::Table(mut fields) = to_toml(fields)? else {
             bail!("`{function}(...)` takes keyword arguments");
@@ -226,7 +306,7 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
             bail!("`{function}(...)` does not take `{field}`; it takes `name`, `build_setting_default`, and for strings `values`");
         }
         let flags = record
-            .manifest
+            .manifest()
             .entry("flags")
             .or_insert_with(|| toml::Value::Table(toml::Table::new()))
             .as_table_mut()
@@ -249,6 +329,32 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         Ok(recorder(eval)?.0.borrow().package.clone())
     }
 
+    /// Starts declaring targets in `path` and returns the directory to go
+    /// back to.
+    fn _struo_enter<'v>(path: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<String> {
+        let mut record = recorder(eval)?.0.borrow_mut();
+        if record.loading > 0 {
+            bail!("`directory(...)` declares targets, so call it from struo.star or from a function it calls, not at the top level of a loaded file");
+        }
+        let plain = Path::new(path)
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)));
+        let path = path.trim_end_matches('/');
+        if path.is_empty() || !plain || path.split('/').any(|part| part.is_empty() || part == ".") {
+            bail!("`directory(\"{path}\", ...)` takes a directory relative to the workspace root, such as \"apps/web\"; declare the root's own targets outside directory(...)");
+        }
+        record.packages.entry(path.to_owned()).or_default();
+        Ok(std::mem::replace(&mut record.package, path.to_owned()))
+    }
+
+    fn _struo_leave<'v>(
+        previous: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        previous.clone_into(&mut recorder(eval)?.0.borrow_mut().package);
+        Ok(NoneType)
+    }
+
     /// `package(default_visibility = [...])`: the `[package]` table.
     fn _struo_package<'v>(
         fields: Value<'v>,
@@ -257,13 +363,13 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         let recorder = recorder(eval)?;
         let mut record = recorder.0.borrow_mut();
         if record.loading > 0 {
-            bail!("`package(...)` sets the defaults of the package whose struo.star calls it, so call it from that struo.star, not at the top level of a loaded file");
+            bail!("`package(...)` sets the defaults of one directory's targets, so call it from struo.star or from the function directory(...) names, not at the top level of a loaded file");
         }
-        if record.manifest.contains_key("package") {
+        if record.manifest().contains_key("package") {
             bail!("`package(...)` is called twice; pass every field in one call");
         }
-        if record.manifest.contains_key("target") {
-            bail!("`package(...)` must come before the first target in struo.star; move it above every target");
+        if record.manifest().contains_key("target") {
+            bail!("`package(...)` must come before the first target of its directory; move it above every target");
         }
         let toml::Value::Table(mut fields) = to_toml(fields)? else {
             bail!("`package(...)` takes keyword arguments");
@@ -275,7 +381,7 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
             normalize_visibility("package", visibility)?;
         }
         record
-            .manifest
+            .manifest()
             .insert("package".to_owned(), toml::Value::Table(fields));
         Ok(NoneType)
     }
@@ -341,7 +447,14 @@ static MANIFEST_HELPERS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
 pub(super) fn is_reserved(name: &str) -> bool {
     matches!(
         name,
-        "select" | "glob" | "package_name" | "package" | "trigger" | "native" | "depset"
+        "select"
+            | "glob"
+            | "package_name"
+            | "package"
+            | "directory"
+            | "trigger"
+            | "native"
+            | "depset"
     ) || (MANIFEST_HELPERS.contains(&name)
         && !crate::modules::built_in_target_kind_names().any(|kind| kind == name))
         || ROOT_SETTINGS.iter().any(|(function, ..)| *function == name)
@@ -516,6 +629,39 @@ mod tests {
     }
 
     #[test]
+    fn invalid_values_name_the_call_that_declares_them() {
+        use crate::starlark_manifest::tests::write;
+        for (source, expected) in [
+            (
+                "workspace(projects = \"ios\")",
+                "`projects` in `workspace(...)`: invalid type: string \"ios\", expected a sequence",
+            ),
+            (
+                "infrastructure(name = \"team\", url = \"https://cache\")",
+                "`infrastructure(name = \"team\")`: missing field `kind`",
+            ),
+            (
+                "use_infrastructure(execution = {\"properties\": {\"os\": \"linux\"}})",
+                "`execution` in `use_infrastructure(...)`: missing field `name`",
+            ),
+            (
+                "filegroup(name = 5)",
+                "`name` in a target: invalid type: integer `5`, expected a string",
+            ),
+            (
+                "trigger(id = 5)",
+                "`id` in `trigger(...)`: invalid type: integer `5`, expected a string",
+            ),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            write(temp.path(), "struo.star", source);
+            let error = crate::load_workspace(temp.path()).unwrap_err().to_string();
+            assert!(error.contains(expected), "{source}: {error}");
+            assert!(!error.contains("TOML"), "{error}");
+        }
+    }
+
+    #[test]
     fn manifest_helpers_are_reserved_unless_they_declare_a_kind() {
         assert!(is_reserved("edit"));
         assert!(is_reserved("secret_from_env"));
@@ -553,7 +699,7 @@ mod tests {
         );
         let invalid = "[package]\ndefault_visibility = [\"subtree:\"]\n";
         assert!(
-            crate::manifest::load_toml_with("pkg/struo.toml", invalid, temp.path(), "pkg")
+            crate::manifest::load_toml_with("pkg/struo.star", invalid, temp.path(), "pkg")
                 .unwrap_err()
                 .to_string()
                 .contains("default_visibility")
@@ -579,7 +725,7 @@ mod tests {
             ),
         ] {
             write(temp.path(), "pkg/struo.star", source);
-            let message = error(temp.path(), "pkg");
+            let message = error(temp.path());
             assert!(message.contains(expected), "{source}: {message}");
         }
     }
@@ -628,27 +774,18 @@ target_compatible_with = { select = { linux = [], default = ["incompatible"] } }
         crate::manifest::configuration_from_root_source(&toml::to_string(&document).unwrap())
             .unwrap();
 
-        let mut files = vec![crate::graph::TargetKindExampleFile {
-            path: "struo.toml".to_owned(),
-            contents: toml::to_string(&document).unwrap(),
-            contents_base64: None,
-        }];
-        crate::convert_example_manifests_to_starlark(&mut files).unwrap();
-        write(temp.path(), "struo.star", &files[0].contents);
-        assert_eq!(manifest(temp.path(), ""), expected, "{}", files[0].contents);
-
+        std::fs::remove_file(temp.path().join("struo.star")).unwrap();
         for (path, source, expected) in [
-            ("pkg/struo.star", "bool_flag(name = \"x\", build_setting_default = True)\n", "workspace root"),
-            ("pkg/struo.star", "config_setting(name = \"x\", match_all = [\"linux\"])\n", "workspace root"),
+            ("pkg/struo.star", "bool_flag(name = \"x\", build_setting_default = True)\n", "outside directory(...)"),
+            ("pkg/struo.star", "config_setting(name = \"x\", match_all = [\"linux\"])\n", "outside directory(...)"),
             ("struo.star", "string_flag(name = \"x\")\n", "build_setting_default"),
             ("struo.star", "bool_flag(name = \"x\", build_setting_default = True, scope = 1)\n", "does not take `scope`"),
             ("struo.star", "bool_flag(name = \"x\", build_setting_default = True)\nint_flag(name = \"x\", build_setting_default = 1)\n", "declared twice"),
         ] {
             write(temp.path(), path, source);
-            let package = path.rsplit_once('/').map_or("", |(package, _)| package);
-            let message = error(temp.path(), package);
+            let message = error(temp.path());
             assert!(message.contains(expected), "{source}: {message}");
-            std::fs::remove_file(temp.path().join(path)).unwrap();
+            std::fs::remove_file(temp.path().join("struo.star")).unwrap();
         }
     }
 

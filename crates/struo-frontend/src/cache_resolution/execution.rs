@@ -19,7 +19,7 @@ use crate::{
 const DEFAULT_EXECUTION_PROVIDER: &str = "microsandbox";
 
 /// Resolve the execution binding for `workspace`. An explicit provider wins
-/// over the workspace's `[infrastructure.execution]`, which wins over the
+/// over the workspace's `use_infrastructure(execution = ...)`, which wins over the
 /// user default. Environment overrides are not applied; see
 /// [`bind_execution_environment`].
 pub fn resolve_execution_provider(
@@ -357,8 +357,11 @@ mod tests {
             "e2b"
         );
         std::fs::write(
-            workspace.join("struo.toml"),
-            "[infrastructure.execution]\nprovider = \"docker\"\n",
+            workspace.join("struo.star"),
+            r#"use_infrastructure(
+    execution = {"provider": "docker"},
+)
+"#,
         )
         .unwrap();
         assert_eq!(

@@ -267,7 +267,7 @@ pub enum Cmd {
     /// `<workspace>/.struo/out/<target>/`. Use `struo query targets` to
     /// list available ids. With no target and no `--all`, Struo builds
     /// the targets it found in your own projects, in id order, and fails
-    /// fast when one build fails. A target that only `struo.toml` or
+    /// fast when one build fails. A target that only
     /// `struo.star` declares can be left out: name it, or pass `--all` to
     /// build every target that exposes `build`, including those of
     /// vendored dependencies.
@@ -696,7 +696,7 @@ pub enum Cmd {
     ///
     /// `auth login` signs you in to a provider, such as Tuist, and keeps
     /// the session on this computer. `auth logout` removes it. The provider
-    /// itself is configured in the workspace `struo.toml`.
+    /// itself is configured in the root `struo.star`.
     Auth {
         #[usage(subcommand)]
         cmd: Option<AuthCmd>,
@@ -729,8 +729,8 @@ pub enum Cmd {
     ///
     /// Resolves an infrastructure provider by name, asks it to create or
     /// select a project, and records the provider binding in the root
-    /// `struo.toml` under `[infrastructures.<name>]` plus
-    /// `[infrastructure.cache]`. Provider protocol details stay behind the
+    /// `struo.star` with `infrastructure(...)` and
+    /// `use_infrastructure(cache = ...)`. Provider protocol details stay behind the
     /// provider, so a project is provisioned without coupling Struo to any
     /// one host.
     Connect {
@@ -752,7 +752,7 @@ pub enum Cmd {
         #[usage(long)]
         create: bool,
 
-        /// Print the binding without writing `struo.toml`.
+        /// Print the binding without writing `struo.star`.
         #[usage(long)]
         dry_run: bool,
     },
@@ -863,7 +863,7 @@ pub enum Cmd {
     /// Mutate workspace manifests.
     ///
     /// `edit apply` runs a batch of `create` / `update` / `delete`
-    /// operations against a single `struo.toml` or `struo.star` atomically. The CLI
+    /// operations against the root `struo.star` atomically. The CLI
     /// reads its input JSON from `--file` or stdin and emits
     /// structured diagnostics for failed edits. Target attributes go
     /// under `attrs`, and an update's `attrs` replaces every attribute.

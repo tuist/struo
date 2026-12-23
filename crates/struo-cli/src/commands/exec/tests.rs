@@ -140,33 +140,33 @@ async fn autodetects_annotated_scripts_without_script_flag() {
 async fn remote_script_resolves_named_executor_and_dependency_outputs() {
     for (config, executor, environment) in [
         (
-            "kind = \"microsandbox\"\nimage = \"node:22.18.0-alpine\"",
+            "kind = \"microsandbox\", image = \"node:22.18.0-alpine\"",
             "microsandbox",
             Some("node:22.18.0-alpine"),
         ),
         ("kind = \"sprites\"", "sprites", None),
         (
-            "kind = \"boat\"\nsnapshot = \"node-tests-v1\"",
+            "kind = \"boat\", snapshot = \"node-tests-v1\"",
             "boat",
             Some("node-tests-v1"),
         ),
         (
-            "kind = \"langsmith\"\nsnapshot = \"node-tests:v1\"",
+            "kind = \"langsmith\", snapshot = \"node-tests:v1\"",
             "langsmith",
             Some("node-tests:v1"),
         ),
         (
-            "kind = \"vercel\"\nruntime = \"node24\"",
+            "kind = \"vercel\", runtime = \"node24\"",
             "vercel",
             Some("node24"),
         ),
         (
-            "kind = \"runloop\"\nblueprint = \"bpt_node_tests\"",
+            "kind = \"runloop\", blueprint = \"bpt_node_tests\"",
             "runloop",
             Some("bpt_node_tests"),
         ),
         (
-            "kind = \"blaxel\"\nimage = \"blaxel/base-image:version\"",
+            "kind = \"blaxel\", image = \"blaxel/base-image:version\"",
             "blaxel",
             Some("blaxel/base-image:version"),
         ),
@@ -176,8 +176,8 @@ async fn remote_script_resolves_named_executor_and_dependency_outputs() {
         let script = tmp.path().join("scripts").join("test.sh");
         fs::create_dir_all(script.parent().unwrap()).unwrap();
         fs::write(
-            tmp.path().join("struo.toml"),
-            format!("[infrastructures.remote_tests]\n{config}\n"),
+            tmp.path().join("struo.star"),
+            format!("infrastructure(name = \"remote_tests\", {config})\n"),
         )
         .unwrap();
         fs::write(
@@ -243,17 +243,17 @@ async fn northflank_annotation_preserves_configured_project_and_team() {
     let tmp = TempDir::new().unwrap();
     let xdg = xdg_under(tmp.path());
     fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[infrastructures.remote_tests]
-kind = "northflank"
-image = "node:22"
-deployment_plan = "nf-compute-200"
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    execution = {"account": "team", "project": "tests", "provider": "remote_tests"},
+)
 
-[infrastructure.execution]
-provider = "remote_tests"
-account = "team"
-project = "tests"
+infrastructure(
+    name = "remote_tests",
+    deployment_plan = "nf-compute-200",
+    image = "node:22",
+    kind = "northflank",
+)
 "#,
     )
     .unwrap();

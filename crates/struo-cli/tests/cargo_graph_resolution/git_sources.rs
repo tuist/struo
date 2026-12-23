@@ -379,8 +379,12 @@ fn git_workspace_pins(mode: &str) {
     if publication {
         write_file(
             root.path(),
-            "struo.toml",
-            "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['Cargo.toml']\n",
+            "struo.star",
+            r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["Cargo.toml"],
+)
+"#,
         );
         success(&invoke(&["build", "lock"]));
         assert!(!root.path().join("Cargo.lock").exists());

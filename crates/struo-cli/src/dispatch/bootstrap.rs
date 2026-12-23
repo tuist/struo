@@ -288,10 +288,11 @@ async fn restore(
 ) -> Result<()> {
     let scratch = tempfile::tempdir_in(cache)?;
     let workspace_file = serde_json::json!({"target": [plan.producer]});
-    fs::write(
-        scratch.path().join("struo.toml"),
-        toml::to_string(&workspace_file)?,
-    )?;
+    let manifest = struo_frontend::EditableManifest::open(scratch.path(), "")?;
+    let source = manifest
+        .update(&toml::to_string(&workspace_file)?)
+        .map_err(|diagnostics| anyhow::anyhow!("declaring the toolchain: {diagnostics:?}"))?;
+    fs::write(&manifest.path, source)?;
     let provider = crate::cache_provider::resolve(workspace, xdg)?;
     let files =
         crate::commands::graph::build_bootstrap_archives(scratch.path(), &provider, limits.clone())

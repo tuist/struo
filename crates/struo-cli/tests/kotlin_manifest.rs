@@ -6,8 +6,13 @@ fn kotlin_manifest_is_packaged_reproducibly_and_invalidates_cached_archives() {
     let home = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("Library.kt"), "class Library\n").unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = \"Library\"\nkind = \"kotlin_jvm_library\"\nsrcs = [\"*.kt\"]\n\n[target.attrs]\nmanifest = \"library.mf\"\n",
+        workspace.path().join("struo.star"),
+        r#"kotlin_jvm_library(
+    name = "Library",
+    srcs = ["*.kt"],
+    manifest = "library.mf",
+)
+"#,
     )
     .unwrap();
     let run = |args: &[&str]| {

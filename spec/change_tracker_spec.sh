@@ -29,8 +29,8 @@ def _impl(ctx):
     return {}
 probe = target_kind(impl = _impl, verbs = [verb("build", ["default"])])
 ''')
-manifest = root / 'struo.toml'
-manifest.write_text('[modules]\npaths = ["modules/*.star"]\n[[target]]\nname = "app"\nkind = "probe"\nsrcs = ["input.txt"]\n')
+manifest = root / 'struo.star'
+manifest.write_text('load("modules/probe.star", "probe")\nmodules(paths = ["modules/*.star"])\nprobe(name = "app", srcs = ["input.txt"])\n')
 source = root / 'input.txt'
 source.write_text('first')
 output = root / '.struo/out/app/product'
@@ -232,7 +232,7 @@ def _impl(ctx):
     return {}
 probe = target_kind(impl = _impl, verbs = [verb("build", ["default"])])
 ''')
-    (path / 'struo.toml').write_text('[modules]\npaths = ["modules/*.star"]\n[[target]]\nname = "app"\nkind = "probe"\n')
+    (path / 'struo.star').write_text('load("modules/probe.star", "probe")\nmodules(paths = ["modules/*.star"])\nprobe(name = "app")\n')
     return path
 
 def build(path, mode='normal'):

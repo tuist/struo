@@ -17,7 +17,7 @@ pub const BUILT_IN_CONFIGURATION_KEYS: [&str; 4] = ["os", "arch", "token", "plat
 /// it to mark a target incompatible everywhere a select branch sends it.
 pub const NEVER_ACTIVE_TOKEN: &str = "incompatible";
 
-/// `[flags.<name>]`.
+/// a flag function such as `bool_flag(...)`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FlagToml {
@@ -46,14 +46,14 @@ impl FlagType {
     }
 }
 
-/// `[config_settings.<name>]`.
+/// `config_setting(...)`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConfigSettingToml {
     match_all: Vec<String>,
 }
 
-/// `[platforms.<name>]`.
+/// `platform(...)`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct PlatformToml {
@@ -119,11 +119,13 @@ fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn invalid_name(table: &str, name: &str) -> Error {
+fn invalid_name(setting: &str, name: &str) -> Error {
     failure(
         Diagnostic::new(
             "invalid_build_setting_name",
-            format!("[{table}.{name}] has an invalid name; use letters, digits, `_`, `-`, or `.`"),
+            format!(
+                "{setting} `{name}` has an invalid name; use letters, digits, `_`, `-`, or `.`"
+            ),
         )
         .with_repair(format!("rename `{name}` to something like `my_setting`")),
     )
@@ -154,13 +156,13 @@ impl BuildSettings {
         }
         for (name, setting) in config_settings {
             if !valid_name(&name) {
-                return Err(invalid_name("config_settings", &name));
+                return Err(invalid_name("config_setting", &name));
             }
             if setting.match_all.is_empty() {
                 return Err(failure(
                     Diagnostic::new(
                         "empty_config_setting",
-                        format!("[config_settings.{name}] match_all is empty, so it would always match"),
+                        format!("`config_setting(name = \"{name}\")` match_all is empty, so it would always match"),
                     )
                     .with_attribute("match_all")
                     .with_repair(format!(
@@ -169,15 +171,18 @@ impl BuildSettings {
                 ));
             }
             for token in &setting.match_all {
-                settings.check_token(&format!("[config_settings.{name}] match_all"), token)?;
+                settings.check_token(
+                    &format!("`config_setting(name = \"{name}\")` match_all"),
+                    token,
+                )?;
             }
             settings.config_settings.insert(name, setting.match_all);
         }
         for (name, platform) in platforms {
             if !valid_name(&name) {
-                return Err(invalid_name("platforms", &name));
+                return Err(invalid_name("platform", &name));
             }
-            let context = format!("[platforms.{name}]");
+            let context = format!("`platform(name = \"{name}\")`");
             if platform.parents.len() > 1 {
                 return Err(failure(
                     Diagnostic::new(
@@ -255,11 +260,13 @@ impl BuildSettings {
                     return Err(failure(
                         Diagnostic::new(
                             "platform_parent_cycle",
-                            format!("[platforms.{name}] is part of a platform parent cycle"),
+                            format!(
+                                "`platform(name = \"{name}\")` is part of a platform parent cycle"
+                            ),
                         )
                         .with_attribute("parents")
                         .with_repair(format!(
-                            "remove `parents` from [platforms.{name}] to break the cycle"
+                            "remove `parents` from `platform(name = \"{name}\")` to break the cycle"
                         )),
                     ));
                 }
@@ -270,10 +277,10 @@ impl BuildSettings {
                     return Err(failure(
                         Diagnostic::new(
                             "unknown_platform_parent",
-                            format!("[platforms.{name}] names unknown platform parent `{parent}`"),
+                            format!("`platform(name = \"{name}\")` names unknown platform parent `{parent}`"),
                         )
                         .with_attribute("parents")
-                        .with_repair(format!("declare `{parent}` at the workspace root or remove `parents` from [platforms.{name}]")),
+                        .with_repair(format!("declare `{parent}` at the workspace root or remove `parents` from `platform(name = \"{name}\")`")),
                     ));
                 }
                 name = parent;
@@ -446,13 +453,13 @@ impl BuildSettings {
 
 fn checked_flag(name: &str, flag: FlagToml) -> Result<Flag> {
     if !valid_name(name) {
-        return Err(invalid_name("flags", name));
+        return Err(invalid_name("flag", name));
     }
     if BUILT_IN_CONFIGURATION_KEYS.contains(&name) {
         return Err(failure(
             Diagnostic::new(
                 "reserved_flag_name",
-                format!("[flags.{name}] uses a name `--config` already gives a meaning to"),
+                format!("flag `{name}` uses a name `--config` already gives a meaning to"),
             )
             .with_repair(format!(
                 "rename the flag; {} are reserved",
@@ -465,7 +472,7 @@ fn checked_flag(name: &str, flag: FlagToml) -> Result<Flag> {
         return Err(failure(
             Diagnostic::new(
                 "invalid_flag",
-                format!("[flags.{name}] lists `values`, but only string flags take them"),
+                format!("flag `{name}` lists `values`, but only string flags take them"),
             )
             .with_attribute("values")
             .with_repair("remove `values`, or make the flag a `string_flag`"),
@@ -481,16 +488,13 @@ fn checked_flag(name: &str, flag: FlagToml) -> Result<Flag> {
         failure(
             Diagnostic::new(
                 "invalid_flag",
-                format!(
-                    "[flags.{name}] default must be a {} value",
-                    flag.kind.name()
-                ),
+                format!("flag `{name}` default must be a {} value", flag.kind.name()),
             )
             .with_attribute("default"),
         )
     })?;
     let default = checked_value(name, flag.kind, &values, &default)
-        .map_err(|diagnostic| failure(diagnostic.in_context(&format!("[flags.{name}] default"))))?;
+        .map_err(|diagnostic| failure(diagnostic.in_context(&format!("flag `{name}` default"))))?;
     Ok(Flag {
         kind: flag.kind,
         default,
@@ -654,7 +658,10 @@ mod tests {
             .unwrap_err(),
         );
         assert_eq!(code_name, "unknown_flag");
-        assert!(message.contains("[config_settings.x]"), "{message}");
+        assert!(
+            message.contains("config_setting(name = \"x\")"),
+            "{message}"
+        );
         assert!(
             repairs.iter().any(|repair| repair.contains("`mode`")),
             "{repairs:?}"
@@ -696,31 +703,45 @@ mod tests {
 
         for (file, source) in [
             (
-                "struo.toml",
-                r#"
-[flags.mode]
-type = "string"
-default = "dbg"
-[flags.lto]
-type = "bool"
-default = false
-[config_settings.ready]
-match_all = ["musl", "lto=true", "mode=opt"]
-[platforms.child]
-parents = ["middle"]
-arch = "x86_64"
-tokens = ["local"]
-flags = { mode = "opt" }
-constraints = { "//base:libc" = "musl" }
-[platforms.middle]
-parents = ["root"]
-os = "linux"
-[platforms.root]
-os = "macos"
-arch = "aarch64"
-tokens = ["shared"]
-flags = { mode = "dbg", lto = true }
-constraints = { "//base:libc" = "glibc", "//other:libc" = "other" }
+                "struo.star",
+                r#"config_setting(
+    name = "ready",
+    match_all = ["musl", "lto=true", "mode=opt"],
+)
+
+bool_flag(
+    name = "lto",
+    build_setting_default = False,
+)
+
+string_flag(
+    name = "mode",
+    build_setting_default = "dbg",
+)
+
+platform(
+    name = "child",
+    arch = "x86_64",
+    constraints = {"//base:libc": "musl"},
+    flags = {"mode": "opt"},
+    parents = ["middle"],
+    tokens = ["local"],
+)
+
+platform(
+    name = "middle",
+    os = "linux",
+    parents = ["root"],
+)
+
+platform(
+    name = "root",
+    arch = "aarch64",
+    constraints = {"//base:libc": "glibc", "//other:libc": "other"},
+    flags = {"lto": True, "mode": "dbg"},
+    os = "macos",
+    tokens = ["shared"],
+)
 "#,
             ),
             (
@@ -757,24 +778,25 @@ platform(name = "root", os = "macos", arch = "aarch64", tokens = ["shared"], fla
     }
 
     #[test]
-    fn invalid_platform_inheritance_has_repairs_in_both_manifests() {
+    fn invalid_platform_inheritance_has_repairs() {
         for (field, expected) in [
             (r#"parents = ["missing"]"#, "unknown_platform_parent"),
             (r#"parents = ["a"]"#, "platform_parent_cycle"),
             (r#"parents = ["b"]"#, "platform_parent_cycle"),
             (r#"parents = ["a", "b"]"#, "multiple_platform_parents"),
         ] {
-            for (file, source) in [
-                ("struo.toml", format!("[platforms.a]\n{field}\n[platforms.b]\nparents = [\"a\"]")),
-                ("struo.star", format!("platform(name = \"a\", {field})\nplatform(name = \"b\", parents = [\"a\"])")),
-            ] {
-                let root = tempfile::tempdir().unwrap();
-                std::fs::write(root.path().join(file), source).unwrap();
-                let error = crate::manifest::load_workspace_configuration(root.path()).unwrap_err();
-                let (actual, _, repairs) = code(&error);
-                assert_eq!(actual, expected);
-                assert!(!repairs.is_empty());
-            }
+            let root = tempfile::tempdir().unwrap();
+            std::fs::write(
+                root.path().join("struo.star"),
+                format!(
+                    "platform(name = \"a\", {field})\nplatform(name = \"b\", parents = [\"a\"])"
+                ),
+            )
+            .unwrap();
+            let error = crate::manifest::load_workspace_configuration(root.path()).unwrap_err();
+            let (actual, _, repairs) = code(&error);
+            assert_eq!(actual, expected);
+            assert!(!repairs.is_empty());
         }
         for map in [r#"{ " " = "value" }"#, r#"{ setting = "" }"#] {
             let error = settings(&format!("[platforms.a]\nconstraints = {map}")).unwrap_err();

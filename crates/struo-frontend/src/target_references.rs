@@ -548,25 +548,23 @@ pub fn forwarded_in_graph(
 
 pub fn forwarded_selection(root: &Path, id: &str) -> Result<Vec<String>> {
     let configuration = crate::load_workspace_configuration(root)?;
+    let manifests = crate::starlark_manifest::read_manifests_unrecorded(root)?.unwrap_or_default();
     let mut schemas = None;
     let mut stack = Vec::new();
-    forwarded_selection_from(root, id, &configuration, &mut schemas, &mut stack)
+    let package = |package: &str| load_package(root, &manifests, package, &configuration);
+    forwarded_selection_from(root, id, &package, &mut schemas, &mut stack)
 }
 
 fn forwarded_selection_from(
     root: &Path,
     id: &str,
-    configuration: &crate::BuildConfiguration,
+    load_package: &dyn Fn(&str) -> Result<Vec<Target>>,
     schemas: &mut Option<Vec<TargetKindSchema>>,
     stack: &mut Vec<String>,
 ) -> Result<Vec<String>> {
     let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
-    let display = if package.is_empty() {
-        crate::TOML_BUILD_FILE_NAME.to_string()
-    } else {
-        format!("{package}/{}", crate::TOML_BUILD_FILE_NAME)
-    };
-    let package_targets = load_package(root, package, configuration)?;
+    let display = crate::STARLARK_BUILD_FILE_NAME.to_string();
+    let package_targets = load_package(package)?;
     let Some(target) = package_targets.iter().find(|target| target.name == name) else {
         return Ok(vec![id.to_string()]);
     };
@@ -614,7 +612,7 @@ fn forwarded_selection_from(
     });
     let selected = select_entries(target, &role, entries, &package_targets, &kinds, |id| {
         let (listed_package, listed_name) = id.rsplit_once('/').unwrap_or(("", id));
-        Ok(load_package(root, listed_package, configuration)?
+        Ok(load_package(listed_package)?
             .into_iter()
             .find(|listed| listed.name == listed_name))
     })?;
@@ -632,7 +630,7 @@ fn forwarded_selection_from(
     stack.push(id.to_string());
     let mut out = Vec::new();
     for next in selected {
-        for resolved in forwarded_selection_from(root, &next, configuration, schemas, stack)? {
+        for resolved in forwarded_selection_from(root, &next, load_package, schemas, stack)? {
             if !out.contains(&resolved) {
                 out.push(resolved);
             }
@@ -642,21 +640,23 @@ fn forwarded_selection_from(
     Ok(out)
 }
 
-/// The targets one package declares, or none when it has no manifest.
+/// The targets the root manifest declares in `package`.
 fn load_package(
     root: &Path,
+    manifests: &crate::starlark_manifest::Manifests,
     package: &str,
     configuration: &crate::BuildConfiguration,
 ) -> Result<Vec<Target>> {
-    let Some(source) = crate::starlark_manifest::read_manifest_unrecorded(root, package)? else {
+    let Some(source) = manifests.get(package) else {
         return Ok(Vec::new());
     };
-    let display = if package.is_empty() {
-        crate::TOML_BUILD_FILE_NAME.to_string()
-    } else {
-        format!("{package}/{}", crate::TOML_BUILD_FILE_NAME)
-    };
-    crate::manifest::load_toml_with_configuration(&display, &source, root, package, configuration)
+    crate::manifest::load_toml_with_configuration(
+        crate::STARLARK_BUILD_FILE_NAME,
+        source,
+        root,
+        package,
+        configuration,
+    )
 }
 
 #[cfg(test)]
@@ -681,14 +681,23 @@ mod tests {
         assert_eq!(entry_target_id("app", "[ab].c"), None);
     }
 
+    /// Writes `files`. One at `<package>/struo.star` holds the TOML document
+    /// that the root `struo.star` declares for the package.
     fn workspace(files: &[(&str, &str)]) -> tempfile::TempDir {
         let tmp = tempfile::TempDir::new().unwrap();
-        std::fs::write(tmp.path().join("struo.toml"), "").unwrap();
+        let manifest = tmp.path().join(crate::STARLARK_BUILD_FILE_NAME);
+        let mut declared = String::new();
         for (path, contents) in files {
+            if let Some(package) = path.strip_suffix("/struo.star") {
+                crate::starlark_manifest::write_declaring(tmp.path(), package, contents);
+                declared.push_str(&std::fs::read_to_string(&manifest).unwrap());
+                continue;
+            }
             let path = tmp.path().join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, contents).unwrap();
         }
+        std::fs::write(manifest, declared).unwrap();
         tmp
     }
 
@@ -711,9 +720,9 @@ cmd = "echo > $@"
     #[test]
     fn a_target_in_srcs_becomes_a_srcs_dependency() {
         let tmp = workspace(&[
-            ("tools/struo.toml", GENERATOR),
+            ("tools/struo.star", GENERATOR),
             (
-                "app/struo.toml",
+                "app/struo.star",
                 "[[target]]\nname = \"lib\"\nkind = \"c_library\"\nsrcs = [\"src/*.c\", \"../tools/gen\"]\n",
             ),
             ("app/src/a.c", ""),
@@ -729,7 +738,7 @@ cmd = "echo > $@"
     fn a_name_that_is_both_a_file_and_a_target_is_ambiguous() {
         let tmp = workspace(&[
             (
-                "app/struo.toml",
+                "app/struo.star",
                 &format!(
                     "{GENERATOR}\n[[target]]\nname = \"lib\"\nkind = \"c_library\"\nsrcs = [\"./gen\"]\n"
                 ),
@@ -749,7 +758,7 @@ cmd = "echo > $@"
     #[test]
     fn a_kind_without_a_srcs_role_rejects_a_target_in_srcs() {
         let tmp = workspace(&[(
-            "app/struo.toml",
+            "app/struo.star",
             &format!(
                 "{GENERATOR}\n[[target]]\nname = \"k\"\nkind = \"kotlin_jvm_library\"\nsrcs = [\"./gen\"]\n"
             ),
@@ -770,7 +779,7 @@ cmd = "echo > $@"
     #[test]
     fn a_missing_literal_source_lists_nearby_targets() {
         let tmp = workspace(&[(
-            "app/struo.toml",
+            "app/struo.star",
             &format!("{GENERATOR}\n[[target]]\nname = \"lib\"\nkind = \"c_library\"\nsrcs = [\"./gne\"]\n"),
         )]);
         let diagnostics = crate::validate_workspace(tmp.path()).unwrap();
@@ -811,7 +820,7 @@ cmd = "echo > $@"
             ),
         ]
         .concat();
-        let tmp = workspace(&[("app/struo.toml", &manifest)]);
+        let tmp = workspace(&[("app/struo.star", &manifest)]);
         let graph = crate::load_graph_workspace(tmp.path()).unwrap();
         let tests = |suite: &str| {
             let target = graph.iter().find(|t| t.label.id == suite).unwrap();
@@ -843,7 +852,7 @@ cmd = "echo > $@"
     #[test]
     fn dependents_of_an_alias_depend_on_its_actual_target() {
         let tmp = workspace(&[(
-            "app/struo.toml",
+            "app/struo.star",
             &format!(
                 "{GENERATOR}\n[[target]]\nname = \"g\"\nkind = \"alias\"\n[target.attrs]\nactual = \"./gen\"\n\n[[target]]\nname = \"lib\"\nkind = \"c_library\"\nsrcs = [\"./g\"]\n"
             ),

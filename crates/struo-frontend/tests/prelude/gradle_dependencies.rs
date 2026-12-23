@@ -23,9 +23,9 @@ fn gradle_helpers_load_through_selective_constructors_and_custom_references() {
         for custom in [false, true] {
             let root = tempfile::tempdir().unwrap();
             std::fs::write(
-                root.path().join("struo.toml"),
+                root.path().join("struo.star"),
                 if custom {
-                    "[modules]\npaths = ['defs.star']\n"
+                    "modules(paths = ['defs.star'])\n"
                 } else {
                     ""
                 },
@@ -51,8 +51,11 @@ fn gradle_helpers_load_through_selective_constructors_and_custom_references() {
     ] {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            "[modules]\npaths = ['defs.star']\n",
+            root.path().join("struo.star"),
+            r#"modules(
+    paths = ["defs.star"],
+)
+"#,
         )
         .unwrap();
         std::fs::write(root.path().join("defs.star"), format!("def _custom(ctx):\n    return {{\"helper\": str({symbol})}}\ncustom_kind = target_kind(impl = _custom)\n")).unwrap();

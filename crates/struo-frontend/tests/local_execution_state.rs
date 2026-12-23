@@ -4,7 +4,7 @@ use starlark::syntax::{AstModule, Dialect};
 use struo_frontend::analysis::{
     globals_for_prelude, with_active_store, AnalysisOptions, AnalysisStore, DeclaredAction,
 };
-use struo_frontend::{load_local_execution_state, load_toml_str, load_workspace};
+use struo_frontend::{load_local_execution_state, load_workspace};
 use tempfile::TempDir;
 
 const STATE: &str = "state = local_execution_state(namespace = 'fixture.state.v1', key = ['owner', 'compile'], compatibility = {'compiler': 'v1'}, estimated_growth_bytes = 1024)\n";
@@ -29,18 +29,15 @@ fn declare(source: &str, enabled: bool, build_dir: &str) -> Result<AnalysisStore
 #[test]
 fn local_execution_state_configuration_is_explicit_positive_and_root_only() {
     let workspace = TempDir::new().unwrap();
+    let manifest = workspace.path().join("struo.star");
     assert_eq!(load_local_execution_state(workspace.path()).unwrap(), None);
-    for body in [
+    for fields in [
         "",
-        "enabled = false",
+        "enabled = False",
         "max_size = '2GiB'",
-        "enabled = false\nmax_size = 0",
+        "enabled = False, max_size = 0",
     ] {
-        std::fs::write(
-            workspace.path().join("struo.toml"),
-            format!("[local_execution_state]\n{body}\n"),
-        )
-        .unwrap();
+        std::fs::write(&manifest, format!("local_execution_state({fields})\n")).unwrap();
         assert_eq!(load_local_execution_state(workspace.path()).unwrap(), None);
     }
     for (value, bytes) in [
@@ -48,8 +45,8 @@ fn local_execution_state_configuration_is_explicit_positive_and_root_only() {
         ("'500MB'", 500_000_000),
         ("1234", 1234),
     ] {
-        let source = format!("[local_execution_state]\nenabled = true\nmax_size = {value}\n");
-        std::fs::write(workspace.path().join("struo.toml"), &source).unwrap();
+        let source = format!("local_execution_state(enabled = True, max_size = {value})");
+        std::fs::write(&manifest, format!("{source}\n")).unwrap();
         assert_eq!(
             load_local_execution_state(workspace.path())
                 .unwrap()
@@ -57,29 +54,27 @@ fn local_execution_state_configuration_is_explicit_positive_and_root_only() {
                 .max_size,
             bytes
         );
-        std::fs::create_dir_all(workspace.path().join("pkg")).unwrap();
-        std::fs::write(workspace.path().join("pkg/struo.toml"), &source).unwrap();
+        std::fs::write(&manifest, format!("directory('pkg', lambda: {source})\n")).unwrap();
         assert!(load_workspace(workspace.path())
             .unwrap_err()
             .to_string()
-            .contains("only loaded from the root"));
+            .contains("outside directory(...)"));
     }
-    for body in [
-        "enabled = true",
-        "enabled = true\nmax_size = 0",
-        "enabled = true\nmax_size = '0GiB'",
-        "enabled = true\nmax_size = 'lots'",
-        "enabled = true\nmax_size = -1",
-        "enabled = true\nmax_size = '18446744073709551615TiB'",
-        "enabled = true\nmax_size = 100\nunknown = true",
+    for fields in [
+        "enabled = True",
+        "enabled = True, max_size = 0",
+        "enabled = True, max_size = '0GiB'",
+        "enabled = True, max_size = 'lots'",
+        "enabled = True, max_size = -1",
+        "enabled = True, max_size = '18446744073709551615TiB'",
+        "enabled = True, max_size = 100, unknown = True",
     ] {
-        let source = format!("[local_execution_state]\n{body}\n");
-        std::fs::write(workspace.path().join("struo.toml"), &source).unwrap();
+        std::fs::write(&manifest, format!("local_execution_state({fields})\n")).unwrap();
         let error = load_local_execution_state(workspace.path())
             .unwrap_err()
             .to_string();
-        assert!(error.contains("struo.toml"), "{error}");
-        assert!(load_toml_str("struo.toml", &source).is_err());
+        assert!(error.contains("struo.star"), "{error}");
+        assert!(load_workspace(workspace.path()).is_err(), "{fields}");
     }
 }
 

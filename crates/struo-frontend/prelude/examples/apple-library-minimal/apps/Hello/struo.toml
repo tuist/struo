@@ -1,8 +1,0 @@
-[[target]]
-name = "Hello"
-kind = "apple_library"
-srcs = ["Sources/**/*.swift"]
-
-[target.attrs]
-platform = "ios"
-minimum_os = "17.0"

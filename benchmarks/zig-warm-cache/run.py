@@ -43,7 +43,7 @@ def main():
     raw = results / "commands"
     raw.mkdir()
     template = (FIXTURE / "src/main.zig").read_text()
-    fixture_paths = ("build.zig", "struo.toml", "group.star", "src/main.zig")
+    fixture_paths = ("build.zig", "struo.star", "group.star", "src/main.zig")
     sources = {path: digest(FIXTURE / path) for path in (*fixture_paths, "run.py")}
     cases = list(executables)
     samples = []
@@ -68,12 +68,12 @@ def main():
             for path in fixture_paths:
                 shutil.copyfile(FIXTURE / path, workspace / path)
             if mode == "candidate" and args.candidate_jobs is not None:
-                manifest = workspace / "struo.toml"
+                manifest = workspace / "struo.star"
                 text = manifest.read_text()
-                anchor = 'zig_version = "0.16.0"\n'
+                anchor = '    zig_version = "0.16.0",\n'
                 assert text.count(anchor) == len(TARGETS)
-                manifest.write_text(text.replace(anchor, f'{anchor}zigopt = ["-j{args.candidate_jobs}"]\n'))
-                shutil.copyfile(manifest, results / "candidate-struo.toml")
+                manifest.write_text(text.replace(anchor, f'{anchor}    zigopt = ["-j{args.candidate_jobs}"],\n'))
+                shutil.copyfile(manifest, results / "candidate-struo.star")
             home = workspace.parent / "home"
             home.mkdir()
             environments[mode] = dict(

@@ -36,10 +36,10 @@ def generate(root, args, engine):
         symbols = args.sources * args.symbols if label in libraries else 0
         targets.append((label, paths, deps, symbols))
     targets.append(("root", [], consumers, 0))
-    manifest = ['[workspace]\ninclude = ["struo.toml"]\n[modules]\npaths = ["module.star"]\n']
+    manifest = ['load("module.star", "fixture")\n']
     for label, paths, deps, symbols in targets:
-        manifest.append(f'[[target]]\nname = "{label}"\nkind = "fixture"\nsrcs = {json.dumps(paths)}\ndeps = {json.dumps(deps)}\n[target.attrs]\nsymbols = {symbols}\n')
-    (root / "struo.toml").write_text("\n".join(manifest))
+        manifest.append(f'fixture(name = "{label}", srcs = {json.dumps(paths)}, deps = {json.dumps(deps)}, symbols = {symbols})\n')
+    (root / "struo.star").write_text("\n".join(manifest))
     if engine in ("bazel", "buck2"):
         rule = "bazel.bzl" if engine == "bazel" else "buck.bzl"
         shutil.copyfile(here / rule, root / rule)

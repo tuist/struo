@@ -13,6 +13,8 @@ fn native_dockerfile_contexts_require_resolvable_compose_and_bake_hints() {
     )
     .unwrap();
     std::fs::write(root.join("payload/data.txt"), "payload").unwrap();
+    let projects = "workspace(projects = [\".\", \"recipes\"])\n";
+    std::fs::write(root.join("struo.star"), projects).unwrap();
     for (path, source, supported) in [
         ("compose.yaml", "services:\n  app:\n    build:\n      context: payload\n      dockerfile: ../recipes/build.Dockerfile\n", true),
         ("docker-bake.json", r#"{"target":{"app":{"context":"payload","dockerfile":"../recipes/build.Dockerfile"}}}"#, true),
@@ -39,12 +41,18 @@ fn native_dockerfile_contexts_require_resolvable_compose_and_bake_hints() {
             let diagnostic = &struo_frontend::analysis::AnalysisFailure::find(&error).unwrap().diagnostic;
             assert_eq!(diagnostic.code, "dockerfile_context_unsupported", "{path}: {error}");
             assert!(diagnostic.repairs.iter().any(|repair| repair.contains("explicit dockerfile and context")), "{diagnostic:?}");
-            std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"chosen\"\nkind = \"dockerfile_image\"\n[target.attrs]\ndockerfile = \"recipes/build.Dockerfile\"\ncontext = \"payload\"\n").unwrap();
+            std::fs::write(root.join("struo.star"), format!(r#"{projects}
+dockerfile_image(
+    name = "chosen",
+    context = "payload",
+    dockerfile = "recipes/build.Dockerfile",
+)
+"#)).unwrap();
             let repaired = struo_frontend::load_graph_workspace(root).unwrap();
             let chosen = repaired.iter().find(|t| t.label.id == "chosen").unwrap();
             let result = engine.analyze_target_verb(chosen, root, &[], "metadata").unwrap();
             assert!(result.provider["affected_inputs"].as_array().unwrap().contains(&serde_json::json!("payload/data.txt")));
-            std::fs::remove_file(root.join("struo.toml")).unwrap();
+            std::fs::write(root.join("struo.star"), projects).unwrap();
         }
         assert!(engine.cacheable_tool_commands().is_empty());
         std::fs::remove_file(root.join(path)).unwrap();

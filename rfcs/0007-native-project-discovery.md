@@ -4,7 +4,7 @@
 
 Struo can recognize an ecosystem-native project, such as `mix.exs` or
 `Cargo.toml`, and expose a typed graph without requiring a hand-written
-`struo.toml`.
+`struo.star`.
 
 A Starlark `native_project` declaration describes how to find a project and
 which ordinary target kind seeds its graph. The target kind's existing
@@ -35,7 +35,7 @@ Native project discovery must preserve these invariants:
 - native manifests and lockfiles remain authoritative;
 - actions declare inputs and outputs for caching and scheduling;
 - diagnostics remain structured;
-- discovery never writes a native manifest or `struo.toml`;
+- discovery never writes a native manifest or `struo.star`;
 - generic Rust code does not recognize Mix, Cargo, or another ecosystem by
   name.
 
@@ -79,19 +79,17 @@ metadata interpretation belongs to that kind's resolver.
 
 For the declaration above, discovery synthesizes this target:
 
-```toml
-[[target]]
-name = "mix"
-kind = "mix_workspace"
-srcs = ["mix.exs"]
-
-[target.attrs]
-resolver_inputs = [
-  "mix.exs",
-  "mix.lock",
-  ".formatter.exs",
-  "config/**/*.exs",
-]
+```starlark
+mix_workspace(
+    name = "mix",
+    srcs = ["mix.exs"],
+    resolver_inputs = [
+        "mix.exs",
+        "mix.lock",
+        ".formatter.exs",
+        "config/**/*.exs",
+    ],
+)
 ```
 
 The resolver supplies detailed targets through the same typed graph path used
@@ -124,7 +122,7 @@ projects it groups. Discovery does not choose between them: the seed's target
 kind does, through the common prelude's `native_entry_point` helper, which
 checks an ordered list of entry patterns. When the preferred pattern matches
 more than one entry point, the seed reports a `native_entry_point_ambiguous`
-diagnostic with one exact `struo.toml` repair per candidate, and unrelated
+diagnostic with one exact `struo.star` repair per candidate, and unrelated
 seeds keep loading.
 
 ## Precedence
@@ -143,8 +141,8 @@ Discovered seeds fill uncovered ecosystem entry points:
   `cmake_test`, which describe a CMake project without a resolver.
 - Resolver-emitted targets never participate in discovery precedence.
 
-Workspace include and exclude patterns remain the outer boundary for both
-`struo.toml` files and native projects.
+Discovery looks only at the workspace root unless `workspace(projects = [...])`
+names other directories. `workspace(exclude = [...])` leaves projects out.
 
 Traversal and resolver behavior compose. A Cargo workspace uses
 `on_match = "stop"` because its root resolver owns member manifests. Mix uses
@@ -164,7 +162,7 @@ targets through their ordinary graph operations:
 | `struo build <target>` | `struo_build_target` | Build a discovered target |
 | `struo test <target>` | `struo_run_tests` | Test a discovered target |
 
-Discovery never writes `struo.toml` or modifies the native manifest. A future
+Discovery never writes `struo.star` or modifies the native manifest. A future
 conversion process may produce an owned Struo graph, but conversion is outside
 the discovery contract.
 
@@ -237,10 +235,10 @@ ecosystem.
 This duplicates the existing resolver evaluator. Mechanical discovery plus
 ordinary resolver preview keeps the boundary clear.
 
-### Generate the complete `struo.toml`
+### Generate the complete `struo.star`
 
 Materializing resolver-emitted products duplicates native manifest and
-lockfile state. Only the stable seed belongs in `struo.toml`.
+lockfile state. Only the stable seed belongs in `struo.star`.
 
 ### Always delegate to the native build system
 

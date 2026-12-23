@@ -30,15 +30,15 @@ assert not any(files['Product/Unused.swift']['execution_counts']), files
 print(target + ': complete atomic evidence with positive and zero-hit sources')
 PY
   for control in CHILD SKIP FAIL; do
-    cp struo.toml original.toml
+    cp struo.star original.toml
     python3 - "$target" "$control" <<'PY'
 import pathlib, sys
-path = pathlib.Path('struo.toml')
+path = pathlib.Path('struo.star')
 text = path.read_text()
 section = 'name = "' + sys.argv[1] + '"'
 start = text.index(section)
-offset = text.index('coverage_per_test = true', start)
-text = text[:offset] + 'test_env = { STRUO_FIXTURE_' + sys.argv[2] + ' = "1" }\n' + text[offset:]
+offset = text.index('coverage_per_test = True', start)
+text = text[:offset] + 'test_env = {"STRUO_FIXTURE_' + sys.argv[2] + '": "1"},\n    ' + text[offset:]
 path.write_text(text)
 PY
     status=0
@@ -52,7 +52,7 @@ assert report.get('coverage', {}).get('partial', True), report
 assert report.get('coverage_evidence', {}).get('status') != 'collected', report
 print(sys.argv[1] + ': ' + sys.argv[2] + ' cannot establish complete evidence')
 PY
-    mv original.toml struo.toml
+    mv original.toml struo.star
   done
 done
 echo 'PASS: Apple native atomic coverage controls'

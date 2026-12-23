@@ -41,8 +41,8 @@ fn validate_actions_reports_traced_undeclared_reads() {
     }
     std::fs::write(root.path().join("kinds.star"), MODULE).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"app\"\nkind = \"probe\"\n",
+        root.path().join("struo.star"),
+        "load('kinds.star', 'probe')\nmodules(paths = ['kinds.star'])\nprobe(name = 'app')\n",
     )
     .unwrap();
 

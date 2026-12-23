@@ -123,18 +123,17 @@ scripted_lint = target_kind(
 )
 "#;
 
-const LINT_TARGET_STARTER: &str = r#"[modules]
-paths = ["modules/*.star"]
+const LINT_TARGET_STARTER: &str = r#"load("modules/lint.star", "scripted_lint")
 
-[[target]]
-name = "lint"
-kind = "scripted_lint"
-srcs = ["src/**/*.txt"]
+modules(paths = ["modules/*.star"])
 
-[target.attrs]
-analyzer = "TODO checker"
-program = "tools/lint_adapter.py"
-findings_exit_code = 1
+scripted_lint(
+    name = "lint",
+    srcs = ["src/**/*.txt"],
+    analyzer = "TODO checker",
+    program = "tools/lint_adapter.py",
+    findings_exit_code = 1,
+)
 "#;
 
 const LINT_ADAPTER_STARTER: &str = r#"import argparse
@@ -186,7 +185,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
         .to_string();
     ModuleAuthoringContract {
         language: "Starlark",
-        registration: "[modules]\npaths = [\"modules/*.star\"]\n",
+        registration: "modules(paths = [\"modules/*.star\"])\n",
         declaration_source,
         schema_invariants: vec![
             "Supported attribute types are string, bool, int, float, list<string>, map<string,string>, target, package_relative_path, and select values for configurable attributes.",
@@ -204,7 +203,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
         ],
         native_project_contract: vec![
             entry(
-                "native_project(target_kind, markers, name = None, target_name = None, docs = \"\", inputs = [], exclude = [], input_exclude = [], manifests = [], on_match = \"descend\", max_depth = 16, requires_tools = [], owns_descendants = False, workspace_markers = [], marker_exclude = [], enclosing_on_demand = False, claimed_by = [], owned_descendant_dirs = [], export_roots = [], primary_json_pointer = \"\", package_claimed_by = [])",
+                "native_project(target_kind, markers, name = None, target_name = None, docs = \"\", inputs = [], exclude = [], input_exclude = [], manifests = [], on_match = \"descend\", max_depth = 16, requires_tools = [], owns_descendants = False, workspace_markers = [], marker_exclude = [], enclosing_on_demand = False, members = [], claimed_by = [], owned_descendant_dirs = [], export_roots = [], primary_json_pointer = \"\", package_claimed_by = [])",
                 "Declare how Struo recognizes native project roots and maps each match to one ordinary seed target.",
             ),
             entry(
@@ -514,8 +513,12 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Return a producer-owned cross-run history descriptor for run_action(history = ...), never an execution/cache identity. Namespaces are ASCII tokens of 1–64 bytes with a derivation version. Hash 1–8 canonical JSON string components with SHA-256; at most 2048 component bytes and no controls. Include stable logical owner, native step and structural output variant, never run IDs, indices, cache digests, private paths, credentials or content revisions. Invalid keys become absent. Deferred children do not inherit keys; cached outcomes retain them. Legacy actions remain ungrouped. Bump the namespace when changing derivation.",
             ),
             entry(
+                "declared_targets(package)",
+                "Return the targets struo.star declares in a workspace-relative directory, before any resolver runs. Each is a dict with name, kind, the fields the author set, and attrs. Only a resolver or an implementation can call it.",
+            ),
+            entry(
                 "toolchain_facts(family, *, schema, reads = [], instance = None)",
-                "Return the committed facts record of the root [toolchains.<name>] instance of family the target uses, or None when none is declared. Reads files only and never runs the toolchain. The record must match the instance's family, select, platforms and components, its digest and the schema or one of reads; sidecars are verified and returned under sidecars. Mismatches fail with toolchain_facts_stale naming the refresh command; newer formats fail with toolchain_facts_unsupported.",
+                "Return the committed facts record of the root toolchain(...) instance of family the target uses, or None when none is declared. Reads files only and never runs the toolchain. The record must match the instance's family, select, platforms and components, its digest and the schema or one of reads; sidecars are verified and returned under sidecars. Mismatches fail with toolchain_facts_stale naming the refresh command; newer formats fail with toolchain_facts_unsupported.",
             ),
             entry(
                 "toolchain_path(instance, root, path)",
@@ -809,17 +812,16 @@ scripted_test = target_kind(
     impl = _scripted_test_impl,
 )
 "#,
-        test_target_starter: r#"[modules]
-paths = ["modules/*.star"]
+        test_target_starter: r#"load("modules/scripted_test.star", "scripted_test")
 
-[[target]]
-name = "scripted_tests"
-kind = "scripted_test"
-srcs = ["tests/test_adapter.py"]
+modules(paths = ["modules/*.star"])
 
-[target.attrs]
-program = "tests/test_adapter.py"
-labels = ["scripted"]
+scripted_test(
+    name = "scripted_tests",
+    srcs = ["tests/test_adapter.py"],
+    program = "tests/test_adapter.py",
+    labels = ["scripted"],
+)
 "#,
         normalized_test_result_example: json!({
             "schema": "struo.test_results.v1",
@@ -937,9 +939,7 @@ mod tests {
             .lint_starter
             .contains("success_exit_codes = success_codes"));
         assert!(contract.lint_starter.contains("struo.lint_info.v1"));
-        assert!(contract
-            .lint_target_starter
-            .contains("kind = \"scripted_lint\""));
+        assert!(contract.lint_target_starter.contains("scripted_lint(\n"));
         assert!(contract
             .lint_adapter_starter
             .contains("\"version\": \"2.1.0\""));
@@ -952,9 +952,7 @@ mod tests {
         assert!(engine.target_kind_has_impl("scripted_lint"));
         assert!(contract.test_starter.contains("ctx[\"test\"][\"filters\"]"));
         assert!(contract.test_starter.contains("struo.test_info.v1"));
-        assert!(contract
-            .test_target_starter
-            .contains("kind = \"scripted_test\""));
+        assert!(contract.test_target_starter.contains("scripted_test(\n"));
         assert_eq!(
             contract.normalized_test_result_example["schema"],
             "struo.test_results.v1"

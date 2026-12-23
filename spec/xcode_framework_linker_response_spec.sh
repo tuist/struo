@@ -31,8 +31,8 @@ Describe 'Xcode Swift framework linker response files'
   rebuild_nested_project() {
     mkdir -p "$WORKSPACE/Project/Flags" || return
     cp -R "$REPO_ROOT/fixtures/xcode_framework_linker_response/." "$WORKSPACE/Project/" || return
-    printf '%s\n' '[[target]]' 'name = "Project"' 'kind = "xcode_workspace"' '[target.attrs]' 'project = "Project/HeaderKit.xcodeproj"' > "$WORKSPACE/struo.toml"
-    rm "$WORKSPACE/Project/struo.toml" || return
+    printf '%s\n' 'xcode_workspace(name = "Project", project = "Project/HeaderKit.xcodeproj")' > "$WORKSPACE/struo.star"
+    rm "$WORKSPACE/Project/struo.star" || return
     mkdir -p "$WORKSPACE/Project/Vendor" "$WORKSPACE/Vendor" || return
     printf '%s\n' 'int project_payload(void) { return 37; }' > "$SPEC_ROOT/project_payload.c"
     printf '%s\n' 'int workspace_decoy(void) { return 91; }' > "$SPEC_ROOT/workspace_decoy.c"

@@ -48,8 +48,8 @@ mod tests {
             super::super::super::with_analysis_resources_blocking(Arc::clone(&pool), || {
                 let temp = tempfile::tempdir().unwrap();
                 let source = "def _impl(ctx):\n    return {}\ndef expand_fixture(ctx):\n    return {\"targets\": []}\ncustom = target_kind(impl = _impl)\n";
-                let manifest = temp.path().join("struo.toml");
-                std::fs::write(&manifest, "[modules]\npaths = [\"defs.star\"]\n").unwrap();
+                let manifest = temp.path().join("struo.star");
+                std::fs::write(&manifest, "modules(paths = [\"defs.star\"])\n").unwrap();
                 std::fs::write(temp.path().join("defs.star"), source).unwrap();
                 let engine = if constructor_record {
                     AnalysisEngine::for_workspace(temp.path()).unwrap()

@@ -1,4 +1,0 @@
-[[target]]
-name = "compileJava"
-kind = "gradle_java_compile"
-srcs = ["Main.java"]

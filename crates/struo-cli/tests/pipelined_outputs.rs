@@ -145,47 +145,36 @@ impl Workspace {
         std::fs::write(root.path().join("modules/kinds.star"), MODULE).unwrap();
         std::fs::write(root.path().join("seed"), "original").unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             format!(
-                r#"[modules]
-paths = ["modules/*.star"]
+                r#"load("modules/kinds.star", "ancestor", "deferring", "gate", "link", "ordinary", "producer", "root", "{consumer}")
+
+modules(paths = ["modules/*.star"])
 {state}
-[[target]]
-name = "ancestor"
-kind = "ancestor"
-[[target]]
-name = "producer"
-kind = "producer"
-deps = ["ancestor"]
-[target.attrs]
-mode = "{mode}"
-private = {private}
-[[target]]
-name = "consumer"
-kind = "{consumer}"
-deps = ["producer"{gate}]
-[[target]]
-name = "gate"
-kind = "gate"
-deps = ["producer"]
-[[target]]
-name = "link"
-kind = "link"
-deps = ["producer"]
-[[target]]
-name = "ordinary"
-kind = "ordinary"
-deps = ["producer"]
-[[target]]
-name = "root"
-kind = "root"
-deps = ["consumer", "link", "ordinary"{deferring}]
-[[target]]
-name = "deferring"
-kind = "deferring"
+ancestor(name = "ancestor")
+
+producer(
+    name = "producer",
+    deps = ["ancestor"],
+    mode = "{mode}",
+    private = {private},
+)
+
+{consumer}(name = "consumer", deps = ["producer"{gate}])
+
+gate(name = "gate", deps = ["producer"])
+
+link(name = "link", deps = ["producer"])
+
+ordinary(name = "ordinary", deps = ["producer"])
+
+root(name = "root", deps = ["consumer", "link", "ordinary"{deferring}])
+
+deferring(name = "deferring")
 "#,
+                private = if private { "True" } else { "False" },
                 state = if private {
-                    "[local_execution_state]\nenabled = true\nmax_size = \"8MiB\""
+                    "\nlocal_execution_state(enabled = True, max_size = '8MiB')\n"
                 } else {
                     ""
                 },
@@ -297,7 +286,7 @@ fn missing_readiness_event_falls_back_to_completion() {
 #[test]
 fn cached_ready_producer_restores_inputs_for_changed_consumer() {
     let workspace = Workspace::new("fallback");
-    let manifest = workspace.root.path().join("struo.toml");
+    let manifest = workspace.root.path().join("struo.star");
     let contents = std::fs::read_to_string(&manifest).unwrap();
     std::fs::write(
         &manifest,
@@ -395,9 +384,9 @@ fn rust_libraries_preserve_explicit_color_flags() {
         )
         .unwrap();
         std::fs::write(
-            workspace.root.path().join("struo.toml"),
+            workspace.root.path().join("struo.star"),
             format!(
-                "[[target]]\nname = \"root\"\nkind = \"rust_library\"\n[target.attrs]\nrustc_flags = {}\n",
+                "rust_library(name = 'root', rustc_flags = {})\n",
                 serde_json::to_string(&flags).unwrap()
             ),
         )

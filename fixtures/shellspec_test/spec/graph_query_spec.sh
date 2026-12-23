@@ -6,12 +6,7 @@ Describe 'struo graph query'
   AfterEach 'cleanup_nested_workspace'
 
   It 'lists declared targets'
-    {
-      printf '%s\n' '[[target]]'
-      printf '%s\n' 'name = "smoke"'
-      printf '%s\n' 'kind = "shellspec_test"'
-      printf '%s\n' 'srcs = ["spec/**/*_spec.sh"]'
-    } > "$NESTED_WORKSPACE/struo.toml"
+    printf '%s\n' 'shellspec_test(name = "smoke", srcs = ["spec/**/*_spec.sh"])' > "$NESTED_WORKSPACE/struo.star"
 
     When call struo_under_test query targets
     The status should be success

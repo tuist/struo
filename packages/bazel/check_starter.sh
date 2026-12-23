@@ -56,7 +56,9 @@ for kind in bazel_workspace bazel_resolved_graph bazel_target bazel_binary bazel
         exit 1
       fi
     fi
-    printf '\n[target.attrs.native_tool_env]\nLD_LIBRARY_PATH = %s\n' "$(jq -n --arg path "$python_lib" '$path')" >> "$root/struo.toml"
+    LIBRARY_PATH=$(jq -n --arg path "$python_lib" '$path') perl -pi -e \
+      's/name = "bazel",/name = "bazel", native_tool_env = {"LD_LIBRARY_PATH": $ENV{LIBRARY_PATH}},/' "$root/struo.star"
+    grep -qF native_tool_env "$root/struo.star"
   fi
   if [[ -n "$python_lib" && "$kind" == bazel_workspace ]]; then
     LD_LIBRARY_PATH="$workspace/nonexistent" "$struo" -C "$root" --format json build bazel --graph-inventory > "$workspace/build.json"

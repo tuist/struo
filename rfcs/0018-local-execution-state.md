@@ -159,12 +159,13 @@ uncacheable test executions, must keep that behavior in either scope.
 
 ## An opt-in generic primitive
 
-Use the existing workspace `struo.toml` configuration family. Proposed syntax:
+Use the existing workspace `struo.star` configuration family. Proposed syntax:
 
-```toml
-[local_execution_state]
-enabled = true
-max_size = "2GiB"
+```starlark
+local_execution_state(
+    enabled = True,
+    max_size = "2GiB",
+)
 ```
 
 The size is an example operator-selected disk budget, not a Rust-specific

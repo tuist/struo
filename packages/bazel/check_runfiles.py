@@ -38,22 +38,22 @@ def write_graph(root, identity, mapping, descendant=False):
             ]},
         ],
     }
-    (root / "struo.toml").write_text(f'''[[target]]
-name = "consumer"
-kind = "bazel_target"
-srcs = ["first", "second"]
-[target.attrs]
-_bazel_resolved = true
-bazel_label = "//:consumer"
-bazel_rule_kind = "genrule"
-toolchain_inputs = [{json.dumps(str(identity))}]
-_graph_actions = {json.dumps(json.dumps(graph))}
-_graph_outputs = ["{OUTPUT}"]
-[target.attrs._graph_repositories]
-[target.attrs._graph_analysis_paths]
-execution_root = "/native/execroot/_main"
-output_base = "/native"
-workspace = "/staged"
+    (root / "struo.star").write_text(f'''bazel_target(
+    name = "consumer",
+    srcs = ["first", "second"],
+    _bazel_resolved = True,
+    bazel_label = "//:consumer",
+    bazel_rule_kind = "genrule",
+    toolchain_inputs = [{json.dumps(str(identity))}],
+    _graph_actions = {json.dumps(json.dumps(graph))},
+    _graph_outputs = ["{OUTPUT}"],
+    _graph_repositories = {{}},
+    _graph_analysis_paths = {{
+        "execution_root": "/native/execroot/_main",
+        "output_base": "/native",
+        "workspace": "/staged",
+    }},
+)
 ''')
 
 

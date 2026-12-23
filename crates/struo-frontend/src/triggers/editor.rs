@@ -11,9 +11,9 @@ pub fn apply_trigger_operations(
 ) -> Result<String, Vec<Diagnostic>> {
     let mut doc: DocumentMut = src
         .parse()
-        .map_err(|error: toml_edit::TomlError| vec![parse_diagnostic("struo.toml", error)])?;
+        .map_err(|error: toml_edit::TomlError| vec![parse_diagnostic("struo.star", error)])?;
     if ops.is_empty() {
-        load_triggers_toml_str("struo.toml", src)?;
+        load_triggers_toml_str("struo.star", src)?;
         return Ok(src.to_string());
     }
     ensure_array(&mut doc)?;
@@ -46,7 +46,7 @@ pub fn apply_trigger_operations(
         }
     }
     let edited = doc.to_string();
-    load_triggers_toml_str("struo.toml", &edited)?;
+    load_triggers_toml_str("struo.star", &edited)?;
     Ok(edited)
 }
 
@@ -89,7 +89,7 @@ fn ensure_array(doc: &mut DocumentMut) -> Result<(), Vec<Diagnostic>> {
                 "the top-level trigger key must be an array of tables",
             )
             .with_attribute("trigger")
-            .with_repair("Declare triggers with [[trigger]]")]);
+            .with_repair("Declare triggers with `trigger(...)`")]);
         }
     }
     doc.insert("trigger", Item::ArrayOfTables(ArrayOfTables::new()));

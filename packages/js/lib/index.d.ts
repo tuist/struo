@@ -37,7 +37,7 @@ export class Cache {
 }
 
 /**
- * A provider binding, as in an `[[infrastructure]]` entry of `struo.toml`:
+ * A provider binding, as in `use_infrastructure(...)` in `struo.star`:
  * `provider`, optional `executor`, `environment`, and `properties`.
  */
 export interface ExecutionProvider {

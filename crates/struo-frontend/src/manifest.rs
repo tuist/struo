@@ -9,7 +9,7 @@ use crate::cache_provider::{CacheProviderToml, InfrastructureProviderToml, Infra
 use crate::error::{Error, ManifestSchemaError, Result};
 use crate::target::{AttrValue, Target};
 use crate::target_ref::{normalize_manifest_target, validate_target_name};
-use crate::TOML_BUILD_FILE_NAME;
+use crate::STARLARK_BUILD_FILE_NAME;
 
 type Manifest = ManifestData<Vec<TargetToml>>;
 
@@ -74,7 +74,7 @@ impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
     fn parse(path: &str, src: &str, package: &str) -> Result<Self> {
         let manifest: Self = toml::from_str(src).map_err(|source| Error::Parse {
             path: path.to_string(),
-            message: source.to_string(),
+            message: crate::starlark_manifest::invalid_declaration(src, &source),
         })?;
         if manifest.trigger.is_some() {
             if !package.is_empty() {
@@ -138,7 +138,7 @@ impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
             .iter()
             .flat_map(|t| &t.tracked_files);
         for (field, pattern) in coverage_paths
-            .map(|p| ("[coverage] paths", p))
+            .map(|p| ("coverage(paths = ...)", p))
             .chain(tracked_files.map(|p| ("[test_selection] tracked_files", p)))
         {
             if let Err(message) = validate_selection_pattern(pattern) {
@@ -191,10 +191,10 @@ pub struct LocalExecutionStateConfig {
 }
 
 pub fn load_local_execution_state(root: &Path) -> Result<Option<LocalExecutionStateConfig>> {
-    let Some(source) = crate::starlark_manifest::read_manifest_unrecorded(root, "")? else {
+    let Some(source) = crate::starlark_manifest::read_root_unrecorded(root)? else {
         return Ok(None);
     };
-    let path = root.join(TOML_BUILD_FILE_NAME).display().to_string();
+    let path = root.join(STARLARK_BUILD_FILE_NAME).display().to_string();
     let manifest = ManifestData::<serde::de::IgnoredAny>::parse(&path, &source, "")?;
     let Some(config) = manifest
         .local_execution_state
@@ -209,14 +209,14 @@ pub fn load_local_execution_state(root: &Path) -> Result<Option<LocalExecutionSt
     Ok(Some(LocalExecutionStateConfig { max_size }))
 }
 
-/// The root manifest's `[coverage]` table.
+/// The root manifest's `coverage(...)` settings.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct CoverageToml {
     paths: Vec<String>,
 }
 
-/// The root manifest's `[test_selection]` table.
+/// The root manifest's `test_selection(...)` settings.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct TestSelectionToml {
@@ -252,10 +252,10 @@ fn validate_selection_pattern(pattern: &str) -> std::result::Result<(), &'static
 }
 
 pub fn load_coverage_selection(root: &Path) -> Result<CoverageSelectionConfig> {
-    let Some(source) = crate::starlark_manifest::read_manifest_unrecorded(root, "")? else {
+    let Some(source) = crate::starlark_manifest::read_root_unrecorded(root)? else {
         return Ok(CoverageSelectionConfig::default());
     };
-    let path = root.join(TOML_BUILD_FILE_NAME).display().to_string();
+    let path = root.join(STARLARK_BUILD_FILE_NAME).display().to_string();
     let manifest = ManifestData::<serde::de::IgnoredAny>::parse(&path, &source, "")?;
     Ok(CoverageSelectionConfig {
         coverage_paths: manifest.coverage.map_or_else(Vec::new, |c| c.paths),
@@ -265,7 +265,7 @@ pub fn load_coverage_selection(root: &Path) -> Result<CoverageSelectionConfig> {
     })
 }
 
-/// Root `[toolchains.<name>]` instances, in name order.
+/// Root `toolchain(...)` instances, in name order.
 pub fn load_toolchains_toml_str(
     path: &str,
     src: &str,
@@ -274,7 +274,7 @@ pub fn load_toolchains_toml_str(
     crate::toolchains::validate(path, &manifest.toolchains)
 }
 
-/// Root `[secret_providers.<name>]` entries, by name.
+/// Root `secret_provider(...)` entries, by name.
 pub fn load_secret_providers_toml_str(
     path: &str,
     src: &str,
@@ -318,7 +318,7 @@ impl TryFrom<SizeInput> for SizeToml {
     }
 }
 
-/// `[local_cache] max_size` from a root manifest, in bytes.
+/// `local_cache(max_size = ...)` from a root manifest, in bytes.
 pub fn load_local_cache_max_size_toml_str(path: &str, src: &str) -> Result<Option<u64>> {
     let manifest = Manifest::parse(path, src, "")?;
     Ok(manifest
@@ -381,7 +381,9 @@ enum ArgvPrivacy {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct WorkspaceToml {
-    pub include: Vec<String>,
+    /// Directories to look for native projects in; the root when absent.
+    pub projects: Option<Vec<String>>,
+    pub include: Option<Vec<String>>,
     pub exclude: Vec<String>,
     pub configuration: ConfigurationToml,
 }
@@ -499,13 +501,13 @@ impl BuildConfiguration {
     pub fn from_explicit(os: &str, arch: &str, tokens: Vec<String>) -> Result<Self> {
         if os.trim().is_empty() || arch.trim().is_empty() {
             return Err(Error::ManifestSchema {
-                path: TOML_BUILD_FILE_NAME.to_string(),
+                path: STARLARK_BUILD_FILE_NAME.to_string(),
                 kind: ManifestSchemaError::ConfigurationPlatformEmpty,
             });
         }
         if tokens.iter().any(|token| token.trim().is_empty()) {
             return Err(Error::ManifestSchema {
-                path: TOML_BUILD_FILE_NAME.to_string(),
+                path: STARLARK_BUILD_FILE_NAME.to_string(),
                 kind: ManifestSchemaError::ConfigurationTokenEmpty,
             });
         }
@@ -828,8 +830,8 @@ pub(crate) fn host_targets(
     source: &str,
     host: &BuildConfiguration,
 ) -> Result<BTreeMap<String, Result<Target>>> {
-    let display = crate::target_ref::target_id(package, TOML_BUILD_FILE_NAME);
-    let manifest = Manifest::parse(&display, source, package)?;
+    let display = crate::STARLARK_BUILD_FILE_NAME;
+    let manifest = Manifest::parse(display, source, package)?;
     Ok(manifest
         .target
         .into_iter()
@@ -841,7 +843,7 @@ pub(crate) fn host_targets(
             }
             (
                 target.name.clone(),
-                target.into_target(&display, package, host),
+                target.into_target(display, package, host),
             )
         })
         .collect())
@@ -920,17 +922,18 @@ pub fn load_workspace_configuration_recorded(
     root: &Path,
     loading: &mut crate::LoadingInputs,
 ) -> Result<BuildConfiguration> {
-    let Some(source) = crate::starlark_manifest::read_manifest(root, "", loading)? else {
+    let Some(source) = crate::starlark_manifest::read_root(root, loading)? else {
         return Ok(BuildConfiguration::host());
     };
     configuration_from_root_source(&source)
 }
 
 /// The workspace configuration a root manifest's source declares: its
-/// `[workspace.configuration]` plus its flags, config settings, and
+/// `workspace(configuration = ...)` plus its flags, config settings, and
 /// platforms.
 pub(crate) fn configuration_from_root_source(source: &str) -> Result<BuildConfiguration> {
-    let manifest = ManifestData::<serde::de::IgnoredAny>::parse(TOML_BUILD_FILE_NAME, source, "")?;
+    let manifest =
+        ManifestData::<serde::de::IgnoredAny>::parse(STARLARK_BUILD_FILE_NAME, source, "")?;
     let settings = crate::build_settings::BuildSettings::from_toml(
         manifest.flags,
         manifest.config_settings,
@@ -1290,7 +1293,7 @@ mod tests {
         );
         let source = "[coverage]\npaths = [\"crates/**\", \"!crates/*/fixtures/**\"]\n\
                       [test_selection]\ntracked_files = [\"migrations/**\", \"!.tool-versions\"]\n";
-        std::fs::write(workspace.path().join("struo.toml"), source).unwrap();
+        crate::starlark_manifest::write_declaring(workspace.path(), "", source);
         assert_eq!(
             load_coverage_selection(workspace.path()).unwrap(),
             CoverageSelectionConfig {
@@ -1299,7 +1302,7 @@ mod tests {
             }
         );
         assert!(
-            load_toml_with("pkg/struo.toml", source, Path::new("."), "pkg")
+            load_toml_with("pkg/struo.star", source, Path::new("."), "pkg")
                 .unwrap_err()
                 .to_string()
                 .contains("only loaded from the root")
@@ -1313,9 +1316,9 @@ mod tests {
             &"x".repeat(257),
         ] {
             let source = format!("[test_selection]\ntracked_files = [{pattern:?}]\n");
-            assert!(load_toml_str("struo.toml", &source).is_err(), "{pattern}");
+            assert!(load_toml_str("struo.star", &source).is_err(), "{pattern}");
         }
-        assert!(load_toml_str("struo.toml", "[coverage]\nunknown = 1\n").is_err());
+        assert!(load_toml_str("struo.star", "[coverage]\nunknown = 1\n").is_err());
     }
 
     #[test]
@@ -1329,9 +1332,9 @@ name = "example"
 kind = "fixture"
 unknown_target_field = { nested = [1, 2, 3] }
 "#;
-        let config = load_infrastructure_toml_str("struo.toml", source).unwrap();
+        let config = load_infrastructure_toml_str("struo.star", source).unwrap();
         assert_eq!(config.execution.unwrap().name, "workers");
-        assert!(load_toml_str("struo.toml", source)
+        assert!(load_toml_str("struo.star", source)
             .unwrap_err()
             .to_string()
             .contains("unknown_target_field"));
@@ -1342,13 +1345,13 @@ unknown_target_field = { nested = [1, 2, 3] }
             "[[target]]\nname = [",
             "[[target]]\nname = 'first'\nname = 'duplicate'",
         ] {
-            assert!(load_infrastructure_toml_str("struo.toml", source).is_err());
+            assert!(load_infrastructure_toml_str("struo.star", source).is_err());
         }
     }
 
     #[test]
     fn execution_properties_are_generic_and_not_cache_configuration() {
-        let config = load_infrastructure_toml_str("struo.toml", r#"
+        let config = load_infrastructure_toml_str("struo.star", r#"
 [infrastructure.execution]
 provider = "workers"
 properties = { program = "/worker/tool", capabilities = ["compile", "link"], metadata = { version = 1, enabled = true } }
@@ -1366,7 +1369,7 @@ properties = { program = "/worker/tool", capabilities = ["compile", "link"], met
             let source = format!(
                 "[infrastructure.{section}]\nprovider = \"workers\"\nproperties = {{ program = \"tool\" }}\n"
             );
-            assert!(load_infrastructure_toml_str("struo.toml", &source).is_err());
+            assert!(load_infrastructure_toml_str("struo.star", &source).is_err());
         }
     }
 
@@ -1374,17 +1377,17 @@ properties = { program = "/worker/tool", capabilities = ["compile", "link"], met
     fn workspace_config_does_not_declare_targets() {
         let src = r#"
 [workspace]
-include = ["crates/*/struo.toml"]
+projects = [".", "crates/*"]
 exclude = ["fixtures/**"]
 "#;
-        let targets = load_toml_str("struo.toml", src).unwrap();
+        let targets = load_toml_str("struo.star", src).unwrap();
         assert!(targets.is_empty());
     }
 
     #[test]
     fn loads_named_microsandbox_execution_provider() {
         let config = load_infrastructure_toml_str(
-            "struo.toml",
+            "struo.star",
             r#"
 [infrastructure.execution]
 provider = "remote_tests"
@@ -1420,7 +1423,7 @@ image = "node:22.18.0-alpine"
     #[test]
     fn rejects_empty_microsandbox_image() {
         let error = load_infrastructure_toml_str(
-            "struo.toml",
+            "struo.star",
             r#"
 [infrastructures.remote_tests]
 kind = "microsandbox"
@@ -1435,7 +1438,7 @@ image = "   "
     #[test]
     fn loads_named_docker_execution_provider() {
         let config = load_infrastructure_toml_str(
-            "struo.toml",
+            "struo.star",
             r#"
 [infrastructure.execution]
 provider = "container_tests"
@@ -1464,7 +1467,7 @@ image = "node:22-bookworm"
     fn rejects_missing_or_empty_docker_image() {
         for image in ["", "image = \"\"", "image = \"   \""] {
             let manifest = format!("[infrastructures.container_tests]\nkind = \"docker\"\n{image}");
-            let error = load_infrastructure_toml_str("struo.toml", &manifest).unwrap_err();
+            let error = load_infrastructure_toml_str("struo.star", &manifest).unwrap_err();
             assert!(error.to_string().contains("image"), "{error}");
             if !image.is_empty() {
                 assert!(error.to_string().contains("must not be empty"), "{error}");
@@ -1482,9 +1485,9 @@ image = "node:22-bookworm"
             "image = 'node:22'\ndeployment_plan = ' '",
         ] {
             let manifest = format!("[infrastructures.tests]\nkind = 'northflank'\n{fields}");
-            assert!(load_infrastructure_toml_str("struo.toml", &manifest).is_err());
+            assert!(load_infrastructure_toml_str("struo.star", &manifest).is_err());
         }
-        let config = load_infrastructure_toml_str("struo.toml", "[infrastructures.tests]\nkind = 'northflank'\nimage = 'node:22'\ndeployment_plan = 'plan'").unwrap();
+        let config = load_infrastructure_toml_str("struo.star", "[infrastructures.tests]\nkind = 'northflank'\nimage = 'node:22'\ndeployment_plan = 'plan'").unwrap();
         assert!(matches!(
             config.providers["tests"],
             crate::InfrastructureProviderConfig::Northflank(_)
@@ -1494,7 +1497,7 @@ image = "node:22-bookworm"
     #[test]
     fn loads_hosted_execution_providers() {
         let config = load_infrastructure_toml_str(
-            "struo.toml",
+            "struo.star",
             r#"
 [infrastructures.e2b_tests]
 kind = "e2b"
@@ -1588,7 +1591,7 @@ kind = "blaxel"
 image = "   "
 "#,
         ] {
-            let error = load_infrastructure_toml_str("struo.toml", manifest).unwrap_err();
+            let error = load_infrastructure_toml_str("struo.star", manifest).unwrap_err();
             assert!(error.to_string().contains("must not be empty"));
         }
     }
@@ -1596,7 +1599,7 @@ image = "   "
     #[test]
     fn loads_root_module_paths() {
         let paths = load_module_paths_toml_str(
-            "struo.toml",
+            "struo.star",
             r#"
 [modules]
 paths = ["modules/*.star"]
@@ -1610,7 +1613,7 @@ paths = ["modules/*.star"]
     #[test]
     fn loads_legacy_root_rule_paths() {
         let paths = load_module_paths_toml_str(
-            "struo.toml",
+            "struo.star",
             r#"
 [rules]
 paths = ["rules/*.star"]
@@ -1624,7 +1627,7 @@ paths = ["rules/*.star"]
     #[test]
     fn rejects_root_module_and_rule_paths_together() {
         let err = load_module_paths_toml_str(
-            "struo.toml",
+            "struo.star",
             r#"
 [modules]
 paths = ["modules/*.star"]
@@ -1641,7 +1644,7 @@ paths = ["rules/*.star"]
     #[test]
     fn rejects_package_module_paths() {
         let err = load_toml_with(
-            "apps/struo.toml",
+            "apps/struo.star",
             r#"
 [modules]
 paths = ["modules/*.star"]
@@ -1651,13 +1654,13 @@ paths = ["modules/*.star"]
         )
         .unwrap_err();
 
-        assert!(err.to_string().contains("root struo.toml"));
+        assert!(err.to_string().contains("root struo.star"));
     }
 
     #[test]
     fn rejects_package_legacy_rule_paths() {
         let err = load_toml_with(
-            "apps/struo.toml",
+            "apps/struo.star",
             r#"
 [rules]
 paths = ["rules/*.star"]
@@ -1667,19 +1670,19 @@ paths = ["rules/*.star"]
         )
         .unwrap_err();
 
-        assert!(err.to_string().contains("root struo.toml"));
+        assert!(err.to_string().contains("root struo.star"));
     }
 
     #[test]
     fn reporting_privacy_is_root_only_and_rejects_unknown_modes() {
         let source = "[reporting]\nargv_privacy = 'workspace'\n";
-        assert!(load_toml_with("struo.toml", source, Path::new("."), "").is_ok());
-        let error = load_toml_with("apps/struo.toml", source, Path::new("."), "apps").unwrap_err();
+        assert!(load_toml_with("struo.star", source, Path::new("."), "").is_ok());
+        let error = load_toml_with("apps/struo.star", source, Path::new("."), "apps").unwrap_err();
         assert!(error
             .to_string()
             .contains("reporting settings are only loaded from the root"));
         let error = load_toml_with(
-            "struo.toml",
+            "struo.star",
             "[reporting]\nargv_privacy = 'public'\n",
             Path::new("."),
             "",
@@ -1692,25 +1695,25 @@ paths = ["rules/*.star"]
     fn local_cache_size_is_root_only_and_accepts_text_or_bytes() {
         let text = "[local_cache]\nmax_size = '50GB'\n";
         assert_eq!(
-            load_local_cache_max_size_toml_str("struo.toml", text).unwrap(),
+            load_local_cache_max_size_toml_str("struo.star", text).unwrap(),
             Some(50_000_000_000)
         );
         assert_eq!(
-            load_local_cache_max_size_toml_str("struo.toml", "[local_cache]\nmax_size = 0\n")
+            load_local_cache_max_size_toml_str("struo.star", "[local_cache]\nmax_size = 0\n")
                 .unwrap(),
             Some(0)
         );
-        assert!(load_toml_with("struo.toml", text, Path::new("."), "").is_ok());
-        let error = load_toml_with("apps/struo.toml", text, Path::new("."), "apps").unwrap_err();
+        assert!(load_toml_with("struo.star", text, Path::new("."), "").is_ok());
+        let error = load_toml_with("apps/struo.star", text, Path::new("."), "apps").unwrap_err();
         assert!(error
             .to_string()
             .contains("local cache settings are only loaded from the root"));
         assert!(
-            load_local_cache_max_size_toml_str("struo.toml", "[local_cache]\nmax_bytes = 1\n")
+            load_local_cache_max_size_toml_str("struo.star", "[local_cache]\nmax_bytes = 1\n")
                 .is_err()
         );
         let error = load_toml_with(
-            "struo.toml",
+            "struo.star",
             "[local_cache]\nmax_size = 'lots'\n",
             Path::new("."),
             "",
@@ -1724,18 +1727,18 @@ paths = ["rules/*.star"]
     fn loads_workspace_scan_config() {
         let src = r#"
 [workspace]
-include = ["crates/*/struo.toml"]
+projects = [".", "crates/*"]
 exclude = ["fixtures/**"]
 "#;
-        let workspace = load_workspace_toml_str("struo.toml", src).unwrap();
-        assert_eq!(workspace.include, vec!["crates/*/struo.toml"]);
+        let workspace = load_workspace_toml_str("struo.star", src).unwrap();
+        assert_eq!(workspace.projects.unwrap(), [".", "crates/*"]);
         assert_eq!(workspace.exclude, vec!["fixtures/**"]);
     }
 
     #[test]
     fn workspace_configuration_leaves_target_schema_validation_to_graph_loading() {
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("struo.toml");
+        let path = root.path().join("struo.star");
         let source = r#"
 [workspace.configuration]
 os = "linux"
@@ -1746,7 +1749,11 @@ name = "example"
 kind = "fixture"
 unknown_target_field = { nested = [1, 2, 3] }
 "#;
-        std::fs::write(&path, source).unwrap();
+        std::fs::write(
+            &path,
+            "workspace(configuration = {\"os\": \"linux\", \"arch\": \"aarch64\", \"tokens\": [\"optimized\"]})\nfilegroup(name = \"example\", unknown_target_field = {\"nested\": [1, 2, 3]})\n",
+        )
+        .unwrap();
         let configuration = load_workspace_configuration(root.path()).unwrap();
         assert_eq!(configuration.os, "linux");
         assert_eq!(configuration.arch, "aarch64");
@@ -1754,17 +1761,17 @@ unknown_target_field = { nested = [1, 2, 3] }
             .tokens
             .iter()
             .any(|token| token == "optimized"));
-        assert!(load_toml_str("struo.toml", source)
+        assert!(load_toml_str("struo.star", source)
             .unwrap_err()
             .to_string()
             .contains("unknown_target_field"));
         for source in [
-            "unknown_root_field = true",
-            "[workspace]\nunknown_field = true",
-            "[workspace.configuration]\nos = 42",
-            "[workspace.configuration]\ntokens = ['']",
-            "[[target]]\nname = [",
-            "[[target]]\nname = 'first'\nname = 'duplicate'",
+            "unknown_setting(name = 'x')",
+            "workspace(unknown_field = True)",
+            "workspace(configuration = {'os': 42})",
+            "workspace(configuration = {'tokens': ['']})",
+            "filegroup(name = ",
+            "filegroup(name = 'first', name = 'duplicate')",
         ] {
             std::fs::write(&path, source).unwrap();
             assert!(
@@ -1781,7 +1788,7 @@ unknown_target_field = { nested = [1, 2, 3] }
 name = "hello"
 argv = ["sh", "-c", "printf hello"]
 "#;
-        let err = load_toml_str("struo.toml", src).unwrap_err().to_string();
+        let err = load_toml_str("struo.star", src).unwrap_err().to_string();
         assert!(err.contains("unknown field `script`"));
     }
 
@@ -1801,7 +1808,7 @@ minimum_os = "17.0"
 resources = ["Resources/**"]
 "#;
         let targets =
-            load_toml_with("apps/ios/struo.toml", src, Path::new("."), "apps/ios").unwrap();
+            load_toml_with("apps/ios/struo.star", src, Path::new("."), "apps/ios").unwrap();
 
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].id(), "apps/ios/App");
@@ -1831,7 +1838,7 @@ kind = "apple_application"
 deps = ["./AppKit"]
 "#;
         let targets =
-            load_toml_with("apps/ios/struo.toml", src, Path::new("."), "apps/ios").unwrap();
+            load_toml_with("apps/ios/struo.star", src, Path::new("."), "apps/ios").unwrap();
         assert_eq!(targets[0].deps, vec!["apps/ios/AppKit"]);
     }
 
@@ -1847,7 +1854,7 @@ plugins = ["./CompilerPlugin"]
 runtime = ["shared/Runtime"]
 "#;
         let targets =
-            load_toml_with("apps/ios/struo.toml", src, Path::new("."), "apps/ios").unwrap();
+            load_toml_with("apps/ios/struo.star", src, Path::new("."), "apps/ios").unwrap();
         assert_eq!(
             targets[0].dependency_edges.get("plugins"),
             Some(&vec!["apps/ios/CompilerPlugin".to_string()])
@@ -1875,7 +1882,7 @@ default = ["./portable"]
 module_name = "core"
 "#;
         let targets =
-            load_toml_with("crates/core/struo.toml", src, Path::new("."), "crates/core").unwrap();
+            load_toml_with("crates/core/struo.star", src, Path::new("."), "crates/core").unwrap();
         let expected = if std::env::consts::OS == "macos" {
             "crates/core/mac_only"
         } else if std::env::consts::OS == "linux" {
@@ -1900,7 +1907,7 @@ concat = [
         .unwrap();
         let resolve = |tokens: &[&str]| {
             let tokens = tokens.iter().map(ToString::to_string).collect::<Vec<_>>();
-            select_dep_value_for_tokens("app/struo.toml", "app", &value, &tokens).unwrap()
+            select_dep_value_for_tokens("app/struo.star", "app", &value, &tokens).unwrap()
         };
         let linux_release: toml::Value = toml::from_str(r#"v = ["./base", "./linux", "./fast"]"#)
             .map(|table: toml::Table| table["v"].clone())
@@ -1924,7 +1931,7 @@ default = ["./portable"]
         .unwrap();
 
         let selected = select_dep_value_for_tokens(
-            "crates/core/struo.toml",
+            "crates/core/struo.star",
             "core",
             &value,
             &select_tokens_for("macos", "x86_64"),
@@ -1945,7 +1952,7 @@ deps = { select = { release = ["./Optimized"], default = ["./Portable"] } }
 "#;
 
         let targets =
-            load_toml_with_configuration("struo.toml", source, Path::new("."), "", &configuration)
+            load_toml_with_configuration("struo.star", source, Path::new("."), "", &configuration)
                 .unwrap();
 
         assert_eq!(targets[0].deps, vec!["Optimized"]);
@@ -1969,7 +1976,7 @@ srcs = { select = { release = ["fast.c"] } }
 "#;
         let load = |tokens: Vec<String>| {
             let configuration = BuildConfiguration::new("linux", "x86_64", tokens);
-            load_toml_with_configuration("struo.toml", source, Path::new("."), "", &configuration)
+            load_toml_with_configuration("struo.star", source, Path::new("."), "", &configuration)
         };
         let release = load(vec!["release".to_string()]).unwrap();
         assert_eq!(release[0].srcs, vec!["main.c", "fast.c"]);
@@ -2203,7 +2210,7 @@ flags = { mode = "opt" }
             "[config_settings.x]\nmatch_all = [\"linux\"]\n",
             "[platforms.x]\nos = \"linux\"\n",
         ] {
-            let error = load_toml_with("pkg/struo.toml", table, Path::new("."), "pkg").unwrap_err();
+            let error = load_toml_with("pkg/struo.star", table, Path::new("."), "pkg").unwrap_err();
             assert!(
                 error.to_string().contains("only loaded from the root"),
                 "{error}"
@@ -2240,7 +2247,7 @@ kind = "fixture"
 target_compatible_with = ["incompatible"]
 "#;
         let unmet = |configuration: &BuildConfiguration| {
-            load_toml_with_configuration("struo.toml", source, Path::new("."), "", configuration)
+            load_toml_with_configuration("struo.star", source, Path::new("."), "", configuration)
                 .unwrap()
                 .into_iter()
                 .map(|target| (target.name, target.unmet_compatibility))
@@ -2262,7 +2269,7 @@ target_compatible_with = ["incompatible"]
         assert_eq!(macos["selected"], ["incompatible"]);
         let wrong =
             "[[target]]\nname = \"a\"\nkind = \"fixture\"\ntarget_compatible_with = \"linux\"\n";
-        assert!(load_toml_str("struo.toml", wrong)
+        assert!(load_toml_str("struo.star", wrong)
             .unwrap_err()
             .to_string()
             .contains("target_compatible_with"));

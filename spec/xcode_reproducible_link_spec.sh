@@ -33,30 +33,19 @@ EOF
   }
 
   build_clang_app_with_static_dependencies() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "SwiftCode"
-kind = "apple_library"
-srcs = ["helper.swift"]
-[target.attrs]
-platform = "macos"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+apple_library(name = "SwiftCode", srcs = ["helper.swift"], platform = "macos")
 
-[[target]]
-name = "CxxCode"
-kind = "apple_library"
-srcs = ["helper.cpp"]
-[target.attrs]
-platform = "macos"
+apple_library(name = "CxxCode", srcs = ["helper.cpp"], platform = "macos")
 
-[[target]]
-name = "Host"
-kind = "apple_application"
-srcs = ["main.c"]
-deps = ["SwiftCode", "CxxCode"]
-[target.attrs]
-platform = "macos"
-bundle_id = "dev.struo.host"
-linkopts = ["-Wl,-rpath,optional.dylib"]
+apple_application(
+    name = "Host",
+    srcs = ["main.c"],
+    deps = ["SwiftCode", "CxxCode"],
+    platform = "macos",
+    bundle_id = "dev.struo.host",
+    linkopts = ["-Wl,-rpath,optional.dylib"],
+)
 EOF
     cat > "$WORKSPACE/helper.swift" <<'EOF'
 @_cdecl("swift_size")
@@ -82,15 +71,14 @@ EOF
   }
 
   retain_forwarded_archive_input() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "Host"
-kind = "apple_application"
-srcs = ["main.c"]
-[target.attrs]
-platform = "macos"
-bundle_id = "dev.struo.host"
-linkopts = ["-Wl,-force_load,libHelper.a", "-lc++", "-Xlinker", "-rpath", "-Xlinker", "optional.dylib"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+apple_application(
+    name = "Host",
+    srcs = ["main.c"],
+    platform = "macos",
+    bundle_id = "dev.struo.host",
+    linkopts = ["-Wl,-force_load,libHelper.a", "-lc++", "-Xlinker", "-rpath", "-Xlinker", "optional.dylib"],
+)
 EOF
     cat > "$WORKSPACE/main.c" <<'EOF'
 #include <stdio.h>

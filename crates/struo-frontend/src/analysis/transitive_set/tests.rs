@@ -423,12 +423,10 @@ fn analyze_c_libraries(
     Vec<serde_json::Value>,
     Vec<Vec<DeclaredAction>>,
 ) {
+    use std::fmt::Write;
+
     let workspace = tempfile::tempdir().unwrap();
-    std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[workspace]\ninclude = [\"struo.toml\", \"libs/*/struo.toml\"]\n",
-    )
-    .unwrap();
+    let mut manifest = String::new();
     for (index, deps, linkopts) in libraries {
         let package = workspace.path().join(format!("libs/l{index}"));
         std::fs::create_dir_all(package.join("include")).unwrap();
@@ -440,16 +438,16 @@ fn analyze_c_libraries(
             .map(|dep| format!("\"libs/l{dep}/l{dep}\""))
             .collect::<Vec<_>>()
             .join(", ");
-        std::fs::write(
-            package.join("struo.toml"),
-            format!(
-                "[[target]]\nname = \"l{index}\"\nkind = \"c_library\"\nsrcs = [\"src/*.c\"]\ndeps = [{deps}]\n\n\
-                 [target.attrs]\nhdrs = [\"include/l{index}.h\"]\ndefines = [\"L{index}=1\"]\nlinkopts = {}\n",
-                serde_json::to_string(linkopts).unwrap()
-            ),
+        write!(
+            manifest,
+            "def l{index}():\n    c_library(name = \"l{index}\", srcs = [\"src/*.c\"], deps = [{deps}], \
+             hdrs = [\"include/l{index}.h\"], defines = [\"L{index}=1\"], linkopts = {})\n\
+             directory(\"libs/l{index}\", l{index})\n",
+            serde_json::to_string(linkopts).unwrap()
         )
         .unwrap();
     }
+    std::fs::write(workspace.path().join("struo.star"), manifest).unwrap();
     let graph = crate::load_graph_workspace(workspace.path()).unwrap();
     let engine = crate::analysis::AnalysisEngine::for_workspace(workspace.path()).unwrap();
     let mut providers: Vec<serde_json::Value> = Vec::new();

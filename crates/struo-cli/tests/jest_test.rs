@@ -49,9 +49,12 @@ fn affected_tests_select_jest_targets_through_their_declared_data() {
     let root = workspace.path();
     write(
         root,
-        "struo.toml",
+        "struo.star",
         &format!(
-            "[[target]]\nname = \"Tests\"\nkind = \"jest_test\"\nsrcs = [\"tests/*.test.js\"]\n\n[target.attrs]\nrunner = {0:?}\ndata = [\"src/**/*.js\"]\nconfig = [\"jest.config.js\"]\ndependencies = []\n\n[[target]]\nname = \"Other\"\nkind = \"jest_test\"\nsrcs = [\"other/*.test.js\"]\n\n[target.attrs]\nrunner = {0:?}\nconfig = []\ndependencies = []\n\n[[target]]\nname = \"Lint\"\nkind = \"eslint_lint\"\nsrcs = [\"src/**/*.js\"]\n",
+            r"jest_test(name = 'Tests', srcs = ['tests/*.test.js'], runner = {0:?}, data = ['src/**/*.js'], config = ['jest.config.js'], attrs = {{'dependencies': []}})
+jest_test(name = 'Other', srcs = ['other/*.test.js'], runner = {0:?}, config = [], attrs = {{'dependencies': []}})
+eslint_lint(name = 'Lint', srcs = ['src/**/*.js'])
+",
             jest_entry_point()
         ),
     );
@@ -101,9 +104,10 @@ fn jest_ignores_package_copies_in_struo_outputs() {
     let root = workspace.path();
     write(
         root,
-        "struo.toml",
+        "struo.star",
         &format!(
-            "[[target]]\nname = \"Tests\"\nkind = \"jest_test\"\nsrcs = [\"tests/*.test.js\"]\n\n[target.attrs]\nrunner = {:?}\ndata = [\"shared/**/*\"]\nconfig = [\"package.json\"]\ndependencies = []\n",
+            r"jest_test(name = 'Tests', srcs = ['tests/*.test.js'], runner = {:?}, data = ['shared/**/*'], config = ['package.json'], attrs = {{'dependencies': []}})
+",
             jest_entry_point()
         ),
     );
@@ -166,9 +170,9 @@ fn jest_defaults_track_installed_packages_and_manifests() {
     let root = workspace.path();
     write(
         root,
-        "struo.toml",
+        "struo.star",
         &format!(
-            "[[target]]\nname = \"Tests\"\nkind = \"jest_test\"\nsrcs = [\"tests/*.test.js\"]\n\n[target.attrs]\nrunner = {:?}\n\n[[target]]\nname = \"Lint\"\nkind = \"eslint_lint\"\nsrcs = [\"package.json\"]\n",
+            "jest_test(name = 'Tests', srcs = ['tests/*.test.js'], runner = {:?})\neslint_lint(name = 'Lint', srcs = ['package.json'])\n",
             jest_entry_point()
         ),
     );

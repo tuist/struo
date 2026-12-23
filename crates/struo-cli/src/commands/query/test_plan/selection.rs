@@ -33,7 +33,7 @@ pub(super) fn selection_report(
         });
     }
 
-    let graph_inputs = workspace_graph_input_patterns(workspace, graph)?;
+    let graph_inputs = workspace_graph_input_patterns(workspace)?;
     let target_patterns = target_input_patterns(workspace, graph);
     let reverse_dependencies = reverse_dependencies(graph);
     let targets = graph
@@ -377,12 +377,7 @@ fn depends_on_any_root<'a>(
 }
 
 fn nearest_package_owners<'a>(path: &str, graph: &'a [GraphTarget]) -> Vec<&'a str> {
-    let toml_suffix = format!("/{}", struo_frontend::TOML_BUILD_FILE_NAME);
-    let starlark_suffix = format!("/{}", struo_frontend::STARLARK_BUILD_FILE_NAME);
-    let path_package = path
-        .strip_suffix(&toml_suffix)
-        .or_else(|| path.strip_suffix(&starlark_suffix))
-        .unwrap_or_else(|| path.rsplit_once('/').map_or("", |(package, _)| package));
+    let path_package = path.rsplit_once('/').map_or("", |(package, _)| package);
     let longest = graph
         .iter()
         .filter(|target| package_contains_path(&target.label.package, path_package))

@@ -69,19 +69,10 @@ pub(crate) fn review_exclusions(
             _ => {}
         }
     }
-    let graph_inputs = workspace_graph_input_patterns(workspace, graph)?;
-    // Package manifests decide what every target reads, so a directory
-    // holding one always counts, even when loading read it through a path
-    // outside the workspace.
-    let manifests = graph
-        .iter()
-        .flat_map(|target| {
-            [
-                struo_frontend::TOML_BUILD_FILE_NAME,
-                struo_frontend::STARLARK_BUILD_FILE_NAME,
-            ]
-            .map(|name| join(&target.label.package, name))
-        })
+    let graph_inputs = workspace_graph_input_patterns(workspace)?;
+    // `struo.star` decides what every target reads, so its directory always
+    // counts, even when loading read it through a path outside the workspace.
+    let manifests = std::iter::once(struo_frontend::STARLARK_BUILD_FILE_NAME.to_owned())
         .chain(loaded_files.iter().cloned())
         .collect::<BTreeSet<_>>();
     let mut candidates = BTreeMap::<String, String>::new();
@@ -189,14 +180,6 @@ fn dependency_closure<'a>(graph: &'a [GraphTarget], subject: &'a str) -> BTreeSe
 fn overlaps(left: &str, right: &str) -> bool {
     let (left, right) = (left.to_lowercase(), right.to_lowercase());
     left.is_empty() || right.is_empty() || is_under(&left, &right) || is_under(&right, &left)
-}
-
-fn join(package: &str, name: &str) -> String {
-    if package.is_empty() {
-        name.to_string()
-    } else {
-        format!("{package}/{name}")
-    }
 }
 
 fn is_under(path: &str, directory: &str) -> bool {

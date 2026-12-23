@@ -53,7 +53,7 @@ probe_test(name = "needs_mac", deps = ["./mac_only"])
 probe_test(name = "linux_only", target_compatible_with = select({"linux": [], "default": ["incompatible"]}))
 test_suite(name = "suite", tests = ["./always", "./mac_only"])
 EOF
-    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+    declare_directory app <<'EOF'
 c_library(
     name = "lib",
     srcs = ["src/lib.c"],

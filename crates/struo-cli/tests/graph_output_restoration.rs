@@ -158,10 +158,8 @@ impl Workspace {
         std::fs::create_dir_all(&modules).unwrap();
         std::fs::write(modules.join("kinds.star"), MODULE).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            format!(
-                "[modules]\npaths = [\"modules/*.star\"]\n\n[[target]]\nname = \"app\"\nkind = \"{kind}\"\n"
-            ),
+            root.path().join("struo.star"),
+            format!("load('modules/kinds.star', '{kind}')\nmodules(paths = ['modules/*.star'])\n{kind}(name = 'app')\n"),
         )
         .unwrap();
         Self {
@@ -287,12 +285,19 @@ fn a_restarted_build_restores_removed_outputs_without_rerunning_actions() {
 fn cached_dependencies_materialize_only_when_an_action_reads_them() {
     let workspace = Workspace::new("chain");
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n\
-         [[target]]\nname = \"leaf\"\nkind = \"chain\"\n\
-         [[target]]\nname = \"middle\"\nkind = \"chain\"\ndeps = [\"leaf\"]\n\
-         [[target]]\nname = \"app\"\nkind = \"chain\"\ndeps = [\"middle\"]\n\
-         [[target]]\nname = \"all\"\nkind = \"group\"\ndeps = [\"app\"]\n",
+        workspace.path().join("struo.star"),
+        r"load('modules/kinds.star', 'chain', 'group')
+
+modules(paths = ['modules/*.star'])
+
+chain(name = 'leaf')
+
+chain(name = 'middle', deps = ['leaf'])
+
+chain(name = 'app', deps = ['middle'])
+
+group(name = 'all', deps = ['app'])
+",
     )
     .unwrap();
     for name in ["leaf", "middle", "app"] {
@@ -382,12 +387,16 @@ fn concurrent_tree_writers_do_not_remove_active_child_outputs() {
     for mode in ["cached", "uncached", "cleanup", "restore", "sibling"] {
         let workspace = Workspace::new("overlap");
         std::fs::write(
-            workspace.path().join("struo.toml"),
+            workspace.path().join("struo.star"),
             format!(
-                "[modules]\npaths = [\"modules/*.star\"]\n\
-                 [[target]]\nname = \"writer\"\nkind = \"overlap\"\n\
-                 [[target]]\nname = \"contender\"\nkind = \"overlap\"\n\
-                 [target.attrs]\nmode = \"{mode}\"\n"
+                r"load('modules/kinds.star', 'overlap')
+
+modules(paths = ['modules/*.star'])
+
+overlap(name = 'writer')
+
+overlap(name = 'contender', mode = '{mode}')
+"
             ),
         )
         .unwrap();
@@ -503,25 +512,17 @@ fn a_corrupt_cached_output_fails_instead_of_rerunning_its_producer() {
 fn receipt_workspace(cacheable: bool) -> Workspace {
     let workspace = Workspace::new("receipt_root");
     std::fs::write(
-        workspace.path().join("struo.toml"),
+        workspace.path().join("struo.star"),
         format!(
-            r#"[modules]
-paths = ["modules/*.star"]
+            r#"load("modules/kinds.star", "mandatory_check", "receipt_root")
 
-[[target]]
-name = "app"
-kind = "receipt_root"
+modules(paths = ["modules/*.star"])
 
-[target.dependencies]
-plugins = ["./check"]
+receipt_root(name = "app", dependencies = {{"plugins": ["./check"]}})
 
-[[target]]
-name = "check"
-kind = "mandatory_check"
-
-[target.attrs]
-cacheable = {cacheable}
-"#
+mandatory_check(name = "check", cacheable = {})
+"#,
+            if cacheable { "True" } else { "False" }
         ),
     )
     .unwrap();
@@ -570,11 +571,11 @@ fn tracked_builds_clear_existing_receipts_when_a_dependency_becomes_uncacheable(
     let receipts = workspace.path().join(".struo/build-receipts");
     assert!(!walk(&receipts).is_empty());
 
-    let manifest = workspace.path().join("struo.toml");
+    let manifest = workspace.path().join("struo.star");
     let content = std::fs::read_to_string(&manifest).unwrap();
     std::fs::write(
         &manifest,
-        content.replace("cacheable = true", "cacheable = false"),
+        content.replace("cacheable = True", "cacheable = False"),
     )
     .unwrap();
     for checks in 2..=3 {

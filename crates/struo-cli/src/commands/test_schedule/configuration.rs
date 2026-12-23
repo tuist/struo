@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn snapshot_preserves_resolved_execution_and_configuration_identity() {
         let workspace = tempfile::tempdir().unwrap();
-        std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
+        std::fs::write(workspace.path().join("struo.star"), "").unwrap();
         let overrides = vec!["os=linux".into(), "token=release".into()];
         let mut execution = RemoteExecution::provider("workers");
         execution.executor = Some("docker".into());

@@ -112,22 +112,18 @@ impl Workspace {
 
     fn configure(&self, url: &str, refresh: &str, cache_only: bool) {
         std::fs::write(
-            self.0.path().join("struo.toml"),
+            self.0.path().join("struo.star"),
             format!(
                 r#"
-[modules]
-paths = ["metadata.star"]
-[[target]]
-name = "catalog"
-kind = "project"
-[[target]]
-name = "probe"
-kind = "response"
-[target.attrs]
-url = {url:?}
-refresh = {refresh:?}
-cache_only = {cache_only}
-"#
+load("metadata.star", "project", "response")
+
+modules(paths = ["metadata.star"])
+
+project(name = "catalog")
+
+response(name = "probe", url = {url:?}, refresh = {refresh:?}, cache_only = {})
+"#,
+                if cache_only { "True" } else { "False" }
             ),
         )
         .unwrap();

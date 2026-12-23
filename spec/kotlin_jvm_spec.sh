@@ -12,17 +12,14 @@ Describe 'Kotlin JVM tests'
   }
 
   It 'runs a Java-only test source set against a Kotlin library'
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "Library"
-kind = "kotlin_jvm_library"
-srcs = ["src/main/java/**/*.kt"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+kotlin_jvm_library(name = "Library", srcs = ["src/main/java/**/*.kt"])
 
-[[target]]
-name = "Tests"
-kind = "kotlin_jvm_test"
-srcs = ["src/test/java/**/*.java"]
-deps = ["./Library"]
+kotlin_jvm_test(
+    name = "Tests",
+    srcs = ["src/test/java/**/*.java"],
+    deps = ["./Library"],
+)
 EOF
     mkdir -p "$WORKSPACE/src/main/java/example" "$WORKSPACE/src/test/java/example"
     cat > "$WORKSPACE/src/main/java/example/Adapter.kt" <<'EOF'
@@ -51,24 +48,21 @@ EOF
 
   invalid_module_provider() {
     mkdir -p "$WORKSPACE/java9"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["provider.star"]
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+load("provider.star", "untracked_jars")
 
-[[target]]
-name = "Untracked"
-kind = "untracked_jars"
+modules(paths = ["provider.star"])
 
-[[target]]
-name = "Library"
-kind = "kotlin_jvm_library"
-srcs = ["Library.java"]
-[target.dependencies]
-java_module_deps = ["./Untracked"]
-[target.attrs]
-jvm_target = "1.8"
-java_module_name = "example.lib"
-versioned_java_sources = { "9" = ["java9/module-info.java"] }
+untracked_jars(name = "Untracked")
+
+kotlin_jvm_library(
+    name = "Library",
+    srcs = ["Library.java"],
+    dependencies = {"java_module_deps": ["./Untracked"]},
+    jvm_target = "1.8",
+    java_module_name = "example.lib",
+    versioned_java_sources = {"9": ["java9/module-info.java"]},
+)
 EOF
     cat > "$WORKSPACE/provider.star" <<'EOF'
 def _impl(ctx):

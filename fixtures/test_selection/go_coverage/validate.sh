@@ -22,16 +22,17 @@ cp -R "$source_dir/." "$workspace/"
 cd "$workspace"
 rm validate.sh
 printf '.struo/\n' > .gitignore
-cat >> struo.toml <<EOF
+cat >> struo.star <<EOF
 
-[infrastructure.cache]
-provider = "tuist"
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    url = "$TUIST_URL",
+    account = "$TUIST_ACCOUNT",
+    project = "$TUIST_PROJECT",
+)
 
-[infrastructures.tuist]
-kind = "tuist"
-url = "$TUIST_URL"
-account = "$TUIST_ACCOUNT"
-project = "$TUIST_PROJECT"
+use_infrastructure(cache = {"provider": "tuist"})
 EOF
 git init -q
 git config user.email coverage-fixture@example.invalid
@@ -103,10 +104,10 @@ assert_targets .struo/validation/incomplete-diff.json '["AlphaTests","BetaTests"
 query --coverage-selection --changed-path beta/beta_test.go > .struo/validation/new-test.json
 assert_targets .struo/validation/new-test.json '["AlphaTests","BetaTests","NarrowTests"]'
 git reset -q --hard HEAD~1
-printf '\n# Configuration change.\n' >> struo.toml
-git add struo.toml
+printf '\n# Configuration change.\n' >> struo.star
+git add struo.star
 git commit -qm 'Change graph configuration'
-query --coverage-selection --changed-path struo.toml > .struo/validation/config.json
+query --coverage-selection --changed-path struo.star > .struo/validation/config.json
 assert_targets .struo/validation/config.json '["AlphaTests","BetaTests","NarrowTests"]'
 git reset -q --hard HEAD~1
 cp shared/alpha.go shared/new.go
@@ -126,10 +127,10 @@ git commit -qm 'Rename source input'
 query --coverage-selection --changed-path shared/beta.go --changed-path shared/renamed.go > .struo/validation/rename.json
 assert_targets .struo/validation/rename.json '["AlphaTests","BetaTests","NarrowTests"]'
 git reset -q --hard HEAD~1
-sed -i "s|url = .*|url = \"http://127.0.0.1:1\"|" struo.toml
-git add struo.toml
+sed -i "s|url = .*|url = \"http://127.0.0.1:1\",|" struo.star
+git add struo.star
 git commit -qm 'Unavailable history provider'
-query --coverage-selection --changed-path struo.toml > .struo/validation/outage.json
+query --coverage-selection --changed-path struo.star > .struo/validation/outage.json
 assert_targets .struo/validation/outage.json '["AlphaTests","BetaTests","NarrowTests"]'
 git reset -q --hard HEAD~1
 printf '\nfunc TestDynamic(t *testing.T) { t.Run("child", func(t *testing.T) {}) }\n' >> beta/beta_test.go
@@ -150,12 +151,12 @@ jq -e '.coverage_reported == false' .struo/validation/failed-report.json >/dev/n
 query --coverage-selection --changed-path beta/beta_test.go > .struo/validation/failed.json
 assert_targets .struo/validation/failed.json '["AlphaTests","BetaTests","NarrowTests"]'
 git reset -q --hard HEAD~1
-sed -i 's/coverage_per_test = true/coverage_per_test = false\ncoverage = true/g' struo.toml
-git add struo.toml
+sed -i 's/coverage_per_test = True/coverage_per_test = False,\n    coverage = True/g' struo.star
+git add struo.star
 git commit -qm 'Use aggregate coverage only'
 "$STRUO_BINARY" test BetaTests --coverage-report --jobs 1 --format json > .struo/validation/aggregate-report.json
 jq -e '.coverage_reported == false' .struo/validation/aggregate-report.json >/dev/null
-query --coverage-selection --changed-path struo.toml > .struo/validation/aggregate.json
+query --coverage-selection --changed-path struo.star > .struo/validation/aggregate.json
 assert_targets .struo/validation/aggregate.json '["AlphaTests","BetaTests","NarrowTests"]'
 for control in new-test config dynamic failed aggregate; do
     jq -e '[.plan.selection.tests[].reasons[] | select(contains("changed paths do not match the baseline diff"))] | length == 0' ".struo/validation/$control.json" >/dev/null
@@ -168,8 +169,8 @@ git add shared/beta.go
 git commit -qm 'Change beta after full refresh'
 await_targets .struo/validation/after-refresh.json '["BetaTests","NarrowTests"]' "$STRUO_BINARY" query test-plan --changed-path shared/beta.go --coverage-selection --format json
 git reset -q --hard HEAD~1
-sed -i 's|cover_packages = \["example.com/coverage-selection/narrow"\]|cover_packages = ["example.com/coverage-selection/narrow", "example.com/coverage-selection/shared"]|' struo.toml
-git add struo.toml
+sed -i 's|cover_packages = \["example.com/coverage-selection/narrow"\]|cover_packages = ["example.com/coverage-selection/narrow", "example.com/coverage-selection/shared"]|' struo.star
+git add struo.star
 git commit -qm 'Instrument shared sources in every target'
 "$STRUO_BINARY" test --all --coverage-report --jobs 2 --format json > .struo/validation/empty-baseline.json
 jq -e '.coverage_reported == true' .struo/validation/empty-baseline.json >/dev/null

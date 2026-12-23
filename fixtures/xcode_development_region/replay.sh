@@ -22,15 +22,14 @@ build_variant() {
       CONFIGURATION_BUILD_DIR="$workspace/out" OBJROOT="$workspace/obj" -quiet > "$workspace/build.log" 2>&1 || { cat "$workspace/build.log" >&2; return 1; }
     plist="$workspace/out/App.app/Contents/Info.plist"
   else
-    cat > "$workspace/struo.toml" <<TOML
-[[target]]
-name = "project"
-kind = "xcode_workspace"
-srcs = ["App.xcodeproj/project.pbxproj"]
-[target.attrs]
-project = "App.xcodeproj"
-configuration = "$config"
-TOML
+    cat > "$workspace/struo.star" <<STAR
+xcode_workspace(
+    name = "project",
+    srcs = ["App.xcodeproj/project.pbxproj"],
+    configuration = "$config",
+    project = "App.xcodeproj",
+)
+STAR
     STRUO_CHANGE_TRACKER=0 "$engine" -C "$workspace" build App --format json > "$workspace/build.log" 2>&1 || { cat "$workspace/build.log" >&2; return 1; }
     plist="$workspace/.struo/out/App/App.app/Contents/Info.plist"
   fi

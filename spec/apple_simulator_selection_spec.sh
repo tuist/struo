@@ -11,7 +11,7 @@ Describe 'Apple simulator selection'
     local fixture="$REPO_ROOT/fixtures/apple_simulator_selection"
     local tools="$WORKSPACE/usr/bin" tool
     mkdir -p "$tools" || return 1
-    cp "$fixture/struo.toml" "$fixture/AppTests.swift" "$WORKSPACE/" || return 1
+    cp "$fixture/struo.star" "$fixture/AppTests.swift" "$WORKSPACE/" || return 1
     for tool in sh xcrun swiftc codesign; do
       { printf '#!%s\n' "$SPEC_PYTHON3"; cat "$fixture/tools.py"; } > "$tools/$tool" || return 1
       chmod +x "$tools/$tool" || return 1

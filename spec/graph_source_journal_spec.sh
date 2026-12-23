@@ -12,7 +12,7 @@ Describe 'derived graph reuse after output journal eviction'
     fixture="$REPO_ROOT/fixtures/graph_source_journal"
     staging="$SPEC_ROOT/staging"
     mkdir "$staging" || return
-    cp "$fixture/struo.toml" "$fixture/rules.star" "$fixture/project.txt" "$staging" || return
+    cp "$fixture/struo.star" "$fixture/rules.star" "$fixture/project.txt" "$staging" || return
     rmdir "$WORKSPACE" && mv "$staging" "$WORKSPACE" || return
     runtime="$(mktemp -d /tmp/struo-sj.XXXXXXXX)" || return
     trap 'rm -rf "$runtime"' EXIT

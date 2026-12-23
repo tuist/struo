@@ -20,13 +20,12 @@ Describe 'struo.star workspaces'
       done
   }
 
-  It 'builds, runs and tests a workspace without struo.toml'
+  It 'builds, runs and tests a workspace declared in one struo.star'
     Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
     copy_parity_fixture
 
     build_run_test() {
       export STRUO_CACHE_PROVIDER=local
-      find "$WORKSPACE" -name struo.toml | grep -q . && return 1
       "$STRUO_BIN" -C "$WORKSPACE" query targets > "$SPEC_ROOT/targets.txt" || return 1
       "$STRUO_BIN" -C "$WORKSPACE" build --quiet apps/hello/version >/dev/null || return 1
       cat "$(find "$WORKSPACE/.struo/out/apps/hello/version" -name version.txt -type f)"
@@ -62,16 +61,15 @@ Describe 'struo.star workspaces'
     The stdout should not include 'crates/greeting/greeting_test (rust_test)'
   End
 
-  It 'edits a struo.star package in place'
+  It 'edits a directory in struo.star in place'
     mkdir -p "$WORKSPACE/pkg/src"
     : > "$WORKSPACE/pkg/src/a.c"
     : > "$WORKSPACE/pkg/src/a_test.c"
-    printf 'c_library(\n    name = "lib",\n    srcs = glob(["src/*.c"], exclude = ["src/*_test.c"]),\n)\n' > "$WORKSPACE/pkg/struo.star"
+    printf 'c_library(\n    name = "lib",\n    srcs = glob(["src/*.c"], exclude = ["src/*_test.c"]),\n)\n' | declare_directory pkg
     edit_starlark_package() {
       printf '{"package":"pkg","operations":[{"op":"update","target_name":"lib","set":{"visibility":["private"]}}]}' |
         "$STRUO_BIN" -C "$WORKSPACE" edit apply >/dev/null || return 1
-      [ ! -e "$WORKSPACE/pkg/struo.toml" ] || return 1
-      cat "$WORKSPACE/pkg/struo.star"
+      cat "$WORKSPACE/struo.star"
       "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
     }
     When call edit_starlark_package
@@ -81,41 +79,17 @@ Describe 'struo.star workspaces'
     The stdout should include 'workspace valid'
   End
 
-  It 'materializes a starter as struo.star through MCP'
+  It 'adds a starter to struo.star through MCP'
     materialize_through_mcp() {
-      request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_materialize_example","arguments":{"kind":"rust_library","slug":"rust-library-minimal","starlark":true}}}'
+      request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_materialize_example","arguments":{"kind":"rust_library","slug":"rust-library-minimal"}}}'
       printf '%s\n' "$request" | "$STRUO_BIN" -C "$WORKSPACE" mcp --allow-run >/dev/null || return 1
-      [ ! -e "$WORKSPACE/crates/hello/struo.toml" ] || return 1
-      cat "$WORKSPACE/crates/hello/struo.star"
+      cat "$WORKSPACE/struo.star"
       "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
     }
     When call materialize_through_mcp
     The status should be success
     The stdout should include 'rust_library('
     The stdout should include 'workspace valid'
-  End
-
-  It 'points a root struo.toml at [modules] for a kind a struo.star loads'
-    mkdir -p "$WORKSPACE/rules" "$WORKSPACE/pkg"
-    : > "$WORKSPACE/struo.toml"
-    cat > "$WORKSPACE/rules/defs.star" <<'EOF'
-def _impl(ctx):
-    out = declare_output("copy.txt")
-    write_path(out, "copied")
-    return {"out": out}
-
-copy_file = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
-EOF
-    printf 'load("../rules/defs.star", "copy_file")\n\ncopy_file(name = "a")\n' > "$WORKSPACE/pkg/struo.star"
-    register_through_modules() {
-      "$STRUO_BIN" -C "$WORKSPACE" --format json query validate-workspace
-      printf '[modules]\npaths = ["rules/defs.star"]\n' > "$WORKSPACE/struo.toml"
-      "$STRUO_BIN" -C "$WORKSPACE" query targets
-    }
-    When call register_through_modules
-    The status should be success
-    The stdout should include 'lists the file in `[modules] paths`'
-    The stdout should include 'pkg/a (copy_file)'
   End
 
   It 'resolves a list plus two selects for each configuration'
@@ -135,8 +109,8 @@ EOF
     cat > "$WORKSPACE/struo.star" <<'EOF'
 workspace(exclude = [])
 EOF
-    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
-load("../rules/defs.star", "words")
+    declare_directory pkg <<'EOF'
+load("rules/defs.star", "words")
 
 MODE = select({"release": ["fast"], "default": ["slow"]})
 
@@ -167,7 +141,7 @@ EOF
     printf 'int extra(void) { return 7; }\n' > "$WORKSPACE/lib/extra.c"
     printf '#define MODE_NAME "debug-mode"\n' > "$WORKSPACE/lib/include/debug.h"
     printf '#define MODE_NAME "release-mode"\n' > "$WORKSPACE/lib/include/release.h"
-    cat > "$WORKSPACE/lib/struo.star" <<'EOF'
+    declare_directory lib <<'EOF'
 c_library(
     name = "lib",
     srcs = ["a.c"] + select({"release": ["extra.c"], "default": []}),
@@ -194,20 +168,11 @@ EOF
     : > "$WORKSPACE/struo.star"
     : > "$WORKSPACE/pkg/include/a.h"
     : > "$WORKSPACE/pkg/include/b.h"
-    printf 'c_library(name = "a", srcs = ["a.c"], hdrs = glob(["include/*.h"]))\n' > "$WORKSPACE/pkg/struo.star"
+    printf 'c_library(name = "a", srcs = ["a.c"], hdrs = glob(["include/*.h"]))\n' | declare_directory pkg
     When run "$STRUO_BIN" -C "$WORKSPACE" --format json query target pkg/a
     The status should be success
     The stdout should include '"include/a.h","include/b.h"'
     The stdout should not include 'include/*.h'
-  End
-
-  It 'refuses to materialize a struo.star beside a struo.toml'
-    : > "$WORKSPACE/struo.toml"
-    When run "$STRUO_BIN" -C "$WORKSPACE" --format json edit materialize-example c_library c-library-minimal --destination . --starlark
-    The status should be success
-    The stdout should include '"materialized":false'
-    The stdout should include 'already declares its targets in `struo.toml`'
-    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'exports a graph reproduction with the files struo.star loads'
@@ -219,14 +184,5 @@ EOF
     When call export_and_load
     The status should be success
     The stdout should include 'crates/greeting/greeting_test (rust_test)'
-  End
-
-  It 'rejects a package with both manifests'
-    mkdir -p "$WORKSPACE/pkg"
-    : > "$WORKSPACE/pkg/struo.toml"
-    printf 'c_library(name = "lib", srcs = ["lib.c"])\n' > "$WORKSPACE/pkg/struo.star"
-    When run "$STRUO_BIN" -C "$WORKSPACE" query targets
-    The status should be failure
-    The stderr should include 'keep one of them'
   End
 End

@@ -1,9 +1,0 @@
-[[target]]
-name = "bazel"
-kind = "bazel_workspace"
-srcs = ["MODULE.bazel", "BUILD.bazel", "rules.bzl", "tools/**/*"]
-
-[target.attrs]
-resolver_inputs = ["MODULE.bazel", "MODULE.bazel.lock", "tools/MODULE.bazel"]
-native_flags = ["--host_platform=//:host", "--platforms=//:host"]
-query = "kind('example_.* rule', //:*)"

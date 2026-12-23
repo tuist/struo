@@ -46,7 +46,7 @@ pub enum EditCmd {
         revision: String,
     },
 
-    /// Apply a batch of operations to one `struo.toml` or `struo.star` atomically.
+    /// Apply a batch of operations to the root `struo.star` atomically.
     ///
     /// Reads `{ "package": "...", "operations": [...] }` from `--file`
     /// or, if omitted, from stdin. On success, the manifest is
@@ -59,7 +59,7 @@ pub enum EditCmd {
         file: Option<PathBuf>,
     },
 
-    /// Regenerate the committed facts of `[toolchains.<name>]` instances.
+    /// Regenerate the committed facts of `toolchain(...)` instances.
     ///
     /// Measures each installation, evaluates its family's producer, and
     /// commits each instance's record and sidecars atomically. Rerunning is
@@ -88,7 +88,7 @@ pub enum EditCmd {
         prune_sets: bool,
     },
 
-    /// Add, change or remove one toolchain instance in the root `struo.toml` or `struo.star`.
+    /// Add, change or remove one toolchain instance in the root `struo.star`.
     ///
     /// Fields left out keep their value. The result is validated with the
     /// same rules that load the manifest, and the file is left untouched when
@@ -142,9 +142,6 @@ pub enum EditCmd {
         /// Workspace-relative directory that receives the example.
         #[usage(long, default = "", value_name = "DIR")]
         destination: String,
-        /// Write the starter's manifests as `struo.star` instead of `struo.toml`.
-        #[usage(long)]
-        starlark: bool,
     },
 }
 

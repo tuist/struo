@@ -1,4 +1,4 @@
-//! Root `[secret_providers.<name>]` entries, which select a secrets manager
+//! Root `secret_provider(...)` entries, which select a secrets manager
 //! and its settings for `secret_from_provider(name, reference)`.
 //!
 //! The kind is an opaque name owned by a built-in Starlark secret provider
@@ -20,7 +20,7 @@ pub(crate) struct SecretProviderToml {
     settings: BTreeMap<String, toml::Value>,
 }
 
-/// One validated `[secret_providers.<name>]` entry.
+/// One validated `secret_provider(...)` entry.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SecretProvider {
     pub kind: String,
@@ -65,7 +65,7 @@ pub(crate) fn validate(
         let settings = serde_json::to_value(&raw.settings)
             .ok()
             .and_then(|value| value.as_object().cloned())
-            .ok_or_else(|| invalid(name, "settings must be a table of values".into()))?;
+            .ok_or_else(|| invalid(name, "settings must be a dict of values".into()))?;
         validated.insert(
             name.clone(),
             SecretProvider {
@@ -82,7 +82,7 @@ impl struo_core::SecretProviders for SecretProviders {
         let Some(entry) = self.0.get(provider) else {
             let declared: Vec<&str> = self.0.keys().map(String::as_str).collect();
             return Err(format!(
-                "the workspace root declares no `[secret_providers.{provider}]`{}",
+                "the workspace root declares no `secret_provider(name = \"{provider}\")`{}",
                 if declared.is_empty() {
                     String::new()
                 } else {
@@ -111,7 +111,7 @@ settings = { vault = "ci" }
 "#;
 
     fn load(src: &str) -> Result<SecretProviders> {
-        crate::load_secret_providers_toml_str("struo.toml", src)
+        crate::load_secret_providers_toml_str("struo.star", src)
     }
 
     #[test]
@@ -127,7 +127,7 @@ settings = { vault = "ci" }
             }
         );
         let missing = providers.source("vault", "ci#x").unwrap_err();
-        assert!(missing.contains("[secret_providers.vault]"), "{missing}");
+        assert!(missing.contains("name = \"vault\""), "{missing}");
         assert!(missing.contains("declared providers: team"), "{missing}");
         let unknown = load("[secret_providers.team]\nkind = \"bitwarden\"\n")
             .unwrap_err()
@@ -139,7 +139,7 @@ settings = { vault = "ci" }
             "{unknown}"
         );
         let package = crate::manifest::load_toml_with(
-            "pkg/struo.toml",
+            "pkg/struo.star",
             ROOT,
             std::path::Path::new("."),
             "pkg",

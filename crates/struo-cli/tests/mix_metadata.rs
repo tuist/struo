@@ -79,8 +79,8 @@ File.write!(Path.join(root, "keys.json"), :json.encode(keys))
         }
     });
     let build = |target: &str, generation: &str, key: &str| {
-        std::fs::write(root.path().join("struo.toml"), format!(
-            "[[target]]\nname = {target:?}\nkind = \"mix_hex_metadata\"\n[target.attrs]\npackage = \"fixture\"\nurl = \"http://{address}\"\npublic_key = {key:?}\nrefresh_identity = {generation:?}\n"
+        std::fs::write(root.path().join("struo.star"), format!(
+            "mix_hex_metadata(name = {target:?}, package = 'fixture', url = 'http://{address}', public_key = {key:?}, refresh_identity = {generation:?})\n"
         )).unwrap();
         Command::new(env!("CARGO_BIN_EXE_struo"))
             .arg("-C")

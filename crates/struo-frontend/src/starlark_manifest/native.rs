@@ -60,10 +60,10 @@ pub(super) fn extended(
 fn existing(
     eval: &Evaluator<'_, '_, '_>,
 ) -> anyhow::Result<serde_json::Map<String, serde_json::Value>> {
-    let record = recorder(eval)?.0.borrow();
+    let mut record = recorder(eval)?.0.borrow_mut();
     let mut rules = serde_json::Map::new();
     for target in record
-        .manifest
+        .manifest()
         .get("target")
         .and_then(toml::Value::as_array)
         .into_iter()

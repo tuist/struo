@@ -381,15 +381,18 @@ static site's public root, requires separate authorization and isolation.
 
 Ordinary builds remain publication-free by default. A configured artifact
 provider alone is not consent to publish on build. The proposed configuration
-extends `struo.toml`, not a Tuist wrapper or another settings file:
+extends `struo.star`, not a Tuist wrapper or another settings file:
 
-```toml
-[infrastructure.artifacts]
-name = "tuist"
-
-[infrastructure.artifacts.on_build]
-targets = ["mobile/App"]
-interfaces = ["dev.struo.apple-install.v2", "dev.struo.android-install.v1"]
+```starlark
+use_infrastructure(
+    artifacts = {
+        "name": "tuist",
+        "on_build": {
+            "targets": ["mobile/App"],
+            "interfaces": ["dev.struo.apple-install.v2", "dev.struo.android-install.v1"],
+        },
+    },
+)
 ```
 
 This syntax is proposed and not accepted by the current parser. The interface

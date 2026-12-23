@@ -6,13 +6,24 @@ use struo_frontend::loops::{
 };
 use struo_frontend::GraphTarget;
 
-fn load_loop(root: &Path, steps: &str) -> GraphTarget {
-    std::fs::create_dir_all(root.join("loops")).unwrap();
+/// Declares `source`, whose last statement is a loop, for the `loops`
+/// directory in the root file.
+fn declare_loop(root: &Path, source: &str) {
+    let at = source.rfind("\nloop(").map_or(0, |at| at + 1);
+    let (definitions, declaration) = source.split_at(at);
+    let body = declaration.trim_end().replace('\n', "\n    ");
     std::fs::write(
-        root.join("loops/struo.star"),
-        format!("loop(\n    name = \"fix\",\n    steps = [\n{steps}\n    ],\n)\n"),
+        root.join("struo.star"),
+        format!("{definitions}def loops():\n    {body}\n\ndirectory(\"loops\", loops)\n"),
     )
     .unwrap();
+}
+
+fn load_loop(root: &Path, steps: &str) -> GraphTarget {
+    declare_loop(
+        root,
+        &format!("loop(\n    name = \"fix\",\n    steps = [\n{steps}\n    ],\n)\n"),
+    );
     struo_frontend::load_graph_workspace(root)
         .unwrap()
         .into_iter()
@@ -36,9 +47,8 @@ fn analyze(root: &Path, target: &GraphTarget) -> anyhow::Result<serde_json::Valu
 fn loop_helpers_write_the_loop_spec() {
     let workspace = TempDir::new().unwrap();
     let root = workspace.path();
-    std::fs::create_dir_all(root.join("loops")).unwrap();
-    std::fs::write(
-        root.join("loops/struo.star"),
+    declare_loop(
+        root,
         r#"
 loop(
     name = "fix-issue",
@@ -61,8 +71,7 @@ loop(
     ],
 )
 "#,
-    )
-    .unwrap();
+    );
     let graph = struo_frontend::load_graph_workspace(root).unwrap();
     let loop_target = graph
         .iter()
@@ -308,12 +317,10 @@ fn loop_validation_reports_each_rule_as_a_diagnostic() {
 fn on_failure_accepts_only_actions() {
     let workspace = TempDir::new().unwrap();
     let root = workspace.path();
-    std::fs::create_dir_all(root.join("loops")).unwrap();
-    std::fs::write(
-        root.join("loops/struo.star"),
+    declare_loop(
+        root,
         "loop(name = \"fix\", steps = [test()], on_failure = [test(name = \"again\")])\n",
-    )
-    .unwrap();
+    );
     let target = struo_frontend::load_graph_workspace(root)
         .unwrap()
         .into_iter()
@@ -365,22 +372,13 @@ fn loop_helpers_refuse_malformed_values_when_the_file_loads() {
             "takes conditions",
         ),
     ] {
-        std::fs::create_dir_all(root.join("loops")).unwrap();
-        std::fs::write(
-            root.join("loops/struo.star"),
-            format!("loop(name = \"fix\", steps = [\n{steps}\n])\n"),
-        )
-        .unwrap();
+        declare_loop(root, &format!("loop(name = \"fix\", steps = [\n{steps}\n])\n"));
         let error = struo_frontend::load_graph_workspace(root)
             .unwrap_err()
             .to_string();
         assert!(error.contains(expected), "{steps}: {error}");
     }
-    std::fs::write(
-        root.join("loops/struo.star"),
-        "s = secret(\"forge-write\", sources = [secret_from_file(\"/etc/token\", json_path = \"a.b\"), secret_from_command([\"gh\", \"auth\", \"token\"], timeout_seconds = 10)])\nloop(name = \"fix\", steps = [action(\"notify\", effect(observe = command([\"true\"], secrets = {\"TOKEN\": s}), apply = command([\"true\"])))])\n",
-    )
-    .unwrap();
+    declare_loop(root, "s = secret(\"forge-write\", sources = [secret_from_file(\"/etc/token\", json_path = \"a.b\"), secret_from_command([\"gh\", \"auth\", \"token\"], timeout_seconds = 10)])\nloop(name = \"fix\", steps = [action(\"notify\", effect(observe = command([\"true\"], secrets = {\"TOKEN\": s}), apply = command([\"true\"])))])\n");
     let target = struo_frontend::load_graph_workspace(root)
         .unwrap()
         .into_iter()
@@ -414,19 +412,18 @@ fn loop_helper_names_stay_free_for_files_that_define_their_own() {
     )
     .unwrap();
     std::fs::write(
-        root.join("pkg/struo.star"),
-        "load(\"pkg/defs.star\", \"merge\")\n\ndef test(name):\n    merge(name)\n\nbuild = \"lib\"\ntest(build)\n",
+        root.join("struo.star"),
+        "load(\"pkg/defs.star\", \"merge\")\n\ndef test(name):\n    merge(name)\n\nbuild = \"lib\"\ndirectory(\"pkg\", lambda: test(build))\n",
     )
     .unwrap();
     let graph = struo_frontend::load_graph_workspace(root).unwrap();
     assert!(graph.iter().any(|target| target.label.id == "pkg/lib"));
 }
 
-/// Writes `source` as `loops/struo.star` and loads the function of its loop.
+/// Declares the loop in `source` and loads its function.
 fn load_function(root: &Path, source: &str) -> LoopFunction {
-    std::fs::create_dir_all(root.join("loops")).unwrap();
-    std::fs::write(root.join("loops/struo.star"), source).unwrap();
-    LoopFunction::load(root, "loops", "fix").unwrap()
+    declare_loop(root, source);
+    LoopFunction::load(root, "loops/fix").unwrap()
 }
 
 fn function(root: &Path, body: &str) -> LoopFunction {
@@ -481,12 +478,17 @@ fn drive(
 fn a_loop_function_runs_checks_together_and_sends_reasons_back() {
     let source = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("prelude/examples/loop-fix-issue/workflows/struo.star"),
+            .join("prelude/examples/loop-fix-issue/workflows/fix_issue.star"),
     )
     .unwrap()
     .replace("name = \"fix-issue\"", "name = \"fix\"");
     let workspace = TempDir::new().unwrap();
-    let function = load_function(workspace.path(), &source);
+    std::fs::write(
+        workspace.path().join("struo.star"),
+        format!("{source}\ndirectory(\"loops\", fix_issue_loop)\n"),
+    )
+    .unwrap();
+    let function = LoopFunction::load(workspace.path(), "loops/fix").unwrap();
     let inputs = serde_json::json!({"issue": {"number": 7}});
     // The first review has findings, and the first person requests changes.
     let (ran, calls, progress) = drive(&function, &inputs, |key| {
@@ -602,12 +604,8 @@ loop(name = "fix", run = build)
     assert_eq!(ran, ["plan", "comment_on_issue"]);
 
     assert_eq!(
-        LoopFunction::files(root, "loops").unwrap(),
-        [
-            "loops/struo.star".to_owned(),
-            "shared/tasks.star".to_owned()
-        ]
-        .into()
+        LoopFunction::files(root).unwrap(),
+        ["struo.star".to_owned(), "shared/tasks.star".to_owned()].into()
     );
 }
 
@@ -660,7 +658,7 @@ fn a_loop_function_that_misuses_a_step_fails_with_the_fix() {
         assert!(reason.contains(expected), "{body}: {reason}");
         // It names the project's line, not the built-in step's.
         assert!(
-            reason.starts_with("loops/struo.star:") || expected.starts_with("returned"),
+            reason.starts_with("struo.star:") || expected.starts_with("returned"),
             "{body}: {reason}"
         );
     }
@@ -680,13 +678,11 @@ fn a_loop_function_that_misuses_a_step_fails_with_the_fix() {
 fn a_loop_takes_a_function_or_steps_and_says_which_fields_belong_to_steps() {
     let workspace = TempDir::new().unwrap();
     let root = workspace.path();
-    std::fs::create_dir_all(root.join("loops")).unwrap();
     let load = |arguments: &str| {
-        std::fs::write(
-            root.join("loops/struo.star"),
-            format!("def go(inputs):\n    pass\nloop(name = \"fix\", {arguments})\n"),
-        )
-        .unwrap();
+        declare_loop(
+            root,
+            &format!("def go(inputs):\n    pass\nloop(name = \"fix\", {arguments})\n"),
+        );
         struo_frontend::load_graph_workspace(root)
     };
     for (arguments, expected) in [

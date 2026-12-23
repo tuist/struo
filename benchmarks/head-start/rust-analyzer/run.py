@@ -252,8 +252,8 @@ def reset(tool, checkout_dir=run_dir, role="run", keep_state=False):
     base_name = {"bazel": "bazel", "buck2": "buck2"}.get(tool, "plain")
     shutil.copytree(work / "base" / base_name, checkout_dir, symlinks=True)
     if tool == "struo-stateful":
-        (checkout_dir / "struo.toml").write_text(
-            '[local_execution_state]\nenabled = true\nmax_size = "8 GiB"\n'
+        (checkout_dir / "struo.star").write_text(
+            'local_execution_state(enabled = True, max_size = "8 GiB")\n'
         )
 
 

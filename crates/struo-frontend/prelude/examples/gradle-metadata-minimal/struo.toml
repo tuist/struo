@@ -1,8 +1,0 @@
-[[target]]
-name = "junit-pom"
-kind = "gradle_metadata_response"
-
-[target.attrs]
-url = "https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.pom"
-trust_identity = "junit-pom-inspection-v1"
-refresh_identity = "junit-4.13.2-v1"

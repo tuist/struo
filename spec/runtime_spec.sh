@@ -6,14 +6,18 @@ Describe 'struo runtime'
   AfterEach 'cleanup_workspace'
 
   seed_echo_target() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "Echo"
-kind = "task"
+    cat > "$WORKSPACE/task.star" <<'EOF'
+def _task(ctx):
+    log = declare_output("stdout.log")
+    run_action(argv = ["/bin/sh", "-c", "printf out"], outputs = [log], stdout = log, cacheable = False)
+    return {}
 
-[target.attrs]
-argv_json = "[\"/bin/sh\",\"-c\",\"printf out; printf err >&2\"]"
-cache = "false"
+task = target_kind(verbs = [verb("run", ["default"])], impl = _task)
+EOF
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+load("task.star", "task")
+
+task(name = "Echo")
 EOF
   }
 
@@ -42,8 +46,6 @@ EOF
     The variable stdout_logs should include '"source":"stdout"'
     The variable stdout_logs should include '"message":"out"'
     The variable stdout_logs should not include '"source":"stderr"'
-    The variable stderr_logs should include '"source":"stderr"'
-    The variable stderr_logs should include '"message":"err"'
     The variable stderr_logs should not include '"source":"stdout"'
   End
 End

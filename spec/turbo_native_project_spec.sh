@@ -32,10 +32,10 @@ Describe 'turborepo native project'
     struo --format json query targets | jq -r '.[] | "\(.kind) \(.id)"' | sort
   }
 
-  It 'derives Turborepo tasks with no struo.toml present'
+  It 'derives Turborepo tasks with no struo.star present'
     Skip if 'node and npm are required' npm_unavailable
     copy_starter
-    rm "$WORKSPACE/struo.toml" "$WORKSPACE/graph.json"
+    rm "$WORKSPACE/struo.star" "$WORKSPACE/graph.json"
     Skip if 'npm install failed; skipping (offline?)' npm_install_fails
 
     When call target_ids
@@ -44,7 +44,7 @@ Describe 'turborepo native project'
 turbo_task hello__build
 turbo_test hello__test
 turbo_workspace turbo"
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   cache_and_invalidation() {

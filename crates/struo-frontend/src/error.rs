@@ -129,7 +129,7 @@ pub enum ScriptHeaderError {
     ToolConflict { name: String },
 }
 
-/// Structured detail for a schema failure in a `struo.toml` manifest.
+/// Structured detail for a schema failure in a `struo.star`.
 /// Each variant is one thing a person could get wrong when writing the
 /// file. Named fields carry the offending target/field so a renderer
 /// can quote them back or offer a fix.
@@ -139,23 +139,23 @@ pub enum ManifestSchemaError {
     ConfigurationPlatformEmpty,
     #[error("workspace configuration tokens must be non-empty")]
     ConfigurationTokenEmpty,
-    #[error("module paths are only loaded from the root struo.toml")]
+    #[error("module paths are only loaded from the root struo.star")]
     ModulePathsInPackage,
-    #[error("reporting settings are only loaded from the root struo.toml")]
+    #[error("reporting settings are only loaded from the root struo.star")]
     ReportingInPackage,
-    #[error("local cache settings are only loaded from the root struo.toml")]
+    #[error("local cache settings are only loaded from the root struo.star")]
     LocalCacheInPackage,
-    #[error("local execution state settings are only loaded from the root struo.toml")]
+    #[error("local execution state settings are only loaded from the root struo.star")]
     LocalExecutionStateInPackage,
     #[error("[local_execution_state] enabled = true requires an explicit positive max_size, such as \"2GiB\"")]
     LocalExecutionStateBudget,
-    #[error("toolchain instances are only loaded from the root struo.toml")]
+    #[error("toolchain instances are only loaded from the root struo.star")]
     ToolchainsInPackage,
-    #[error("coverage and test selection settings are only loaded from the root struo.toml")]
+    #[error("coverage and test selection settings are only loaded from the root struo.star")]
     CoverageSelectionInPackage,
     #[error(
         "flags, config settings, and platforms are only loaded from the root manifest; \
-         move them to the workspace root struo.toml or struo.star"
+         declare them at the top level of struo.star, outside directory(...)"
     )]
     BuildSettingsInPackage,
     #[error("{field} pattern `{pattern}` {message}")]
@@ -164,17 +164,17 @@ pub enum ManifestSchemaError {
         pattern: String,
         message: &'static str,
     },
-    #[error("[toolchains.{instance}] {message}")]
+    #[error("`toolchain(name = \"{instance}\")` {message}")]
     ToolchainInvalid { instance: String, message: String },
-    #[error("secret providers are only loaded from the root struo.toml")]
+    #[error("secret providers are only loaded from the root struo.star")]
     SecretProvidersInPackage,
-    #[error("[secret_fingerprints] is only loaded from the root struo.toml")]
+    #[error("`secret_fingerprints` is only loaded from the root struo.star")]
     SecretFingerprintsInPackage,
-    #[error("[secret_fingerprints] key_env `{name}` must be a variable name of letters, digits, and underscores")]
+    #[error("secret_fingerprints key_env `{name}` must be a variable name of letters, digits, and underscores")]
     SecretFingerprintKeyEnvInvalid { name: String },
-    #[error("[secret_providers.{provider}] {message}")]
+    #[error("`secret_provider(name = \"{provider}\")` {message}")]
     SecretProviderInvalid { provider: String, message: String },
-    #[error("use either [modules] or [rules], not both")]
+    #[error("use either `modules` or `rules`, not both")]
     ModulesAndRulesBothSet,
     #[error("target name is required")]
     TargetNameMissing,
@@ -182,10 +182,10 @@ pub enum ManifestSchemaError {
     TargetKindMissing { target: String },
     #[error(
         "target `{target}` dependency role `deps` must use the top-level `deps` field \
-         instead of a nested table"
+         instead of `dependencies`"
     )]
     DepsRoleReserved { target: String },
-    #[error("target `{target}` deps must be an array of strings or a select table")]
+    #[error("target `{target}` deps must be an array of strings or a select")]
     DepsWrongShape { target: String },
     #[error(
         "target `{target}` srcs must be an array of strings, a select whose branches are, or a \
@@ -200,7 +200,7 @@ pub enum ManifestSchemaError {
     #[error("target `{target}` deps entries must be strings")]
     DepsEntryNotString { target: String },
     #[error(
-        "target `{target}` deps select must be a table, and every part of a deps concat a list \
+        "target `{target}` deps select must map conditions to lists, and every part of a deps concat a list \
          or a select of lists"
     )]
     DepsSelectWrongShape { target: String },
@@ -220,24 +220,26 @@ pub enum ManifestSchemaError {
 pub enum CacheProviderError {
     #[error(
         "infrastructure `{name}` was not defined in this config; \
-         add an `[infrastructures.{name}]` block or run `struo auth login` for the default"
+         declare it with `infrastructure(name = \"{name}\")` in struo.star or under \
+         `[infrastructures.{name}]` in `~/.config/struo/config.toml`, or run `struo auth login` \
+         for the default"
     )]
     InfrastructureNotFound { name: String },
     #[error(
         "infrastructure `{name}` is an execution provider, not a cache; \
-         wire it under `[infrastructure.execution]`, not `[infrastructure.cache]`"
+         bind it with `use_infrastructure(execution = ...)`, not `cache = ...`"
     )]
     ExecutionProviderNotCacheable { name: String },
     #[error("Tuist project handle `{raw}` must have the form `account/project`")]
     TuistHandleShape { raw: String },
     #[error(
         "cache infrastructure binding has an empty `name`; \
-         set it to the name of an `[infrastructures.<name>]` block"
+         set it to the name of an `infrastructure(...)`"
     )]
     EmptyInfrastructureName,
     #[error(
         "execution infrastructure `{name}` was not found; \
-         add an `[infrastructures.{name}]` block or name a built-in execution provider"
+         declare it with `infrastructure(name = \"{name}\")` or name a built-in execution provider"
     )]
     ExecutionInfrastructureNotFound { name: String },
     #[error("infrastructure `{name}` provides shared caching but not execution")]

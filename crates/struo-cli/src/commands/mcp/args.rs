@@ -201,8 +201,6 @@ pub(super) struct MaterializeExampleArgs {
     pub(super) slug: String,
     #[serde(default)]
     pub(super) destination: String,
-    #[serde(default)]
-    pub(super) starlark: bool,
 }
 
 #[derive(Deserialize, Default)]

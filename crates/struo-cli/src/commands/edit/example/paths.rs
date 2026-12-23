@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -73,28 +72,4 @@ pub(super) fn join_display_path(prefix: &str, path: &str) -> String {
     } else {
         format!("{prefix}/{path}")
     }
-}
-
-pub(super) fn example_manifest_packages<'a>(
-    destination: &str,
-    paths: impl Iterator<Item = &'a String>,
-) -> BTreeSet<String> {
-    paths
-        .filter_map(|path| {
-            let path = Path::new(path);
-            matches!(
-                path.file_name()?.to_str()?,
-                struo_frontend::TOML_BUILD_FILE_NAME | struo_frontend::STARLARK_BUILD_FILE_NAME
-            )
-            .then(|| path.parent().unwrap_or_else(|| Path::new("")))
-        })
-        .map(|path| normalize_relative_path(path.to_string_lossy().as_ref()))
-        .map(|package| {
-            if destination.is_empty() || package.starts_with(destination) {
-                package
-            } else {
-                join_display_path(destination, &package)
-            }
-        })
-        .collect()
 }

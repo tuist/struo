@@ -2,9 +2,9 @@
 //!
 //! The command is provider-neutral: it resolves the named provider, asks it to
 //! provision or list a project, and records the resulting binding in the root
-//! `struo.toml`. Provider protocol details, including how a project is created,
+//! `struo.star`. Provider protocol details, including how a project is created,
 //! live behind [`crate::provision`]. This is the human-facing surface; the same
-//! binding write can be reproduced by hand from the resulting `struo.toml`.
+//! binding write can be reproduced by hand from the resulting `struo.star`.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -30,7 +30,7 @@ pub struct ConnectArgs {
     pub project: Option<String>,
     /// Create the project when it does not exist instead of only binding it.
     pub create: bool,
-    /// Print the binding without writing `struo.toml` or mutating remote state.
+    /// Print the binding without writing `struo.star` or mutating remote state.
     pub dry_run: bool,
 }
 
@@ -382,7 +382,7 @@ fn read_manifest(path: &Path) -> Result<String> {
 fn write_atomic(path: &Path, body: &str) -> Result<()> {
     let directory = path
         .parent()
-        .context("`struo.toml` path had no parent directory")?;
+        .context("`struo.star` path had no parent directory")?;
     let mut temp = tempfile::NamedTempFile::new_in(directory)
         .with_context(|| format!("creating a temporary file next to `{}`", path.display()))?;
     temp.write_all(body.as_bytes())

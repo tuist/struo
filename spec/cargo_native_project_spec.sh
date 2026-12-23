@@ -26,7 +26,7 @@ Describe 'cargo native project'
       "$WORKSPACE/.struo/out/$1/test/test_results.json"
   }
 
-  It 'derives a Cargo workspace graph with no struo.toml present'
+  It 'derives a Cargo workspace graph with no struo.star present'
     cargo_toolchain_unavailable && Skip 'cargo and rustc are required'
     copy_fixture cargo_ripgrep
 
@@ -36,7 +36,23 @@ Describe 'cargo native project'
     The stdout should include 'rust_library cargo_grep'
     The stdout should include 'rust_binary cargo_ripgrep_bin_rg'
     The stdout should include 'rust_test cargo_ripgrep_test_integration'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
+  End
+
+  It 'says how to name a Cargo project that is only in a subdirectory'
+    cargo_toolchain_unavailable && Skip 'cargo and rustc are required'
+    mkdir "$WORKSPACE/tool"
+    cp -R "$REPO_ROOT/fixtures/cargo_fd/." "$WORKSPACE/tool/"
+    name_the_project() {
+      struo build && return 1
+      printf 'workspace(projects = ["tool"])\n' > "$WORKSPACE/struo.star"
+      target_ids
+    }
+
+    When call name_the_project
+    The status should be success
+    The stderr should include 'workspace(projects = ["ios", "services/*"])'
+    The stdout should include 'cargo_workspace tool/cargo'
   End
 
   It 'builds and tests a Cargo project with no Struo manifest or lockfile'
@@ -48,7 +64,7 @@ Describe 'cargo native project'
     The status should be success
     The stdout should include 'struo: build cargo (cargo_workspace)'
     The stdout should include 'test batches'
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
     The path "$WORKSPACE/Cargo.lock" should not be exist
     The path "$WORKSPACE/.struo/out/cargo_fd_find_test_tests/test/test_results.json" should be file
   End
@@ -67,7 +83,7 @@ Describe 'cargo native project'
     The path "$WORKSPACE/.struo/out/cargo_ripgrep_bin_rg_unit_tests/test/test_results.json" should be file
     The path "$WORKSPACE/.struo/out/cargo_grep_unit_tests/test/test_results.json" should be file
     The path "$WORKSPACE/.struo/out/cargo_ignore_unit_tests/test/test_results.json" should be file
-    The path "$WORKSPACE/struo.toml" should not be exist
+    The path "$WORKSPACE/struo.star" should not be exist
   End
 
   It 'names a binary target after its Cargo target rather than its package'
@@ -112,15 +128,13 @@ Describe 'cargo native project'
   End
 
   use_cargo_metadata_snapshot() {
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml", "cargo-metadata.json"]
-
-[target.attrs]
-resolver_inputs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml", "cargo-metadata.json"]
-metadata_file = "cargo-metadata.json"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml", "cargo-metadata.json"],
+    resolver_inputs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml", "cargo-metadata.json"],
+    metadata_file = "cargo-metadata.json",
+)
 EOF
     host_triple=$(rustc -vV | sed -n 's/^host: //p') || return
     (cd "$WORKSPACE" && cargo metadata --format-version 1 --locked --offline) |

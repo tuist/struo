@@ -115,13 +115,25 @@ fn kotlin_jvm_tests_run_on_the_junit_platform_like_gradle() {
     }
     std::fs::write(workspace.path().join("PlatformTest.kt"), TESTS).unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
+        workspace.path().join("struo.star"),
         format!(
-            "[[target]]\nname = \"JUnit\"\nkind = \"java_import\"\n\n[target.attrs]\njars = [{}]\n\n\
-             [[target]]\nname = \"Tests\"\nkind = \"kotlin_jvm_test\"\nsrcs = [\"*.kt\"]\ndeps = [\"./JUnit\"]\n\n\
-             [target.attrs]\ntest_framework = \"junit5\"\n\n\
-             [[target]]\nname = \"Filtered\"\nkind = \"kotlin_jvm_test\"\nsrcs = [\"*.kt\"]\ndeps = [\"./JUnit\"]\n\n\
-             [target.attrs]\ntest_framework = \"junit5\"\nargs = [\"PlatformTest#even[2]\", \"PlatformTest$Inner\"]\n",
+            r"java_import(name = 'JUnit', jars = [{}])
+
+kotlin_jvm_test(
+    name = 'Tests',
+    srcs = ['*.kt'],
+    deps = ['./JUnit'],
+    test_framework = 'junit5',
+)
+
+kotlin_jvm_test(
+    name = 'Filtered',
+    srcs = ['*.kt'],
+    deps = ['./JUnit'],
+    test_framework = 'junit5',
+    args = ['PlatformTest#even[2]', 'PlatformTest$Inner'],
+)
+",
             jars.join(", ")
         ),
     )
@@ -210,14 +222,24 @@ class LibTest {
     )
     .unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
+        workspace.path().join("struo.star"),
         format!(
-            "[[target]]\nname = \"JUnit\"\nkind = \"java_import\"\n\n[target.attrs]\njars = [{}]\n\n\
-             [[target]]\nname = \"Lib\"\nkind = \"kotlin_jvm_library\"\nsrcs = [\"Lib.kt\"]\ndeps = [\"./JUnit\"]\n\n\
-             [[target]]\nname = \"Tests\"\nkind = \"kotlin_jvm_test\"\nsrcs = [\"LibTest.kt\"]\ndeps = [\"./Lib\"]\n\n\
-             [target.attrs]\ntest_framework = \"junit5\"\ncoverage_per_test = true\ncoverage_sources = [\"Lib.kt\"]\n\
-             jacoco_agent = \"third_party/jacocoagent.jar\"\njacoco_cli = \"third_party/jacococli.jar\"\n\
-             args = [\"LibTest#first\", \"LibTest#over\", \"LibTest#even[2]\", \"LibTest#empty\"]\n",
+            r"java_import(name = 'JUnit', jars = [{}])
+
+kotlin_jvm_library(name = 'Lib', srcs = ['Lib.kt'], deps = ['./JUnit'])
+
+kotlin_jvm_test(
+    name = 'Tests',
+    srcs = ['LibTest.kt'],
+    deps = ['./Lib'],
+    test_framework = 'junit5',
+    coverage_per_test = True,
+    coverage_sources = ['Lib.kt'],
+    jacoco_agent = 'third_party/jacocoagent.jar',
+    jacoco_cli = 'third_party/jacococli.jar',
+    args = ['LibTest#first', 'LibTest#over', 'LibTest#even[2]', 'LibTest#empty'],
+)
+",
             jars.join(", ")
         ),
     )
@@ -303,17 +325,36 @@ class LibTest {
     .unwrap();
     let jars = jars.join(", ");
     std::fs::write(
-        workspace.path().join("struo.toml"),
+        workspace.path().join("struo.star"),
         format!(
-            "[[target]]\nname = \"JUnit\"\nkind = \"java_import\"\n\n[target.attrs]\njars = [{jars}]\n\n\
-             [[target]]\nname = \"Lib\"\nkind = \"android_library\"\nsrcs = [\"lib/*.kt\"]\ndeps = [\"./JUnit\"]\n\n\
-             [target.attrs]\nnamespace = \"dev.struo.lib\"\n\n\
-             [[target]]\nname = \"Tests\"\nkind = \"android_local_test\"\nsrcs = [\"*.kt\"]\ndeps = [\"./Lib\"]\n\n\
-             [target.attrs]\ntest_framework = \"junit5\"\n\n\
-             [[target]]\nname = \"Covered\"\nkind = \"android_local_test\"\nsrcs = [\"*.kt\"]\ndeps = [\"./Lib\"]\n\n\
-             [target.attrs]\ntest_framework = \"junit5\"\nargs = [\"LibTest#first\", \"LibTest#even[2]\"]\n\
-             coverage_per_test = true\ncoverage_sources = [\"lib/Lib.kt\"]\n\
-             jacoco_agent = \"third_party/jacocoagent.jar\"\njacoco_cli = \"third_party/jacococli.jar\"\n"
+            r"java_import(name = 'JUnit', jars = [{jars}])
+
+android_library(
+    name = 'Lib',
+    srcs = ['lib/*.kt'],
+    deps = ['./JUnit'],
+    namespace = 'dev.struo.lib',
+)
+
+android_local_test(
+    name = 'Tests',
+    srcs = ['*.kt'],
+    deps = ['./Lib'],
+    test_framework = 'junit5',
+)
+
+android_local_test(
+    name = 'Covered',
+    srcs = ['*.kt'],
+    deps = ['./Lib'],
+    test_framework = 'junit5',
+    args = ['LibTest#first', 'LibTest#even[2]'],
+    coverage_per_test = True,
+    coverage_sources = ['lib/Lib.kt'],
+    jacoco_agent = 'third_party/jacocoagent.jar',
+    jacoco_cli = 'third_party/jacococli.jar',
+)
+"
         ),
     )
     .unwrap();

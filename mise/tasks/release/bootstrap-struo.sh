@@ -101,6 +101,15 @@ if [[ -n "${STRUO_BIN:-}" ]]; then
   exit 0
 fi
 
+# A released Struo can be older than the form of this checkout's struo.star.
+reads_checkout() {
+  if "$1" query target-kinds --format json >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "the released Struo cannot read this checkout's struo.star" >&2
+  return 1
+}
+
 released_struo() {
   local target version exe cache_dir binary asset archive checksum url
   target="$(host_triple)"
@@ -121,6 +130,7 @@ released_struo() {
   cache_dir="target/struo-bootstrap/${version}-${target}"
   binary="${cache_dir}/${exe}"
   if [[ -x "${binary}" ]]; then
+    reads_checkout "${binary}" || return 1
     printf '%s\n' "${binary}"
     return 0
   fi
@@ -134,6 +144,7 @@ released_struo() {
     if curl -fL "${url}.sha256" -o "${checksum}" >&2 && verify_checksum "${cache_dir}" "${asset}.sha256"; then
       tar -C "${cache_dir}" -xzf "${archive}"
       if [[ -x "${binary}" ]]; then
+        reads_checkout "${binary}" || return 1
         printf '%s\n' "${binary}"
         return 0
       fi

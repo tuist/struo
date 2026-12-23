@@ -487,7 +487,7 @@ result = repr(native_entry_point(ctx, "native_workspace", "entry", [
     assert!(error.contains(r#""attribute":"entry""#), "{error}");
     assert!(error.contains("A.proj, B.proj"), "{error}");
     assert!(
-        error.contains(r#"Declare the target in `apps/tool/struo.toml` to use `B.proj`:\n\n[[target]]\nname = \"seed\"\nkind = \"native_workspace\"\n\n[target.attrs]\nentry = \"B.proj\""#),
+        error.contains(r#"Declare the target in `struo.star`, in the function of directory(\"apps/tool\", ...), to use `B.proj`:\n\nnative_workspace(\n    name = \"seed\",\n    entry = \"B.proj\",\n)"#),
         "{error}"
     );
 }

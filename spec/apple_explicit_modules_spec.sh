@@ -17,7 +17,7 @@ Describe 'explicit Apple modules'
   }
 
   exercise_explicit_cache() {
-    cp "$REPO_ROOT/fixtures/apple_explicit_modules/struo.toml" "$WORKSPACE/"
+    cp "$REPO_ROOT/fixtures/apple_explicit_modules/struo.star" "$WORKSPACE/"
     cp "$REPO_ROOT/fixtures/apple_explicit_modules/Package.swift" "$WORKSPACE/"
     cp -R "$REPO_ROOT/fixtures/apple_explicit_modules/Sources" "$WORKSPACE/"
     build_explicit Main || return

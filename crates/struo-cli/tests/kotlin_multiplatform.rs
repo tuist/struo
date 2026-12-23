@@ -78,29 +78,25 @@ fn kotlin_source_sets_match_expect_and_actual_across_refined_fragments() {
         std::fs::write(path, source).unwrap();
     }
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        r#"[[target]]
-name = "Library"
-kind = "kotlin_jvm_library"
-srcs = ["src/jvmMain/**/*.kt"]
+        workspace.path().join("struo.star"),
+        r#"kotlin_jvm_library(
+    name = "Library",
+    srcs = ["src/jvmMain/**/*.kt"],
+    source_set_depends_on = {"nonJsMain": ["commonMain"]},
+    source_sets = {"commonMain": ["src/commonMain/**/*.kt"], "nonJsMain": ["src/nonJsMain/**/*.kt"]},
+)
 
-[target.attrs]
-source_sets = { commonMain = ["src/commonMain/**/*.kt"], nonJsMain = ["src/nonJsMain/**/*.kt"] }
-source_set_depends_on = { nonJsMain = ["commonMain"] }
+kotlin_jvm_test(
+    name = "LibraryTests",
+    srcs = ["src/jvmTest/**/*.kt"],
+    deps = ["./Library"],
+    source_sets = {"commonTest": ["src/commonTest/**/*.kt"]},
+)
 
-[[target]]
-name = "LibraryTests"
-kind = "kotlin_jvm_test"
-srcs = ["src/jvmTest/**/*.kt"]
-deps = ["./Library"]
-
-[target.attrs]
-source_sets = { commonTest = ["src/commonTest/**/*.kt"] }
-
-[[target]]
-name = "OtherTests"
-kind = "kotlin_jvm_test"
-srcs = ["other/**/*.kt"]
+kotlin_jvm_test(
+    name = "OtherTests",
+    srcs = ["other/**/*.kt"],
+)
 "#,
     )
     .unwrap();

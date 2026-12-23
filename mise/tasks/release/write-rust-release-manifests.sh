@@ -35,35 +35,20 @@ while (($# > 0)); do
   esac
 done
 
-manifest_files=(
-  struo.toml
-  crates/struo-cache-core/struo.toml
-  crates/struo-cas/struo.toml
-  crates/struo-host-tree/struo.toml
-  crates/struo-toolchain-guard/struo.toml
-  crates/struo-core/struo.toml
-  crates/struo-presentation/struo.toml
-  crates/struo-events-client/struo.toml
-  crates/struo-frontend/struo.toml
-  crates/struo/struo.toml
-  crates/struo-cli/struo.toml
-)
-
-remove_generated_blocks() {
-  local file tmp
-  for file in "${manifest_files[@]}"; do
-    tmp="$(mktemp)"
-    awk '
-      /^# struo release generated targets start$/ { skip = 1; next }
-      /^# struo release generated targets end$/ { skip = 0; next }
-      skip != 1 { print }
-    ' "${file}" >"${tmp}"
-    mv "${tmp}" "${file}"
-  done
+remove_generated_block() {
+  local tmp
+  tmp="$(mktemp)"
+  awk '
+    /^# struo release generated targets start$/ { skip = 1; next }
+    /^# struo release generated targets end$/ { skip = 0; next }
+    skip != 1 { print }
+  ' struo.star >"${tmp}"
+  cat "${tmp}" >struo.star
+  rm -f "${tmp}"
 }
 
 if [[ "${clear}" == true ]]; then
-  remove_generated_blocks
+  remove_generated_block
   exit 0
 fi
 
@@ -107,348 +92,161 @@ if [[ "${bootstrap}" == true ]]; then
 fi
 dependency_target="cargo_dependencies_${suffix}"
 
-remove_generated_blocks
+remove_generated_block
 
-cat >>struo.toml <<EOF
+cat >>struo.star <<EOF
 # struo release generated targets start
-[[target]]
-name = "${dependency_target}"
-kind = "cargo_dependencies"
-srcs = [
-  "Cargo.toml",
-  "Cargo.lock",
-  "crates/*/Cargo.toml",
-  "third_party/libsqlite3-sys/Cargo.toml",
-  "third_party/rust/src/formulas/**",
-]
+cargo_dependencies(
+    name = "${dependency_target}",
+    srcs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/*/Cargo.toml",
+        "third_party/libsqlite3-sys/Cargo.toml",
+        "third_party/rust/src/formulas/**",
+    ],
+    manifest = "Cargo.toml",
+    lockfile = "Cargo.lock",
+    vendor_dir = "third_party/rust/vendor",
+    metadata_file = "third_party/rust/src/metadata-${target}.json",
+    host_metadata_file = "third_party/rust/src/host-metadata-${target}.json",
+    resolver_inputs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/*/Cargo.toml",
+        "third_party/libsqlite3-sys/Cargo.toml",
+        "third_party/rust/src/metadata-${target}.json",
+        "third_party/rust/src/host-metadata-${target}.json",
+    ],
+    target = "${target}",
+    dep_rustc_flags = ${dependency_flags},
+)
 
-[target.attrs]
-manifest = "Cargo.toml"
-lockfile = "Cargo.lock"
-vendor_dir = "third_party/rust/vendor"
-metadata_file = "third_party/rust/src/metadata-${target}.json"
-host_metadata_file = "third_party/rust/src/host-metadata-${target}.json"
-resolver_inputs = [
-  "Cargo.toml",
-  "Cargo.lock",
-  "crates/*/Cargo.toml",
-  "third_party/libsqlite3-sys/Cargo.toml",
-  "third_party/rust/src/metadata-${target}.json",
-  "third_party/rust/src/host-metadata-${target}.json",
-]
-target = "${target}"
-dep_rustc_flags = ${dependency_flags}
-# struo release generated targets end
-EOF
+def release_target(kind, name, crate_name, deps = [], srcs = ["src/**/*.rs"], crate_root = "src/lib.rs", rustc_env = {}, **attrs):
+    package = package_name().split("/")[-1]
+    env = {
+        "CARGO_MANIFEST_DIR": package_name(),
+        "CARGO_PKG_NAME": package,
+        "CARGO_PKG_VERSION": "${version}",
+    }
+    env.update(rustc_env)
+    kind(
+        name = name + "_${suffix}",
+        srcs = srcs,
+        deps = ["crates/" + dep + "_${suffix}" for dep in deps] + ["${dependency_target}"],
+        crate_name = crate_name,
+        crate_root = crate_root,
+        edition = "2021",
+        target = "${target}",
+        rustc_flags = ${crate_flags},
+        cargo_package = package,
+        rustc_env = env,
+        **attrs
+    )
 
-cat >>crates/struo-cache-core/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_cache_core_${suffix}"
-kind = "rust_library"
-deps = ["${dependency_target}"]
-srcs = ["src/**/*.rs"]
+directory("crates/struo-cache-core", release_target, rust_library, "struo_cache_core", "struo_cache_core")
 
-[target.attrs]
-crate_name = "struo_cache_core"
-crate_root = "src/lib.rs"
-edition = "2021"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-cache-core"
+directory(
+    "crates/struo-cas",
+    release_target,
+    rust_library,
+    "struo_cas",
+    "struo_cas",
+    deps = ["struo-cache-core/struo_cache_core"],
+)
 
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-cache-core"
-CARGO_PKG_NAME = "struo-cache-core"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
+directory("crates/struo-host-tree", release_target, rust_library, "struo_host_tree", "struo_host_tree")
 
-cat >>crates/struo-cas/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_cas_${suffix}"
-kind = "rust_library"
-deps = ["crates/struo-cache-core/struo_cache_core_${suffix}", "${dependency_target}"]
-srcs = ["src/**/*.rs"]
+directory("crates/struo-toolchain-guard", release_target, rust_library, "struo_toolchain_guard", "struo_toolchain_guard")
 
-[target.attrs]
-crate_name = "struo_cas"
-crate_root = "src/lib.rs"
-edition = "2021"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-cas"
+directory(
+    "crates/struo-toolchain-guard",
+    release_target,
+    rust_binary,
+    "struo_toolchain_guard_bin",
+    "struo_toolchain_guard",
+    deps = ["struo-toolchain-guard/struo_toolchain_guard"],
+    srcs = ["src/main.rs"],
+    crate_root = "src/main.rs",
+)
 
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-cas"
-CARGO_PKG_NAME = "struo-cas"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
+directory("crates/struo-presentation", release_target, rust_library, "struo_presentation", "struo_presentation")
 
-cat >>crates/struo-host-tree/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_host_tree_${suffix}"
-kind = "rust_library"
-deps = ["${dependency_target}"]
-srcs = ["src/**/*.rs"]
+directory(
+    "crates/struo-core",
+    release_target,
+    rust_library,
+    "struo_core",
+    "struo_core",
+    deps = [
+        "struo-presentation/struo_presentation",
+        "struo-cas/struo_cas",
+        "struo-host-tree/struo_host_tree",
+        "struo-toolchain-guard/struo_toolchain_guard",
+    ],
+    features = ["default", "remote-microsandbox"],
+)
 
-[target.attrs]
-crate_name = "struo_host_tree"
-crate_root = "src/lib.rs"
-edition = "2021"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-host-tree"
+directory(
+    "crates/struo-events-client",
+    release_target,
+    rust_library,
+    "struo_events_client",
+    "struo_events_client",
+    deps = ["struo-core/struo_core"],
+    srcs = ["src/**/*.rs", "proto/**/*.proto", "build.rs"],
+    build_script = "build.rs",
+)
 
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-host-tree"
-CARGO_PKG_NAME = "struo-host-tree"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
+directory(
+    "crates/struo-frontend",
+    release_target,
+    rust_library,
+    "struo_frontend",
+    "struo_frontend",
+    deps = [
+        "struo-presentation/struo_presentation",
+        "struo-host-tree/struo_host_tree",
+        "struo-core/struo_core",
+    ],
+    srcs = ["src/**/*.rs", "prelude/**/*.star", "prelude/examples/**", "build.rs"],
+    build_script = "build.rs",
+)
 
-cat >>crates/struo-toolchain-guard/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_toolchain_guard_${suffix}"
-kind = "rust_library"
-deps = ["${dependency_target}"]
-srcs = ["src/**/*.rs"]
+def release_sdk():
+    for crate_type in ["cdylib", "staticlib"]:
+        release_target(
+            rust_library,
+            "struo_" + crate_type,
+            "struo",
+            deps = [
+                "struo-cache-core/struo_cache_core",
+                "struo-cas/struo_cas",
+                "struo-host-tree/struo_host_tree",
+                "struo-core/struo_core",
+                "struo-frontend/struo_frontend",
+            ],
+            srcs = ["src/**/*.rs", "include/**/*", "swift/**/*.swift"],
+            crate_type = crate_type,
+        )
 
-[target.attrs]
-crate_name = "struo_toolchain_guard"
-crate_root = "src/lib.rs"
-edition = "2021"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-toolchain-guard"
+directory("crates/struo", release_sdk)
 
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-toolchain-guard"
-CARGO_PKG_NAME = "struo-toolchain-guard"
-CARGO_PKG_VERSION = "${version}"
-
-[[target]]
-name = "struo_toolchain_guard_bin_${suffix}"
-kind = "rust_binary"
-deps = [
-  "crates/struo-toolchain-guard/struo_toolchain_guard_${suffix}",
-  "${dependency_target}",
-]
-srcs = ["src/main.rs"]
-
-[target.attrs]
-crate_name = "struo_toolchain_guard"
-crate_root = "src/main.rs"
-edition = "2021"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-toolchain-guard"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-toolchain-guard"
-CARGO_PKG_NAME = "struo-toolchain-guard"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
-
-cat >>crates/struo-presentation/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_presentation_${suffix}"
-kind = "rust_library"
-deps = ["${dependency_target}"]
-srcs = ["src/**/*.rs"]
-
-[target.attrs]
-crate_name = "struo_presentation"
-crate_root = "src/lib.rs"
-edition = "2021"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-presentation"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-presentation"
-CARGO_PKG_NAME = "struo-presentation"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
-
-cat >>crates/struo-core/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_core_${suffix}"
-kind = "rust_library"
-deps = [
-  "crates/struo-presentation/struo_presentation_${suffix}",
-  "crates/struo-cas/struo_cas_${suffix}",
-  "crates/struo-host-tree/struo_host_tree_${suffix}",
-  "crates/struo-toolchain-guard/struo_toolchain_guard_${suffix}",
-  "${dependency_target}",
-]
-srcs = ["src/**/*.rs"]
-
-[target.attrs]
-crate_name = "struo_core"
-crate_root = "src/lib.rs"
-edition = "2021"
-features = ["default", "remote-microsandbox"]
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-core"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-core"
-CARGO_PKG_NAME = "struo-core"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
-
-cat >>crates/struo-events-client/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_events_client_${suffix}"
-kind = "rust_library"
-deps = [
-  "crates/struo-core/struo_core_${suffix}",
-  "${dependency_target}",
-]
-srcs = ["src/**/*.rs", "proto/**/*.proto", "build.rs"]
-
-[target.attrs]
-crate_name = "struo_events_client"
-crate_root = "src/lib.rs"
-edition = "2021"
-build_script = "build.rs"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-events-client"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-events-client"
-CARGO_PKG_NAME = "struo-events-client"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
-
-cat >>crates/struo-frontend/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_frontend_${suffix}"
-kind = "rust_library"
-deps = [
-  "crates/struo-presentation/struo_presentation_${suffix}",
-  "crates/struo-host-tree/struo_host_tree_${suffix}",
-  "crates/struo-core/struo_core_${suffix}",
-  "${dependency_target}",
-]
-srcs = ["src/**/*.rs", "prelude/**/*.star", "prelude/examples/**", "build.rs"]
-
-[target.attrs]
-crate_name = "struo_frontend"
-crate_root = "src/lib.rs"
-edition = "2021"
-build_script = "build.rs"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-frontend"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-frontend"
-CARGO_PKG_NAME = "struo-frontend"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
-
-cat >>crates/struo/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_cdylib_${suffix}"
-kind = "rust_library"
-deps = [
-  "crates/struo-cache-core/struo_cache_core_${suffix}",
-  "crates/struo-cas/struo_cas_${suffix}",
-  "crates/struo-host-tree/struo_host_tree_${suffix}",
-  "crates/struo-core/struo_core_${suffix}",
-  "crates/struo-frontend/struo_frontend_${suffix}",
-  "${dependency_target}",
-]
-srcs = ["src/**/*.rs", "include/**/*", "swift/**/*.swift"]
-
-[target.attrs]
-crate_name = "struo"
-crate_root = "src/lib.rs"
-edition = "2021"
-crate_type = "cdylib"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo"
-CARGO_PKG_NAME = "struo"
-CARGO_PKG_VERSION = "${version}"
-
-[[target]]
-name = "struo_staticlib_${suffix}"
-kind = "rust_library"
-deps = [
-  "crates/struo-cache-core/struo_cache_core_${suffix}",
-  "crates/struo-cas/struo_cas_${suffix}",
-  "crates/struo-host-tree/struo_host_tree_${suffix}",
-  "crates/struo-core/struo_core_${suffix}",
-  "crates/struo-frontend/struo_frontend_${suffix}",
-  "${dependency_target}",
-]
-srcs = ["src/**/*.rs", "include/**/*", "swift/**/*.swift"]
-
-[target.attrs]
-crate_name = "struo"
-crate_root = "src/lib.rs"
-edition = "2021"
-crate_type = "staticlib"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo"
-CARGO_PKG_NAME = "struo"
-CARGO_PKG_VERSION = "${version}"
-# struo release generated targets end
-EOF
-
-cat >>crates/struo-cli/struo.toml <<EOF
-# struo release generated targets start
-[[target]]
-name = "struo_cli_${suffix}"
-kind = "rust_binary"
-deps = [
-  "crates/struo-cas/struo_cas_${suffix}",
-  "crates/struo-host-tree/struo_host_tree_${suffix}",
-  "crates/struo-core/struo_core_${suffix}",
-  "crates/struo-events-client/struo_events_client_${suffix}",
-  "crates/struo-frontend/struo_frontend_${suffix}",
-  "${dependency_target}",
-]
-srcs = ["src/**/*.rs"]
-
-[target.attrs]
-crate_name = "struo"
-crate_root = "src/main.rs"
-edition = "2021"
-target = "${target}"
-rustc_flags = ${crate_flags}
-cargo_package = "struo-cli"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "crates/struo-cli"
-CARGO_PKG_NAME = "struo-cli"
-CARGO_PKG_VERSION = "0.0.0"
-STRUO_VERSION = "${version}"
+directory(
+    "crates/struo-cli",
+    release_target,
+    rust_binary,
+    "struo_cli",
+    "struo",
+    deps = [
+        "struo-cas/struo_cas",
+        "struo-host-tree/struo_host_tree",
+        "struo-core/struo_core",
+        "struo-events-client/struo_events_client",
+        "struo-frontend/struo_frontend",
+    ],
+    crate_root = "src/main.rs",
+    rustc_env = {"CARGO_PKG_VERSION": "0.0.0", "STRUO_VERSION": "${version}"},
+)
 # struo release generated targets end
 EOF

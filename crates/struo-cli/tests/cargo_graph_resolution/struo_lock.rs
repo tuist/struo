@@ -193,8 +193,12 @@ fn struo_lock_imports_a_native_lockfile_the_target_does_not_declare() {
     fixture.manifest("leaf='1'\n");
     fixture.write("src/lib.rs", "");
     fixture.write(
-        "struo.toml",
-        "[[target]]\nname='workspace'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','.cargo/config.toml','src/**/*.rs']\n",
+        "struo.star",
+        r#"cargo_workspace(
+    name = "workspace",
+    srcs = ["Cargo.toml", ".cargo/config.toml", "src/**/*.rs"],
+)
+"#,
     );
     fixture.write(
         "Cargo.lock",
@@ -314,6 +318,7 @@ fn struo_lock_keeps_nested_projects_in_their_own_directories() {
         fixture.write(&format!("{project}/src/lib.rs"), "");
         fixture.write(&format!("{project}/.cargo/config.toml"), &config);
     }
+    fixture.write("struo.star", "workspace(projects = ['one', 'nested/*'])\n");
     let report = fixture.lock(&[]);
     let mut paths = report["projects"]
         .as_array()
@@ -415,10 +420,13 @@ fn struo_lock_keeps_projects_apart_from_folders_of_the_same_name() {
         );
         fixture.write(&format!("{path}src/lib.rs"), "");
         fixture.write(&format!("{path}.cargo/config.toml"), &config);
-        fixture.write(
-            &format!("{path}struo.toml"),
-            "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','src/**/*.rs']\n[target.attrs]\nresolver_inputs=['Cargo.toml','.cargo/config.toml']\n",
-        );
+    };
+    let declare = |directories: &[&str]| {
+        let mut source = String::from("def app():\n    cargo_workspace(name = 'cargo', srcs = ['Cargo.toml', 'src/**/*.rs'], resolver_inputs = ['Cargo.toml', '.cargo/config.toml'])\n\napp()\n");
+        for directory in directories {
+            writeln!(source, "directory('{directory}', app)").unwrap();
+        }
+        fixture.write("struo.star", &source);
     };
     let pinned = || {
         let root = fixture.root.path().join("struo.lock");
@@ -437,6 +445,7 @@ fn struo_lock_keeps_projects_apart_from_folders_of_the_same_name() {
     project("", "leaf='1'");
     project("crates/", "other='1'");
     project("serde.toml/", "leaf='1'");
+    declare(&["crates", "serde.toml"]);
     fixture.lock(&[]);
     let all = [
         "crates/crates/other.toml",
@@ -455,6 +464,7 @@ fn struo_lock_keeps_projects_apart_from_folders_of_the_same_name() {
     assert_eq!(pinned(), all);
 
     std::fs::remove_dir_all(fixture.root.path().join("crates")).unwrap();
+    declare(&["serde.toml"]);
     fixture.lock(&["--update", "leaf"]);
     assert_eq!(pinned(), all);
     assert_eq!(fixture.invoke(&["lock", "--check"]).status.code(), Some(1));
@@ -482,13 +492,16 @@ fn struo_lock_pins_a_dependency_set_and_its_consumers_compile_those_versions() {
         "fn main() { println!(\"cargo:rustc-env=LEAF={}\", leaf::VERSION); }\n",
     );
     let consumer = |name: &str, kind: &str| {
-        format!("[[target]]\nname='{name}'\nkind='{kind}'\ndeps=['dependencies']\nsrcs=['src/main.rs','build.rs']\n[target.attrs]\ncrate_name='app'\ncrate_root='src/main.rs'\nedition='2021'\ncargo_package='app'\nbuild_script='build.rs'\n")
+        format!(
+            r"{kind}(name = '{name}', deps = ['dependencies'], srcs = ['src/main.rs', 'build.rs'], crate_name = 'app', crate_root = 'src/main.rs', edition = '2021', cargo_package = 'app', build_script = 'build.rs')
+"
+        )
     };
     let manifest = |attrs: &str| {
         fixture.write(
-            "struo.toml",
+            "struo.star",
             &format!(
-                "[[target]]\nname='dependencies'\nkind='cargo_dependencies'\nsrcs=['Cargo.toml','.cargo/config.toml']\n{attrs}{}{}",
+                "cargo_dependencies(name = 'dependencies', srcs = ['Cargo.toml', '.cargo/config.toml'], {attrs})\n{}{}",
                 consumer("app", "rust_binary"),
                 consumer("tests", "rust_test"),
             ),
@@ -546,7 +559,7 @@ fn struo_lock_pins_a_dependency_set_and_its_consumers_compile_those_versions() {
     );
 
     // A set that keeps its own snapshot has nothing to pin.
-    manifest("[target.attrs]\nvendor_dir='vendor'\n");
+    manifest("vendor_dir = 'vendor'");
     let report = fixture.lock(&[]);
     assert_eq!(report["projects"][0]["packages"], 0);
     assert!(report["projects"][0]["notes"][0]

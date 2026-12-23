@@ -233,255 +233,211 @@ ZIG
     cat > "$WORKSPACE/src/runner.zig" <<'ZIG'
 pub fn main() void {}
 ZIG
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "native"
-kind = "c_library"
-srcs = ["src/native.c"]
+    cat > "$WORKSPACE/struo.star" <<STAR
+c_library(
+    name = "native",
+    srcs = ["src/native.c"],
+    hdrs = ["include/native.h"],
+    includes = ["include"],
+    compiler = "$WORKSPACE/bin/cc",
+    cxx_compiler = "$WORKSPACE/bin/cxx",
+    archiver = "$WORKSPACE/bin/ar",
+    archiver_identity = "ar mock v1",
+)
 
-[target.attrs]
-hdrs = ["include/native.h"]
-includes = ["include"]
-compiler = "$WORKSPACE/bin/cc"
-cxx_compiler = "$WORKSPACE/bin/cxx"
-archiver = "$WORKSPACE/bin/ar"
-archiver_identity = "ar mock v1"
+c_library(
+    name = "native_cxx",
+    srcs = ["src/native.cc"],
+    compiler = "$WORKSPACE/bin/cc",
+    cxx_compiler = "$WORKSPACE/bin/cxx",
+    archiver = "$WORKSPACE/bin/ar",
+    archiver_identity = "ar mock v1",
+)
 
-[[target]]
-name = "native_cxx"
-kind = "c_library"
-srcs = ["src/native.cc"]
+zig_library(
+    name = "math",
+    srcs = ["src/math.zig"],
+    main = "src/math.zig",
+    import_name = "math",
+)
 
-[target.attrs]
-compiler = "$WORKSPACE/bin/cc"
-cxx_compiler = "$WORKSPACE/bin/cxx"
-archiver = "$WORKSPACE/bin/ar"
-archiver_identity = "ar mock v1"
+zig_library(
+    name = "foo-bar",
+    srcs = ["src/dash.zig"],
+    main = "src/dash.zig",
+    import_name = "dash",
+)
 
-[[target]]
-name = "math"
-kind = "zig_library"
-srcs = ["src/math.zig"]
+zig_library(
+    name = "foo_bar",
+    srcs = ["src/underscore.zig"],
+    main = "src/underscore.zig",
+    import_name = "underscore",
+)
 
-[target.attrs]
-main = "src/math.zig"
-import_name = "math"
+zig_binary(
+    name = "app",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math", "./native"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/main.zig",
+    args = ["run-arg"],
+    data = ["data/message.txt"],
+)
 
-[[target]]
-name = "foo-bar"
-kind = "zig_library"
-srcs = ["src/dash.zig"]
+zig_binary(
+    name = "app_from_module",
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    args = ["module-root-arg"],
+)
 
-[target.attrs]
-main = "src/dash.zig"
-import_name = "dash"
+zig_binary(
+    name = "app_with_csrcs",
+    srcs = ["src/main_csrc.zig"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/main_csrc.zig",
+    csrcs = ["src/native.c"],
+    copts = ["-DLOCAL_C_SOURCE"],
+)
 
-[[target]]
-name = "foo_bar"
-kind = "zig_library"
-srcs = ["src/underscore.zig"]
+zig_binary(
+    name = "app_collision",
+    srcs = ["src/main_collision.zig"],
+    deps = ["./foo-bar", "./foo_bar"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/main_collision.zig",
+)
 
-[target.attrs]
-main = "src/underscore.zig"
-import_name = "underscore"
+zig_configure_binary(
+    name = "app_release",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math", "./native"],
+    zig = "$WORKSPACE/bin/zig",
+    zig_version = "0.15.1",
+    main = "src/main.zig",
+    mode = "release_fast",
+    threaded = "single",
+    zigopt = ["-flto"],
+    use_cc_common_link = 1,
+    bootstrapped = 0,
+    args = ["release-arg"],
+)
 
-[[target]]
-name = "app"
-kind = "zig_binary"
-srcs = ["src/**/*.zig"]
-deps = ["./math", "./native"]
+zig_static_library(
+    name = "archive",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math", "./native"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/math.zig",
+)
 
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/main.zig"
-args = ["run-arg"]
-data = ["data/message.txt"]
+zig_configure(
+    name = "archive_release",
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    mode = "release_safe",
+    output = "static",
+)
 
-[[target]]
-name = "app_from_module"
-kind = "zig_binary"
-deps = ["./math"]
+zig_configure(
+    name = "shared_release",
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    mode = "release_safe",
+    output = "shared",
+    shared_lib_name = "libcustom_configured.so",
+)
 
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-args = ["module-root-arg"]
+zig_shared_library(
+    name = "shared",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math", "./native"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/math.zig",
+    android_abi = "arm64-v8a",
+)
 
-[[target]]
-name = "app_with_csrcs"
-kind = "zig_binary"
-srcs = ["src/main_csrc.zig"]
+zig_shared_library(
+    name = "shared_named",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/math.zig",
+    shared_lib_name = "libcustom_shared.so",
+)
 
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/main_csrc.zig"
-csrcs = ["src/native.c"]
-copts = ["-DLOCAL_C_SOURCE"]
+zig_static_library(
+    name = "archive_aux",
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    emit_bin = False,
+    emit_asm = True,
+    emit_llvm_ir = True,
+    emit_llvm_bc = True,
+)
 
-[[target]]
-name = "app_collision"
-kind = "zig_binary"
-srcs = ["src/main_collision.zig"]
-deps = ["./foo-bar", "./foo_bar"]
+zig_test(
+    name = "tests",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math", "./native"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/test.zig",
+    args = ["test-arg"],
+    labels = ["unit"],
+)
 
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/main_collision.zig"
+zig_test(
+    name = "tests_custom",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/test.zig",
+    test_runner = "src/runner.zig",
+    env_inherit = ["STRUO_ZIG_E2E_ENV"],
+    test_env = {"STRUO_ZIG_TEST_ENV": "configured"},
+    args = ["custom-test-arg"],
+    labels = ["custom"],
+)
 
-[[target]]
-name = "app_release"
-kind = "zig_configure_binary"
-srcs = ["src/**/*.zig"]
-deps = ["./math", "./native"]
+zig_test(
+    name = "tests_fail",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/test.zig",
+    args = ["fail-test"],
+    labels = ["failure"],
+)
 
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-zig_version = "0.15.1"
-main = "src/main.zig"
-mode = "release_fast"
-threaded = "single"
-zigopt = ["-flto"]
-use_cc_common_link = 1
-bootstrapped = 0
-args = ["release-arg"]
+zig_configure_test(
+    name = "tests_release",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math", "./native"],
+    zig = "$WORKSPACE/bin/zig",
+    main = "src/test.zig",
+    mode = "debug",
+    threaded = "multi",
+    args = ["release-test-arg"],
+    labels = ["unit"],
+)
 
-[[target]]
-name = "archive"
-kind = "zig_static_library"
-srcs = ["src/**/*.zig"]
-deps = ["./math", "./native"]
+zig_test(
+    name = "tests_from_module",
+    deps = ["./math"],
+    zig = "$WORKSPACE/bin/zig",
+    labels = ["module"],
+)
 
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/math.zig"
-
-[[target]]
-name = "archive_release"
-kind = "zig_configure"
-deps = ["./math"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-mode = "release_safe"
-output = "static"
-
-[[target]]
-name = "shared_release"
-kind = "zig_configure"
-deps = ["./math"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-mode = "release_safe"
-output = "shared"
-shared_lib_name = "libcustom_configured.so"
-
-[[target]]
-name = "shared"
-kind = "zig_shared_library"
-srcs = ["src/**/*.zig"]
-deps = ["./math", "./native"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/math.zig"
-android_abi = "arm64-v8a"
-
-[[target]]
-name = "shared_named"
-kind = "zig_shared_library"
-srcs = ["src/**/*.zig"]
-deps = ["./math"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/math.zig"
-shared_lib_name = "libcustom_shared.so"
-
-[[target]]
-name = "archive_aux"
-kind = "zig_static_library"
-deps = ["./math"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-emit_bin = false
-emit_asm = true
-emit_llvm_ir = true
-emit_llvm_bc = true
-
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/**/*.zig"]
-deps = ["./math", "./native"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/test.zig"
-args = ["test-arg"]
-labels = ["unit"]
-
-[[target]]
-name = "tests_custom"
-kind = "zig_test"
-srcs = ["src/**/*.zig"]
-deps = ["./math"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/test.zig"
-test_runner = "src/runner.zig"
-env_inherit = ["STRUO_ZIG_E2E_ENV"]
-test_env = { STRUO_ZIG_TEST_ENV = "configured" }
-args = ["custom-test-arg"]
-labels = ["custom"]
-
-[[target]]
-name = "tests_fail"
-kind = "zig_test"
-srcs = ["src/**/*.zig"]
-deps = ["./math"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/test.zig"
-args = ["fail-test"]
-labels = ["failure"]
-
-[[target]]
-name = "tests_release"
-kind = "zig_configure_test"
-srcs = ["src/**/*.zig"]
-deps = ["./math", "./native"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-main = "src/test.zig"
-mode = "debug"
-threaded = "multi"
-args = ["release-test-arg"]
-labels = ["unit"]
-
-[[target]]
-name = "tests_from_module"
-kind = "zig_test"
-deps = ["./math"]
-
-[target.attrs]
-zig = "$WORKSPACE/bin/zig"
-labels = ["module"]
-
-[[target]]
-name = "native_zig"
-kind = "zig_c_library"
-deps = ["./native"]
-
-[target.attrs]
-translate_c = "$WORKSPACE/bin/translate-c"
-translate_c_identity = "translate-c mock v1"
-use_standalone_translate_c = 1
-mode = "debug"
-TOML
+zig_c_library(
+    name = "native_zig",
+    deps = ["./native"],
+    translate_c = "$WORKSPACE/bin/translate-c",
+    translate_c_identity = "translate-c mock v1",
+    use_standalone_translate_c = 1,
+    mode = "debug",
+)
+STAR
   }
 
   write_provider_only_c_workspace() {
@@ -490,18 +446,16 @@ TOML
 int native_answer(void);
 H
     printf '%s\n' 'dynamic library placeholder' > "$WORKSPACE/vendor/mylib.so"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "native_headers"
-kind = "c_library"
-
-[target.attrs]
-hdrs = ["include/native.h"]
-dynamic_libraries = ["vendor/mylib.so"]
-compiler = "$WORKSPACE/bin/missing-cc"
-cxx_compiler = "$WORKSPACE/bin/missing-cxx"
-archiver = "$WORKSPACE/bin/missing-ar"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+c_library(
+    name = "native_headers",
+    hdrs = ["include/native.h"],
+    dynamic_libraries = ["vendor/mylib.so"],
+    compiler = "$WORKSPACE/bin/missing-cc",
+    cxx_compiler = "$WORKSPACE/bin/missing-cxx",
+    archiver = "$WORKSPACE/bin/missing-ar",
+)
+STAR
   }
 
   It 'discovers C and Zig target kinds through the public query surface'
@@ -576,19 +530,19 @@ TOML
     struo --format json query example zig_configure_test zig-configure-test-minimal > "$WORKSPACE/zig_configure_test_example.json"
 
     The contents of file "$WORKSPACE/c_example.json" should include '"slug":"c-library-minimal"'
-    The contents of file "$WORKSPACE/c_example.json" should include 'kind = \"c_library\"'
-    The contents of file "$WORKSPACE/zig_library_example.json" should include 'kind = \"zig_library\"'
+    The contents of file "$WORKSPACE/c_example.json" should include 'c_library('
+    The contents of file "$WORKSPACE/zig_library_example.json" should include 'zig_library('
     The contents of file "$WORKSPACE/zig_example.json" should include '"slug":"zig-binary-with-library"'
-    The contents of file "$WORKSPACE/zig_example.json" should include 'kind = \"zig_binary\"'
+    The contents of file "$WORKSPACE/zig_example.json" should include 'zig_binary('
     The contents of file "$WORKSPACE/zig_c_example.json" should include '"slug":"zig-c-library-with-c-provider"'
-    The contents of file "$WORKSPACE/zig_c_example.json" should include 'kind = \"zig_c_library\"'
-    The contents of file "$WORKSPACE/zig_static_example.json" should include 'kind = \"zig_static_library\"'
-    The contents of file "$WORKSPACE/zig_shared_example.json" should include 'kind = \"zig_shared_library\"'
-    The contents of file "$WORKSPACE/zig_test_example.json" should include 'kind = \"zig_test\"'
-    The contents of file "$WORKSPACE/zig_configure_library_example.json" should include 'kind = \"zig_configure\"'
+    The contents of file "$WORKSPACE/zig_c_example.json" should include 'zig_c_library('
+    The contents of file "$WORKSPACE/zig_static_example.json" should include 'zig_static_library('
+    The contents of file "$WORKSPACE/zig_shared_example.json" should include 'zig_shared_library('
+    The contents of file "$WORKSPACE/zig_test_example.json" should include 'zig_test('
+    The contents of file "$WORKSPACE/zig_configure_library_example.json" should include 'zig_configure('
     The contents of file "$WORKSPACE/zig_configure_example.json" should include '"slug":"zig-configure-binary-minimal"'
-    The contents of file "$WORKSPACE/zig_configure_example.json" should include 'kind = \"zig_configure_binary\"'
-    The contents of file "$WORKSPACE/zig_configure_test_example.json" should include 'kind = \"zig_configure_test\"'
+    The contents of file "$WORKSPACE/zig_configure_example.json" should include 'zig_configure_binary('
+    The contents of file "$WORKSPACE/zig_configure_test_example.json" should include 'zig_configure_test('
   End
 
   It 'builds a C provider target'
@@ -607,12 +561,9 @@ TOML
   }
 
   rebuild_c_archive_without_removed_source() {
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "native"
-kind = "c_library"
-srcs = ["*.c"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+c_library(name = "native", srcs = ["*.c"])
+STAR
     printf '%s\n' 'int kept(void) { return 7; }' > "$WORKSPACE/kept.c"
     printf '%s\n' 'int removed(void) { return 11; }' > "$WORKSPACE/removed.c"
     struo --format json build native > /dev/null || return
@@ -641,18 +592,16 @@ TOML
   build_self_hosted_zig_twice() {
     write_zig_workspace
     for flag_attribute in zigopt zigopts linkopts; do
-      cat >> "$WORKSPACE/struo.toml" <<TOML
-
-[[target]]
-name = "self_hosted_$flag_attribute"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-[target.attrs]
-main = "src/test.zig"
-$flag_attribute = ["-fno-llvm"]
-strip = true
-zig = "$WORKSPACE/bin/zig"
-TOML
+      cat >> "$WORKSPACE/struo.star" <<STAR
+zig_test(
+    name = "self_hosted_$flag_attribute",
+    srcs = ["src/test.zig"],
+    main = "src/test.zig",
+    $flag_attribute = ["-fno-llvm"],
+    strip = True,
+    zig = "$WORKSPACE/bin/zig",
+)
+STAR
       struo --format json build "self_hosted_$flag_attribute" || return
       struo --format json build "self_hosted_$flag_attribute" || return
     done
@@ -668,24 +617,22 @@ TOML
 
   build_zig_debug_policy_twice() {
     write_zig_workspace
-    cat >> "$WORKSPACE/struo.toml" <<TOML
-
-[[target]]
-name = "policy"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-[target.attrs]
-main = "src/test.zig"
-strip = $1
-zig = "$WORKSPACE/bin/zig"
-TOML
+    cat >> "$WORKSPACE/struo.star" <<STAR
+zig_test(
+    name = "policy",
+    srcs = ["src/test.zig"],
+    main = "src/test.zig",
+    strip = $1,
+    zig = "$WORKSPACE/bin/zig",
+)
+STAR
     struo --format json build policy || return
     rm "$WORKSPACE/.struo/out/policy/policy"
     struo --format json build policy
   }
 
   It 'bypasses unstripped Zig compilation without removing debug information'
-    When call build_zig_debug_policy_twice false
+    When call build_zig_debug_policy_twice False
     The status should be success
     The stdout should include '"cache":"bypass"'
     The stdout should not include '"cache":"hit"'
@@ -693,7 +640,7 @@ TOML
   End
 
   It 'restores explicitly stripped LLVM outputs from the cache'
-    When call build_zig_debug_policy_twice true
+    When call build_zig_debug_policy_twice True
     The status should be success
     The stdout should include '"cache":"miss"'
     The stdout should include '"cache":"hit"'
@@ -702,23 +649,21 @@ TOML
 
   build_zig_strip_override_twice() {
     write_zig_workspace
-    cat >> "$WORKSPACE/struo.toml" <<TOML
-
-[[target]]
-name = "policy"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zigopts = ["-fno-strip"]
-zig = "$WORKSPACE/bin/zig"
-TOML
+    cat >> "$WORKSPACE/struo.star" <<STAR
+zig_test(
+    name = "policy",
+    srcs = ["src/test.zig"],
+    main = "src/test.zig",
+    strip = True,
+    zigopts = ["-fno-strip"],
+    zig = "$WORKSPACE/bin/zig",
+)
+STAR
     struo --format json build policy || return
     struo --format json build policy
   }
 
-  It 'bypasses caching when explicit no-strip overrides strip=true'
+  It 'bypasses caching when explicit no-strip overrides strip = True'
     When call build_zig_strip_override_twice
     The status should be success
     The stdout should include '"cache":"bypass"'
@@ -728,26 +673,23 @@ TOML
 
   build_zig_dependency_strip_twice() {
     write_zig_workspace
-    cat >> "$WORKSPACE/struo.toml" <<TOML
+    cat >> "$WORKSPACE/struo.star" <<STAR
+zig_library(
+    name = "stripped_dependency",
+    srcs = ["src/math.zig"],
+    main = "src/math.zig",
+    zigopts = ["-fstrip"],
+    zig = "$WORKSPACE/bin/zig",
+)
 
-[[target]]
-name = "stripped_dependency"
-kind = "zig_library"
-srcs = ["src/math.zig"]
-[target.attrs]
-main = "src/math.zig"
-zigopts = ["-fstrip"]
-zig = "$WORKSPACE/bin/zig"
-
-[[target]]
-name = "policy"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-deps = ["stripped_dependency"]
-[target.attrs]
-main = "src/test.zig"
-zig = "$WORKSPACE/bin/zig"
-TOML
+zig_test(
+    name = "policy",
+    srcs = ["src/test.zig"],
+    deps = ["stripped_dependency"],
+    main = "src/test.zig",
+    zig = "$WORKSPACE/bin/zig",
+)
+STAR
     struo --format json build policy || return
     struo --format json build policy
   }
@@ -923,18 +865,17 @@ SH
   build_after_changing_zig_response_file() {
     printf '%s\n' 'pub fn main() void {}' > "$WORKSPACE/main.zig"
     printf '%s\n' '-fllvm' > "$WORKSPACE/flags.rsp"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "app"
-kind = "zig_binary"
-srcs = ["main.zig"]
-[target.attrs]
-zig = "$SPEC_ZIG"
-main = "main.zig"
-strip = true
-emit_docs = false
-zigopt = ["@flags.rsp"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+zig_binary(
+    name = "app",
+    srcs = ["main.zig"],
+    zig = "$SPEC_ZIG",
+    main = "main.zig",
+    strip = True,
+    emit_docs = False,
+    zigopt = ["@flags.rsp"],
+)
+STAR
     struo --format json build app > "$WORKSPACE/initial.json" || return
     printf '%s\n' '--invalid-struo-response-option' > "$WORKSPACE/flags.rsp"
     struo --format json build app
@@ -951,20 +892,16 @@ TOML
   translate_after_changing_zig_response_file() {
     printf '%s\n' '#define ANSWER 42' > "$WORKSPACE/api.h"
     printf '%s\n' '-DTEST_RESPONSE=1' > "$WORKSPACE/flags.rsp"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "headers"
-kind = "c_library"
-[target.attrs]
-hdrs = ["api.h"]
-[[target]]
-name = "bindings"
-kind = "zig_c_library"
-deps = ["./headers"]
-[target.attrs]
-zig = "$SPEC_ZIG"
-zigopt = ["@flags.rsp"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+c_library(name = "headers", hdrs = ["api.h"])
+
+zig_c_library(
+    name = "bindings",
+    deps = ["./headers"],
+    zig = "$SPEC_ZIG",
+    zigopt = ["@flags.rsp"],
+)
+STAR
     struo --format json build bindings > "$WORKSPACE/initial.json" || return
     rm "$WORKSPACE/.struo/out/bindings/bindings_c.zig" || return
     printf '%s\n' '--invalid-struo-response-option' > "$WORKSPACE/flags.rsp"
@@ -982,7 +919,7 @@ TOML
   exercise_generated_zig_module() {
     example="$REPO_ROOT/crates/struo-frontend/prelude/examples/zig-generated-library"
     cp "$example/"* "$WORKSPACE/"
-    awk -v zig="$SPEC_ZIG" '{print; if ($0 == "strip = true") print "zig = \"" zig "\""}' "$example/struo.toml" > "$WORKSPACE/struo.toml"
+    perl -pi -e "s|strip = True,|strip = True, zig = \"$SPEC_ZIG\",|" "$WORKSPACE/struo.star"
     struo --format json test check > /dev/null || return
     struo --format json build generated > "$WORKSPACE/warm.json" || return
     printf '%s\n' 'pub const answer: u32 = @import("base").answer + 9;' > "$WORKSPACE/module.txt"
@@ -1011,17 +948,15 @@ TOML
   write_real_zig_test_workspace() {
     mkdir -p "$WORKSPACE/src"
     printf '%s\n' 'test "answer" { try @import("std").testing.expect(true); }' > "$WORKSPACE/src/test.zig"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zig = "$SPEC_ZIG"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+zig_test(
+    name = "tests",
+    srcs = ["src/test.zig"],
+    main = "src/test.zig",
+    strip = True,
+    zig = "$SPEC_ZIG",
+)
+STAR
   }
 
   test_real_zig_twice() {
@@ -1055,36 +990,23 @@ test "options" {
     try std.testing.expectEqualStrings("b", options.paths[1]);
 }
 ZIG
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "options"
-kind = "zig_options"
+    cat > "$WORKSPACE/struo.star" <<STAR
+zig_options(
+    name = "options",
+    import_name = "build_options",
+    options = {"greeting": "say \\"hi\\"\\\\\\n", "count": 3, "port": 7, "enabled": True, "paths": ["a", "b"]},
+    option_types = {"port": "u16", "dbfile": "?[]const u8"},
+)
 
-[target.attrs]
-import_name = "build_options"
-
-[target.attrs.options]
-greeting = "say \"hi\"\\\\\n"
-count = 3
-port = 7
-enabled = true
-paths = ["a", "b"]
-
-[target.attrs.option_types]
-port = "u16"
-dbfile = "?[]const u8"
-
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-deps = ["options"]
-
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zig = "$SPEC_ZIG"
-TOML
+zig_test(
+    name = "tests",
+    srcs = ["src/test.zig"],
+    deps = ["options"],
+    main = "src/test.zig",
+    strip = True,
+    zig = "$SPEC_ZIG",
+)
+STAR
   }
 
   It 'generates Zig build options modules'
@@ -1186,39 +1108,29 @@ test "packages" {
     try std.testing.expect(@import("ws").blocking);
 }
 ZIG
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "zig_dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon", "zig-pkg/*/build.zig.zon", "zig-pkg/*/build.zig"]
+    cat > "$WORKSPACE/struo.star" <<STAR
+zig_dependencies(
+    name = "zig_dependencies",
+    srcs = ["build.zig.zon", "zig-pkg/*/build.zig.zon", "zig-pkg/*/build.zig"],
+    vendor_dir = "zig-pkg",
+    package_deps = {"ws": ["ws_options"]},
+)
 
-[target.attrs]
-vendor_dir = "zig-pkg"
+zig_options(
+    name = "ws_options",
+    import_name = "build",
+    options = {"ws_blocking": True},
+)
 
-[target.attrs.package_deps]
-ws = ["ws_options"]
-
-[[target]]
-name = "ws_options"
-kind = "zig_options"
-
-[target.attrs]
-import_name = "build"
-
-[target.attrs.options]
-ws_blocking = true
-
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-deps = ["zig_dependencies"]
-
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zig = "$SPEC_ZIG"
-TOML
+zig_test(
+    name = "tests",
+    srcs = ["src/test.zig"],
+    deps = ["zig_dependencies"],
+    main = "src/test.zig",
+    strip = True,
+    zig = "$SPEC_ZIG",
+)
+STAR
   }
 
   It 'tests against packages fetched by zig into zig-pkg'
@@ -1289,37 +1201,28 @@ pub fn build(b: *std.Build) void {
 ZIG
     printf '%s\n' 'const build = @import("build");' 'pub const blocking = build.@"type" and !build.@"error";' > "$WORKSPACE/ws/src/ws.zig"
     printf '%s\n' 'test "path package" { try @import("std").testing.expect(@import("ws").blocking); }' > "$WORKSPACE/src/test.zig"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "zig_dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon", "ws/build.zig.zon", "ws/build.zig"]
+    cat > "$WORKSPACE/struo.star" <<STAR
+zig_dependencies(
+    name = "zig_dependencies",
+    srcs = ["build.zig.zon", "ws/build.zig.zon", "ws/build.zig"],
+    package_deps = {"ws": ["ws_options"]},
+)
 
-[target.attrs.package_deps]
-ws = ["ws_options"]
+zig_options(
+    name = "ws_options",
+    import_name = "build",
+    options = {"type": True, "error": False},
+)
 
-[[target]]
-name = "ws_options"
-kind = "zig_options"
-
-[target.attrs]
-import_name = "build"
-
-[target.attrs.options]
-type = true
-error = false
-
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-deps = ["zig_dependencies"]
-
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zig = "$SPEC_ZIG"
-TOML
+zig_test(
+    name = "tests",
+    srcs = ["src/test.zig"],
+    deps = ["zig_dependencies"],
+    main = "src/test.zig",
+    strip = True,
+    zig = "$SPEC_ZIG",
+)
+STAR
   }
 
   It 'gives a local path package its package_deps once, with keyword option names'
@@ -1355,26 +1258,22 @@ ZIG
     mkdir -p "$WORKSPACE/app/src"
     printf '%s\n' 'pub const answer: u32 = 42;' > "$WORKSPACE/app/src/ws.zig"
     printf '%s\n' 'test "t" { try @import("std").testing.expect(@import("ws").answer == 42); }' > "$WORKSPACE/app/src/test.zig"
-    cat > "$WORKSPACE/app/struo.toml" <<TOML
-[[target]]
-name = "ws"
-kind = "zig_library"
-srcs = ["src/ws.zig"]
+    cat >> "$WORKSPACE/struo.star" <<STAR
 
-[target.attrs]
-main = "src/ws.zig"
+def app():
+    zig_library(name = "ws", srcs = ["src/ws.zig"], main = "src/ws.zig")
 
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-deps = ["ws"]
+    zig_test(
+        name = "tests",
+        srcs = ["src/test.zig"],
+        deps = ["ws"],
+        main = "src/test.zig",
+        strip = True,
+        zig = "$SPEC_ZIG",
+    )
 
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zig = "$SPEC_ZIG"
-TOML
+directory("app", app)
+STAR
     struo test app/tests
   }
 
@@ -1470,27 +1369,23 @@ test "fetched packages" {
     try std.testing.expectEqual(@as(u32, 8), @import("mid").v);
 }
 ZIG
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "zig_dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon", "build.zig"]
+    cat > "$WORKSPACE/struo.star" <<STAR
+zig_dependencies(
+    name = "zig_dependencies",
+    srcs = ["build.zig.zon", "build.zig"],
+    vendor_dir = "zig-pkg",
+    zig = "$SPEC_ZIG",
+)
 
-[target.attrs]
-vendor_dir = "zig-pkg"
-zig = "$SPEC_ZIG"
-
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-deps = ["zig_dependencies"]
-
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zig = "$SPEC_ZIG"
-TOML
+zig_test(
+    name = "tests",
+    srcs = ["src/test.zig"],
+    deps = ["zig_dependencies"],
+    main = "src/test.zig",
+    strip = True,
+    zig = "$SPEC_ZIG",
+)
+STAR
   }
 
   test_against_remote_zig_packages() {
@@ -1521,8 +1416,7 @@ TOML
 
   test_default_zig_resolution() {
     write_zig_remote_packages_workspace || return
-    sed '/^vendor_dir = /d' "$WORKSPACE/struo.toml" > "$WORKSPACE/struo.tmp"
-    mv "$WORKSPACE/struo.tmp" "$WORKSPACE/struo.toml"
+    perl -ni -e 'print unless /^ *vendor_dir = /' "$WORKSPACE/struo.star"
     struo --format json test tests
   }
 
@@ -1620,12 +1514,12 @@ p.write_text(s)
 PY
     printf '\ntest "promoted lazy package" { try std.testing.expectEqual(@as(u32, 7), @import("leaf").v); }\n' >> "$WORKSPACE/src/test.zig"
     if [ "${1:-}" = explicit ]; then
-    python3 - "$WORKSPACE/struo.toml" <<'PY'
+    python3 - "$WORKSPACE/struo.star" <<'PY'
 from pathlib import Path
 import sys
 
 p = Path(sys.argv[1])
-p.write_text(p.read_text().replace('vendor_dir = "zig-pkg"', 'vendor_dir = "zig-pkg"\npackages = ["mid", "leaf"]'))
+p.write_text(p.read_text().replace('vendor_dir = "zig-pkg"', 'vendor_dir = "zig-pkg", packages = ["mid", "leaf"]'))
 PY
     fi
     if [ "${1:-}" = renamed ]; then
@@ -1703,9 +1597,9 @@ p = Path(sys.argv[2])
 p.write_text(p.read_text().replace('u32, 8', 'u32, 12'))
 PY
     mkdir "$WORKSPACE/app"
-    mv "$WORKSPACE/build.zig" "$WORKSPACE/build.zig.zon" "$WORKSPACE/struo.toml" "$WORKSPACE/src" "$WORKSPACE/app/"
-    sed 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/' "$WORKSPACE/app/struo.toml" > "$WORKSPACE/app/struo.tmp"
-    mv "$WORKSPACE/app/struo.tmp" "$WORKSPACE/app/struo.toml"
+    mv "$WORKSPACE/build.zig" "$WORKSPACE/build.zig.zon" "$WORKSPACE/src" "$WORKSPACE/app/"
+    perl -pi -e 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/' "$WORKSPACE/struo.star"
+    declare_in app
     struo --format json test app/tests --sandbox inputs
   }
 
@@ -1739,9 +1633,9 @@ p = Path(sys.argv[1])
 p.write_text(p.read_text().replace(sys.argv[2], sys.argv[3]))
 PY
     mkdir "$WORKSPACE/app"
-    mv "$WORKSPACE/build.zig" "$WORKSPACE/build.zig.zon" "$WORKSPACE/struo.toml" "$WORKSPACE/src" "$WORKSPACE/app/"
-    sed 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/' "$WORKSPACE/app/struo.toml" > "$WORKSPACE/app/struo.tmp"
-    mv "$WORKSPACE/app/struo.tmp" "$WORKSPACE/app/struo.toml"
+    mv "$WORKSPACE/build.zig" "$WORKSPACE/build.zig.zon" "$WORKSPACE/src" "$WORKSPACE/app/"
+    perl -pi -e 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/' "$WORKSPACE/struo.star"
+    declare_in app
     struo --format json test app/tests --sandbox inputs
   }
 
@@ -1814,8 +1708,7 @@ PY
     cp -R "$served/src/mid" "$WORKSPACE/zig-pkg/$mid_hash"
     cp -R "$served/src/leaf" "$WORKSPACE/zig-pkg/$leaf_hash"
     printf '%s\n' 'pub const v: u32 = 99;' > "$WORKSPACE/zig-pkg/$leaf_hash/src/root.zig"
-    sed 's|"build.zig.zon", "build.zig"|"build.zig.zon", "build.zig", "zig-pkg/**/build.zig.zon", "zig-pkg/**/build.zig"|' "$WORKSPACE/struo.toml" > "$WORKSPACE/struo.tmp"
-    mv "$WORKSPACE/struo.tmp" "$WORKSPACE/struo.toml"
+    perl -pi -e 's|"build.zig.zon", "build.zig"|"build.zig.zon", "build.zig", "zig-pkg/**/build.zig.zon", "zig-pkg/**/build.zig"|' "$WORKSPACE/struo.star"
     struo --format json build zig_dependencies
   }
 
@@ -1839,27 +1732,23 @@ PY
     .second = .{ .url = "$base/leaf.tar.gz", .hash = "$leaf_hash" },
 } }
 ZON
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon", "first/build.zig.zon", "second/build.zig.zon"]
-[target.attrs]
-vendor_dir = "manual"
-[target.attrs.package_paths]
-first = "first"
-second = "second"
+    cat > "$WORKSPACE/struo.star" <<STAR
+zig_dependencies(
+    name = "dependencies",
+    srcs = ["build.zig.zon", "first/build.zig.zon", "second/build.zig.zon"],
+    vendor_dir = "manual",
+    package_paths = {"first": "first", "second": "second"},
+)
 
-[[target]]
-name = "tests"
-kind = "zig_test"
-srcs = ["src/test.zig"]
-deps = ["dependencies"]
-[target.attrs]
-main = "src/test.zig"
-strip = true
-zig = "$SPEC_ZIG"
-TOML
+zig_test(
+    name = "tests",
+    srcs = ["src/test.zig"],
+    deps = ["dependencies"],
+    main = "src/test.zig",
+    strip = True,
+    zig = "$SPEC_ZIG",
+)
+STAR
     printf '%s\n' 'test "manual trees" { const std = @import("std"); try std.testing.expectEqual(@as(u32, 7), @import("first").v); try std.testing.expectEqual(@as(u32, 19), @import("second").v); }' > "$WORKSPACE/src/test.zig"
     struo --format json test tests
   }
@@ -1925,17 +1814,17 @@ PY
     start_python_server "$SPEC_ROOT/gate.py" "$served" "$SPEC_ROOT/gate-port" "$WORKSPACE" "$WORKSPACE/gate" >"$SPEC_ROOT/gate.log" 2>&1 &
     ZIG_GATE_PID=$!
     wait_for_server_file "$SPEC_ROOT/gate-port" "$ZIG_GATE_PID" || return
-    python3 - "$WORKSPACE/build.zig.zon" "$WORKSPACE/struo.toml" "$(cat "$SPEC_ROOT/gate-port")" "$leaf_hash" "$SPEC_ZIG" <<'PY'
+    python3 - "$WORKSPACE/build.zig.zon" "$WORKSPACE/struo.star" "$(cat "$SPEC_ROOT/gate-port")" "$leaf_hash" "$SPEC_ZIG" <<'PY'
 from pathlib import Path
 import sys
 
 p = Path(sys.argv[1])
 p.write_text(p.read_text().replace('        .mid = .{', '        .slow = .{ .url = "http://127.0.0.1:' + sys.argv[3] + '/slow.tar.gz", .hash = "' + sys.argv[4] + '" },\n        .mid = .{'))
 p = Path(sys.argv[2])
-s = p.read_text().replace('vendor_dir = "zig-pkg"', 'vendor_dir = "zig-pkg"\npackages = ["mid"]')
-s += '\n[[target]]\nname = "slow_dependencies"\nkind = "zig_dependencies"\nsrcs = ["build.zig.zon"]\n[target.attrs]\nvendor_dir = "zig-pkg"\npackages = ["slow"]\nzig = "' + sys.argv[5] + '"\n'
-s += '\n[[target]]\nname = "all"\nkind = "zig_readiness_group"\ndeps = ["tests", "slow_dependencies"]\n'
-p.write_text('[modules]\npaths = ["readiness.star"]\n\n' + s)
+s = p.read_text().replace('vendor_dir = "zig-pkg"', 'vendor_dir = "zig-pkg", packages = ["mid"]')
+s += '\nzig_dependencies(name = "slow_dependencies", srcs = ["build.zig.zon"], vendor_dir = "zig-pkg", packages = ["slow"], zig = "' + sys.argv[5] + '")\n'
+s += '\nzig_readiness_group(name = "all", deps = ["tests", "slow_dependencies"])\n'
+p.write_text('load("readiness.star", "zig_readiness_group")\nmodules(paths = ["readiness.star"])\n\n' + s)
 PY
     cat > "$WORKSPACE/readiness.star" <<'STAR'
 def _zig_readiness_group_impl(ctx):
@@ -1965,9 +1854,9 @@ STAR
     if [ "$1" = sibling ]; then
       mkdir -p "$WORKSPACE/vendor" "$WORKSPACE/app"
       cp "$served/mid.tar.gz" "$WORKSPACE/vendor/mid.tar.gz"
-      mv "$WORKSPACE/build.zig" "$WORKSPACE/build.zig.zon" "$WORKSPACE/src" "$WORKSPACE/struo.toml" "$WORKSPACE/app/"
-      sed 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/' "$WORKSPACE/app/struo.toml" > "$WORKSPACE/app/struo.tmp"
-      mv "$WORKSPACE/app/struo.tmp" "$WORKSPACE/app/struo.toml"
+      mv "$WORKSPACE/build.zig" "$WORKSPACE/build.zig.zon" "$WORKSPACE/src" "$WORKSPACE/app/"
+      perl -pi -e 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/' "$WORKSPACE/struo.star"
+      declare_in app
       location='file:../vendor/mid.tar.gz'
       manifest="$WORKSPACE/app/build.zig.zon"
       selected=app/tests
@@ -2008,13 +1897,13 @@ PY
     write_zig_remote_packages_workspace || return
     mkdir -p "$WORKSPACE/deps"
     mv "$WORKSPACE/build.zig.zon" "$WORKSPACE/deps/build.zig.zon"
-    python3 - "$WORKSPACE/struo.toml" <<'PY'
+    python3 - "$WORKSPACE/struo.star" <<'PY'
 from pathlib import Path
 import sys
 
 p = Path(sys.argv[1])
 s = p.read_text().replace('srcs = ["build.zig.zon",', 'srcs = ["deps/build.zig.zon",')
-s = s.replace('vendor_dir = "zig-pkg"', 'manifest = "deps/build.zig.zon"\nvendor_dir = "zig-pkg"')
+s = s.replace('vendor_dir = "zig-pkg"', 'manifest = "deps/build.zig.zon", vendor_dir = "zig-pkg"')
 p.write_text(s)
 PY
     struo --format json test tests
@@ -2056,18 +1945,10 @@ PY
   query_zig_store_outside_owner() {
     write_zig_remote_packages_workspace || return
     mkdir -p "$WORKSPACE/app"
-    mv "$WORKSPACE/build.zig.zon" "$WORKSPACE/struo.toml" "$WORKSPACE/src" "$WORKSPACE/app/"
-    sed -e 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/' -e 's/"build.zig.zon", "build.zig"/"build.zig.zon"/' "$WORKSPACE/app/struo.toml" > "$WORKSPACE/app/struo.tmp"
-    mv "$WORKSPACE/app/struo.tmp" "$WORKSPACE/app/struo.toml"
-    cat >> "$WORKSPACE/app/struo.toml" <<'TOML'
-
-[[target]]
-name = "unrelated_tests"
-kind = "zig_test"
-srcs = ["unrelated.zig"]
-[target.attrs]
-main = "unrelated.zig"
-TOML
+    mv "$WORKSPACE/build.zig.zon" "$WORKSPACE/src" "$WORKSPACE/app/"
+    perl -pi -e 's/deps = \["zig_dependencies"\]/deps = [".\/zig_dependencies"]/; s/"build.zig.zon", "build.zig"/"build.zig.zon"/' "$WORKSPACE/struo.star"
+    printf '%s\n' 'zig_test(name = "unrelated_tests", srcs = ["unrelated.zig"], main = "unrelated.zig")' >> "$WORKSPACE/struo.star"
+    declare_in app
     printf 'test "unrelated" {}\n' > "$WORKSPACE/app/unrelated.zig"
     struo --format json test app/tests
     status=$?
@@ -2104,31 +1985,24 @@ PY
   query_zig_generated_ownership() {
     mkdir -p "$WORKSPACE/.struo/out/package/src"
     printf 'pub const value = 7;\n' > "$WORKSPACE/.struo/out/package/src/helper.zig"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "package"
-kind = "zig_package"
-[target.attrs]
-main = ".struo/out/package/src/root.zig"
-package_name = "leaf"
-source_root = ".struo/out/package"
-_source_files = [".struo/out/package/src/root.zig", ".struo/out/package/src/helper.zig"]
-_affected_srcs = [".struo/out/package/src/root.zig", ".struo/out/package/src/helper.zig"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+zig_package(
+    name = "package",
+    main = ".struo/out/package/src/root.zig",
+    package_name = "leaf",
+    source_root = ".struo/out/package",
+    _source_files = [".struo/out/package/src/root.zig", ".struo/out/package/src/helper.zig"],
+    _affected_srcs = [".struo/out/package/src/root.zig", ".struo/out/package/src/helper.zig"],
+)
 
-[[target]]
-name = "tests"
-kind = "zig_test"
-deps = ["package"]
-[target.attrs]
-main = "test.zig"
+zig_test(name = "tests", deps = ["package"], main = "test.zig")
 
-[[target]]
-name = "unrelated_tests"
-kind = "zig_test"
-srcs = ["unrelated.zig"]
-[target.attrs]
-main = "unrelated.zig"
-TOML
+zig_test(
+    name = "unrelated_tests",
+    srcs = ["unrelated.zig"],
+    main = "unrelated.zig",
+)
+STAR
     struo --format json query affected-tests --changed-path .struo/out/package/src/helper.zig
   }
 
@@ -2145,12 +2019,12 @@ TOML
     printf '%s\n' '.{ .dependencies = .{ .@"}" = .{ .path = "dep" }, .boolean = .{ .path = "true" } } }' > "$WORKSPACE/build.zig.zon"
     printf '%s\n' '.{ .name = .leaf, .version = "1.0.0" }' > "$WORKSPACE/dep/build.zig.zon"
     cp "$WORKSPACE/dep/build.zig.zon" "$WORKSPACE/true/build.zig.zon"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon", "*/build.zig.zon"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+zig_dependencies(
+    name = "dependencies",
+    srcs = ["build.zig.zon", "*/build.zig.zon"],
+)
+STAR
     struo --format json query targets
   }
 
@@ -2167,11 +2041,7 @@ from pathlib import Path
 import sys
 
 root = Path(sys.argv[1])
-root.joinpath('struo.toml').write_text('''[[target]]
-name = "deps"
-kind = "zig_dependencies"
-srcs = ["**/build.zig.zon"]
-''')
+root.joinpath('struo.star').write_text('zig_dependencies(name = "deps", srcs = ["**/build.zig.zon"])\n')
 for index in range(100):
     package = root / f'q{index}'
     package.mkdir()

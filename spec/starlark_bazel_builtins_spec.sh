@@ -26,7 +26,7 @@ def c_lib_once(name, srcs):
 def names():
     return sorted(native.existing_rules().keys())
 EOF
-    cat > "$WORKSPACE/native/answer/struo.star" <<'EOF'
+    declare_directory native/answer <<'EOF'
 load("tools/defs.star", "c_lib_once", "names")
 c_lib_once("answer", ["answer.c"])
 c_lib_once("answer", ["missing.c"])
@@ -53,15 +53,15 @@ EOF
     mkdir -p "$WORKSPACE/lib" "$WORKSPACE/app"
     : > "$WORKSPACE/struo.star"
     : > "$WORKSPACE/lib/lib.c"
-    cat > "$WORKSPACE/lib/struo.star" <<'EOF'
+    declare_directory lib <<'EOF'
 package(default_visibility = ["//visibility:private"])
 c_library(name = "hidden", srcs = ["lib.c"])
 c_library(name = "shared", srcs = ["lib.c"], visibility = ["public"])
 EOF
     validate_visibility() {
-      printf 'c_library(name = "app", srcs = [], deps = ["lib/hidden", "lib/shared"])\n' > "$WORKSPACE/app/struo.star"
+      printf 'c_library(name = "app", srcs = [], deps = ["lib/hidden", "lib/shared"])\n' | declare_directory app
       "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
-      printf 'c_library(name = "app", srcs = [], deps = ["lib/shared"])\n' > "$WORKSPACE/app/struo.star"
+      printf 'c_library(name = "app", srcs = [], deps = ["lib/shared"])\n' | declare_directory app
       "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
     }
     When call validate_visibility
@@ -74,7 +74,7 @@ EOF
   It 'refuses package() after a target'
     mkdir -p "$WORKSPACE/lib"
     : > "$WORKSPACE/struo.star"
-    printf 'c_library(name = "a")\npackage(default_visibility = ["private"])\n' > "$WORKSPACE/lib/struo.star"
+    printf 'c_library(name = "a")\npackage(default_visibility = ["private"])\n' | declare_directory lib
     When run "$STRUO_BIN" -C "$WORKSPACE" query targets
     The status should be failure
     The stderr should include 'must come before the first target'
@@ -84,11 +84,11 @@ EOF
     mkdir -p "$WORKSPACE/lib"
     : > "$WORKSPACE/struo.star"
     : > "$WORKSPACE/lib/a.c"
-    printf 'package(default_visibility = ["private"])\n\nc_library(name = "a", srcs = ["a.c"], visibility = ["public"])\n' > "$WORKSPACE/lib/struo.star"
+    printf 'package(default_visibility = ["private"])\n\nc_library(name = "a", srcs = ["a.c"], visibility = ["public"])\n' | declare_directory lib
     edit_package() {
       printf '{"package":"lib","operations":[{"op":"create","target":{"name":"b","kind":"c_library","srcs":["a.c"]}}]}' |
         "$STRUO_BIN" -C "$WORKSPACE" edit apply >/dev/null || return 1
-      cat "$WORKSPACE/lib/struo.star"
+      cat "$WORKSPACE/struo.star"
       "$STRUO_BIN" -C "$WORKSPACE" query 'MATCH (t:Target) WHERE t.id IN ["lib/a", "lib/b"] RETURN t.id, t.visibility'
     }
     When call edit_package
@@ -103,7 +103,7 @@ EOF
   It 'flattens depsets in order without duplicates'
     mkdir -p "$WORKSPACE/pkg"
     : > "$WORKSPACE/struo.star"
-    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+    declare_directory pkg <<'EOF'
 base = depset(["a", "b"])
 items = depset(["c", "a"], transitive = [base, base]).to_list()
 filegroup(name = "t", srcs = [], items = items)
@@ -118,7 +118,7 @@ EOF
     : > "$WORKSPACE/struo.star"
     : > "$WORKSPACE/pkg/data/a.txt"
     : > "$WORKSPACE/pkg/data/sub/b.txt"
-    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+    declare_directory pkg <<'EOF'
 filegroup(name = "files", srcs = [], found = glob(["data/*"]))
 filegroup(name = "all", srcs = [], found = glob(["data/*"], exclude_directories = 0))
 EOF
@@ -132,7 +132,7 @@ EOF
     mkdir -p "$WORKSPACE/pkg"
     : > "$WORKSPACE/struo.star"
     : > "$WORKSPACE/pkg/a.c"
-    printf 'c_library(name = "t", srcs = glob(["*.c", "*.h"], allow_empty = False))\n' > "$WORKSPACE/pkg/struo.star"
+    printf 'c_library(name = "t", srcs = glob(["*.c", "*.h"], allow_empty = False))\n' | declare_directory pkg
     When run "$STRUO_BIN" -C "$WORKSPACE" query targets
     The status should be failure
     The stderr should include 'glob pattern "*.h" matches nothing'

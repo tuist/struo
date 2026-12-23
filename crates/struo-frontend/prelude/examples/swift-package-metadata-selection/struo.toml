@@ -1,7 +1,0 @@
-[[target]]
-name = "selection"
-kind = "swift_package_metadata"
-
-[target.attrs]
-operation = "selection"
-selection = '{"status":"resolved","pins":[],"traits":{},"lock":{"state":"absent"}}'

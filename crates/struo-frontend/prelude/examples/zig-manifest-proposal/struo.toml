@@ -1,8 +1,0 @@
-[[target]]
-name = "proposal"
-kind = "zig_manifest_proposal"
-
-[target.attrs]
-destination = "build.zig.zon"
-source = '.{ .dependencies = .{} }'
-proposed = '.{ .dependencies = .{ .local = .{ .path = "local" } } }'

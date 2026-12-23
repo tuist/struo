@@ -1,8 +1,7 @@
 //! Disk-side loaders for single manifests and recursive workspace scans.
 
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use glob::Pattern;
@@ -15,11 +14,7 @@ use crate::manifest::{
     load_toml_with_configuration, load_workspace_toml_str, BuildConfiguration,
 };
 use crate::target::Target;
-use crate::{STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
-
-/// The package every workspace keeps its loops in. Its manifest loads even
-/// when `[workspace] include` names only other packages.
-pub const WORKFLOWS_PACKAGE: &str = "workflows";
+use crate::STARLARK_BUILD_FILE_NAME;
 
 /// Load a single manifest from disk and return its targets.
 pub fn load_file(path: &Path) -> Result<Vec<Target>> {
@@ -34,8 +29,8 @@ pub fn load_file(path: &Path) -> Result<Vec<Target>> {
     load_toml_with(&display, &src, &workspace_root, "")
 }
 
-/// Recursively scan `root` for `struo.toml` files and return every
-/// script-like target they declare.
+/// Load every target the root `struo.star` declares and every native project
+/// it finds.
 pub fn load_workspace(root: &Path) -> Result<Vec<Target>> {
     let mut loading = crate::LoadingInputs::default();
     let configuration = crate::manifest::load_workspace_configuration_recorded(root, &mut loading)?;
@@ -43,7 +38,7 @@ pub fn load_workspace(root: &Path) -> Result<Vec<Target>> {
 }
 
 /// Load the workspace using an explicit configuration rather than the
-/// one declared in `struo.toml`. Invocation-time overrides flow through
+/// one declared in `struo.star`. Invocation-time overrides flow through
 /// here so dependency selection and Starlark analysis observe the same
 /// configuration that scopes target identity.
 pub fn load_workspace_with_configuration(
@@ -72,9 +67,8 @@ pub fn load_workspace_with_native_seeds(
     configuration: &BuildConfiguration,
     loading: &mut crate::LoadingInputs,
 ) -> Result<(Vec<Target>, BTreeSet<String>)> {
-    let mut scan = load_workspace_scan_recorded(root, loading)?;
-    scan.configuration = configuration.clone();
-    let mut all = declared_targets(root, &scan, loading)?;
+    let scan = load_workspace_scan_recorded(root, loading)?;
+    let mut all = declared_targets(root, configuration, loading)?;
     let target_kind_schemas =
         crate::graph::target_kind_schemas_for_workspace_recorded(root, loading)?;
     let resolver_kinds = target_kind_schemas
@@ -151,77 +145,25 @@ pub fn load_workspace_with_native_seeds(
 /// resolver runs.
 pub fn load_declared_targets(root: &Path) -> Result<Vec<Target>> {
     let mut loading = crate::LoadingInputs::default();
-    let scan = load_workspace_scan_recorded(root, &mut loading)?;
-    declared_targets(root, &scan, &mut loading)
-}
-
-/// The targets the manifest of `package` declares, read without looking at
-/// any other package. `None` when the workspace loads no manifest there.
-pub fn load_package_targets(root: &Path, package: &str) -> Result<Option<Vec<Target>>> {
-    let mut directory = root.to_path_buf();
-    for name in package.split('/').filter(|_| !package.is_empty()) {
-        directory.push(name);
-        if name.is_empty()
-            || name.starts_with('.')
-            || !std::fs::symlink_metadata(&directory).is_ok_and(|metadata| metadata.is_dir())
-        {
-            return Ok(None);
-        }
-    }
-    let scan = load_workspace_scan(root)?;
-    let Some(display) = [STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME]
-        .into_iter()
-        .filter(|name| {
-            std::fs::symlink_metadata(directory.join(name)).is_ok_and(|metadata| metadata.is_file())
-        })
-        .map(|name| {
-            if package.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{package}/{name}")
-            }
-        })
-        .find(|path| scan.includes(path))
-    else {
-        return Ok(None);
-    };
-    let source =
-        crate::starlark_manifest::read_manifest_unrecorded(root, package)?.unwrap_or_default();
-    load_toml_with_configuration(&display, &source, root, package, &scan.configuration).map(Some)
+    let configuration = crate::manifest::load_workspace_configuration_recorded(root, &mut loading)?;
+    declared_targets(root, &configuration, &mut loading)
 }
 
 fn declared_targets(
     root: &Path,
-    scan: &WorkspaceScan,
+    configuration: &BuildConfiguration,
     loading: &mut crate::LoadingInputs,
 ) -> Result<Vec<Target>> {
-    let entries = manifest_entries(root, scan)?;
-    loading.record_manifests(root, scan, &entries)?;
     let mut all = Vec::new();
-    for (pkg, path) in entries {
-        loading.record_configuration_ancestors(root, &pkg)?;
-        let src =
-            crate::starlark_manifest::read_manifest(root, &pkg, loading)?.ok_or_else(|| {
-                Error::Read {
-                    path: path.display().to_string(),
-                    source: std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        "manifest vanished during loading",
-                    ),
-                }
-            })?;
-        let filename = path.file_name().unwrap().to_string_lossy();
-        let display = if pkg.is_empty() {
-            filename.to_string()
-        } else {
-            format!("{pkg}/{filename}")
-        };
+    for (package, source) in
+        crate::starlark_manifest::read_manifests(root, loading)?.unwrap_or_default()
+    {
         all.extend(load_toml_with_configuration(
-            &display,
-            &src,
+            STARLARK_BUILD_FILE_NAME,
+            &source,
             root,
-            &pkg,
-            &scan.configuration,
+            &package,
+            configuration,
         )?);
     }
     Ok(all)
@@ -347,34 +289,63 @@ fn target_attribute_patterns(target: &Target, attribute: &str) -> Vec<String> {
         .collect()
 }
 
-#[derive(Debug, Default)]
+/// Where a workspace looks for native projects, such as a `Cargo.toml`.
+#[derive(Debug)]
 pub(crate) struct WorkspaceScan {
-    include: Vec<Pattern>,
-    include_roots: Option<BTreeSet<String>>,
+    projects: Vec<Pattern>,
     exclude: Vec<Pattern>,
-    configuration: BuildConfiguration,
 }
 
+impl Default for WorkspaceScan {
+    fn default() -> Self {
+        Self::from_patterns(&[ROOT_PROJECT.to_owned()], &[]).expect("a literal pattern")
+    }
+}
+
+/// The `projects` entry that names the workspace root itself.
+const ROOT_PROJECT: &str = ".";
+
 impl WorkspaceScan {
-    pub(crate) fn patterns(&self) -> (Vec<String>, Vec<String>) {
-        (
-            self.include
-                .iter()
-                .map(|pattern| pattern.as_str().to_string())
-                .collect(),
-            self.exclude
-                .iter()
-                .map(|pattern| pattern.as_str().to_string())
-                .collect(),
-        )
+    /// Every directory below the root, for a caller that has to look.
+    pub(crate) fn everywhere() -> Self {
+        Self::from_patterns(&["**".to_owned()], &[]).expect("a valid pattern")
     }
 
-    pub(crate) fn from_patterns(include: &[String], exclude: &[String]) -> Result<Self> {
+    pub(crate) fn patterns(&self) -> (Vec<String>, Vec<String>) {
+        let strings = |patterns: &[Pattern]| {
+            patterns
+                .iter()
+                .map(|pattern| pattern.as_str().to_string())
+                .collect()
+        };
+        (strings(&self.projects), strings(&self.exclude))
+    }
+
+    pub(crate) fn from_patterns(projects: &[String], exclude: &[String]) -> Result<Self> {
+        for project in projects {
+            let plain = project == ROOT_PROJECT
+                || (!project.is_empty()
+                    && Path::new(project)
+                        .components()
+                        .all(|component| matches!(component, Component::Normal(_))));
+            if !plain {
+                return Err(Error::Eval {
+                    path: STARLARK_BUILD_FILE_NAME.to_owned(),
+                    message: format!("`workspace(projects = ...)` takes directories relative to the workspace root, such as \"apps/ios\", or \".\" for the root itself; got `{project}`"),
+                });
+            }
+        }
         Ok(Self {
-            include_roots: literal_include_roots(include),
-            include: compile_patterns(TOML_BUILD_FILE_NAME, "workspace.include", include)?,
-            exclude: compile_patterns(TOML_BUILD_FILE_NAME, "workspace.exclude", exclude)?,
-            ..Self::default()
+            projects: compile_patterns("workspace.projects", projects)?,
+            exclude: compile_patterns("workspace.exclude", exclude)?,
+        })
+    }
+
+    /// The same exclusions, looking in `projects` instead.
+    pub(crate) fn with_projects(&self, projects: &[String]) -> Result<Self> {
+        Ok(Self {
+            exclude: self.exclude.clone(),
+            ..Self::from_patterns(projects, &[])?
         })
     }
 
@@ -385,38 +356,80 @@ impl WorkspaceScan {
             .any(|ancestor| self.exclude.iter().any(|pattern| pattern.matches(ancestor)))
     }
 
-    fn includes(&self, path: &str) -> bool {
-        if self.excludes(path) {
-            return false;
-        }
-        self.include.is_empty()
-            || is_workflows_manifest(path)
-            || self.include.iter().any(|pattern| pattern.matches(path))
+    pub(crate) fn includes_native_project(&self, marker_path: &str) -> bool {
+        !self.excludes(marker_path)
     }
 
-    pub(crate) fn includes_native_project(&self, manifest_path: &str, marker_path: &str) -> bool {
-        if self.excludes(manifest_path) || self.excludes(marker_path) {
-            return false;
+    /// The directories to look for native projects in, workspace-relative and
+    /// parents first. Only a `projects` pattern with a wildcard lists
+    /// directories, starting at the part before the wildcard; `skip` names
+    /// the ones it does not enter.
+    pub(crate) fn project_directories(
+        &self,
+        root: &Path,
+        skip: &dyn Fn(&str) -> bool,
+    ) -> Result<BTreeSet<String>> {
+        let mut directories = BTreeSet::new();
+        for pattern in &self.projects {
+            let text = pattern.as_str().trim_end_matches('/');
+            if text == ROOT_PROJECT {
+                directories.insert(String::new());
+                continue;
+            }
+            let literal = text
+                .split('/')
+                .take_while(|part| !has_glob_syntax(part))
+                .collect::<Vec<_>>();
+            if literal.len() == text.split('/').count() {
+                if root.join(text).is_dir() && !self.excludes(text) {
+                    directories.insert(text.to_owned());
+                }
+                continue;
+            }
+            let start = root.join(literal.join("/"));
+            if !start.is_dir() {
+                continue;
+            }
+            let mut walker = WalkDir::new(&start).follow_links(false);
+            if !text.split('/').any(|part| part == "**") {
+                walker = walker.max_depth(text.split('/').count() - literal.len());
+            }
+            let relative = |path: &Path| {
+                path.strip_prefix(root)
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/")
+            };
+            let entries = walker.into_iter().filter_entry(|entry| {
+                entry.depth() == 0
+                    || (entry.file_type().is_dir()
+                        && entry
+                            .file_name()
+                            .to_str()
+                            .is_some_and(|name| !name.starts_with('.') && !skip(name))
+                        && !self.excludes(&relative(entry.path())))
+            });
+            for entry in entries {
+                let entry = entry.map_err(|source| Error::Walk {
+                    root: root.display().to_string(),
+                    source,
+                })?;
+                let path = relative(entry.path());
+                if entry.file_type().is_dir()
+                    && (text == "**"
+                        || pattern.matches_with(
+                            &path,
+                            glob::MatchOptions {
+                                require_literal_separator: true,
+                                ..glob::MatchOptions::default()
+                            },
+                        ))
+                {
+                    directories.insert(path);
+                }
+            }
         }
-        self.include.is_empty()
-            || self
-                .include
-                .iter()
-                .any(|pattern| pattern.matches(manifest_path) || pattern.matches(marker_path))
-    }
-
-    fn includes_top_level_dir(&self, name: &OsStr) -> bool {
-        self.include_roots
-            .as_ref()
-            .is_none_or(|roots| name.to_str().is_none_or(|name| roots.contains(name)))
-    }
-
-    pub(crate) fn includes_native_project_dir(&self, path: &str, depth: usize) -> bool {
-        if depth == 1 && !self.includes_top_level_dir(OsStr::new(path)) {
-            return false;
-        }
-        let descendant = format!("{path}/__struo_native_project_descendant__");
-        !self.excludes(&descendant)
+        Ok(directories)
     }
 }
 
@@ -428,53 +441,32 @@ pub(crate) fn load_workspace_scan_recorded(
     root: &Path,
     loading: &mut crate::LoadingInputs,
 ) -> Result<WorkspaceScan> {
-    let Some(src) = crate::starlark_manifest::read_manifest(root, "", loading)? else {
+    let Some(src) = crate::starlark_manifest::read_root(root, loading)? else {
         return Ok(WorkspaceScan::default());
     };
-    let raw = load_workspace_toml_str(TOML_BUILD_FILE_NAME, &src)?;
-    Ok(WorkspaceScan {
-        include_roots: literal_include_roots(&raw.include),
-        include: compile_patterns(TOML_BUILD_FILE_NAME, "workspace.include", &raw.include)?,
-        exclude: compile_patterns(TOML_BUILD_FILE_NAME, "workspace.exclude", &raw.exclude)?,
-        configuration: crate::manifest::configuration_from_root_source(&src)?,
-    })
-}
-
-fn literal_include_roots(patterns: &[String]) -> Option<BTreeSet<String>> {
-    if patterns.is_empty() {
-        return None;
+    let raw = load_workspace_toml_str(STARLARK_BUILD_FILE_NAME, &src)?;
+    if raw.include.is_some() {
+        return Err(Error::Eval {
+            path: STARLARK_BUILD_FILE_NAME.to_owned(),
+            message: "`workspace(include = ...)` has nothing to include, because this file declares every target; remove it, and name directories with a native project, such as a Cargo.toml, in `workspace(projects = [...])`".to_owned(),
+        });
     }
-    let mut roots = BTreeSet::new();
-    for pattern in patterns {
-        let Some((root, _)) = pattern.split_once('/') else {
-            if has_glob_syntax(pattern) {
-                return None;
-            }
-            continue;
-        };
-        if root.is_empty()
-            || root == "."
-            || root == ".."
-            || root.contains('\\')
-            || has_glob_syntax(root)
-        {
-            return None;
-        }
-        roots.insert(root.to_string());
-    }
-    Some(roots)
+    let projects = raw
+        .projects
+        .unwrap_or_else(|| vec![ROOT_PROJECT.to_owned()]);
+    WorkspaceScan::from_patterns(&projects, &raw.exclude)
 }
 
 fn has_glob_syntax(value: &str) -> bool {
     value.bytes().any(|byte| matches!(byte, b'*' | b'?' | b'['))
 }
 
-fn compile_patterns(path: &str, field: &str, values: &[String]) -> Result<Vec<Pattern>> {
+fn compile_patterns(field: &str, values: &[String]) -> Result<Vec<Pattern>> {
     values
         .iter()
         .map(|value| {
             Pattern::new(value).map_err(|source| Error::Eval {
-                path: path.to_string(),
+                path: STARLARK_BUILD_FILE_NAME.to_owned(),
                 message: format!("invalid `{field}` glob `{value}`: {source}"),
             })
         })
@@ -482,13 +474,13 @@ fn compile_patterns(path: &str, field: &str, values: &[String]) -> Result<Vec<Pa
 }
 
 /// Load the workspace-level cache provider config from the root
-/// `struo.toml`.
+/// `struo.star`.
 pub fn load_cache_provider_override(root: &Path) -> Result<Option<CacheProviderConfig>> {
     Ok(load_infrastructure_config(root)?.cache.clone())
 }
 
 /// Load the workspace-level infrastructure config from the root
-/// `struo.toml`, borrowing the command's immutable snapshot when scoped.
+/// `struo.star`, borrowing the command's immutable snapshot when scoped.
 pub fn load_infrastructure_config(root: &Path) -> Result<Arc<InfrastructureConfig>> {
     match crate::infrastructure_snapshot::current(root) {
         Some(config) => Ok(config),
@@ -497,17 +489,17 @@ pub fn load_infrastructure_config(root: &Path) -> Result<Arc<InfrastructureConfi
 }
 
 pub(crate) fn read_infrastructure_config(root: &Path) -> Result<InfrastructureConfig> {
-    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
-        Some(src) => load_infrastructure_toml_str(TOML_BUILD_FILE_NAME, &src),
+    match crate::starlark_manifest::read_root_unrecorded(root)? {
+        Some(src) => load_infrastructure_toml_str(STARLARK_BUILD_FILE_NAME, &src),
         None => Ok(InfrastructureConfig::default()),
     }
 }
 
-/// The root manifest's `[secret_providers.<name>]` entries. A missing
+/// The root manifest's `secret_provider(...)` entries. A missing
 /// manifest declares none.
 pub fn load_secret_providers(root: &Path) -> Result<crate::SecretProviders> {
-    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
-        Some(src) => crate::load_secret_providers_toml_str(TOML_BUILD_FILE_NAME, &src),
+    match crate::starlark_manifest::read_root_unrecorded(root)? {
+        Some(src) => crate::load_secret_providers_toml_str(STARLARK_BUILD_FILE_NAME, &src),
         None => Ok(crate::SecretProviders::default()),
     }
 }
@@ -515,106 +507,28 @@ pub fn load_secret_providers(root: &Path) -> Result<crate::SecretProviders> {
 /// The variable `[secret_fingerprints] key_env` in the root manifest names,
 /// if it names one.
 pub fn load_secret_fingerprint_key_env(root: &Path) -> Result<Option<String>> {
-    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
-        Some(src) => crate::load_secret_fingerprint_key_env_toml_str(TOML_BUILD_FILE_NAME, &src),
+    match crate::starlark_manifest::read_root_unrecorded(root)? {
+        Some(src) => {
+            crate::load_secret_fingerprint_key_env_toml_str(STARLARK_BUILD_FILE_NAME, &src)
+        }
         None => Ok(None),
     }
 }
 
-/// `[local_cache] max_size` from the root `struo.toml` in bytes, or `None`
+/// `local_cache(max_size = ...)` from the root `struo.star` in bytes, or `None`
 /// when the file or setting is absent.
 pub fn load_local_cache_max_size(root: &Path) -> Result<Option<u64>> {
-    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
-        Some(src) => load_local_cache_max_size_toml_str(TOML_BUILD_FILE_NAME, &src),
+    match crate::starlark_manifest::read_root_unrecorded(root)? {
+        Some(src) => load_local_cache_max_size_toml_str(STARLARK_BUILD_FILE_NAME, &src),
         None => Ok(None),
     }
 }
 
 /// Load the workspace-level cache provider config from the root
-/// `struo.toml`. Missing files or missing config default to the local
+/// `struo.star`. Missing files or missing config default to the local
 /// on-disk provider.
 pub fn load_cache_provider(root: &Path) -> Result<CacheProviderConfig> {
     Ok(load_cache_provider_override(root)?.unwrap_or(CacheProviderConfig::Local))
-}
-
-/// Every `struo.toml` the workspace loads, as its package and path, sorted.
-pub(crate) fn manifest_entries(
-    root: &Path,
-    scan: &WorkspaceScan,
-) -> Result<Vec<(String, PathBuf)>> {
-    let walker = WalkDir::new(root)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|entry| {
-            if entry.depth() == 0 {
-                return true;
-            }
-            let visible = entry
-                .file_name()
-                .to_str()
-                .is_none_or(|name| !name.starts_with('.'));
-            visible
-                && (!entry.file_type().is_dir()
-                    || scan.includes_native_project_dir(
-                        &entry
-                            .path()
-                            .strip_prefix(root)
-                            .unwrap_or(entry.path())
-                            .to_string_lossy(),
-                        entry.depth(),
-                    ))
-        });
-    let mut entries: Vec<(String, PathBuf)> = Vec::new();
-    for entry in walker {
-        let entry = entry.map_err(|source| Error::Walk {
-            root: root.display().to_string(),
-            source,
-        })?;
-        if entry.file_type().is_file() && is_manifest_file(entry.file_name().to_str()) {
-            let rel_path = entry
-                .path()
-                .strip_prefix(root)
-                .unwrap_or(entry.path())
-                .to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/");
-            if !scan.includes(&rel_path) {
-                continue;
-            }
-            let parent = entry.path().parent().unwrap_or(root);
-            let pkg = parent
-                .strip_prefix(root)
-                .unwrap_or(parent)
-                .to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/");
-            entries.push((pkg, entry.into_path()));
-        }
-    }
-    // `include` pruned the directory from the walk, so look for its manifest
-    // directly instead of listing everything below it.
-    if !scan.includes_top_level_dir(OsStr::new(WORKFLOWS_PACKAGE)) {
-        let directory = root.join(WORKFLOWS_PACKAGE);
-        if std::fs::symlink_metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
-            for name in [TOML_BUILD_FILE_NAME, STARLARK_BUILD_FILE_NAME] {
-                let path = directory.join(name);
-                if scan.includes(&format!("{WORKFLOWS_PACKAGE}/{name}"))
-                    && std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
-                {
-                    entries.push((WORKFLOWS_PACKAGE.to_owned(), path));
-                }
-            }
-        }
-    }
-    entries.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-    Ok(entries)
-}
-
-fn is_workflows_manifest(path: &str) -> bool {
-    path.split_once('/')
-        .is_some_and(|(package, name)| package == WORKFLOWS_PACKAGE && is_manifest_file(Some(name)))
-}
-
-fn is_manifest_file(name: Option<&str>) -> bool {
-    matches!(name, Some(TOML_BUILD_FILE_NAME | STARLARK_BUILD_FILE_NAME))
 }
 
 #[cfg(test)]
@@ -629,128 +543,16 @@ mod tests {
     }
 
     #[test]
-    fn root_workspace_scan_filters_manifest_paths() {
-        let tmp = tempfile::tempdir().unwrap();
-        write(
-            &tmp.path().join("struo.toml"),
-            r#"
-[workspace]
-include = ["crates/*/struo.toml"]
-exclude = ["crates/skip/struo.toml"]
-"#,
-        );
-        write(
-            &tmp.path().join("crates/keep/struo.toml"),
-            r#"
-[[target]]
-name = "keep"
-kind = "custom_library"
-"#,
-        );
-        write(
-            &tmp.path().join("crates/skip/struo.toml"),
-            r#"
-[[target]]
-name = "skip"
-kind = "custom_library"
-"#,
-        );
-        write(
-            &tmp.path().join("fixtures/example/struo.toml"),
-            r#"
-[[target]]
-name = "fixture"
-kind = "custom_library"
-"#,
-        );
-
-        let targets = load_workspace(tmp.path()).unwrap();
-        assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].id(), "crates/keep/keep");
-    }
-
-    #[test]
-    fn include_never_hides_the_workflows_manifest() {
-        let library = |name: &str| format!("filegroup(name = \"{name}\", srcs = [])\n");
-        for (settings, expected) in [
-            (
-                "include = [\"app/struo.toml\"]",
-                &["app/app", "workflows/release"][..],
-            ),
-            (
-                "include = [\"a*/struo.toml\"]",
-                &["app/app", "workflows/release"],
-            ),
-            (
-                "include = [\"app/struo.toml\"]\nexclude = [\"workflows\"]",
-                &["app/app"],
-            ),
-            (
-                "include = [\"a*/struo.toml\"]\nexclude = [\"workflows/struo.star\"]",
-                &["app/app"],
-            ),
-        ] {
-            let tmp = tempfile::tempdir().unwrap();
-            let root = tmp.path();
-            write(
-                &root.join("struo.toml"),
-                &format!("[workspace]\n{settings}\n"),
-            );
-            write(
-                &root.join("app/struo.toml"),
-                "[[target]]\nname = \"app\"\nkind = \"custom_library\"\n",
-            );
-            write(&root.join("workflows/struo.star"), &library("release"));
-            write(
-                &root.join("workflows/nested/struo.star"),
-                &library("nested"),
-            );
-            write(&root.join("workflows/mix.exs"), "native");
-            write(&root.join("tools/workflows/struo.star"), &library("tools"));
-
-            let targets = load_workspace(root).unwrap();
-
-            assert_eq!(
-                targets.iter().map(Target::id).collect::<Vec<_>>(),
-                expected,
-                "{settings}"
-            );
-        }
-    }
-
-    #[test]
-    fn literal_include_roots_prune_unrelated_top_level_directories() {
-        assert_eq!(
-            literal_include_roots(&[
-                "crates/*/struo.toml".to_string(),
-                "tools/generator/struo.toml".to_string(),
-            ]),
-            Some(BTreeSet::from(["crates".to_string(), "tools".to_string(),]))
-        );
-        assert_eq!(
-            literal_include_roots(&["struo.toml".to_string()]),
-            Some(BTreeSet::new())
-        );
-    }
-
-    #[test]
-    fn wildcard_include_roots_preserve_full_traversal() {
-        assert_eq!(literal_include_roots(&[]), None);
-        assert_eq!(literal_include_roots(&["*/struo.toml".to_string()]), None);
-        assert_eq!(
-            literal_include_roots(&["crates*/struo.toml".to_string()]),
-            None
-        );
-    }
-
-    #[test]
     fn literal_directory_exclusions_prune_manifests_and_native_projects() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            "[workspace]\nexclude = [\"Demos\"]\n",
+            &tmp.path().join("struo.star"),
+            "workspace(projects = [\"**\"], exclude = [\"Demos\"])\n",
         );
-        write(&tmp.path().join("Demos/struo.toml"), "invalid TOML");
+        write(
+            &tmp.path().join("Demos/struo.star"),
+            "only the root file is read",
+        );
         write(&tmp.path().join("Demos/nested/mix.exs"), "native");
         write(&tmp.path().join("DemosOther/mix.exs"), "native");
 
@@ -781,8 +583,11 @@ kind = "custom_library"
     fn an_explicit_target_shadows_a_discovered_seed_that_has_the_same_id() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            "[[target]]\nname = \"mix\"\nkind = \"custom_library\"\n",
+            &tmp.path().join("struo.star"),
+            r#"filegroup(
+    name = "mix",
+)
+"#,
         );
         write(
             &tmp.path().join("mix.exs"),
@@ -793,15 +598,18 @@ kind = "custom_library"
 
         assert_eq!(targets.len(), 1, "{targets:?}");
         assert_eq!(targets[0].id(), "mix");
-        assert_eq!(targets[0].kind, "custom_library");
+        assert_eq!(targets[0].kind, "filegroup");
     }
 
     #[test]
     fn configuration_only_manifest_still_allows_native_project_discovery() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            "[infrastructure.cache]\nprovider = \"local\"\n",
+            &tmp.path().join("struo.star"),
+            r#"use_infrastructure(
+    cache = {"provider": "local"},
+)
+"#,
         );
         write(
             &tmp.path().join("mix.exs"),
@@ -818,13 +626,14 @@ kind = "custom_library"
     fn workspace_scan_can_exclude_a_native_project_marker() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            r#"[workspace]
-exclude = ["mix.exs"]
+            &tmp.path().join("struo.star"),
+            r#"workspace(
+    exclude = ["mix.exs"],
+)
 
-[[target]]
-name = "lint"
-kind = "custom_library"
+filegroup(
+    name = "lint",
+)
 "#,
         );
         write(
@@ -842,8 +651,11 @@ kind = "custom_library"
     fn unrelated_explicit_targets_do_not_hide_native_projects() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            "[[target]]\nname = \"explicit\"\nkind = \"custom_library\"\n",
+            &tmp.path().join("struo.star"),
+            r#"filegroup(
+    name = "explicit",
+)
+"#,
         );
         write(
             &tmp.path().join("mix.exs"),
@@ -863,13 +675,14 @@ kind = "custom_library"
     fn explicit_target_in_one_package_does_not_hide_other_native_projects() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            r#"[workspace]
-include = ["struo.toml", "apps/*/struo.toml"]
+            &tmp.path().join("struo.star"),
+            r#"workspace(
+    projects = ["apps/*"],
+)
 
-[[target]]
-name = "docs"
-kind = "custom_library"
+filegroup(
+    name = "docs",
+)
 "#,
         );
         for package in ["api", "web"] {
@@ -892,11 +705,12 @@ kind = "custom_library"
     fn non_resolver_target_does_not_claim_nested_native_project_markers() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            r#"[[target]]
-name = "sources"
-kind = "custom_library"
-srcs = ["apps/**/mix.exs"]
+            &tmp.path().join("struo.star"),
+            r#"workspace(projects = ["apps/*"])
+filegroup(
+    name = "sources",
+    srcs = ["apps/**/mix.exs"],
+)
 "#,
         );
         write(
@@ -978,29 +792,23 @@ ordinary = native_project("seed", ["other.project"], name = "ordinary", target_n
 generated = native_project("owner", ["generated.project"], target_name = "generated")
 "#,
             );
-            write(
-            &tmp.path().join("struo.toml"),
-            "[modules]\npaths = [\"defs.star\"]\n[[target]]\nname = \"unrelated\"\nkind = \"custom_library\"\n",
-        );
             for package in ["", "child", "sibling"] {
                 write(&tmp.path().join(package).join("native.project"), "marker");
                 write(&tmp.path().join(package).join("other.project"), "marker");
             }
             write(&tmp.path().join("generated.project"), "marker");
-            if let Some(package) = owner_package {
-                use std::io::Write;
-                let path = tmp.path().join(package).join("struo.toml");
-                let mut file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)
-                    .unwrap();
-                writeln!(
-                    file,
-                    "\n[[target]]\nname = \"locked\"\nkind = \"owner\"\nsrcs = [\"native.lock\"]"
-                )
-                .unwrap();
-            }
+            let locked = owner_package.map_or_else(String::new, |package| {
+                let owner = "owner(name = \"locked\", srcs = [\"native.lock\"])";
+                if package.is_empty() {
+                    format!("{owner}\n")
+                } else {
+                    format!("directory(\"{package}\", lambda: {owner})\n")
+                }
+            });
+            write(
+                &tmp.path().join("struo.star"),
+                &format!("load(\"defs.star\", \"owner\")\nworkspace(projects = [\"**\"])\nfilegroup(name = \"unrelated\")\n{locked}"),
+            );
 
             let targets = load_workspace(tmp.path()).unwrap();
             let ids = targets.iter().map(Target::id).collect::<BTreeSet<_>>();
@@ -1021,7 +829,7 @@ generated = native_project("owner", ["generated.project"], target_name = "genera
             (
                 "sub/a.marker",
                 "[]",
-                "[[target]]\nname = 'b'\nkind = 'custom_library'",
+                "filegroup(name = 'b')",
                 false,
                 vec!["a", "b"],
             ),
@@ -1039,8 +847,8 @@ generated = native_project("owner", ["generated.project"], target_name = "genera
                 ),
             );
             write(
-                &root.join("struo.toml"),
-                &format!("[modules]\npaths = ['defs.star']\n{authored}\n"),
+                &root.join("struo.star"),
+                &format!("modules(paths = ['defs.star'])\n{authored}\n"),
             );
             write(&root.join("sub/a.marker"), "a");
             write(&root.join("b.marker"), "b");
@@ -1068,8 +876,11 @@ generated = native_project("owner", ["generated.project"], target_name = "genera
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         write(
-            &root.join("struo.toml"),
-            "[modules]\npaths = ['defs.star']\n",
+            &root.join("struo.star"),
+            r#"modules(
+    paths = ["defs.star"],
+)
+"#,
         );
         write(
             &root.join("defs.star"),
@@ -1095,11 +906,12 @@ d = native_project('project_kind', ['d.marker'], target_name = 'd', inputs = ['c
     fn resolver_target_claims_nested_native_project_markers_it_covers() {
         let tmp = tempfile::tempdir().unwrap();
         write(
-            &tmp.path().join("struo.toml"),
-            r#"[[target]]
-name = "workspace"
-kind = "mix_workspace"
-srcs = ["apps/**/mix.exs"]
+            &tmp.path().join("struo.star"),
+            r#"workspace(projects = ["apps/*"])
+mix_workspace(
+    name = "workspace",
+    srcs = ["apps/**/mix.exs"],
+)
 "#,
         );
         write(

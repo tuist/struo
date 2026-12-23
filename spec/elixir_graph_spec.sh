@@ -17,24 +17,20 @@ Describe 'elixir graph'
 
   create_elixir_dependency_graph_workspace() {
     mkdir -p "$WORKSPACE/macro_helpers/lib" "$WORKSPACE/greeting/lib"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "macro_helpers"
-kind = "elixir_library"
-srcs = ["macro_helpers/lib/**/*.ex"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(
+    name = "macro_helpers",
+    srcs = ["macro_helpers/lib/**/*.ex"],
+    app_name = "macro_helpers",
+)
 
-[target.attrs]
-app_name = "macro_helpers"
-
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["greeting/lib/**/*.ex"]
-deps = ["./macro_helpers"]
-
-[target.attrs]
-app_name = "greeting"
-TOML
+elixir_library(
+    name = "greeting",
+    srcs = ["greeting/lib/**/*.ex"],
+    deps = ["./macro_helpers"],
+    app_name = "greeting",
+)
+STAR
     cat > "$WORKSPACE/macro_helpers/lib/message_macro.ex" <<'EX'
 defmodule MessageMacro do
   defmacro defmessage(name, value) do
@@ -55,15 +51,13 @@ EX
 
   create_elixir_same_target_macro_workspace() {
     mkdir -p "$WORKSPACE/lib"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "greeting"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(
+    name = "greeting",
+    srcs = ["lib/**/*.ex"],
+    app_name = "greeting",
+)
+STAR
     cat > "$WORKSPACE/lib/message_macro.ex" <<'EX'
 defmodule MessageMacro do
   defmacro defmessage(name, value) do
@@ -84,22 +78,20 @@ EX
 
   create_elixir_test_support_workspace() {
     mkdir -p "$WORKSPACE/lib" "$WORKSPACE/test/support"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(
+    name = "greeting",
+    srcs = ["lib/**/*.ex"],
+    app_name = "greeting",
+    mix_env = "test",
+)
 
-[target.attrs]
-app_name = "greeting"
-mix_env = "test"
-
-[[target]]
-name = "greeting_test"
-kind = "elixir_test"
-srcs = ["test/**/*_test.exs"]
-deps = ["./greeting"]
-TOML
+elixir_test(
+    name = "greeting_test",
+    srcs = ["test/**/*_test.exs"],
+    deps = ["./greeting"],
+)
+STAR
     cat > "$WORKSPACE/lib/greeting.ex" <<'EX'
 defmodule Greeting do
   def ok, do: :ok
@@ -127,15 +119,9 @@ EX
 
   create_elixir_external_resource_workspace() {
     mkdir -p "$WORKSPACE/lib"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "app"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "app"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(name = "app", srcs = ["lib/**/*.ex"], app_name = "app")
+STAR
     printf 'one\n' > "$WORKSPACE/message.txt"
     cat > "$WORKSPACE/lib/app.ex" <<'EX'
 defmodule App do
@@ -148,16 +134,14 @@ EX
 
   create_elixir_compile_env_workspace() {
     mkdir -p "$WORKSPACE/lib" "$WORKSPACE/config"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "app"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "app"
-config = ["config/**/*.exs"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(
+    name = "app",
+    srcs = ["lib/**/*.ex"],
+    app_name = "app",
+    config = ["config/**/*.exs"],
+)
+STAR
     cat > "$WORKSPACE/config/config.exs" <<'EXS'
 import Config
 
@@ -173,15 +157,9 @@ EX
 
   create_elixir_recompile_callback_workspace() {
     mkdir -p "$WORKSPACE/lib" "$WORKSPACE/messages"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "app"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "app"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(name = "app", srcs = ["lib/**/*.ex"], app_name = "app")
+STAR
     printf 'one\n' > "$WORKSPACE/messages/one.txt"
     cat > "$WORKSPACE/lib/app.ex" <<'EX'
 defmodule App do
@@ -200,15 +178,9 @@ EX
 
   create_elixir_protocol_workspace() {
     mkdir -p "$WORKSPACE/lib"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "app"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "app"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(name = "app", srcs = ["lib/**/*.ex"], app_name = "app")
+STAR
     cat > "$WORKSPACE/lib/size.ex" <<'EX'
 defprotocol Size do
   def size(value)
@@ -226,15 +198,9 @@ EX
 
   create_elixir_warning_workspace() {
     mkdir -p "$WORKSPACE/lib"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "app"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "app"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+elixir_library(name = "app", srcs = ["lib/**/*.ex"], app_name = "app")
+STAR
     cat > "$WORKSPACE/lib/app.ex" <<'EX'
 defmodule App do
   def message do

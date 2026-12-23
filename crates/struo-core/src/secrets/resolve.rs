@@ -48,7 +48,7 @@ pub struct SecretContext<'a> {
     /// Workspace and worktree roots. Programs on `PATH` under them never run,
     /// and file sources under them are refused.
     pub excluded_dirs: &'a [PathBuf],
-    /// The workspace's `[secret_providers.*]`, which turn provider
+    /// The workspace's `secret_provider(...)`, which turn provider
     /// references into generic sources.
     pub providers: &'a (dyn SecretProviders + Sync),
     /// What the secret is resolved for, copied into its access record.
@@ -76,7 +76,7 @@ pub struct SecretAccess {
     /// configured; for a provider, the kind its module returned.
     pub source_kind: &'static str,
     pub from_user_config: bool,
-    /// The `[secret_providers.<name>]` entry the value came through.
+    /// The `secret_provider(...)` entry the value came through.
     pub provider: Option<String>,
     /// The value's version, when its source reports one, such as a secrets
     /// manager's version number.

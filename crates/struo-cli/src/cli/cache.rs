@@ -78,8 +78,8 @@ pub enum CacheCmd {
     ///
     /// Removes the least recently used blobs and action results until
     /// the local store fits within `--max-size`, defaulting to
-    /// `STRUO_CACHE_MAX_SIZE`, then `[local_cache] max_size` in the root
-    /// `struo.toml`, then 20 GB when the flag is omitted or that cap is 0.
+    /// `STRUO_CACHE_MAX_SIZE`, then `local_cache(max_size = ...)` in the root
+    /// `struo.star`, then 20 GB when the flag is omitted or that cap is 0.
     /// Build,
     /// test, run, lint, and exec already collect over that cap in the
     /// background at most once an hour, sparing anything used in the last
@@ -92,7 +92,7 @@ pub enum CacheCmd {
         /// suffix: `500MB`, `2GiB`, `750k`. Decimal suffixes (KB/MB/GB/
         /// TB) are powers of 1000; binary suffixes (KiB/MiB/GiB/TiB) are
         /// powers of 1024. Defaults to `STRUO_CACHE_MAX_SIZE`, then
-        /// `[local_cache] max_size` in `struo.toml`, then 20 GB; a cap of 0
+        /// `local_cache(max_size = ...)` in `struo.star`, then 20 GB; a cap of 0
         /// also means 20 GB here.
         #[usage(long = "max-size", value_name = "SIZE")]
         max_size: Option<CacheSize>,

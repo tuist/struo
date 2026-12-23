@@ -1034,11 +1034,6 @@ mod tests {
         std::fs::create_dir_all(root.join("packages/lib")).unwrap();
         std::fs::create_dir_all(root.join("apps/client")).unwrap();
         std::fs::write(
-            root.join("struo.toml"),
-            "[modules]\npaths = [\"modules/*.star\"]\n",
-        )
-        .unwrap();
-        std::fs::write(
             root.join("modules/visibility.star"),
             r#"library = target_kind(
     docs = "Library",
@@ -1053,23 +1048,20 @@ consumer = target_kind(
         )
         .unwrap();
         std::fs::write(
-            root.join("packages/lib/struo.toml"),
+            root.join("struo.star"),
             format!(
-                r#"[[target]]
-name = "Library"
-kind = "library"
-visibility = [{visibility}]
+                r#"load("modules/visibility.star", "consumer", "library")
+
+def lib():
+    library(name = "Library", visibility = [{visibility}])
+
+def client():
+    consumer(name = "Client", deps = ["packages/lib/Library"])
+
+directory("packages/lib", lib)
+directory("apps/client", client)
 "#
             ),
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("apps/client/struo.toml"),
-            r#"[[target]]
-name = "Client"
-kind = "consumer"
-deps = ["packages/lib/Library"]
-"#,
         )
         .unwrap();
     }
@@ -1155,15 +1147,16 @@ deps = ["packages/lib/Library"]
         let tmp = TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path().join("app")).unwrap();
         std::fs::write(
-            tmp.path().join("app/struo.toml"),
-            r#"[[target]]
-name = "App"
-kind = "android_binary"
-srcs = ["src/**/*.kt"]
-deps = ["./Missing"]
+            tmp.path().join("struo.star"),
+            r#"def app():
+    android_binary(
+        name = "App",
+        srcs = ["src/**/*.kt"],
+        deps = ["./Missing"],
+        application_id = "dev.struo.app",
+    )
 
-[target.attrs]
-application_id = "dev.struo.app"
+directory("app", app)
 "#,
         )
         .unwrap();
@@ -1183,29 +1176,29 @@ application_id = "dev.struo.app"
         let tmp = TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path().join("app")).unwrap();
         std::fs::write(
-            tmp.path().join("app/struo.toml"),
-            r#"[[target]]
-name = "ws"
-kind = "zig_library"
-srcs = ["ws.zig"]
-[target.attrs]
-main = "ws.zig"
+            tmp.path().join("struo.star"),
+            r#"def app():
+    zig_library(
+        name = "ws",
+        srcs = ["ws.zig"],
+        main = "ws.zig",
+    )
 
-[[target]]
-name = "math"
-kind = "zig_library"
-srcs = ["math.zig"]
-deps = ["math"]
-[target.attrs]
-main = "math.zig"
+    zig_library(
+        name = "math",
+        srcs = ["math.zig"],
+        deps = ["math"],
+        main = "math.zig",
+    )
 
-[[target]]
-name = "tests"
-kind = "zig_library"
-srcs = ["test.zig"]
-deps = ["ws"]
-[target.attrs]
-main = "test.zig"
+    zig_library(
+        name = "tests",
+        srcs = ["test.zig"],
+        deps = ["ws"],
+        main = "test.zig",
+    )
+
+directory("app", app)
 "#,
         )
         .unwrap();
@@ -1248,14 +1241,24 @@ main = "test.zig"
         std::fs::write(tmp.path().join(".struo/packages/Library/Source.swift"), "").unwrap();
         std::fs::write(tmp.path().join("Demos/App/Local.swift"), "").unwrap();
         std::fs::write(tmp.path().join("RootOnly.swift"), "").unwrap();
-        std::fs::write(tmp.path().join("Demos/App/struo.toml"), r#"[[target]]
-name = "Library"
-kind = "apple_library"
-srcs = [".struo/packages/Library/Source.swift", "Local.swift", "RootOnly.swift", ".struo/packages/Missing.swift"]
+        std::fs::write(
+            tmp.path().join("struo.star"),
+            r#"def Demos_App():
+    apple_library(
+        name = "Library",
+        srcs = [
+            ".struo/packages/Library/Source.swift",
+            "Local.swift",
+            "RootOnly.swift",
+            ".struo/packages/Missing.swift",
+        ],
+        platform = "macos",
+    )
 
-[target.attrs]
-platform = "macos"
-"#).unwrap();
+directory("Demos/App", Demos_App)
+"#,
+        )
+        .unwrap();
 
         let diagnostics = validate_workspace(tmp.path()).unwrap();
         let missing = diagnostics
@@ -1293,14 +1296,22 @@ platform = "macos"
         #[cfg(not(unix))]
         std::fs::write(tmp.path().join(".struo/links/value.txt"), "source").unwrap();
         std::fs::write(
-            tmp.path().join("pkg/struo.toml"),
-            r#"[[target]]
-name = "Probe"
-kind = "script"
-srcs = ["a/config/value.txt", "[a/b]/config/*.txt", "[d/e]/config/*.txt", ".struo/[a/b]/config/*.txt", ".struo/links/*.txt"]
-[target.attrs]
-script_path = "a/config/value.txt"
-script_runtime = "sh"
+            tmp.path().join("struo.star"),
+            r#"def pkg():
+    script(
+        name = "Probe",
+        srcs = [
+            "a/config/value.txt",
+            "[a/b]/config/*.txt",
+            "[d/e]/config/*.txt",
+            ".struo/[a/b]/config/*.txt",
+            ".struo/links/*.txt",
+        ],
+        script_path = "a/config/value.txt",
+        script_runtime = "sh",
+    )
+
+directory("pkg", pkg)
 "#,
         )
         .unwrap();
@@ -1320,15 +1331,13 @@ script_runtime = "sh"
         let tmp = TempDir::new().unwrap();
         std::fs::write(tmp.path().join("build.sh"), "#!/bin/sh\ntrue\n").unwrap();
         std::fs::write(
-            tmp.path().join("struo.toml"),
-            r#"[[target]]
-name = "Build"
-kind = "script"
-srcs = ["build.sh"]
-
-[target.attrs]
-script_path = "build.sh"
-script_runtime = "sh"
+            tmp.path().join("struo.star"),
+            r#"script(
+    name = "Build",
+    srcs = ["build.sh"],
+    script_path = "build.sh",
+    script_runtime = "sh",
+)
 "#,
         )
         .unwrap();
@@ -1342,11 +1351,14 @@ script_runtime = "sh"
         std::fs::create_dir_all(tmp.path().join("app/src")).unwrap();
         std::fs::write(tmp.path().join("app/src/Main.kt"), "class Main").unwrap();
         std::fs::write(
-            tmp.path().join("app/struo.toml"),
-            r#"[[target]]
-name = "App"
-kind = "android_binary"
-srcs = ["src/**/*.kt"]
+            tmp.path().join("struo.star"),
+            r#"def app():
+    android_binary(
+        name = "App",
+        srcs = ["src/**/*.kt"],
+    )
+
+directory("app", app)
 "#,
         )
         .unwrap();
@@ -1365,25 +1377,26 @@ srcs = ["src/**/*.kt"]
         let tmp = TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path().join("modules")).unwrap();
         std::fs::write(
-            tmp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["modules/*.star"]
+            tmp.path().join("struo.star"),
+            r#"load("modules/roles.star", "normal", "consumer")
 
-[[target]]
-name = "Library"
-kind = "normal"
+modules(
+    paths = ["modules/*.star"],
+)
 
-[[target]]
-name = "Plugin"
-kind = "normal"
+normal(
+    name = "Library",
+)
 
-[[target]]
-name = "Root"
-kind = "consumer"
-deps = ["./Library"]
+normal(
+    name = "Plugin",
+)
 
-[target.dependencies]
-plugins = ["./Plugin"]
+consumer(
+    name = "Root",
+    deps = ["./Library"],
+    dependencies = {"plugins": ["./Plugin"]},
+)
 "#,
         )
         .unwrap();
@@ -1438,27 +1451,30 @@ untyped = target_kind(deps = [dep("deps", []), dep("tools", [])])
         )
         .unwrap();
         std::fs::write(
-            tmp.path().join("struo.toml"),
-            r#"
-[modules]
-paths = ["modules/*.star"]
-[[target]]
-name = "input"
-kind = "plain"
-[[target]]
-name = "consumer"
-kind = "untyped"
-deps = ["./input"]
-[target.dependencies]
-tools = ["./input"]
+            tmp.path().join("struo.star"),
+            r#"load("modules/roles.star", "plain", "untyped")
+
+modules(
+    paths = ["modules/*.star"],
+)
+
+plain(
+    name = "input",
+)
+
+untyped(
+    name = "consumer",
+    deps = ["./input"],
+    dependencies = {"tools": ["./input"]},
+)
 "#,
         )
         .unwrap();
         assert!(validate_workspace(tmp.path()).unwrap().is_empty());
-        let source = std::fs::read_to_string(tmp.path().join("struo.toml")).unwrap();
+        let source = std::fs::read_to_string(tmp.path().join("struo.star")).unwrap();
         std::fs::write(
-            tmp.path().join("struo.toml"),
-            source.replace("kind = \"untyped\"", "kind = \"plain\""),
+            tmp.path().join("struo.star"),
+            source.replace("untyped", "plain"),
         )
         .unwrap();
         assert!(validate_workspace(tmp.path())
@@ -1472,20 +1488,21 @@ tools = ["./input"]
         let tmp = TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path().join("modules")).unwrap();
         std::fs::write(
-            tmp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["modules/*.star"]
+            tmp.path().join("struo.star"),
+            r#"load("modules/roles.star", "normal", "consumer")
 
-[[target]]
-name = "Library"
-kind = "normal"
+modules(
+    paths = ["modules/*.star"],
+)
 
-[[target]]
-name = "Root"
-kind = "consumer"
+normal(
+    name = "Library",
+)
 
-[target.dependencies]
-plugins = ["./Library"]
+consumer(
+    name = "Root",
+    dependencies = {"plugins": ["./Library"]},
+)
 "#,
         )
         .unwrap();
@@ -1526,27 +1543,26 @@ consumer = target_kind(
         let tmp = TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path().join("modules")).unwrap();
         std::fs::write(
-            tmp.path().join("struo.toml"),
-            r#"[modules]
-paths = ["modules/*.star"]
+            tmp.path().join("struo.star"),
+            r#"load("modules/targets.star", "plain", "consumer")
 
-[[target]]
-name = "Present"
-kind = "plain"
+modules(
+    paths = ["modules/*.star"],
+)
 
-[[target]]
-name = "Valid"
-kind = "consumer"
+plain(
+    name = "Present",
+)
 
-[target.attrs]
-peer = "./Present"
+consumer(
+    name = "Valid",
+    peer = "./Present",
+)
 
-[[target]]
-name = "Invalid"
-kind = "consumer"
-
-[target.attrs]
-peer = "./Missing"
+consumer(
+    name = "Invalid",
+    peer = "./Missing",
+)
 "#,
         )
         .unwrap();

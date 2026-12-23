@@ -38,15 +38,15 @@ def _cargo_lock_snapshot(ctx, local, previous):
             if dependency.get("path") != None:
                 _cargo_lock_literal_path(dependency["path"])
     reads = {_cargo_lock_workspace_path(path): _cargo_lock_state(text) for path, text in local["documents"].items()}
-    for path in _CARGO_CONFIG_PATHS + ["struo.toml"]:
+    for path in _CARGO_CONFIG_PATHS:
         relative = _cargo_manifest_path(ctx["label"]["package"], path)
         absolute = _workspace_absolute(relative)
         text = (ctx.get("files") or {}).get(path)
         if text == None and host_file_exists(absolute):
-            if path != "struo.toml":
-                fail("Cargo lock publication requires `" + path + "` in resolver inputs")
-            text = host_file_read(absolute)
+            fail("Cargo lock publication requires `" + path + "` in resolver inputs")
         reads[relative] = _cargo_lock_state(text)
+    declarations = _workspace_absolute("struo.star")
+    reads["struo.star"] = _cargo_lock_state(host_file_read(declarations) if host_file_exists(declarations) else None)
     destination = _cargo_manifest_path(ctx["label"]["package"], _rust_attr(ctx, "lockfile", "Cargo.lock"))
     destination = _cargo_lock_workspace_path(_cargo_lock_literal_path(_workspace_absolute(destination)))
     reads[destination] = _cargo_lock_state(previous)

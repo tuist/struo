@@ -46,24 +46,22 @@ fn cargo_cache_uses_local_metadata_and_archives_or_fetches_on_miss() {
         }
         write_file(
             root.path(),
-            "struo.toml",
+            "struo.star",
             &format!(
                 r#"
-[[target]]
-name = "metadata"
-kind = "cargo_registry_metadata"
-[target.attrs]
-url = "{url}/index/le/af/leaf"
-cache_root = "{cache}"
-cache_pins = {{ "1.0.0" = "{checksum}" }}
+cargo_registry_metadata(
+    name = "metadata",
+    url = "{url}/index/le/af/leaf",
+    cache_root = "{cache}",
+    cache_pins = {{"1.0.0": "{checksum}"}},
+)
 
-[[target]]
-name = "archive"
-kind = "cargo_source"
-[target.attrs]
-url = "{url}/crates/leaf/1.0.0/download"
-checksum = "{checksum}"
-cache_urls = ["file://{crate_file}"]
+cargo_source(
+    name = "archive",
+    url = "{url}/crates/leaf/1.0.0/download",
+    checksum = "{checksum}",
+    cache_urls = ["file://{crate_file}"],
+)
 "#,
                 url = registry.url,
                 cache = cache.display(),

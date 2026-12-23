@@ -1,4 +1,0 @@
-[[target]]
-name = "lock-update"
-kind = "swift_package_lock_update"
-srcs = ["Package.*"]

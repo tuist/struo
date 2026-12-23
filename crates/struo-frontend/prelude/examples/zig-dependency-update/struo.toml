@@ -1,7 +1,0 @@
-[[target]]
-name = "update"
-kind = "zig_dependency_update"
-srcs = ["build.zig.zon"]
-
-[target.attrs.updates.local]
-path = "local"

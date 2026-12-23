@@ -1,8 +1,7 @@
 //! Struo manifest frontend.
 //!
-//! Loads declarative `struo.toml` package files into a shared
-//! [`Target`] IR. TOML keeps target declarations literal and
-//! straightforward for humans and agents to patch.
+//! Evaluates the root `struo.star` into a shared [`Target`] IR. The
+//! evaluated manifest is passed around as a TOML document.
 
 pub mod analysis;
 mod build_settings;
@@ -44,32 +43,22 @@ mod triggers;
 mod workspace;
 mod workspace_validator;
 
-/// The declarative per-package manifest file.
-pub const TOML_BUILD_FILE_NAME: &str = "struo.toml";
-
-/// The Starlark per-package manifest file. It declares what a
-/// `struo.toml` in the same directory would, and a package has one or the
-/// other.
+/// The one file, at the workspace root, that declares every target and
+/// setting.
 pub const STARLARK_BUILD_FILE_NAME: &str = "struo.star";
 
-pub const BUILD_FILE_NAME: &str = TOML_BUILD_FILE_NAME;
+pub const BUILD_FILE_NAME: &str = STARLARK_BUILD_FILE_NAME;
 
-/// The root manifest as `struo.toml` source: the file itself, or what the
-/// root `struo.star` evaluates to. `None` when the root has neither.
+/// The workspace settings and root targets the root `struo.star` evaluates
+/// to, as a TOML document. `None` when there is no such file.
 pub fn read_root_manifest(root: &std::path::Path) -> Result<Option<String>> {
-    starlark_manifest::read_manifest_unrecorded(root, "")
+    starlark_manifest::read_root_unrecorded(root)
 }
 
-/// The manifest file at the root: `struo.star` when it exists, otherwise
-/// `struo.toml`, which may not exist.
+/// The workspace's `struo.star`, which may not exist.
 #[must_use]
 pub fn root_manifest_path(root: &std::path::Path) -> std::path::PathBuf {
-    let starlark = root.join(STARLARK_BUILD_FILE_NAME);
-    if starlark.is_file() {
-        starlark
-    } else {
-        root.join(TOML_BUILD_FILE_NAME)
-    }
+    root.join(STARLARK_BUILD_FILE_NAME)
 }
 
 pub use analysis::flush_host_tree_digest_caches;
@@ -119,7 +108,7 @@ pub use manifest_editor::{
 pub use module_contract::{module_authoring_contract, ContractEntry, ModuleAuthoringContract};
 pub use script::{parse_script_annotations, script_has_struo_directives, ScriptAnnotations};
 pub use starlark_manifest::{
-    convert_example_manifests_to_starlark, starlark_loads, EditableManifest,
+    add_example_targets, example_packages, starlark_loads, EditableManifest,
 };
 pub use target::{AttrValue, Target};
 pub use target_ref::{
@@ -147,10 +136,9 @@ pub use triggers::{
 };
 pub use workspace::{
     load_cache_provider, load_cache_provider_override, load_declared_targets, load_file,
-    load_infrastructure_config, load_local_cache_max_size, load_package_targets,
-    load_secret_fingerprint_key_env, load_secret_providers, load_workspace,
-    load_workspace_with_configuration, load_workspace_with_configuration_recorded,
-    load_workspace_with_native_seeds, WORKFLOWS_PACKAGE,
+    load_infrastructure_config, load_local_cache_max_size, load_secret_fingerprint_key_env,
+    load_secret_providers, load_workspace, load_workspace_with_configuration,
+    load_workspace_with_configuration_recorded, load_workspace_with_native_seeds,
 };
 pub use workspace_validator::{
     edit_distance, missing_dependency_diagnostic, nearest_name, validate_workspace,

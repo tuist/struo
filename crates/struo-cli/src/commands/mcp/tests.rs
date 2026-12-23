@@ -84,8 +84,11 @@ fn run_server(workspace: PathBuf) -> Server {
 fn seed_custom_module_workspace(root: &std::path::Path) {
     std::fs::create_dir_all(root.join("modules")).unwrap();
     std::fs::write(
-        root.join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n",
+        root.join("struo.star"),
+        r#"modules(
+    paths = ["modules/*.star"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(
@@ -318,15 +321,13 @@ fn external_source_fetch_rejects_non_https_addresses() {
 fn validate_workspace_returns_structured_graph_diagnostics() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"[[target]]
-name = "Build"
-kind = "script"
-srcs = ["missing.sh"]
-
-[target.attrs]
-script_path = "missing.sh"
-script_runtime = "sh"
+        tmp.path().join("struo.star"),
+        r#"script(
+    name = "Build",
+    srcs = ["missing.sh"],
+    script_path = "missing.sh",
+    script_runtime = "sh",
+)
 "#,
     )
     .unwrap();
@@ -533,8 +534,11 @@ fn execution_tools_require_allow_run() {
 fn trigger_inspection_and_validation_do_not_evaluate_project_modules() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[modules]\npaths = [\"missing.star\"]\n",
+        tmp.path().join("struo.star"),
+        r#"modules(
+    paths = ["missing.star"],
+)
+"#,
     )
     .unwrap();
     let server = server(tmp.path().to_path_buf());
@@ -579,18 +583,25 @@ fn trigger_activation_and_plan_are_data_only_and_failed_runs_keep_their_record()
     let workspace = tmp.path().canonicalize().unwrap();
     std::fs::write(workspace.join(".gitignore"), ".struo/\n").unwrap();
     std::fs::write(
-            workspace.join("struo.toml"),
-            r#"
-[modules]
-paths = ["missing.star"]
+        workspace.join("struo.star"),
+        r#"modules(
+    paths = ["missing.star"],
+)
 
-[[trigger]]
-id = "verify-main"
-on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-invoke = [{ target = "checks/core", verb = "test", configuration = { os = "linux", arch = "x86_64", tokens = [] } }]
+trigger(
+    id = "verify-main",
+    invoke = [
+        {
+            "configuration": {"arch": "x86_64", "os": "linux", "tokens": []},
+            "target": "checks/core",
+            "verb": "test",
+        },
+    ],
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+)
 "#,
-        )
-        .unwrap();
+    )
+    .unwrap();
     let git = |arguments: &[&str]| {
         let output = std::process::Command::new("git")
             .current_dir(&workspace)
@@ -766,17 +777,20 @@ fn query_workspace_makes_an_empty_configured_root_explicit() {
 fn graph_fingerprint_returns_a_stable_digest_with_categorized_components() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[workspace]\ninclude = [\"struo.toml\", \"pkg/struo.toml\"]\n[modules]\npaths = [\"defs.star\"]\n",
+        tmp.path().join("struo.star"),
+        r#"load("defs.star", "library")
+
+modules(paths = ["defs.star"])
+
+def pkg():
+    library(name = "lib", srcs = ["lib.rs"])
+
+directory("pkg", pkg)
+"#,
     )
     .unwrap();
     std::fs::write(tmp.path().join("defs.star"), "library = target_kind()\n").unwrap();
     std::fs::create_dir_all(tmp.path().join("pkg")).unwrap();
-    std::fs::write(
-        tmp.path().join("pkg/struo.toml"),
-        "[[target]]\nname = \"lib\"\nkind = \"library\"\nsrcs = [\"lib.rs\"]\n",
-    )
-    .unwrap();
     std::fs::write(tmp.path().join("pkg/lib.rs"), "fn lib() {}").unwrap();
     std::fs::write(tmp.path().join("mise.toml"), "[tools]\nrust = \"1.96.0\"\n").unwrap();
 
@@ -831,7 +845,7 @@ fn an_empty_edit_does_not_create_a_manifest() {
 
     assert_eq!(result["applied"], true);
     assert_eq!(result["changed"], false);
-    assert!(!tmp.path().join("new/package/struo.toml").exists());
+    assert!(!tmp.path().join("struo.star").exists());
 }
 
 #[test]
@@ -839,16 +853,19 @@ fn run_test_plan_prefers_explicit_deduplicated_targets() {
     let tmp = TempDir::new().unwrap();
     std::fs::create_dir_all(tmp.path().join("spec")).unwrap();
     std::fs::write(
-        tmp.path().join("spec/struo.toml"),
-        r#"[[target]]
-name = "all"
-kind = "shellspec_test"
-srcs = ["all_spec.sh"]
+        tmp.path().join("struo.star"),
+        r#"def spec():
+    shellspec_test(
+        name = "all",
+        srcs = ["all_spec.sh"],
+    )
 
-[[target]]
-name = "other"
-kind = "shellspec_test"
-srcs = ["other_spec.sh"]
+    shellspec_test(
+        name = "other",
+        srcs = ["other_spec.sh"],
+    )
+
+directory("spec", spec)
 "#,
     )
     .unwrap();
@@ -893,11 +910,11 @@ fn run_test_plan_rejects_non_string_targets() {
 fn run_test_plan_rejects_explicit_units_for_unsupported_runners() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"[[target]]
-name = "unit"
-kind = "shellspec_test"
-srcs = ["unit_spec.sh"]
+        tmp.path().join("struo.star"),
+        r#"shellspec_test(
+    name = "unit",
+    srcs = ["unit_spec.sh"],
+)
 "#,
     )
     .unwrap();
@@ -1126,9 +1143,9 @@ fn query_example_returns_materialized_files() {
     assert!(!value["name"].as_str().unwrap().is_empty());
     assert!(!value["use_when"].as_str().unwrap().is_empty());
     let files = value["files"].as_array().expect("files is an array");
-    assert!(files.iter().any(
-        |f| f["path"] == "apps/Hello/struo.toml" && !f["contents"].as_str().unwrap().is_empty()
-    ));
+    assert!(files
+        .iter()
+        .any(|f| f["path"] == "struo.star" && !f["contents"].as_str().unwrap().is_empty()));
 }
 
 #[test]
@@ -1328,7 +1345,7 @@ fn apply_edit_creates_manifest_when_missing() {
     )
     .unwrap();
     assert_eq!(result["applied"], true);
-    let written = std::fs::read_to_string(tmp.path().join("apps/Hello/struo.toml")).unwrap();
+    let written = std::fs::read_to_string(tmp.path().join("struo.star")).unwrap();
     assert!(written.contains("name = \"Hello\""));
 }
 
@@ -1346,29 +1363,25 @@ fn apply_edit_returns_diagnostics_on_failure_without_writing() {
     assert_eq!(result["applied"], false);
     assert_eq!(result["diagnostics"][0]["code"], "target_not_found");
     // Nothing should have been written when the batch failed.
-    assert!(!tmp.path().join("apps/Hello/struo.toml").exists());
+    assert!(!tmp.path().join("struo.star").exists());
 }
 
 #[test]
 fn get_target_returns_resolved_target_record() {
     let tmp = TempDir::new().unwrap();
-    let pkg = tmp.path().join("apps/Hello");
-    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::create_dir_all(tmp.path().join("apps/Hello")).unwrap();
     std::fs::write(
-        pkg.join("struo.toml"),
-        r#"[[target]]
-name = "Runtime"
-kind = "kotlin_jvm_library"
+        tmp.path().join("struo.star"),
+        r#"def hello():
+    kotlin_jvm_library(name = "Runtime")
 
-[[target]]
-name = "Hello"
-kind = "kotlin_jvm_binary"
+    kotlin_jvm_binary(
+        name = "Hello",
+        dependencies = {"runtime_deps": ["./Runtime"]},
+        main_class = "dev.struo.hello.MainKt",
+    )
 
-[target.dependencies]
-runtime_deps = ["./Runtime"]
-
-[target.attrs]
-main_class = "dev.struo.hello.MainKt"
+directory("apps/Hello", hello)
 "#,
     )
     .unwrap();
@@ -1429,8 +1442,11 @@ fn apply_edit_then_get_target_round_trips_through_disk() {
 fn graph_queries_enforce_the_servers_memory_budget() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[[target]]\nname = \"library\"\nkind = \"kotlin_jvm_library\"\n",
+        tmp.path().join("struo.star"),
+        r#"kotlin_jvm_library(
+    name = "library",
+)
+"#,
     )
     .unwrap();
     for memory_mib in [64, 512] {

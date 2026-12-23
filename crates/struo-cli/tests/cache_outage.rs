@@ -60,8 +60,12 @@ impl Workspace {
         )
         .unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"app\"\nkind = \"outage_test\"\n\n[infrastructure.cache]\nprovider = \"tuist\"\n\n[infrastructures.tuist]\nkind = \"tuist\"\nurl = \"http://127.0.0.1:9\"\naccount = \"acme\"\nproject = \"app\"\n",
+            root.path().join("struo.star"),
+            r"load('kinds.star', 'outage_test', 'repair_outage_test')
+outage_test(name = 'app')
+use_infrastructure(cache = {'provider': 'tuist'})
+infrastructure(name = 'tuist', kind = 'tuist', url = 'http://127.0.0.1:9', account = 'acme', project = 'app')
+",
         )
         .unwrap();
         Self {
@@ -153,11 +157,11 @@ async fn graph_recomputes_during_remote_cache_outages_and_reuses_local_results()
 #[tokio::test]
 async fn a_deferred_output_is_recomputed_during_a_cache_outage() {
     let workspace = Workspace::new(Code::Unavailable).await;
-    let manifest = workspace.root.path().join("struo.toml");
+    let manifest = workspace.root.path().join("struo.star");
     let contents = std::fs::read_to_string(&manifest).unwrap();
     std::fs::write(
         &manifest,
-        contents.replace("kind = \"outage_test\"", "kind = \"repair_outage_test\""),
+        contents.replace("\noutage_test(", "\nrepair_outage_test("),
     )
     .unwrap();
     let output = workspace.run(&["build", "app"]).await;
@@ -213,8 +217,18 @@ fn an_s3_cache_with_a_configured_region_never_probes_instance_metadata() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[infrastructures.shared]\nkind = \"object_store\"\nurl = \"s3://bucket/cache\"\noptions = { endpoint = \"http://127.0.0.1:9\", region = \"us-east-1\", allow_http = \"true\" }\n\n[infrastructure.cache]\nprovider = \"shared\"\n",
+        root.path().join("struo.star"),
+        r#"use_infrastructure(
+    cache = {"provider": "shared"},
+)
+
+infrastructure(
+    name = "shared",
+    kind = "object_store",
+    options = {"allow_http": "true", "endpoint": "http://127.0.0.1:9", "region": "us-east-1"},
+    url = "s3://bucket/cache",
+)
+"#,
     )
     .unwrap();
     let metadata = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

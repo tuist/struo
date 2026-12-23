@@ -17,7 +17,7 @@ fn rejects_unknown_fields_at_every_trigger_level_and_missing_explicit_fields() {
         ),
     ] {
         let source = SOURCE.replace(before, after);
-        let diagnostics = load_triggers_toml_str("struo.toml", &source).unwrap_err();
+        let diagnostics = load_triggers_toml_str("struo.star", &source).unwrap_err();
         assert_eq!(diagnostics[0].code, "trigger_parse_error", "{source}");
         assert!(!diagnostics[0].repairs.is_empty());
     }
@@ -217,7 +217,7 @@ fn accepts_neutral_events_ref_patterns_and_affected_tests() {
             "refs = [\"refs/heads/main\", \"refs/heads/release/*\", \"refs/tags/**\"]",
         )
         .replace("target = \"checks/core\"", "affected = true");
-    let triggers = load_triggers_toml_str("struo.toml", &source).unwrap();
+    let triggers = load_triggers_toml_str("struo.star", &source).unwrap();
     assert!(triggers[0].invoke[0].affected);
     assert!(triggers[0].invoke[0].target.is_empty());
     let edited = crate::apply_trigger_operations(
@@ -229,7 +229,7 @@ fn accepts_neutral_events_ref_patterns_and_affected_tests() {
     )
     .unwrap();
     assert_eq!(
-        load_triggers_toml_str("struo.toml", &edited).unwrap(),
+        load_triggers_toml_str("struo.star", &edited).unwrap(),
         triggers
     );
     for event in ["vcs.ref_changed", "schedule", "manual"] {

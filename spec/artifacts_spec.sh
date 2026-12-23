@@ -18,7 +18,6 @@ import hashlib, json, os, pathlib, shutil, struct, subprocess, sys, zlib
 binary, workspace, repo = sys.argv[1:]
 root = pathlib.Path(workspace)
 shutil.copytree(pathlib.Path(repo) / 'crates/struo-frontend/prelude/examples/android-binary-minimal', root, dirs_exist_ok=True)
-(root / 'struo.toml').write_text('')
 keystore = pathlib.Path.home() / '.android/debug.keystore'
 keystore.parent.mkdir(parents=True, exist_ok=True)
 subprocess.run(['keytool', '-genkeypair', '-keystore', str(keystore), '-storepass', 'android', '-keypass', 'android', '-alias', 'androiddebugkey', '-dname', 'CN=Artifact Test', '-keyalg', 'RSA', '-validity', '365', '-storetype', 'JKS'], check=True, capture_output=True)
@@ -74,8 +73,8 @@ with_icon = run('artifact', 'export', target)
 exported(with_icon, icon = 96)
 shutil.rmtree(root / '.struo/out')
 assert run('artifact', 'export', target)['root'] == with_icon['root']
-manifest = root / 'apps/hello/struo.toml'
-manifest.write_text(manifest.read_text() + '\nsigning = "none"\n')
+manifest = root / 'struo.star'
+manifest.write_text(manifest.read_text().replace('name = "Hello",', 'name = "Hello", signing = "none",', 1))
 unsigned = run('artifact', 'export', target)
 _, metadata = exported(unsigned, icon = 96)
 assert metadata['signature_verified'] is False and metadata['certificate_sha256'] == []
@@ -193,7 +192,7 @@ root = pathlib.Path(workspace)
 (root / 'alias').symlink_to('data/a')
 (root / 'linked').symlink_to('data', target_is_directory=True)
 def export(name):
-    (root / 'struo.toml').write_text('[[target]]\nname = ' + json.dumps(name, ensure_ascii=False) + '\nkind = "artifact"\nsrcs = ["data/**/*", "alias", "linked"]\n')
+    (root / 'struo.star').write_text('artifact(name = ' + json.dumps(name, ensure_ascii=False) + ', srcs = ["data/**/*", "alias", "linked"])\n')
     result = json.loads(subprocess.check_output([binary, '-C', workspace, '--format', 'json', 'artifact', 'export', name]))
     directory = pathlib.Path(result['directory']) / 'blobs/sha256'
     def content(descriptor):
@@ -307,21 +306,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
-manifest = f'''[modules]
-paths = ["modules/*.star"]
-[infrastructures.fixture]
-kind = "tuist"
-url = "http://127.0.0.1:{server.server_port}"
-account = "acme"
-project = "app"
-[infrastructure.artifacts]
-name = "fixture"
-[[target]]
-name = "product"
-kind = "product"
-srcs = ["upload.bin"]
+manifest = f'''load("modules/product.star", "product")
+modules(paths = ["modules/*.star"])
+infrastructure(
+    name = "fixture",
+    kind = "tuist",
+    url = "http://127.0.0.1:{server.server_port}",
+    account = "acme",
+    project = "app",
+)
+use_infrastructure(artifacts = {{"name": "fixture"}})
+product(name = "product", srcs = ["upload.bin"])
 '''
-(root / 'struo.toml').write_text(manifest)
+(root / 'struo.star').write_text(manifest)
 def run(*args, success=True, cwd=None, input=None):
     process = subprocess.run([binary, '-C', workspace, '--format', 'json', *args], cwd=cwd, input=input, env={**os.environ, 'TUIST_TOKEN': 'fixture-token'}, text=True, capture_output=True)
     assert not state['errors'], state['errors']
@@ -330,8 +327,8 @@ def run(*args, success=True, cwd=None, input=None):
 try:
     run('build', 'product')
     assert state['calls'] == []
-    enabled = manifest.replace('[infrastructure.artifacts]', '[infrastructure]\npublish_on_build = ["product"]\n[infrastructure.artifacts]')
-    (root / 'struo.toml').write_text(enabled)
+    enabled = manifest.replace('use_infrastructure(', 'use_infrastructure(publish_on_build = ["product"], ')
+    (root / 'struo.star').write_text(enabled)
     run('build', 'product')
     assert state['calls'] == []
     state['calls'].clear()
@@ -351,15 +348,15 @@ try:
     assert json.loads(run('build', 'product').stdout)['target'] == 'product'
     assert all(method == 'GET' for method, _ in state['calls']) and len(state['calls']) == 2
     (root / 'nested').mkdir()
-    (root / 'struo.toml').write_text(enabled.replace('["product"]', '["./product"]'))
+    (root / 'struo.star').write_text(enabled.replace('["product"]', '["./product"]'))
     state['calls'].clear()
     run('build', 'product', cwd=root / 'nested')
     assert len(state['calls']) == 2 and all(method == 'GET' for method, _ in state['calls'])
-    (root / 'struo.toml').write_text(enabled.replace(f':{server.server_port}"', f':{server.server_port}/changed"'))
+    (root / 'struo.star').write_text(enabled.replace(f':{server.server_port}"', f':{server.server_port}/changed"'))
     state['calls'].clear()
     run('build', 'product')
     assert state['calls'] == []
-    (root / 'struo.toml').write_text(enabled)
+    (root / 'struo.star').write_text(enabled)
     state.update(mode='changed-destination', calls=[])
     run('build', 'product', success=False)
     assert len(state['calls']) == 1 and state['calls'][0][0] == 'GET'
@@ -368,11 +365,11 @@ try:
     shutil.rmtree(root / '.struo/out')
     run('build', 'product')
     assert len(state['publications']) == 1
-    (root / 'struo.toml').write_text(manifest)
+    (root / 'struo.star').write_text(manifest)
     state['calls'].clear()
     run('build', 'product')
     assert state['calls'] == []
-    (root / 'struo.toml').write_text(enabled)
+    (root / 'struo.star').write_text(enabled)
     module = root / 'modules/product.star'
     source = module.read_text()
     module.write_text(source.replace('automatic_publication = True', 'automatic_publication = False'))
@@ -408,7 +405,7 @@ def _broken(ctx):
     fail("deliberate build failure")
 broken = target_kind(impl = _broken, verbs = [verb("build", ["default"])])
 ''')
-    (root / 'struo.toml').write_text(enabled + '\n[[target]]\nname = "zzbroken"\nkind = "broken"\n')
+    (root / 'struo.star').write_text(enabled.replace('"product")', '"product", "broken")', 1) + 'broken(name = "zzbroken")\n')
     failed = run('build', '--all', success=False)
     assert 'deliberate build failure' in failed.stderr
     assert state['calls'] == []

@@ -30,24 +30,21 @@ Describe 'test verb'
     sed -e "s|__SHELLSPEC_BIN__|$shellspec_bin|g" \
       -e "s|__CLEAN_PATH__|$clean_path|g" \
       -e "s|__STRUO_BIN__|$STRUO_BIN|g" \
-      "$REPO_ROOT/fixtures/shellspec_test/struo.toml" > "$WORKSPACE/struo.toml"
+      "$REPO_ROOT/fixtures/shellspec_test/struo.star" > "$WORKSPACE/struo.star"
   }
 
   create_parallel_shellspec_test_workspace() {
     create_shellspec_test_workspace
-    cat >> "$WORKSPACE/struo.toml" <<TOML
-
-[[target]]
-name = "graph_e2e"
-kind = "shellspec_test"
-srcs = ["spec/graph_query_spec.sh"]
-
-[target.attrs]
-shellspec = "$shellspec_bin"
-data = ["spec/spec_helper.sh"]
-labels = ["e2e", "shell"]
-env = { PATH = "$clean_path", STRUO_BIN = "$STRUO_BIN" }
-TOML
+    cat >> "$WORKSPACE/struo.star" <<STAR
+shellspec_test(
+    name = "graph_e2e",
+    srcs = ["spec/graph_query_spec.sh"],
+    shellspec = "$shellspec_bin",
+    data = ["spec/spec_helper.sh"],
+    labels = ["e2e", "shell"],
+    env = {"PATH": "$clean_path", "STRUO_BIN": "$STRUO_BIN"},
+)
+STAR
   }
 
   last_progress_line() {
@@ -74,11 +71,7 @@ RS
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/minitest-test-minimal/." "$WORKSPACE/"
     mkdir -p "$WORKSPACE/.ruby/bin"
     ln -s "$ruby_bin" "$WORKSPACE/.ruby/bin/ruby"
-    cat >> "$WORKSPACE/struo.toml" <<'TOML'
-
-[target.attrs]
-ruby = ".ruby/bin/ruby"
-TOML
+    add_arguments tests 'ruby = ".ruby/bin/ruby"'
   }
 
   create_pytest_workspace() {
@@ -95,11 +88,9 @@ TOML
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/rspec-test-minimal/." "$WORKSPACE/"
     mkdir -p "$WORKSPACE/.ruby/bin"
     ln -s "$ruby_bin" "$WORKSPACE/.ruby/bin/ruby"
-    cat >> "$WORKSPACE/struo.toml" <<TOML
-ruby = ".ruby/bin/ruby"
-TOML
+    add_arguments tests 'ruby = ".ruby/bin/ruby"'
     if [ -d "$rspec_root/libexec/specifications" ]; then
-      printf 'env = { GEM_HOME = "%s/libexec", GEM_PATH = "%s/libexec" }\n' "$rspec_root" "$rspec_root" >> "$WORKSPACE/struo.toml"
+      add_arguments tests "env = {\"GEM_HOME\": \"$rspec_root/libexec\", \"GEM_PATH\": \"$rspec_root/libexec\"}"
     fi
   }
 
@@ -122,13 +113,7 @@ TOML
     mkdir -p "$WORKSPACE/tools"
     ln -s "$(command -v node)" "$WORKSPACE/tools/node"
     printf '#!/usr/bin/env node\nimport %s\n' "$(printf '%s' "$runner_entry" | jq -R .)" > "$WORKSPACE/tools/$runner_name.mjs"
-    cat >> "$WORKSPACE/struo.toml" <<TOML
-
-[target.attrs]
-node = "tools/node"
-runner = "tools/$runner_name.mjs"
-dependencies = []
-TOML
+    add_arguments tests "node = \"tools/node\", runner = \"tools/$runner_name.mjs\", attrs = {\"dependencies\": []}"
   }
 
   create_vitest_workspace() {
@@ -137,9 +122,7 @@ TOML
       sed '/^import { expect, test } from "vitest"$/d' "$source" > "$source.struo"
       mv "$source.struo" "$source"
     done
-    cat >> "$WORKSPACE/struo.toml" <<'TOML'
-args = ["--globals"]
-TOML
+    add_arguments tests 'args = ["--globals"]'
   }
 
   create_jest_workspace() {
@@ -266,43 +249,40 @@ JAVA
 fi
 SH
     chmod +x "$WORKSPACE/bin/kotlinc"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[workspace]
-include = ["libs/*/struo.toml"]
-TOML
+    : > "$WORKSPACE/struo.star"
     cat > "$WORKSPACE/libs/greeting/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" />
 XML
-    cat > "$WORKSPACE/libs/greeting/struo.toml" <<TOML
-[[target]]
-name = "Greeting"
-kind = "android_library"
-srcs = ["src/main/**/*.kt"]
+    cat >> "$WORKSPACE/struo.star" <<STAR
 
-[target.attrs]
-namespace = "dev.struo.greeting"
-manifest = "AndroidManifest.xml"
-resource_files = []
-android_sdk = "$WORKSPACE/android-sdk"
-compile_sdk = 35
-build_tools_version = "35.0.0"
-kotlinc = "$WORKSPACE/bin/kotlinc"
-kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar"
+def libs_greeting():
+    android_library(
+        name = "Greeting",
+        srcs = ["src/main/**/*.kt"],
+        namespace = "dev.struo.greeting",
+        manifest = "AndroidManifest.xml",
+        resource_files = [],
+        android_sdk = "$WORKSPACE/android-sdk",
+        compile_sdk = 35,
+        build_tools_version = "35.0.0",
+        kotlinc = "$WORKSPACE/bin/kotlinc",
+        kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar",
+    )
 
-[[target]]
-name = "GreetingTests"
-kind = "android_local_test"
-srcs = ["src/test/**/*.kt"]
-deps = ["./Greeting"]
+    android_local_test(
+        name = "GreetingTests",
+        srcs = ["src/test/**/*.kt"],
+        deps = ["./Greeting"],
+        android_sdk = "$WORKSPACE/android-sdk",
+        compile_sdk = 35,
+        build_tools_version = "35.0.0",
+        kotlinc = "$WORKSPACE/bin/kotlinc",
+        kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar",
+        labels = ["kotlin", "unit"],
+    )
 
-[target.attrs]
-android_sdk = "$WORKSPACE/android-sdk"
-compile_sdk = 35
-build_tools_version = "35.0.0"
-kotlinc = "$WORKSPACE/bin/kotlinc"
-kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar"
-labels = ["kotlin", "unit"]
-TOML
+directory("libs/greeting", libs_greeting)
+STAR
     cat > "$WORKSPACE/libs/greeting/src/main/kotlin/dev/struo/greeting/Greeting.kt" <<'KOTLIN'
 package dev.struo.greeting
 
@@ -521,10 +501,7 @@ JAVA
 fi
 SH
     chmod +x "$WORKSPACE/bin/kotlinc"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[workspace]
-include = ["libs/*/struo.toml"]
-TOML
+    : > "$WORKSPACE/struo.star"
     cat > "$WORKSPACE/libs/greeting/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" />
 XML
@@ -535,54 +512,52 @@ XML
     android:targetPackage="dev.struo.greeting" />
 </manifest>
 XML
-    cat > "$WORKSPACE/libs/greeting/struo.toml" <<TOML
-[[target]]
-name = "GreetingApp"
-kind = "android_binary"
-srcs = ["src/main/**/*.kt"]
+    cat >> "$WORKSPACE/struo.star" <<STAR
 
-[target.attrs]
-application_id = "dev.struo.greeting"
-namespace = "dev.struo.greeting"
-manifest = "AndroidManifest.xml"
-resource_files = []
-android_sdk = "$WORKSPACE/android-sdk"
-compile_sdk = 35
-build_tools_version = "35.0.0"
-kotlinc = "$WORKSPACE/bin/kotlinc"
-kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar"
-signing = "none"
+def libs_greeting():
+    android_binary(
+        name = "GreetingApp",
+        srcs = ["src/main/**/*.kt"],
+        application_id = "dev.struo.greeting",
+        namespace = "dev.struo.greeting",
+        manifest = "AndroidManifest.xml",
+        resource_files = [],
+        android_sdk = "$WORKSPACE/android-sdk",
+        compile_sdk = 35,
+        build_tools_version = "35.0.0",
+        kotlinc = "$WORKSPACE/bin/kotlinc",
+        kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar",
+        signing = "none",
+    )
 
-[[target]]
-name = "GreetingInstrumentationApk"
-kind = "android_binary"
-srcs = ["src/androidTest/**/*.kt"]
+    android_binary(
+        name = "GreetingInstrumentationApk",
+        srcs = ["src/androidTest/**/*.kt"],
+        application_id = "dev.struo.greeting.test",
+        namespace = "dev.struo.greeting.test",
+        manifest = "AndroidTestManifest.xml",
+        resource_files = [],
+        android_sdk = "$WORKSPACE/android-sdk",
+        compile_sdk = 35,
+        build_tools_version = "35.0.0",
+        kotlinc = "$WORKSPACE/bin/kotlinc",
+        kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar",
+        signing = "none",
+        instruments = "./GreetingApp",
+    )
 
-[target.attrs]
-application_id = "dev.struo.greeting.test"
-namespace = "dev.struo.greeting.test"
-manifest = "AndroidTestManifest.xml"
-resource_files = []
-android_sdk = "$WORKSPACE/android-sdk"
-compile_sdk = 35
-build_tools_version = "35.0.0"
-kotlinc = "$WORKSPACE/bin/kotlinc"
-kotlin_stdlib = "$WORKSPACE/kotlin-stdlib.jar"
-signing = "none"
-instruments = "./GreetingApp"
+    android_instrumentation_test(
+        name = "GreetingDeviceTests",
+        deps = ["./GreetingApp", "./GreetingInstrumentationApk"],
+        android_sdk = "$WORKSPACE/android-sdk",
+        test_app = "./GreetingInstrumentationApk",
+        instrumentation_runner = "androidx.test.runner.AndroidJUnitRunner",
+        env_inherit = ["STRUO_ANDROID_INSTRUMENTATION_CRASH"],
+        labels = ["android", "device"],
+    )
 
-[[target]]
-name = "GreetingDeviceTests"
-kind = "android_instrumentation_test"
-deps = ["./GreetingApp", "./GreetingInstrumentationApk"]
-
-[target.attrs]
-android_sdk = "$WORKSPACE/android-sdk"
-test_app = "./GreetingInstrumentationApk"
-instrumentation_runner = "androidx.test.runner.AndroidJUnitRunner"
-env_inherit = ["STRUO_ANDROID_INSTRUMENTATION_CRASH"]
-labels = ["android", "device"]
-TOML
+directory("libs/greeting", libs_greeting)
+STAR
     cat > "$WORKSPACE/libs/greeting/src/main/kotlin/dev/struo/greeting/Greeting.kt" <<'KOTLIN'
 package dev.struo.greeting
 
@@ -834,12 +809,12 @@ KOTLIN
     mkdir -p "$WORKSPACE/-0 suite" "$WORKSPACE/@suite"
     printf 'def test_dash_path(): pass\n' > "$WORKSPACE/-0 suite/test_dash.py"
     printf 'def test_at_path(): pass\n' > "$WORKSPACE/@suite/test_at.py"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "tests"
-kind = "pytest_test"
-srcs = ["tests/**/*.py", "-0 suite/*.py", "@suite/*.py"]
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+pytest_test(
+    name = "tests",
+    srcs = ["tests/**/*.py", "-0 suite/*.py", "@suite/*.py"],
+)
+STAR
 
     When call struo --format json test tests
     The status should be success
@@ -931,7 +906,7 @@ PYTHON
 
   It 'reports product coverage from deferred pytest observations'
     create_pytest_workspace
-    printf '\n[target.attrs]\ncoverage_per_test = true\ncoverage_sources = ["product.py"]\n[target.attrs.env]\nPYTHONPATH = "%s"\n' "$WORKSPACE" >> "$WORKSPACE/struo.toml"
+    add_arguments tests "coverage_per_test = True, coverage_sources = [\"product.py\"], env = {\"PYTHONPATH\": \"$WORKSPACE\"}"
     printf 'def value():\n    return 41\n' > "$WORKSPACE/product.py"
     printf '\ndef test_calls_product():\n    import product\n    assert product.value() == 41\n' >> "$WORKSPACE/tests/test_math.py"
 
@@ -1003,9 +978,8 @@ PYTHON
     worker="$SPEC_ROOT/worker"
     mkdir -p "$worker/tools"
     cp -R "$WORKSPACE/tests" "$worker/"
-    cp "$WORKSPACE/struo.toml" "$worker/struo.toml"
     cp "$WORKSPACE/.venv/bin/python" "$worker/tools/interpreter"
-    printf '\n[target.attrs]\npython = "tools/interpreter"\n' >> "$worker/struo.toml"
+    sed 's/name = "tests"/name = "tests", python = "tools\/interpreter"/' "$WORKSPACE/struo.star" > "$worker/struo.star"
 
     When call /bin/sh -eu -c '
       jq -e --slurpfile plan "$3" ".result.structuredContent.result == \$plan[0]" "$5"
@@ -1024,11 +998,7 @@ PYTHON
 
   It 'rejects stale portable inputs and unknown or duplicate batch assignments before execution'
     create_pytest_workspace
-    cat >> "$WORKSPACE/struo.toml" <<'TOML'
-
-[target.attrs]
-env_inherit = ["STRUO_PORTABLE_DISCOVERY_TEST"]
-TOML
+    add_arguments tests 'env_inherit = ["STRUO_PORTABLE_DISCOVERY_TEST"]'
     struo --format json test tests >/dev/null
     struo --format json query test-plan --target tests > "$SPEC_ROOT/plan.json"
     batch_id="$(jq -r '.plan.batches[0].id' "$SPEC_ROOT/plan.json")"
@@ -1136,11 +1106,7 @@ PY
     create_rspec_workspace
     rspec_bin="$(command -v rspec)"
     manifest="$WORKSPACE/.struo/test-manifests/tests/manifest.json"
-    cat >> "$WORKSPACE/struo.toml" <<'TOML'
-runner = "./rspec-probe"
-batching = "case"
-config = [".rspec", "rspec-probe"]
-TOML
+    add_arguments tests 'runner = "./rspec-probe", batching = "case", config = [".rspec", "rspec-probe"]'
     cat > "$WORKSPACE/.rspec" <<'RSPEC'
 <% puts "marker: #{File.read('probe-marker').strip}" if ARGV.include?('--version') %>
 RSPEC
@@ -1190,14 +1156,7 @@ SH
     create_rspec_workspace
     rspec_bin="$(command -v rspec)"
     rm -f "$WORKSPACE/spec/math_spec.rb" "$WORKSPACE/spec/string_spec.rb"
-    cat >> "$WORKSPACE/struo.toml" <<'TOML'
-direct_inventory = true
-runner = "./rspec-record"
-batching = "case"
-config = [".rspec", ".spec-boot.rb", ".original-cwd", "rspec-record"]
-coverage_per_test = true
-coverage_sources = ["product.rb"]
-TOML
+    add_arguments tests 'direct_inventory = True, runner = "./rspec-record", batching = "case", config = [".rspec", ".spec-boot.rb", ".original-cwd", "rspec-record"], coverage_per_test = True, coverage_sources = ["product.rb"]'
     printf '%s\n' 'def sample; 42; end' > "$WORKSPACE/product.rb"
     cat > "$WORKSPACE/rspec-record" <<SH
 #!/bin/sh
@@ -1318,21 +1277,20 @@ RUBY
 
   It 'selects literal Node test files as independent targets'
     mkdir -p "$WORKSPACE/pkg/cases[1]" "$WORKSPACE/pkg/cases1"
-    printf '[workspace]\n' > "$WORKSPACE/struo.toml"
-    cat > "$WORKSPACE/pkg/struo.toml" <<'TOML'
-[[target]]
-name = "literal"
-kind = "node_test"
-[target.attrs]
-entry = "cases[1]/entry.test.mjs"
-data = ["../shared/removed.json"]
+    printf '' > "$WORKSPACE/struo.star"
+    cat >> "$WORKSPACE/struo.star" <<'STAR'
 
-[[target]]
-name = "decoy"
-kind = "node_test"
-[target.attrs]
-entry = "cases1/entry.test.mjs"
-TOML
+def pkg():
+    node_test(
+        name = "literal",
+        entry = "cases[1]/entry.test.mjs",
+        data = ["../shared/removed.json"],
+    )
+
+    node_test(name = "decoy", entry = "cases1/entry.test.mjs")
+
+directory("pkg", pkg)
+STAR
     printf '%s\n' '{"name":"literal"}' > "$WORKSPACE/pkg/cases[1]/package.json"
     cat > "$WORKSPACE/pkg/cases[1]/entry.test.mjs" <<'JS'
 import { test } from 'node:test';

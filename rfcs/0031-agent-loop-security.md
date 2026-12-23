@@ -158,9 +158,11 @@ The same loop runs in different places, and each place keeps its credentials dif
 
 `secret_from_user_config()` lets a machine choose its own source for that secret, such as a developer who keeps the token in their keychain instead of 1Password. It is available when `~/.config/struo/config.toml` has an entry for the secret's name:
 
-```toml
-[secrets.forge-write]
-source = { command = ["/usr/bin/security", "find-generic-password", "-s", "struo-bot", "-w"] }
+```starlark
+secret(
+    name = "forge-write",
+    source = {"command": ["/usr/bin/security", "find-generic-password", "-s", "struo-bot", "-w"]},
+)
 ```
 
 An entry's `source` sets exactly one of `env`, `command` (with an optional `timeout_seconds`), or `file` (with an optional `json_path`), and a malformed entry fails every command that reads the user configuration, as other mistakes there do.

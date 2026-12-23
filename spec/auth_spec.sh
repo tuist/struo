@@ -34,9 +34,8 @@ Describe 'struo auth'
   End
 
   It 'rejects login when the workspace provider is local'
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[cache_provider]
-kind = "local"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+cache_provider(kind = "local")
 EOF
 
     When call struo auth login --provider workspace
@@ -74,10 +73,8 @@ EOF
 
   It 'resolves workspace auth through user infrastructure binding'
     mkdir -p "$XDG_CONFIG_HOME/struo"
-    cat > "$WORKSPACE/struo.toml" <<'EOF'
-[infrastructure.cache]
-name = "acme"
-account = "acme"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+use_infrastructure(cache = {"name": "acme", "account": "acme"})
 EOF
     cat > "$XDG_CONFIG_HOME/struo/config.toml" <<'EOF'
 [infrastructures.acme]

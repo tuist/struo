@@ -212,9 +212,9 @@ mod tests {
         std::fs::write(&memory, "1").unwrap();
         std::fs::create_dir(workspace.path().join("modules")).unwrap();
         std::fs::write(
-            workspace.path().join("struo.toml"),
+            workspace.path().join("struo.star"),
             format!(
-                "[modules]\npaths = [\"modules/*.star\"]\n[[target]]\nname = \"check\"\nkind = \"check\"\n[target.attrs]\nmemory = {}\nrunner = {}\n",
+                "load('modules/check.star', 'check')\nmodules(paths = ['modules/*.star'])\ncheck(name = 'check', memory = {}, runner = {})\n",
                 json!(memory.to_str().unwrap()),
                 json!(std::env::current_exe().unwrap().to_str().unwrap()),
             ),

@@ -17,13 +17,7 @@ use super::steps::{open_findings, Effect, Executed, StepInput};
 
 impl Run {
     pub(super) async fn drive_function(&mut self, name: &str) -> Result<()> {
-        let declared = self
-            .record
-            .loop_target
-            .rsplit('/')
-            .next()
-            .unwrap_or_default();
-        let function = LoopFunction::load(&self.definition, &self.package, declared)?;
+        let function = LoopFunction::load(&self.definition, &self.record.loop_target)?;
         while self.record.status == RunStatus::Running {
             let changed =
                 git::changed_paths(&self.workspace, &self.record.base, &self.record.latest)?;

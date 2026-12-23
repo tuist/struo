@@ -26,24 +26,23 @@ inside each module file. Cross-module integration tests go under
 
 ## Manifest Files
 
-Struo has one configuration family: workspace and package manifests,
-written as `struo.toml` or as Starlark `struo.star`, plus in-source
-script `# struo` headers. A `struo.star` evaluates to the document a
-`struo.toml` in its place would hold, so both share one schema and a
-package has one or the other. Add new manifest settings to that schema
-rather than to one format. Do not add a new Struo-owned dotfile, another
-config format, or a second layer that overrides the manifest. The one
+Struo has one configuration file: `struo.star` at the workspace root, written
+in Starlark, plus in-source script `# struo` headers. It declares the workspace
+settings and every target. Do not add a new Struo-owned dotfile, another config
+format, or a second layer that overrides the manifest. The one
 other Struo-owned path is `struo.lock/`, which `struo lock` generates: one file
 per package, holding pins and no settings (RFC 0005). Ecosystem manifests that Struo reads
 cooperatively (such as `Cargo.toml` and `Package.swift`) are not Struo
 configuration and are unaffected by this rule.
 
-- Per-package manifests are named `struo.toml` or `struo.star`.
+- `directory("path", function)` in the root file declares the targets of a
+  subdirectory. The function can live in a `.star` file beside that code, which
+  the root file loads. Struo never reads a `struo.star` below the root.
+- Loading must not walk the repository. Only `glob()` and the wildcards in
+  `workspace(projects = [...])` list directories. Native projects are found at
+  the root and in the directories `projects` names.
 - The `.struo/` directory at the workspace root is cache and runtime
   state, not a manifest. It is gitignored.
-- Root `struo.toml` configures workspace-level settings such as cache
-  providers. Package `struo.toml` files may grow build graph declarations
-  as Struo expands beyond script-only workflows.
 - Scripts declare their execution metadata with `# struo` headers in the
   script file.
 
@@ -141,7 +140,7 @@ Every new toolchain target kind should preserve these invariants:
   directory owned by the module package (manifest plus sources). The
   exported Starlark target kind symbol declares it through
   `example(slug, name = ..., use_when = ..., path = ...)`; `path`
-  defaults to `examples/<slug>`, and inline TOML strings are not
+  defaults to `examples/<slug>`, and inline manifest strings are not
   allowed. Example paths are relative to the module package and must stay
   inside it so target kinds can be published through a registry as a portable
   unit.
@@ -298,7 +297,7 @@ in `mise.toml`.
   code lives. Source paths rot under refactors, mean nothing to a
   reader who isn't editing the repo, and leak implementation detail
   through the public surface. Describe behavior, link to the
-  reference, or quote `struo.toml` shapes instead.
+  reference, or quote `struo.star` shapes instead.
 - Default to writing no comments. Add one only when the why is
   non-obvious.
 

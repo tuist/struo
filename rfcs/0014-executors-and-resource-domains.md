@@ -262,7 +262,7 @@ must not bypass it. Explicit account/project placement is rejected until enforce
 
 - Resolve immutable platform and toolchain identities before changing result
   sharing, tenancy namespaces, or resource fields in the action digest.
-- Add per-service/account remote domains and domain bindings through `struo.toml`,
+- Add per-service/account remote domains and domain bindings through `struo.star`,
   not a new manifest or a provider-specific graph surface.
 - Add resource declarations and generic execution requirements to target kinds,
   along with the matching public Starlark reference and validation.

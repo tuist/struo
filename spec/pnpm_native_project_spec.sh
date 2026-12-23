@@ -96,7 +96,7 @@ amended'
 
   test_suite() {
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/pnpm-workspace/." "$WORKSPACE/" || return
-    printf '\n[[target]]\nname = "deps"\nkind = "javascript_dependencies"\n' >> "$WORKSPACE/struo.toml"
+    printf 'javascript_dependencies(name = "deps")\n' >> "$WORKSPACE/struo.star"
     struo --format json query test-plan --target consumer__test > "$SPEC_ROOT/test-plan" || return
     struo test > "$SPEC_ROOT/test-output" || return
     find "$WORKSPACE/.struo/out/consumer__test" -name test_results.json -exec jq -er 'select(.runner.type == "pnpm" and (.artifacts.logs | length) == 1) | .cases[] | [.id, .status] | @tsv' {} +

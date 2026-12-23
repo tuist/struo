@@ -378,7 +378,7 @@ pub(crate) async fn service_endpoint(
     use anyhow::Context as _;
     let ResolvedCacheProviderConfig::Tuist(config) = resolve_config(workspace, xdg)? else {
         anyhow::bail!(
-            "no server is configured; add an `[infrastructure.cache]` provider to the root `struo.toml`"
+            "no server is configured; add an `[infrastructure.cache]` provider to the root `struo.star`"
         );
     };
     let url = resolve_events(&config)
@@ -481,7 +481,7 @@ fn read_token(config: &TuistCacheConfig, xdg: &Xdg) -> Option<String> {
 /// Build the workspace safe context for RFC 0009 argv classification.
 ///
 /// Reads target labels only when the workspace explicitly opts in with
-/// `[reporting] argv_privacy = "workspace"` in root `struo.toml`.
+/// `[reporting] argv_privacy = "workspace"` in root `struo.star`.
 /// Unknown or unreadable configuration retains strict redaction.
 fn build_safe_context(workspace: &Path) -> SafeContext {
     if !workspace_disclosure_enabled(workspace) {
@@ -660,14 +660,20 @@ mod tests {
         let workspace = tempfile::tempdir().unwrap();
         assert!(!workspace_disclosure_enabled(workspace.path()));
         std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[reporting]\nargv_privacy = 'strict'\n",
+            workspace.path().join("struo.star"),
+            r#"reporting(
+    argv_privacy = "strict",
+)
+"#,
         )
         .unwrap();
         assert!(!workspace_disclosure_enabled(workspace.path()));
         std::fs::write(
-            workspace.path().join("struo.toml"),
-            "[reporting]\nargv_privacy = 'workspace'\n",
+            workspace.path().join("struo.star"),
+            r#"reporting(
+    argv_privacy = "workspace",
+)
+"#,
         )
         .unwrap();
         assert!(workspace_disclosure_enabled(workspace.path()));

@@ -4,8 +4,8 @@ use super::*;
 fn metadata_only_resolvers_reject_graph_mutations() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = ['defs.star']\n[[target]]\nname = 'app'\nkind = 'metadata'\n",
+        workspace.path().join("struo.star"),
+        "load('defs.star', 'metadata')\nmodules(paths = ['defs.star'])\nmetadata(name = 'app')\n",
     )
     .unwrap();
     std::fs::write(
@@ -31,8 +31,11 @@ fn deferred_apple_imports_keep_producer_inventory_without_rerunning_resolvers() 
 
     let workspace = TempDir::new().unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[modules]\npaths = ['defs.star']\n",
+        workspace.path().join("struo.star"),
+        r#"modules(
+    paths = ["defs.star"],
+)
+"#,
     )
     .unwrap();
     std::fs::write(workspace.path().join("defs.star"), r#"
@@ -82,17 +85,17 @@ fn opaque_native_targets_report_incomplete_coverage_without_inventing_versions()
         ("react_native_apple_application", "bundle_id = 'test.app'"),
         (
             "apple_xcframework_import",
-            "bundle = 'Library.xcframework'\nplatform = 'ios'",
+            "bundle = 'Library.xcframework', platform = 'ios'",
         ),
         (
             "apple_artifact_bundle_import",
-            "bundle = 'Library.artifactbundle'\nplatform = 'macos'",
+            "bundle = 'Library.artifactbundle', platform = 'macos'",
         ),
     ] {
         let workspace = TempDir::new().unwrap();
         std::fs::write(
-            workspace.path().join("struo.toml"),
-            format!("[[target]]\nname = 'app'\nkind = '{kind}'\nsrcs = ['large.bin']\n[target.attrs]\n{attrs}\n"),
+            workspace.path().join("struo.star"),
+            format!("{kind}(name = 'app', srcs = ['large.bin'], {attrs})\n"),
         )
         .unwrap();
         std::fs::File::create(workspace.path().join("large.bin"))
@@ -118,20 +121,18 @@ fn opaque_native_targets_report_incomplete_coverage_without_inventing_versions()
 fn apple_prebuilt_inventory_uses_the_selected_bundle_path() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        r#"
-[[target]]
-name = "framework"
-kind = "apple_xcframework_import"
-[target.attrs]
-platform = "ios"
-bundle = { select = { default = "Default.xcframework", release = "Release.xcframework" } }
-[[target]]
-name = "artifact"
-kind = "apple_artifact_bundle_import"
-[target.attrs]
-platform = "macos"
-bundle = { select = { default = "Default.artifactbundle", release = "Release.artifactbundle" } }
+        workspace.path().join("struo.star"),
+        r#"apple_xcframework_import(
+    name = "framework",
+    bundle = select({"default": "Default.xcframework", "release": "Release.xcframework"}),
+    platform = "ios",
+)
+
+apple_artifact_bundle_import(
+    name = "artifact",
+    bundle = select({"default": "Default.artifactbundle", "release": "Release.artifactbundle"}),
+    platform = "macos",
+)
 "#,
     )
     .unwrap();

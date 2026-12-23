@@ -11,21 +11,21 @@ for kind in swift_package_workspace xcode_workspace; do
   if [[ "$kind" == xcode_workspace ]]; then manifest=Coverage.xcodeproj/project.pbxproj; fi
   mkdir -p "$workspace"
   cp -R "$fixture/Product" "$fixture/SwiftTests.swift" "$fixture/XCTestTests.swift" "$workspace/"
-  cat > "$workspace/struo.toml" <<EOF
-[[target]]
-name = "native"
-kind = "$kind"
-srcs = ["$manifest", "Product/*.swift", "*Tests.swift"]
-[target.attrs]
-coverage_per_test = true
-EOF
   if [[ "$kind" == swift_package_workspace ]]; then
     cp "$native/Package.swift" "$workspace/"
-    printf 'minimum_os = "14.0"\n' >> "$workspace/struo.toml"
+    argument='minimum_os = "14.0"'
   else
     cp -R "$native/Coverage.xcodeproj" "$workspace/"
-    printf 'project = "Coverage.xcodeproj"\n' >> "$workspace/struo.toml"
+    argument='project = "Coverage.xcodeproj"'
   fi
+  cat > "$workspace/struo.star" <<EOF
+$kind(
+    name = "native",
+    srcs = ["$manifest", "Product/*.swift", "*Tests.swift"],
+    coverage_per_test = True,
+    $argument,
+)
+EOF
   (
     cd "$workspace"
     git init -q

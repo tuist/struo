@@ -83,8 +83,8 @@ git -C "$work" checkout --quiet --detach "$revision"
 if [[ -s $results/setup.patch ]]; then git -C "$work" apply "$results/setup.patch"; fi
 git -C "$work" add -A
 [[ ! -L $work ]] || die 'Refusing a non-disposable workspace.'
-[[ ! -L $work/struo.toml ]] || die 'Refusing a symlinked workspace configuration.'
-[[ ! -e $work/struo.toml ]] || ! grep -q 'local_execution_state' "$work/struo.toml" || die 'Prepared configuration already sets local_execution_state.'
+[[ ! -L $work/struo.star ]] || die 'Refusing a symlinked workspace configuration.'
+[[ ! -e $work/struo.star ]] || ! grep -q 'local_execution_state' "$work/struo.star" || die 'Prepared configuration already sets local_execution_state.'
 export XDG_CONFIG_HOME="$state/config" XDG_CACHE_HOME="$state/cache" XDG_STATE_HOME="$state/logs"
 unset STRUO_CACHE_READ_ONLY
 export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=0
@@ -171,9 +171,9 @@ fi
 printf 'behavioral_fixture=%s\noutput_only_local_fixture=%s\nshared_restore=false\n' "$behavior" "$output_only" >"$results/fixtures.txt"
 prepare_tool() {
   if [[ $1 == patched && ${WARM_EDIT_LOCAL_STATE:-1} == 1 ]]; then
-    printf '\n[local_execution_state]\nenabled = true\nmax_size = "2GiB"\n' >>"$work/struo.toml"
+    printf '\nlocal_execution_state(enabled = True, max_size = "2GiB")\n' >>"$work/struo.star"
   fi
-  if [[ -f $work/struo.toml ]]; then cp "$work/struo.toml" "$results/$1-struo.toml"; fi
+  if [[ -f $work/struo.star ]]; then cp "$work/struo.star" "$results/$1-struo.star"; fi
   if [[ $1 == competitor ]] && declare -F competitor_reset >/dev/null; then
     (cd "$work" && competitor_reset) >"$results/raw/competitor-reset.log" 2>&1
   fi
@@ -191,7 +191,7 @@ round_order() {
 }
 record_patch() {
   # Source-only patch evidence must match across tools, excluding the opt-in config.
-  git -C "$work" diff HEAD --binary -- . ':!struo.toml' >"$results/raw/$1--$2--$3.patch"
+  git -C "$work" diff HEAD --binary -- . ':!struo.star' >"$results/raw/$1--$2--$3.patch"
   if [[ $2 == "${order[0]}" ]]; then reference="$results/raw/$1--$2--$3.patch";
   else cmp "$reference" "$results/raw/$1--$2--$3.patch" || die 'Tools received different source edits.'; fi
 }
@@ -264,8 +264,8 @@ for ((round=1; round<=runs; round++)); do
       measure "$tool" "$scenario" "$round"
       if [[ $scenario == behavior ]]; then
         (cd "$work" && warm_edit_assert "$tool" changed && warm_edit_revert "$round") >"$results/raw/revert--$tool--$round.log" 2>&1
-        git -C "$work" diff HEAD --binary -- . ':!struo.toml' >"$state/reverted.patch"
-        git -C "$prepared" diff HEAD --binary -- . ':!struo.toml' >"$state/prepared.patch"
+        git -C "$work" diff HEAD --binary -- . ':!struo.star' >"$state/reverted.patch"
+        git -C "$prepared" diff HEAD --binary -- . ':!struo.star' >"$state/prepared.patch"
         cmp "$state/reverted.patch" "$state/prepared.patch" || die 'Behavior hook did not exactly revert tracked sources.'
         measure "$tool" behavior-revert "$round"
         (cd "$work" && warm_edit_assert "$tool" restored) >"$results/raw/assert-restored--$tool--$round.log" 2>&1

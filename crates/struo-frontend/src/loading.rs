@@ -54,12 +54,6 @@ enum LoadingMembership {
         root: String,
         paths: Vec<String>,
     },
-    Manifests {
-        root: String,
-        include: Vec<String>,
-        exclude: Vec<String>,
-        paths: Vec<String>,
-    },
     ResolverFiles {
         root: String,
         package: String,
@@ -69,7 +63,7 @@ enum LoadingMembership {
     },
     NativeProjects {
         root: String,
-        include: Vec<String>,
+        projects: Vec<String>,
         exclude: Vec<String>,
         schemas: String,
         matches: String,
@@ -80,21 +74,15 @@ impl LoadingMembership {
     fn check_bounds(&self) -> Result<()> {
         let lists: &[&[String]] = match self {
             Self::Modules { paths, .. } => &[paths],
-            Self::Manifests {
-                include,
-                exclude,
-                paths,
-                ..
-            }
-            | Self::ResolverFiles {
+            Self::ResolverFiles {
                 include,
                 exclude,
                 paths,
                 ..
             } => &[include, exclude, paths],
             Self::NativeProjects {
-                include, exclude, ..
-            } => &[include, exclude],
+                projects, exclude, ..
+            } => &[projects, exclude],
         };
         if lists.iter().any(|list| list.len() > MAX_ENTRIES) {
             return Err(changed("loading membership exceeds its entry budget"));
@@ -111,30 +99,14 @@ impl LoadingMembership {
                     return Err(changed(root));
                 }
             }
-            LoadingMembership::Manifests {
-                root,
-                include,
-                exclude,
-                paths,
-            } => {
-                let scan = crate::workspace::WorkspaceScan::from_patterns(include, exclude)?;
-                let actual = crate::workspace::manifest_entries(Path::new(root), &scan)?;
-                let actual = actual
-                    .iter()
-                    .map(|(_, path)| absolute(path))
-                    .collect::<Result<Vec<_>>>()?;
-                if &actual != paths {
-                    return Err(changed(root));
-                }
-            }
             LoadingMembership::NativeProjects {
                 root,
-                include,
+                projects,
                 exclude,
                 schemas,
                 matches,
             } => {
-                let scan = crate::workspace::WorkspaceScan::from_patterns(include, exclude)?;
+                let scan = crate::workspace::WorkspaceScan::from_patterns(projects, exclude)?;
                 let schemas = bounded_native_schemas(schemas)?;
                 let (actual, _) = crate::native_project::discover_recorded_membership(
                     Path::new(root),
@@ -246,7 +218,9 @@ impl LoadingInputs {
             self.check_addition((&key, exists), 1)?;
             self.admitted()?.paths.insert(key, exists);
         }
-        if !exists && path.file_name() == Some(std::ffi::OsStr::new(crate::TOML_BUILD_FILE_NAME)) {
+        if !exists
+            && path.file_name() == Some(std::ffi::OsStr::new(crate::STARLARK_BUILD_FILE_NAME))
+        {
             self.record_file_with_scratch(path, None)?;
         }
         self.check_entry_limit()?;
@@ -304,10 +278,7 @@ impl LoadingInputs {
             .iter()
             .filter_map(|(path, digest)| {
                 let path = Path::new(path);
-                if path.file_name() != Some(std::ffi::OsStr::new(crate::TOML_BUILD_FILE_NAME))
-                    && path.file_name()
-                        != Some(std::ffi::OsStr::new(crate::STARLARK_BUILD_FILE_NAME))
-                {
+                if path.file_name() != Some(std::ffi::OsStr::new(crate::STARLARK_BUILD_FILE_NAME)) {
                     return None;
                 }
                 let relative = path.strip_prefix(&root).ok()?;
@@ -317,33 +288,6 @@ impl LoadingInputs {
                 ))
             })
             .collect())
-    }
-
-    pub(crate) fn record_manifests(
-        &mut self,
-        root: &Path,
-        scan: &crate::workspace::WorkspaceScan,
-        entries: &[(String, PathBuf)],
-    ) -> Result<()> {
-        let _scratch = reserve()?;
-        if entries.len() > MAX_ENTRIES {
-            return Err(changed("manifest membership exceeds its entry budget"));
-        }
-        let (include, exclude) = scan.patterns();
-        let mut paths = Vec::new();
-        let mut bytes = SizeLimit(0);
-        for (_, path) in entries {
-            let path = absolute(path)?;
-            serde_json::to_writer(&mut bytes, &path)
-                .map_err(|error| serialization_error(&error))?;
-            paths.push(path);
-        }
-        self.record_observed_membership(LoadingMembership::Manifests {
-            root: absolute(root)?,
-            include,
-            exclude,
-            paths,
-        })
     }
 
     pub(crate) fn record_modules<'a>(
@@ -378,12 +322,12 @@ impl LoadingInputs {
         if schemas.len() > MAX_ENTRIES || matches.len() > MAX_ENTRIES {
             return Err(changed("native membership exceeds its entry budget"));
         }
-        let (include, exclude) = scan.patterns();
+        let (projects, exclude) = scan.patterns();
         let schemas = bounded_json(schemas)?;
         let matches = bounded_json(matches)?;
         self.record_observed_membership(LoadingMembership::NativeProjects {
             root: absolute(root)?,
-            include,
+            projects,
             exclude,
             schemas,
             matches,
@@ -577,15 +521,6 @@ fn membership_untouched(
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("star"))
                 })
         }
-        LoadingMembership::Manifests { root, paths, .. } => {
-            roots.iter().any(|candidate| candidate == root)
-                && !any_recorded_touched(paths)
-                && !changed_paths.iter().any(|path| {
-                    Path::new(path)
-                        .file_name()
-                        .is_some_and(|name| name == "struo.toml")
-                })
-        }
         LoadingMembership::ResolverFiles {
             root,
             package,
@@ -703,14 +638,14 @@ mod tests {
     #[test]
     fn absence_round_trips_and_repeated_reads_cannot_change_preimages() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("struo.toml");
+        let path = temp.path().join("struo.star");
         let mut loading = LoadingInputs::default();
         assert!(loading.read_configuration(&path).unwrap().is_none());
         let restored: LoadingInputs =
             serde_json::from_str(&serde_json::to_string(&loading).unwrap()).unwrap();
         assert_eq!(restored, loading);
         assert_eq!(
-            restored.configuration_preimages(temp.path()).unwrap()["struo.toml"],
+            restored.configuration_preimages(temp.path()).unwrap()["struo.star"],
             None
         );
         std::fs::write(&path, "[workspace]\n").unwrap();
@@ -722,28 +657,12 @@ mod tests {
     }
 
     #[test]
-    fn new_package_configuration_invalidates_recorded_membership() {
-        let temp = tempfile::tempdir().unwrap();
-        let mut loading = LoadingInputs::default();
-        let scan =
-            crate::workspace::load_workspace_scan_recorded(temp.path(), &mut loading).unwrap();
-        let entries = crate::workspace::manifest_entries(temp.path(), &scan).unwrap();
-        loading
-            .record_manifests(temp.path(), &scan, &entries)
-            .unwrap();
-        loading.validate_current().unwrap();
-        std::fs::create_dir(temp.path().join("package")).unwrap();
-        std::fs::write(temp.path().join("package/struo.toml"), "").unwrap();
-        assert!(loading.validate_current().is_err());
-    }
-
-    #[test]
     fn shared_configuration_reads_require_scratch_admission() {
         let pool = Arc::new(struo_core::ResourcePool::new(
             struo_core::ResourceLimits::new(1, 2 * ADMISSION_BYTES + 1024),
         ));
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("struo.toml");
+        let path = temp.path().join("struo.star");
         std::fs::write(&path, "[workspace]\n").unwrap();
         crate::analysis::with_analysis_resources_blocking(pool.clone(), || {
             let mut loading = LoadingInputs::default();
@@ -822,7 +741,7 @@ mod tests {
             let temp = tempfile::tempdir().unwrap();
             let mut loading = LoadingInputs::default();
             loading
-                .read_configuration(&temp.path().join("struo.toml"))
+                .read_configuration(&temp.path().join("struo.star"))
                 .unwrap();
             loading.validate_current().unwrap();
             assert!(pool
@@ -866,7 +785,7 @@ mod tests {
             let mut loading = LoadingInputs::default();
             loading.validate_resource_pool(&pool).unwrap();
             loading
-                .read_configuration(&temp.path().join("struo.toml"))
+                .read_configuration(&temp.path().join("struo.star"))
                 .unwrap();
             let occupied = pool.try_reserve_memory(ADMISSION_BYTES).unwrap();
             let cloned = loading.clone();
@@ -896,17 +815,12 @@ mod tests {
     fn validate_current_with_changes_skips_untouched_and_catches_touched_manifest() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        std::fs::write(root.join("struo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(root.join("struo.star"), "workspace()\n").unwrap();
         std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
 
         let mut loading = LoadingInputs::default();
-        loading
-            .read_configuration(&root.join("struo.toml"))
-            .unwrap();
-        let scan = crate::workspace::load_workspace_scan_recorded(root, &mut loading).unwrap();
-        let entries = crate::workspace::manifest_entries(root, &scan).unwrap();
-        loading.record_manifests(root, &scan, &entries).unwrap();
+        crate::workspace::load_workspace_scan_recorded(root, &mut loading).unwrap();
 
         // Editing an unrelated source file must not invalidate recorded manifests.
         let mut changed = BTreeSet::from(["src/main.rs".to_string()]);
@@ -916,8 +830,8 @@ mod tests {
 
         // Modifying a recorded configuration file and reporting it in `changed`
         // must fail incremental validation.
-        std::fs::write(root.join("struo.toml"), "[workspace]\nexclude = [\"x\"]\n").unwrap();
-        changed.insert("struo.toml".to_string());
+        std::fs::write(root.join("struo.star"), "workspace(exclude = [\"x\"])\n").unwrap();
+        changed.insert("struo.star".to_string());
         assert!(loading
             .validate_current_with_changes(root, &changed)
             .is_err());

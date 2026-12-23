@@ -104,8 +104,8 @@ impl Workspace {
         std::fs::create_dir(root.path().join("modules")).unwrap();
         std::fs::write(root.path().join("modules/graph.star"), module).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            "[modules]\npaths = [\"modules/*.star\"]\n\n[[target]]\nname = \"app\"\nkind = \"project\"\n",
+            root.path().join("struo.star"),
+            "load('modules/graph.star', 'project')\nmodules(paths = ['modules/*.star'])\nproject(name = 'app')\n",
         ).unwrap();
         std::fs::write(root.path().join("left.json"), "[\"gamma\",\"alpha\"]").unwrap();
         std::fs::write(root.path().join("right.json"), "[\"beta\",\"alpha\"]").unwrap();
@@ -121,7 +121,7 @@ impl Workspace {
         std::fs::create_dir(root.path().join("modules")).unwrap();
         for file in [
             "modules/graph.star",
-            "struo.toml",
+            "struo.star",
             "left.json",
             "right.json",
         ] {
@@ -284,8 +284,11 @@ fn build_inventory_projects_only_requested_sources_and_attributes() {
     );
     let workspace = Workspace::new(&module);
     std::fs::write(
-        workspace.root.path().join("struo.toml"),
-        workspace.text("struo.toml") + "\n[target.attrs]\ndetails = {count = -7, ratio = 1.25, items = [true, {name = \"nested\"}]}\n",
+        workspace.root.path().join("struo.star"),
+        workspace.text("struo.star").replace(
+            "name = 'app'",
+            "name = 'app', details = {'count': -7, 'ratio': 1.25, 'items': [True, {'name': 'nested'}]}",
+        ),
     ).unwrap();
     let output = workspace.invoke(&[
         "--cpu-limit",
@@ -455,28 +458,19 @@ def _noop(ctx):
     return {}
 project = target_kind(deps = [dep("deps", ["project"])], verbs = [verb("build", ["default"])], impl = _noop)
 "#;
-    for invalid in ["deps = [\"missing\"]", "kind = \"unknown\""] {
-        let workspace = Workspace::new(module);
-        let manifest = workspace.text("struo.toml")
-            + "\n[[target]]\nname = \"unrelated\"\n"
-            + if invalid.starts_with("deps") {
-                "kind = \"project\"\n"
-            } else {
-                ""
-            }
-            + invalid
-            + "\n";
-        std::fs::write(workspace.root.path().join("struo.toml"), manifest).unwrap();
-        succeeds(workspace.invoke(&["build", "app"]));
-        let output = workspace.invoke(&["build", "app", "--graph-inventory"]);
-        assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("graph inventory is incomplete"),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
+    let workspace = Workspace::new(module);
+    let manifest =
+        workspace.text("struo.star") + "\nproject(name = 'unrelated', deps = ['missing'])\n";
+    std::fs::write(workspace.root.path().join("struo.star"), manifest).unwrap();
+    succeeds(workspace.invoke(&["build", "app"]));
+    let output = workspace.invoke(&["build", "app", "--graph-inventory"]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("graph inventory is incomplete"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -541,15 +535,10 @@ fn build_demand_normalizes_local_promise_names_and_nested_references() {
         "\"./selected\": [\"./b\", \"./a\", \"./a\"]",
     );
     let workspace = Workspace::new(&module);
-    std::fs::write(
-        workspace.root.path().join("struo.toml"),
-        "[modules]\npaths = [\"modules/*.star\"]\n",
-    )
-    .unwrap();
     std::fs::create_dir(workspace.root.path().join("nested")).unwrap();
     std::fs::write(
-        workspace.root.path().join("nested/struo.toml"),
-        "[[target]]\nname = \"app\"\nkind = \"project\"\n",
+        workspace.root.path().join("struo.star"),
+        "load('modules/graph.star', 'project')\nmodules(paths = ['modules/*.star'])\ndirectory('nested', lambda: project(name = 'app'))\n",
     )
     .unwrap();
     succeeds(workspace.invoke(&["--cpu-limit", "4", "build", "nested/selected"]));
@@ -725,12 +714,11 @@ project = target_kind(attrs = [attr("cache_only", "bool", required = True)], ver
         origin = origin.path().display()
     );
     let workspace = Workspace::new(&module);
-    let manifest = format!(
-        "{}\n[target.attrs]\ncache_only = false\n",
-        workspace.text("struo.toml")
-    );
-    let offline = manifest.replace("cache_only = false", "cache_only = true");
-    std::fs::write(workspace.root.path().join("struo.toml"), &offline).unwrap();
+    let manifest = workspace
+        .text("struo.star")
+        .replace("name = 'app'", "name = 'app', cache_only = False");
+    let offline = manifest.replace("cache_only = False", "cache_only = True");
+    std::fs::write(workspace.root.path().join("struo.star"), &offline).unwrap();
     let cold = workspace.invoke(&["build", "app"]);
     assert!(!cold.status.success());
     assert!(
@@ -738,11 +726,11 @@ project = target_kind(attrs = [attr("cache_only", "bool", required = True)], ver
         "{}",
         String::from_utf8_lossy(&cold.stderr)
     );
-    std::fs::write(workspace.root.path().join("struo.toml"), &manifest).unwrap();
+    std::fs::write(workspace.root.path().join("struo.star"), &manifest).unwrap();
     succeeds(workspace.invoke(&["build", "app"]));
     origin.close().unwrap();
     std::fs::remove_dir_all(workspace.root.path().join(".struo")).unwrap();
-    std::fs::write(workspace.root.path().join("struo.toml"), offline).unwrap();
+    std::fs::write(workspace.root.path().join("struo.star"), offline).unwrap();
     succeeds(workspace.invoke(&["build", "app"]));
     assert_eq!(workspace.text(".struo/out/app/source/data"), "pinned bytes");
 }
@@ -807,8 +795,10 @@ project = target_kind(attrs = [attr("offline", "bool", default = "false")], verb
         }
         origin.close().unwrap();
         std::fs::remove_dir_all(workspace.root.path().join(".struo")).unwrap();
-        let manifest = workspace.text("struo.toml") + "[target.attrs]\noffline = true\n";
-        std::fs::write(workspace.root.path().join("struo.toml"), manifest).unwrap();
+        let manifest = workspace
+            .text("struo.star")
+            .replace("name = 'app'", "name = 'app', offline = True");
+        std::fs::write(workspace.root.path().join("struo.star"), manifest).unwrap();
         succeeds(workspace.invoke(&["build", "app"]));
         assert_eq!(workspace.text(".struo/out/app/refs/body"), body);
     }
@@ -839,18 +829,18 @@ project = target_kind(attrs = [attr("deadline", "string", default = "50")], verb
         assert!(stderr.contains(expected), "{stderr}");
         assert!(!workspace.root.path().join("late").exists());
         if cacheable {
-            let manifest = workspace.text("struo.toml");
+            let manifest = workspace.text("struo.star");
             std::fs::write(
-                workspace.root.path().join("struo.toml"),
-                format!("{manifest}[target.attrs]\ndeadline = '1000'\n"),
+                workspace.root.path().join("struo.star"),
+                manifest.replace("name = 'app'", "name = 'app', deadline = '1000'"),
             )
             .unwrap();
             succeeds(workspace.invoke(&["build", "app"]));
             assert_eq!(workspace.text("late"), "late");
             std::fs::remove_file(workspace.root.path().join("late")).unwrap();
             std::fs::write(
-                workspace.root.path().join("struo.toml"),
-                format!("{manifest}[target.attrs]\ndeadline = '50'\n"),
+                workspace.root.path().join("struo.star"),
+                manifest.replace("name = 'app'", "name = 'app', deadline = '50'"),
             )
             .unwrap();
             let output = workspace.invoke(&["build", "app"]);
@@ -1175,9 +1165,9 @@ fn a_later_expansion_validates_the_targets_it_makes_reachable() {
         "\"kind\": \"product\", \"deps\": ctx[\"after\"]",
         "\"kind\": \"product\", \"deps\": ctx[\"after\"] + [\"unrelated\"]",
     ));
-    let manifest = workspace.text("struo.toml")
-        + "\n[[target]]\nname = \"unrelated\"\nkind = \"record\"\nsrcs = [\"missing.json\"]\nattrs = { source = \"missing.json\" }\n";
-    std::fs::write(workspace.root.path().join("struo.toml"), manifest).unwrap();
+    let manifest = workspace.text("struo.star")
+        + "\nload('modules/graph.star', 'record')\nrecord(name = 'unrelated', srcs = ['missing.json'], source = 'missing.json')\n";
+    std::fs::write(workspace.root.path().join("struo.star"), manifest).unwrap();
     let output = workspace.invoke(&["build", "app"]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1670,8 +1660,8 @@ fn a_promised_verb_reuses_the_exact_discovery_outcomes() {
 fn an_unrelated_invalid_target_does_not_block_deferred_builds() {
     use std::io::Write;
     let workspace = Workspace::new(CONVERGENCE);
-    std::fs::OpenOptions::new().append(true).open(workspace.root.path().join("struo.toml")).unwrap()
-        .write_all(b"\n[[target]]\nname = \"broken\"\nkind = \"product\"\ndeps = [\"Missing\"]\n[target.attrs]\nvalue = \"unused\"\n").unwrap();
+    std::fs::OpenOptions::new().append(true).open(workspace.root.path().join("struo.star")).unwrap()
+        .write_all(b"\nload('modules/graph.star', 'product')\nproduct(name = 'broken', deps = ['Missing'], value = 'unused')\n").unwrap();
     succeeds(workspace.invoke(&["build", "app"]));
     assert_eq!(
         workspace.text(".struo/out/app/result.txt"),
@@ -1993,9 +1983,9 @@ fn settled_replay_requires_original_loading_evidence() {
         assert!(!workspace.invoke(&["query", "targets"]).status.success());
     }
     std::fs::write(&path, original).unwrap();
-    let manifest = workspace.text("struo.toml");
+    let manifest = workspace.text("struo.star");
     std::fs::write(
-        workspace.root.path().join("struo.toml"),
+        workspace.root.path().join("struo.star"),
         manifest + "\n# changed loading input\n",
     )
     .unwrap();
@@ -2010,8 +2000,10 @@ fn settled_replay_requires_original_loading_evidence() {
 #[test]
 fn settled_replay_binds_original_resolver_text_and_input_membership() {
     let workspace = Workspace::new(CONVERGENCE);
-    let manifest = workspace.text("struo.toml") + "srcs = [\"*.native\"]\n";
-    std::fs::write(workspace.root.path().join("struo.toml"), manifest).unwrap();
+    let manifest = workspace
+        .text("struo.star")
+        .replace("name = 'app'", "name = 'app', srcs = ['*.native']");
+    std::fs::write(workspace.root.path().join("struo.star"), manifest).unwrap();
     let input = workspace.root.path().join("manifest.native");
     std::fs::write(&input, "original native text").unwrap();
     succeeds(workspace.invoke(&["build", "app"]));
@@ -2139,9 +2131,9 @@ product = target_kind(verbs = [verb("build", ["default"])], impl = _product)
 project = target_kind(resolver = _seed)
 "#;
     let workspace = Workspace::new(module);
-    let manifest =
-        workspace.text("struo.toml") + "\n[[target]]\nname = \"other\"\nkind = \"project\"\n";
-    std::fs::write(workspace.root.path().join("struo.toml"), manifest).unwrap();
+    let manifest = workspace.text("struo.star")
+        + "\nload('modules/graph.star', 'project')\nproject(name = 'other')\n";
+    std::fs::write(workspace.root.path().join("struo.star"), manifest).unwrap();
     let output = workspace.invoke(&["build", "generated-source-v2"]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
@@ -2388,10 +2380,16 @@ fn invoke_with_remote(
 
 fn write_remote_manifest(workspace: &Workspace, store: &std::path::Path, extra_target: &str) {
     let manifest = format!(
-        "[infrastructure.cache]\nprovider = \"shared\"\n[infrastructures.shared]\nkind = \"object_store\"\nurl = \"file://{}\"\n\n[modules]\npaths = [\"modules/*.star\"]\n\n[[target]]\nname = \"app\"\nkind = \"project\"\n{extra_target}",
+        r"load('modules/graph.star', 'project')
+use_infrastructure(cache = {{'provider': 'shared'}})
+infrastructure(name = 'shared', kind = 'object_store', url = 'file://{}')
+modules(paths = ['modules/*.star'])
+project(name = 'app')
+{extra_target}
+",
         store.display()
     );
-    std::fs::write(workspace.root.path().join("struo.toml"), manifest).unwrap();
+    std::fs::write(workspace.root.path().join("struo.star"), manifest).unwrap();
 }
 
 #[test]
@@ -2569,7 +2567,7 @@ extra_kind = target_kind(verbs = [verb("build", ["default"])], impl = _extra)
     write_remote_manifest(
         &second,
         store.path(),
-        "\n[[target]]\nname = \"unrelated\"\nkind = \"extra_kind\"\n",
+        "\nload('modules/graph.star', 'extra_kind')\nextra_kind(name = 'unrelated')\n",
     );
     std::fs::write(second.root.path().join("extra.txt"), "one\n").unwrap();
     let out2 = invoke_with_remote(&second, &["build", "first"], &[("RUST_LOG", "struo=debug")]);
@@ -2591,7 +2589,7 @@ extra_kind = target_kind(verbs = [verb("build", ["default"])], impl = _extra)
     write_remote_manifest(
         &third,
         store.path(),
-        "\n[[target]]\nname = \"unrelated\"\nkind = \"extra_kind\"\n",
+        "\nload('modules/graph.star', 'extra_kind')\nextra_kind(name = 'unrelated')\n",
     );
     std::fs::write(third.root.path().join("extra.txt"), "two\n").unwrap();
     let out3 = invoke_with_remote(&third, &["build", "first"], &[("RUST_LOG", "struo=debug")]);

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::{error::Result, Target, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
+use crate::{error::Result, Target, STARLARK_BUILD_FILE_NAME};
 
 use super::{
     native_project_schemas_for_workspace_with_target_kinds_recorded,
@@ -24,9 +24,7 @@ pub struct NativeInvocation {
 pub fn native_invocation(directory: &Path) -> Result<Option<NativeInvocation>> {
     let directory = std::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
     let mut loading = crate::LoadingInputs::default();
-    if loading.path_exists(&directory.join(TOML_BUILD_FILE_NAME))?
-        || loading.path_exists(&directory.join(STARLARK_BUILD_FILE_NAME))?
-    {
+    if loading.path_exists(&directory.join(STARLARK_BUILD_FILE_NAME))? {
         return Ok(None);
     }
     let kinds = crate::graph::target_kind_schemas_for_workspace_recorded(&directory, &mut loading)?;
@@ -64,9 +62,7 @@ pub fn native_invocation(directory: &Path) -> Result<Option<NativeInvocation>> {
         .ancestors()
         .take_while(|ancestor| ancestor.starts_with(&workspace))
     {
-        if loading.path_exists(&ancestor.join(TOML_BUILD_FILE_NAME))?
-            || loading.path_exists(&ancestor.join(STARLARK_BUILD_FILE_NAME))?
-        {
+        if loading.path_exists(&ancestor.join(STARLARK_BUILD_FILE_NAME))? {
             return Ok(None);
         }
     }
@@ -75,7 +71,7 @@ pub fn native_invocation(directory: &Path) -> Result<Option<NativeInvocation>> {
         .unwrap()
         .to_string_lossy()
         .replace('\\', "/");
-    let mut targets = scoped_seeds(&workspace, &directory, schema, &boundary, &mut loading)?;
+    let mut targets = scoped_seeds(&workspace, &directory, schema, &mut loading)?;
     let deferred_targets = if schema.enclosing_on_demand {
         let shallow_schema = shallow
             .iter()
@@ -172,7 +168,7 @@ fn enclosing_seeds(
         .iter()
         .map(Target::id)
         .collect::<std::collections::BTreeSet<_>>();
-    let mut seeds = scoped_seeds(workspace, scope, schema, boundary, loading)?
+    let mut seeds = scoped_seeds(workspace, scope, schema, loading)?
         .into_iter()
         .filter(|target| !local.contains(&target.id()))
         .collect::<Vec<_>>();
@@ -184,9 +180,14 @@ fn scoped_seeds(
     workspace: &Path,
     scope: &Path,
     schema: &super::NativeProjectSchema,
-    boundary: &crate::workspace::WorkspaceScan,
     loading: &mut crate::LoadingInputs,
 ) -> Result<Vec<Target>> {
+    // Projects that load each other on demand need every nested one.
+    let boundary = if schema.enclosing_on_demand {
+        crate::workspace::WorkspaceScan::everywhere()
+    } else {
+        crate::workspace::WorkspaceScan::default()
+    };
     let package = scope
         .strip_prefix(workspace)
         .unwrap()
@@ -195,7 +196,7 @@ fn scoped_seeds(
     Ok(synthesized_workspace_seeds_recorded(
         scope,
         std::slice::from_ref(schema),
-        boundary,
+        &boundary,
         loading,
     )?
     .into_iter()
@@ -297,7 +298,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         std::fs::create_dir(temp.path().join(".git")).unwrap();
         std::fs::create_dir_all(temp.path().join("sub/server")).unwrap();
-        std::fs::write(temp.path().join("sub/struo.toml"), "").unwrap();
+        std::fs::write(temp.path().join("struo.star"), "").unwrap();
         std::fs::write(
             temp.path().join("sub/server/mix.exs"),
             "raise \"not evaluated\"",
@@ -312,7 +313,7 @@ mod tests {
     fn explicit_manifests_keep_their_workspace_boundary() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(temp.path().join("mix.exs"), "raise \"not evaluated\"").unwrap();
-        std::fs::write(temp.path().join("struo.toml"), "").unwrap();
+        std::fs::write(temp.path().join("struo.star"), "").unwrap();
         assert!(native_invocation(temp.path()).unwrap().is_none());
     }
 }

@@ -22,7 +22,7 @@ def _swiftpm_static_update_resolver(ctx):
     if previous == None and "Package.resolved" in names:
         fail("include Package.resolved in srcs before proposing a static Swift lock update")
     preimages = ctx.get("configuration_preimages")
-    if preimages == None or prefix + "struo.toml" not in preimages:
+    if preimages == None or "struo.star" not in preimages:
         fail("static Swift lock updates require captured configuration provenance")
     reads = [{"path": prefix + "Package.swift", "expected": {"kind": "sha256", "digest": content_digest(source, "sha256")}}]
     for path, digest in sorted(preimages.items()):

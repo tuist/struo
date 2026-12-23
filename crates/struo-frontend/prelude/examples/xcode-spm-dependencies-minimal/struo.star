@@ -1,0 +1,3 @@
+workspace(
+    projects = ["Vendor/Greeting"],
+)

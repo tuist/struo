@@ -32,11 +32,7 @@ EOF
       ln -s mise "$SPEC_ROOT/shims/$tool"
     done
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/kotlin-jvm-test-minimal/." "$WORKSPACE/"
-    sed '/^srcs = .*src\/main/a\
-[target.attrs]\
-manifest = "MANIFEST.MF"
-' "$WORKSPACE/struo.toml" > "$SPEC_ROOT/manifest.toml"
-    mv "$SPEC_ROOT/manifest.toml" "$WORKSPACE/struo.toml"
+    add_arguments Greeting 'manifest = "MANIFEST.MF"'
     printf 'Manifest-Version: 1.0\n\n' > "$WORKSPACE/MANIFEST.MF"
 
     test_with_shims() {

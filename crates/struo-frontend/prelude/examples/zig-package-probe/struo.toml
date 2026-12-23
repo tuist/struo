@@ -1,7 +1,0 @@
-[[target]]
-name = "probe"
-kind = "zig_package_probe"
-srcs = ["source/**/*"]
-
-[target.attrs]
-url = "file:source"

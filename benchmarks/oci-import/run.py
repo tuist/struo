@@ -174,8 +174,8 @@ def main():
         (state / "home").mkdir(parents=True)
         workspace = state / "workspace"
         workspace.mkdir()
-        (workspace / "struo.toml").write_text(
-            '[[target]]\nname = "image"\nkind = "oci_import"\n\n[target.attrs]\narchive = "input.tar"\n')
+        (workspace / "struo.star").write_text(
+            'oci_import(name = "image", archive = "input.tar")\n')
     measurements = []
 
     def trial(revision, scenario, *, timed=False):

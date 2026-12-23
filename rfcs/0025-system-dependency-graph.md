@@ -26,8 +26,8 @@ target should never provision a compiler that only a backend needs.
 | Entry point | Where the edge belongs |
 | --- | --- |
 | Starlark target | Declare dependency roles in the target kind. Read the provider and list its files as inputs of the action that uses them. `system_dependency` already exposes its output this way. |
-| Native Cargo | Keep crate resolution in `Cargo.toml` and `Cargo.lock`. In `struo.toml`, use `bind` on `cargo_workspace` to give `protoc` to the `build.rs` of any package in the resolved graph, members and registry crates alike. A sibling crate gets no edge. Connecting target-ABI headers, libraries and flags to final link actions is a separate contract. |
-| Native Xcode | Bind the native target and, when needed, a specific build phase from `struo.toml`. The Xcode adapter passes an auxiliary tool to that phase. Xcode, SDKs, and signing identities remain facts about a compatible executor, not cached packages. |
+| Native Cargo | Keep crate resolution in `Cargo.toml` and `Cargo.lock`. In `struo.star`, use `bind` on `cargo_workspace` to give `protoc` to the `build.rs` of any package in the resolved graph, members and registry crates alike. A sibling crate gets no edge. Connecting target-ABI headers, libraries and flags to final link actions is a separate contract. |
+| Native Xcode | Bind the native target and, when needed, a specific build phase from `struo.star`. The Xcode adapter passes an auxiliary tool to that phase. Xcode, SDKs, and signing identities remain facts about a compatible executor, not cached packages. |
 | Annotated script | Let the header bind named tools to workspace targets. Resolve them through the graph before invoking the script, then expose the resolved paths to that script only. Count the tool outputs as inputs of cacheable scripts. Execution-only scripts still restore cached tool producers and always run their own command. Leave `needs` for script prerequisites. |
 | Event trigger | Select a target and capability as today. The target owns its dependencies, so an event and a manual invocation use the same closure. |
 
@@ -50,7 +50,7 @@ For example, a Cargo workspace binds `proto_codegen`'s build script to
 `tools/protoc` with `bind.proto_codegen = { PROTOC_ROOT = "tools/protoc" }`.
 An Xcode workspace binds a tool with
 `bind.App."Generate API" = { PROTOC_ROOT = "tools/protoc" }`.
-Both maps belong in the native seed target's `attrs` in `struo.toml`.
+Both maps belong in the native seed target's `attrs` in `struo.star`.
 A build-time executable uses the execution platform. Linking `compression_sys`
 to `sysroots/zlib` would require a separate target-ABI binding, not an entry
 in `PATH`. Tools that load the graph need an explicit provision-before-analysis
@@ -60,8 +60,8 @@ edge rather than a dependency on a target that does not exist yet.
 
 Each native target kind owns one `bind` attribute whose schema names its binding
 point: package build scripts for `cargo_workspace`, shell phases for
-`xcode_workspace`. Bindings are literal maps, so `struo.toml` and `struo.star`
-declare them the same way and the edit commands can rewrite them. Each kind checks
+`xcode_workspace`. Bindings are literal maps, so the edit
+commands can rewrite them. Each kind checks
 them against the resolved native graph, after resolution but before lowering a
 slice. An unknown name fails with the nearest valid names whichever targets the
 command selected.
@@ -86,7 +86,7 @@ An explicit lock refresh evaluates a pinned Nixpkgs revision for the selected
 attributes, systems, and output names. Use Nix in a managed evaluator or
 dedicated worker for that step; do not implement a second Nix language in
 Struo. Record the resolved derivation graph and the pinned sources as data.
-Keep that data referenced by `struo.toml`; it does not override workspace
+Keep that data referenced by `struo.star`; it does not override workspace
 configuration. Normal graph loading must not evaluate moving registry heads
 or contact the evaluator.
 

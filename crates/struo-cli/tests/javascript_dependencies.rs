@@ -145,10 +145,18 @@ fn react_native_dependencies_use_graph_packages_without_a_native_install() {
         } else {
             format!("{member}/")
         };
-        std::fs::write(root.path().join("struo.toml"), format!("[[target]]\nname = 'Dependencies'\nkind = 'react_native_dependencies'\nsrcs = ['**/package.json', 'packages/local/index.js']\n[target.attrs]\nmember = '{member}'\nlockfile = '{lockfile}'\nresolver_inputs = ['package.json', '{lockfile}']\n\n[[target]]\nname = 'OtherDependencies'\nkind = 'react_native_dependencies'\n[target.attrs]\nmember = '{member}'\nlockfile = '{lockfile}'\nresolver_inputs = ['package.json', '{lockfile}']\n\n[[target]]\nname = 'compile'\nkind = 'javascript_build'\ndeps = ['Dependencies']\nsrcs = ['{prefix}build.cjs']\n[target.attrs]\npackage_dir = '{}'\nscript = 'build'\noutputs = ['{prefix}product']\n", if member.is_empty() { "." } else { member })).unwrap();
-        let manifest = root.path().join("struo.toml");
+        std::fs::write(root.path().join("struo.star"), format!(r"react_native_dependencies(name = 'Dependencies', srcs = ['**/package.json', 'packages/local/index.js'], member = '{member}', lockfile = '{lockfile}', resolver_inputs = ['package.json', '{lockfile}'])
+react_native_dependencies(name = 'OtherDependencies', member = '{member}', lockfile = '{lockfile}', resolver_inputs = ['package.json', '{lockfile}'])
+javascript_build(name = 'compile', deps = ['Dependencies'], srcs = ['{prefix}build.cjs'], package_dir = '{}', script = 'build', outputs = ['{prefix}product'])
+", if member.is_empty() { "." } else { member })).unwrap();
+        let manifest = root.path().join("struo.star");
         let mut contents = std::fs::read_to_string(&manifest).unwrap();
-        contents.push_str("\n[[target]]\nname = 'Codegen'\nkind = 'react_native_codegen'\ndeps = ['Dependencies']\n[target.attrs]\nplatform = 'android'\n\n[[target]]\nname = 'Autolinking'\nkind = 'react_native_autolinking'\ndeps = ['Dependencies']\n");
+        contents.push_str(
+            r"
+react_native_codegen(name = 'Codegen', deps = ['Dependencies'], platform = 'android')
+react_native_autolinking(name = 'Autolinking', deps = ['Dependencies'])
+",
+        );
         std::fs::write(manifest, contents).unwrap();
         let build = || {
             Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -241,24 +249,26 @@ fn workspace_manifest_changes_select_only_reachable_tests() {
         root.path(),
     );
     std::fs::write(
-        root.path().join("struo.toml"),
-        r"
-[[target]]
-name = 'dependencies'
-kind = 'javascript_dependencies'
-[[target]]
-name = 'root_test'
-kind = 'vitest_test'
-deps = ['node_modules']
-[[target]]
-name = 'a_test'
-kind = 'vitest_test'
-deps = ['packages+a.node_modules']
-[[target]]
-name = 'b_test'
-kind = 'vitest_test'
-deps = ['packages+b.node_modules']
-",
+        root.path().join("struo.star"),
+        r#"javascript_dependencies(
+    name = "dependencies",
+)
+
+vitest_test(
+    name = "root_test",
+    deps = ["node_modules"],
+)
+
+vitest_test(
+    name = "a_test",
+    deps = ["packages+a.node_modules"],
+)
+
+vitest_test(
+    name = "b_test",
+    deps = ["packages+b.node_modules"],
+)
+"#,
     )
     .unwrap();
     for (path, expected) in [
@@ -326,7 +336,32 @@ fn workspace_bins_are_executable_after_sources_are_staged() {
     let bin = root.path().join("packages/b/cli.js");
     std::fs::write(&bin, "#!/usr/bin/env node\nrequire('fs').mkdirSync('dist', {recursive: true}); require('fs').writeFileSync('dist/result', 'workspace-bin');\n").unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o644)).unwrap();
-    std::fs::write(root.path().join("struo.toml"), "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n\n[[target]]\nname = 'build'\nkind = 'javascript_build'\ndeps = ['node_modules']\nsrcs = ['package.json', 'packages/**/*.json', 'packages/**/*.js']\n[target.attrs]\nscript = 'build'\noutputs = ['dist']\nexport_products = true\n\n[[target]]\nname = 'consumer'\nkind = 'javascript_build'\ndeps = ['packages+b.node_modules', 'build']\nsrcs = ['package.json', 'packages/**/*.json', 'packages/**/*.js']\n[target.attrs]\nscript = 'consume'\npackage_dir = 'packages/b'\noutputs = ['packages/b/product']\n").unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"javascript_dependencies(
+    name = "dependencies",
+)
+
+javascript_build(
+    name = "build",
+    srcs = ["package.json", "packages/**/*.json", "packages/**/*.js"],
+    deps = ["node_modules"],
+    export_products = True,
+    outputs = ["dist"],
+    script = "build",
+)
+
+javascript_build(
+    name = "consumer",
+    srcs = ["package.json", "packages/**/*.json", "packages/**/*.js"],
+    deps = ["packages+b.node_modules", "build"],
+    outputs = ["packages/b/product"],
+    package_dir = "packages/b",
+    script = "consume",
+)
+"#,
+    )
+    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))
         .arg("-C")
         .arg(root.path())
@@ -519,8 +554,11 @@ fn native_locks_install_runnable_closures_and_restore_in_another_checkout() {
             std::fs::write(&lock_path, &lock).unwrap();
             std::fs::write(first.path().join(".npmrc"), format!("registry={origin}/\n")).unwrap();
         }
-        std::fs::write(first.path().join("struo.toml"), format!(
-            "[infrastructures.cache]\nkind = 'http_cache'\nurl = '{cache_url}'\nauth = {{ kind = 'bearer', token_env = 'JS_TEST_CACHE_TOKEN' }}\n[infrastructure.cache]\nprovider = 'cache'\n\n[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n"
+        std::fs::write(first.path().join("struo.star"), format!(
+            r"infrastructure(name = 'cache', kind = 'http_cache', url = '{cache_url}', auth = {{'kind': 'bearer', 'token_env': 'JS_TEST_CACHE_TOKEN'}})
+use_infrastructure(cache = {{'provider': 'cache'}})
+javascript_dependencies(name = 'dependencies')
+"
         )).unwrap();
         copy_tree(first.path(), second.path());
         let before = requests.load(Ordering::SeqCst);
@@ -602,8 +640,11 @@ fn native_locks_install_runnable_closures_and_restore_in_another_checkout() {
             )
             .unwrap();
             std::fs::write(
-                control.path().join("struo.toml"),
-                "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+                control.path().join("struo.star"),
+                r#"javascript_dependencies(
+    name = "dependencies",
+)
+"#,
             )
             .unwrap();
             let output = Command::new(env!("CARGO_BIN_EXE_struo"))

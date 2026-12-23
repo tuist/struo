@@ -545,16 +545,18 @@ fn workspace(url: &str) -> tempfile::TempDir {
     fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
     fs::write(dir.join("kinds.star"), KINDS).unwrap();
     fs::write(
-        dir.join("struo.toml"),
+        dir.join("struo.star"),
         format!(
-            "[modules]\npaths = [\"kinds.star\"]\n\n[infrastructure.cache]\nprovider = \"tuist\"\n\n[infrastructures.tuist]\nkind = \"tuist\"\nurl = \"{url}\"\naccount = \"acme\"\nproject = \"app\"\n\n[[target]]\nname = \"check\"\nkind = \"line_check\"\n"
+            r"load('kinds.star', 'line_check')
+use_infrastructure(cache = {{'provider': 'tuist'}})
+infrastructure(name = 'tuist', kind = 'tuist', url = '{url}', account = 'acme', project = 'app')
+line_check(name = 'check')
+{LOOP}"
         ),
     )
     .unwrap();
     fs::write(dir.join("app.txt"), "").unwrap();
-    fs::create_dir_all(dir.join("loops")).unwrap();
-    fs::write(dir.join("loops/struo.star"), LOOP).unwrap();
-    fs::write(dir.join("loops/issue.json"), r#"{"type": "object"}"#).unwrap();
+    fs::write(dir.join("issue.json"), r#"{"type": "object"}"#).unwrap();
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "init"]);
     workspace
@@ -649,22 +651,13 @@ async fn a_server_run_waits_for_grants_and_reports_each_step() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        activation["loops"][0]["loop"], "loops/grow",
-        "{activation:#}"
-    );
+    assert_eq!(activation["loops"][0]["loop"], "grow", "{activation:#}");
     assert_eq!(activation["loops"][0]["key"], "issue.number");
 
     let (output, started) = struo(
         dir,
         home,
-        &[
-            "loop",
-            "start",
-            "loops/grow",
-            "--input",
-            r#"issue={"number": 7}"#,
-        ],
+        &["loop", "start", "grow", "--input", r#"issue={"number": 7}"#],
     )
     .await;
     assert!(
@@ -776,7 +769,7 @@ async fn a_server_run_checks_a_commit_once_a_person_grants_it() {
         &[
             "loop",
             "start",
-            "loops/verify",
+            "verify",
             "--input",
             r#"issue={"number": 3}"#,
         ],
@@ -865,7 +858,7 @@ async fn a_server_run_of_a_loop_function_keeps_each_answer_with_its_question() {
     let (dir, home) = (workspace.path(), home.path());
     struo(dir, home, &["loop", "activation", "--publish"]).await;
     let input = r#"issue={"number": 4}"#;
-    let start = ["loop", "start", "loops/confirm", "--input", input];
+    let start = ["loop", "start", "confirm", "--input", input];
     let (_, started) = struo(dir, home, &start).await;
     let run = started["run"].as_str().unwrap().to_string();
 
@@ -880,7 +873,7 @@ async fn a_server_run_of_a_loop_function_keeps_each_answer_with_its_question() {
     server.grant(&run, "send-code");
 
     let answer = |step: &'static str, arguments: &'static [&'static str]| {
-        let mut args = vec!["loop", "answer", "loops/confirm", step];
+        let mut args = vec!["loop", "answer", "confirm", step];
         args.extend(arguments);
         args.extend(["--run", run.as_str()]);
         let args: Vec<String> = args.into_iter().map(str::to_string).collect();
@@ -934,7 +927,7 @@ async fn a_worker_uses_only_its_runs_own_login() {
         &[
             "loop",
             "start",
-            "loops/verify",
+            "verify",
             "--input",
             r#"issue={"number": 3}"#,
         ],
@@ -981,7 +974,7 @@ async fn a_worker_uses_only_its_runs_own_login() {
     let (output, _) = struo(
         dir,
         home,
-        &["run", "loops/verify", "--input", r#"issue={"number": 3}"#],
+        &["run", "verify", "--input", r#"issue={"number": 3}"#],
     )
     .await;
     assert!(!output.status.success());
@@ -1003,13 +996,7 @@ async fn a_worker_that_loses_the_lease_stops_without_overwriting_the_run() {
     let (_, started) = struo(
         dir,
         home,
-        &[
-            "loop",
-            "start",
-            "loops/grow",
-            "--input",
-            r#"issue={"number": 8}"#,
-        ],
+        &["loop", "start", "grow", "--input", r#"issue={"number": 8}"#],
     )
     .await;
     let run = started["run"].as_str().unwrap().to_string();
@@ -1033,7 +1020,7 @@ async fn a_local_run_waits_for_a_grant_given_at_a_terminal() {
     let (_, report) = struo(
         dir,
         home,
-        &["run", "loops/grow", "--input", r#"issue={"number": 9}"#],
+        &["run", "grow", "--input", r#"issue={"number": 9}"#],
     )
     .await;
     assert_eq!(report["status"], "waiting", "{report:#}");
@@ -1041,7 +1028,7 @@ async fn a_local_run_waits_for_a_grant_given_at_a_terminal() {
         report["reason"]
             .as_str()
             .unwrap()
-            .contains("struo loop grant loops/grow write-code"),
+            .contains("struo loop grant grow write-code"),
         "{report:#}"
     );
     // A script cannot grant for a person.
@@ -1051,7 +1038,7 @@ async fn a_local_run_waits_for_a_grant_given_at_a_terminal() {
         &[
             "loop",
             "grant",
-            "loops/grow",
+            "grow",
             "write-code",
             "--input",
             r#"issue={"number": 9}"#,

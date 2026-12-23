@@ -21,7 +21,7 @@ Describe 'generated sources in struo.star'
   seed_generated_header() {
     mkdir -p "$WORKSPACE/tools" "$WORKSPACE/app/src"
     echo 'workspace()' > "$WORKSPACE/struo.star"
-    cat > "$WORKSPACE/tools/struo.star" <<'EOF'
+    declare_directory tools <<'EOF'
 genrule(
     name = "stage1",
     srcs = ["template.txt"],
@@ -44,7 +44,7 @@ filegroup(
 )
 EOF
     echo MODE > "$WORKSPACE/tools/template.txt"
-    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+    declare_directory app <<'EOF'
 c_library(
     name = "lib",
     srcs = glob(["src/*.c"]) + ["../tools/headers"],
@@ -102,7 +102,7 @@ EOF
     edit_package() {
       printf '{"package":"app","operations":[{"op":"create","target":{"name":"lib2","kind":"c_library","srcs":["src/lib.c","../tools/gen"]}},{"op":"update","target_name":"lib","set":{"visibility":["public"]}}]}' |
         "$STRUO_BIN" -C "$WORKSPACE" edit apply >/dev/null || return 1
-      cat "$WORKSPACE/app/struo.star"
+      cat "$WORKSPACE/struo.star"
       "$STRUO_BIN" -C "$WORKSPACE" query target app/lib2
       "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
     }
@@ -117,7 +117,7 @@ EOF
   It 'reports a name that is both a file and a target as ambiguous'
     mkdir -p "$WORKSPACE/app"
     echo 'workspace()' > "$WORKSPACE/struo.star"
-    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+    declare_directory app <<'EOF'
 genrule(name = "gen", outs = ["gen.c"], cmd = "echo > $@")
 c_library(name = "lib", srcs = ["./gen"])
 EOF
@@ -132,7 +132,7 @@ EOF
     Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
     mkdir -p "$WORKSPACE/app/src"
     echo 'workspace()' > "$WORKSPACE/struo.star"
-    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+    declare_directory app <<'EOF'
 genrule(name = "gen", srcs = ["value.txt"], outs = ["src/generated.rs"], cmd = "echo \"pub fn value() -> i32 { $$(cat $<) }\" > $@")
 filegroup(name = "generated", srcs = ["./gen"])
 rust_library(name = "r", srcs = ["src/lib.rs", "src/util.rs", "./generated"], crate_root = "src/lib.rs", crate_name = "r", edition = "2021")
@@ -211,7 +211,7 @@ EOF
     Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
     mkdir -p "$WORKSPACE/app/src" "$WORKSPACE/app/tests"
     echo 'workspace()' > "$WORKSPACE/struo.star"
-    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+    declare_directory app <<'EOF'
 rust_binary(name = "count", srcs = ["src/main.rs"], crate_name = "count", edition = "2021")
 
 genrule(
@@ -248,7 +248,7 @@ EOF
   It 'resolves a bare name in srcs and $(location) to a target of the package'
     mkdir -p "$WORKSPACE/pkg"
     echo 'workspace()' > "$WORKSPACE/struo.star"
-    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+    declare_directory pkg <<'EOF'
 genrule(name = "gen", outs = ["gen.txt"], cmd = "echo generated > $@")
 genrule(name = "up", srcs = ["gen"], outs = ["up.txt"], cmd = "tr a-z A-Z < $(location gen) > $@")
 EOF
@@ -267,7 +267,7 @@ EOF
     echo 'workspace()' > "$WORKSPACE/struo.star"
     echo a > "$WORKSPACE/pkg/a.txt"
     echo z > "$WORKSPACE/pkg/z.txt"
-    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+    declare_directory pkg <<'EOF'
 genrule(name = "gen", outs = ["m.txt"], cmd = "echo m > $@")
 alias(name = "al", actual = "./gen")
 genrule(name = "cat", srcs = ["z.txt", "./al", "a.txt"], outs = ["cat.txt"], cmd = "cat $(SRCS) | tr '\\n' ' ' > $@")
@@ -289,7 +289,7 @@ EOF
     mkdir -p "$WORKSPACE/pkg"
     echo 'workspace()' > "$WORKSPACE/struo.star"
     : > "$WORKSPACE/pkg/a;touch pwned"
-    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+    declare_directory pkg <<'EOF'
 genrule(name = "copy", srcs = glob(["a*"]), outs = ["out.txt"], cmd = "cat $(SRCS) > $@")
 EOF
     When run "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/copy

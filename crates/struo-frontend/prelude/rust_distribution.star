@@ -66,7 +66,7 @@ def _rust_distribution(package):
         fail("Set toolchain.channel in rust-toolchain.toml to 1.82.0 or select rust-1.82.0 explicitly.")
     return _RUST_182_ARCHIVES
 
-# `targets` are the workspace's declared targets, from struo.toml or struo.star,
+# `targets` are the workspace's declared targets, from struo.star,
 # before any resolver runs. `requested` limits them to a build's selection, or
 # is None for all of them; `owners` are the resolver seeds that generated a
 # selected target; `complete` is False when the selection could not be

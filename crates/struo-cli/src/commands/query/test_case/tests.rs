@@ -48,9 +48,9 @@ fn retained_attempt_positions_preserve_raw_evidence_without_discovery() {
     let results = fixture();
     let bytes = serde_json::to_vec(&results).unwrap();
     let path = write(workspace.path(), &bytes);
-    for manifest in [None, Some("this is not valid TOML")] {
+    for manifest in [None, Some("this is not valid Starlark")] {
         if let Some(manifest) = manifest {
-            std::fs::write(workspace.path().join("struo.toml"), manifest).unwrap();
+            std::fs::write(workspace.path().join("struo.star"), manifest).unwrap();
         }
         let first = query(workspace.path(), Some(1)).unwrap();
         let latest = query(workspace.path(), None).unwrap();

@@ -457,7 +457,16 @@ fn cargo_lockfile_retained_and_all_update_policies_match_native_cargo() {
 #[test]
 fn cargo_lockfile_accepts_lexical_path_components_but_rejects_symlinks() {
     let root = tempfile::tempdir().unwrap();
-    write_file(root.path(), "struo.toml", "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['**/Cargo.toml']\n[target.attrs]\nmanifest='./Cargo.toml'\n");
+    write_file(
+        root.path(),
+        "struo.star",
+        r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["**/Cargo.toml"],
+    manifest = "./Cargo.toml",
+)
+"#,
+    );
     write_file(
         root.path(),
         "Cargo.toml",
@@ -725,20 +734,20 @@ fn registry_scenario(mode: &str) {
         };
         write_file(
             root.path(),
-            "struo.toml",
+            "struo.star",
             &format!(
                 r#"
-[modules]
-paths = ["artifact.star"]
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = [{srcs}]
-[target.attrs]
-bind.{bound} = {{ ARTIFACT_ROOT = "support" }}
-[[target]]
-name = "support"
-kind = "support_files"
+load("artifact.star", "support_files")
+
+modules(paths = ["artifact.star"])
+
+cargo_workspace(
+    name = "cargo",
+    srcs = [{srcs}],
+    bind = {{"{bound}": {{"ARTIFACT_ROOT": "support"}}}},
+)
+
+support_files(name = "support")
 "#
             ),
         );
@@ -848,8 +857,13 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
         // A mapping for a package this platform does not compile is skipped.
         write_file(
             root.path(),
-            "struo.toml",
-            "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','.cargo/config.toml']\n[target.attrs.build_script_sources.'slow@1.0.0']\n'../fast/src/lib.rs'='fast@1.0.0/src/lib.rs'\n",
+            "struo.star",
+            r#"cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", ".cargo/config.toml"],
+    build_script_sources = {"slow@1.0.0": {"../fast/src/lib.rs": "fast@1.0.0/src/lib.rs"}},
+)
+"#,
         );
     }
     if mode == "path" {
@@ -985,9 +999,9 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
             .unwrap();
         write_file(
             root.path(),
-            "struo.toml",
+            "struo.star",
             &format!(
-                "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','.cargo/config.toml']\n[target.attrs]\ntarget='{host}'\n"
+                "cargo_workspace(name = 'cargo', srcs = ['Cargo.toml', '.cargo/config.toml'], target = '{host}')\n"
             ),
         );
     }
@@ -1035,8 +1049,12 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
     if mode == "lock_source" {
         write_file(
             root.path(),
-            "struo.toml",
-            "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['**/Cargo.toml']\n",
+            "struo.star",
+            r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["**/Cargo.toml"],
+)
+"#,
         );
         for selector in [
             "local-registry='vendor'",
@@ -1062,8 +1080,12 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
     if mode == "lock_update" {
         write_file(
             root.path(),
-            "struo.toml",
-            "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['**/Cargo.toml']\n",
+            "struo.star",
+            r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["**/Cargo.toml"],
+)
+"#,
         );
         success(&invoke(&["build", "lock"]));
         let output = root.path().join(".struo/out/lock_proposal/Cargo.lock");
@@ -1077,7 +1099,16 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
                 .unwrap()
         };
         success(&native(&["metadata", "--locked", "--format-version", "1"]));
-        write_file(root.path(), "struo.toml", "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['**/Cargo.toml']\n[target.attrs]\nupdate='all'\n");
+        write_file(
+            root.path(),
+            "struo.star",
+            r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["**/Cargo.toml"],
+    update = "all",
+)
+"#,
+        );
         success(&invoke(&["build", "lock"]));
         assert_eq!(
             std::fs::read_to_string(root.path().join("Cargo.lock")).unwrap(),
@@ -1095,8 +1126,12 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
     if mode == "lock" || mode == "lock_patch" {
         write_file(
             root.path(),
-            "struo.toml",
-            "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['**/Cargo.toml']\n",
+            "struo.star",
+            r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["**/Cargo.toml"],
+)
+"#,
         );
         if mode == "lock_patch" {
             write_file(root.path(), "Cargo.toml", "[workspace]\nmembers=['app']\nresolver='2'\n[patch.crates-io]\nfast={path='patched'}\n");

@@ -63,9 +63,9 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "struo_materialize_example when it is advertised; it keeps large file bundles out of model ",
     "context and returns canonical targets, workspace validation, and suggested next calls. ",
     "Use struo_query_example only when you need to inspect or adapt the starter contents yourself. ",
-    "A package is declared in struo.toml or in struo.star, never both. When the workspace uses ",
-    "struo.star, pass starlark: true to both starter tools. struo_apply_edit edits either format; ",
-    "in struo.star it rewrites only the arguments that change. It refuses targets a macro or loop ",
+    "One struo.star at the workspace root declares every target and setting. It declares the targets ",
+    "of a subdirectory in a function that directory(\"path\", function) names, and shares code through ",
+    "load(). struo_apply_edit rewrites only the arguments that change. It refuses targets a macro or loop ",
     "declares, so change those calls, macros, and .star files by editing them directly. Call ",
     "struo_validate_workspace after each change. ",
     "When the request already points to a specific external rule or plugin, skip the target-kind ",
@@ -87,7 +87,7 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "does not change plan or batch identity. For annotated automation, call struo_validate_script ",
     "before struo_exec_script. Stateful tools require --allow-run. Evidence subjects are target ids ",
     "with an optional verb suffix; script execution returns its evidence subject directly. ",
-    "struo_validate_target checks one proposed table, struo_validate_workspace checks the loaded ",
+    "struo_validate_target checks one proposed target, struo_validate_workspace checks the loaded ",
     "graph, and successful execution remains the authoritative current check. Evidence is ",
     "historical provenance, so do not treat an older record as proof that inputs are unchanged. ",
     "When a native project's graph fails to load, or its targets, sources, or dependency edges ",
@@ -479,7 +479,6 @@ impl Server {
             &args.kind,
             &args.slug,
             &args.destination,
-            args.starlark,
         )
     }
 
@@ -803,11 +802,7 @@ fn tool_query_schema(workspace: &Path, args: &Value) -> Result<Value> {
 fn tool_query_example(workspace: &Path, args: &Value) -> Result<Value> {
     let kind = required_string_arg(args, "kind")?;
     let slug = required_string_arg(args, "slug")?;
-    let starlark = match args.get("starlark") {
-        None | Some(Value::Null) => false,
-        Some(value) => value.as_bool().context("`starlark` must be a boolean")?,
-    };
-    let example = crate::commands::query::example_bundle(workspace, kind, slug, starlark)?;
+    let example = crate::commands::query::example_bundle(workspace, kind, slug)?;
     Ok(serde_json::to_value(example)?)
 }
 

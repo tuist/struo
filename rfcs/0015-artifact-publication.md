@@ -69,7 +69,7 @@ without executing the build. `struo artifact export <target>` builds and writes
 a self-contained content-addressed package locally. `struo artifact publish
 <target>` exports and publishes through the explicitly configured artifact
 infrastructure. Stateful MCP tools require `--allow-run` and mirror these CLI
-operations. Configuration extends `struo.toml`, not a parallel manifest.
+operations. Configuration extends `struo.star`, not a parallel manifest.
 
 ## Tuist compatibility
 

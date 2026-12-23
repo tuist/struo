@@ -1,8 +1,0 @@
-[[target]]
-name = "dependencies"
-kind = "javascript_dependencies"
-
-[target.attrs]
-lockfile = "package-lock.json"
-resolution = "update"
-metadata_generation = "example-1"

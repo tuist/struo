@@ -148,7 +148,15 @@ fn zig_manifest_graph_reader_ignores_unknown_native_values() {
     )
     .unwrap();
     std::fs::write(temp.path().join("build.zig.zon"), r#".{ .@"\xff" = 1, .unknown = "\xff", .character = ',', .dependencies = .{ .local = .{ .path = "local" } } }"#).unwrap();
-    std::fs::write(temp.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\", \"local/build.zig.zon\"]\n").unwrap();
+    std::fs::write(
+        temp.path().join("struo.star"),
+        r#"zig_dependencies(
+    name = "deps",
+    srcs = ["build.zig.zon", "local/build.zig.zon"],
+)
+"#,
+    )
+    .unwrap();
     let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
     assert!(graph.iter().any(|target| target.kind == "zig_package"));
 }
@@ -170,8 +178,12 @@ fn zig_inventory_distinguishes_same_named_local_packages_in_different_owners() {
             ".{ .dependencies = .{ .dep = .{ .path = \"dep\" } } }",
         )
         .unwrap();
-        std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\", \"dep/build.zig.zon\"]\n").unwrap();
     }
+    std::fs::write(
+        temp.path().join("struo.star"),
+        "def deps():\n    zig_dependencies(name = \"deps\", srcs = [\"build.zig.zon\", \"dep/build.zig.zon\"])\n\ndirectory(\"a\", deps)\ndirectory(\"b\", deps)\n",
+    )
+    .unwrap();
     let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
     let packages = graph
         .iter()
@@ -199,7 +211,17 @@ fn zig_manual_vendor_inventory_keeps_selected_source_only_archives() {
     for directory in ["module/src", "vendor/N-V-direct", "vendor/N-V-transitive"] {
         std::fs::create_dir_all(temp.path().join(directory)).unwrap();
     }
-    std::fs::write(temp.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\", \"module/build.zig.zon\"]\n[target.attrs]\nvendor_dir = \"vendor\"\npackages = [\"data\", \"module\"]\n").unwrap();
+    std::fs::write(
+        temp.path().join("struo.star"),
+        r#"zig_dependencies(
+    name = "deps",
+    srcs = ["build.zig.zon", "module/build.zig.zon"],
+    packages = ["data", "module"],
+    vendor_dir = "vendor",
+)
+"#,
+    )
+    .unwrap();
     std::fs::write(temp.path().join("build.zig.zon"), r#".{ .dependencies = .{ .data = .{ .url = "https://example.com/data.tar.gz", .hash = "N-V-direct" }, .module = .{ .path = "module" }, .unused = .{ .url = "https://example.com/unused.tar.gz", .hash = "N-V-unused" } } }"#).unwrap();
     std::fs::write(temp.path().join("module/build.zig.zon"), r#".{ .name = .module, .version = "1.2.3", .dependencies = .{ .nested = .{ .url = "https://example.com/nested.tar.gz", .hash = "N-V-transitive" } } }"#).unwrap();
     std::fs::write(
@@ -287,7 +309,15 @@ fn zig_manifest_publishes_complete_lazy_free_packages_before_unrelated_sources()
     } }"#,
     )
     .unwrap();
-    std::fs::write(temp.path().join("struo.toml"), "[[target]]\nname = \"dependencies\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n").unwrap();
+    std::fs::write(
+        temp.path().join("struo.star"),
+        r#"zig_dependencies(
+    name = "dependencies",
+    srcs = ["build.zig.zon"],
+)
+"#,
+    )
+    .unwrap();
     let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
     for name in ["fast", "leaf"] {
         let target = graph
@@ -343,7 +373,15 @@ fn zig_manifest_publishes_complete_lazy_free_packages_before_unrelated_sources()
 #[allow(clippy::too_many_lines)]
 fn lazy_diamonds_wait_for_later_eager_discovery_and_share_verified_sources() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::write(temp.path().join("struo.toml"), "[[target]]\nname = \"dependencies\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n").unwrap();
+    std::fs::write(
+        temp.path().join("struo.star"),
+        r#"zig_dependencies(
+    name = "dependencies",
+    srcs = ["build.zig.zon"],
+)
+"#,
+    )
+    .unwrap();
     std::fs::write(
         temp.path().join("build.zig.zon"),
         r#".{ .dependencies = .{

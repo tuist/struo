@@ -16,35 +16,32 @@ Describe 'Swift compiler CPU reservations'
       printf '%s\n' 'public func b() -> Int { a() }' > "$WORKSPACE/$library/B.swift"
     done
     printf '%s\n' 'public let marker = 0' > "$WORKSPACE/Top.swift"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "Left"
-kind = "apple_library"
-srcs = ["Left/*.swift"]
-[target.attrs]
-platform = "macos"
-minimum_os = "13.0"
-swift_flags = $left_flags
+    cat > "$WORKSPACE/struo.star" <<STAR
+apple_library(
+    name = "Left",
+    srcs = ["Left/*.swift"],
+    platform = "macos",
+    minimum_os = "13.0",
+    swift_flags = $left_flags,
+)
 
-[[target]]
-name = "Right"
-kind = "apple_library"
-srcs = ["Right/*.swift"]
-[target.attrs]
-platform = "macos"
-minimum_os = "13.0"
-swift_flags = $right_flags
-explicit_modules = $explicit
+apple_library(
+    name = "Right",
+    srcs = ["Right/*.swift"],
+    platform = "macos",
+    minimum_os = "13.0",
+    swift_flags = $right_flags,
+    explicit_modules = $explicit,
+)
 
-[[target]]
-name = "Top"
-kind = "apple_library"
-srcs = ["Top.swift"]
-deps = ["Left", "Right"]
-[target.attrs]
-platform = "macos"
-minimum_os = "13.0"
-TOML
+apple_library(
+    name = "Top",
+    srcs = ["Top.swift"],
+    deps = ["Left", "Right"],
+    platform = "macos",
+    minimum_os = "13.0",
+)
+STAR
 
     STRUO_CHANGE_TRACKER=0 STRUO_LOG=struo_core::resources::pool=debug \
       struo --cpu-limit 2 --memory-limit 10GiB -vvv build Top > "$SPEC_ROOT/build.out" 2> "$SPEC_ROOT/build.err" || {

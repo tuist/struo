@@ -2054,18 +2054,18 @@ def _go_native_include_dirs(entry):
                     out.append(flag[len(prefix):])
     return _unique(out)
 
-# Workspace-relative directories holding a struo.toml or another go.mod below
+# Workspace-relative directories holding another go.mod below
 # the seed. Their files belong to those packages, so the dependency set leaves
 # them out of what it claims and they fall back to their own package.
 def _go_native_nested_roots(package):
     roots = {}
     prefix = package + "/" if package else ""
-    found = glob(["**/go.mod", "**/struo.toml"], exclude = [".git/**", ".struo/**"])
+    found = glob(["**/go.mod"], exclude = [".git/**", ".struo/**"])
     for path in found:
         if not path.startswith(prefix):
             continue
         parts = path[len(prefix):].split("/")
-        if len(parts) < 2 or parts[-1] not in ["go.mod", "struo.toml"]:
+        if len(parts) < 2 or parts[-1] != "go.mod":
             continue
         if [part for part in parts[:-1] if part in ["vendor", "testdata", "node_modules"] or part.startswith(".")]:
             continue
@@ -2185,7 +2185,7 @@ def _go_workspace_impl(ctx):
     }
 
 _GO_MODULE_ATTRS = [
-    attr("module_root", "string", docs = "Workspace-relative Go module root. Defaults to the package containing struo.toml.", configurable = False),
+    attr("module_root", "string", docs = "Workspace-relative Go module root. Defaults to the directory that declares the target.", configurable = False),
     attr("package", "string", docs = "Go package pattern built relative to module_root. Defaults to the target package.", configurable = False),
     attr("package_root", "string", docs = "Buck-compatible alias for package.", configurable = False),
     attr("go_work", "string", docs = "Workspace-relative go.work file used for the action. Defaults to GOWORK=off.", configurable = False),

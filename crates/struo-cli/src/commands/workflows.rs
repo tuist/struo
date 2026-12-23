@@ -1,5 +1,5 @@
 //! `struo query workflows`: what a person or an event can start in a
-//! repository, read from the root manifest and `workflows/` alone.
+//! repository, read from the root `struo.star` and the files it loads.
 //!
 //! It never walks the workspace, resolves a native project, or loads the
 //! graph, so a host can ask it about a repository it has not built.
@@ -11,9 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use struo_frontend::loops::LoopSpec;
-use struo_frontend::{
-    Diagnostic, Error, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME, WORKFLOWS_PACKAGE,
-};
+use struo_frontend::{Diagnostic, Error, STARLARK_BUILD_FILE_NAME};
 
 use super::loops::git::git;
 use super::triggers::Observation;
@@ -133,9 +131,7 @@ impl Definitions {
         .trim()
         .to_owned();
         let tree = tempfile::tempdir().context("creating a directory for the definitions")?;
-        for package in ["", WORKFLOWS_PACKAGE] {
-            lay_out(repository, &revision, package, tree.path())?;
-        }
+        lay_out(repository, &revision, tree.path())?;
         Ok(Self {
             root: tree.path().to_path_buf(),
             commit: Some(Commit {
@@ -152,11 +148,13 @@ impl Definitions {
         workflows: &mut Vec<Value>,
         diagnostics: &mut Vec<Value>,
     ) {
-        let root_path = self.manifest_path("");
         let triggers = struo_frontend::read_root_manifest(&self.root)
             .map_err(diagnostics_of)
             .and_then(|source| {
-                struo_frontend::load_triggers_toml_str(&root_path, &source.unwrap_or_default())
+                struo_frontend::load_triggers_toml_str(
+                    STARLARK_BUILD_FILE_NAME,
+                    &source.unwrap_or_default(),
+                )
             });
         match triggers {
             Ok(triggers) => {
@@ -164,7 +162,7 @@ impl Definitions {
                     let mut record = json!({
                         "id": trigger.id,
                         "source": "trigger",
-                        "path": root_path,
+                        "path": STARLARK_BUILD_FILE_NAME,
                         "on": [trigger.on],
                         "inputs": {},
                         "run": ["struo", "run", "--trigger", trigger.id],
@@ -175,59 +173,56 @@ impl Definitions {
                     workflows.push(record);
                 }
             }
-            // The root manifest also says how `workflows/` loads, so nothing
-            // after it can be trusted.
+            // Loops come from the same file.
             Err(errors) => {
-                diagnostics.extend(errors.iter().map(|error| located(&root_path, error)));
+                diagnostics.extend(
+                    errors
+                        .iter()
+                        .map(|error| located(STARLARK_BUILD_FILE_NAME, error)),
+                );
                 return;
             }
         }
-        for package in ["", WORKFLOWS_PACKAGE] {
-            let path = self.manifest_path(package);
-            let targets = match struo_frontend::load_package_targets(&self.root, package) {
-                Ok(targets) => targets.unwrap_or_default(),
-                Err(error) => {
-                    diagnostics.extend(
-                        diagnostics_of(error)
-                            .iter()
-                            .map(|error| located(&path, error)),
-                    );
-                    continue;
-                }
-            };
-            let loops = targets
-                .into_iter()
-                .filter(|target| target.kind == "loop")
-                .collect::<Vec<_>>();
-            for target in struo_frontend::graph_from_targets(&loops) {
-                match self.loop_record(&target, &path) {
-                    Ok(mut record) => {
-                        if event.is_some() {
-                            decide(
-                                &mut record,
-                                Some("a loop starts by name, not from an event".to_owned()),
-                            );
-                        }
-                        workflows.push(record);
+        let targets = match struo_frontend::load_declared_targets(&self.root) {
+            Ok(targets) => targets,
+            Err(error) => {
+                diagnostics.extend(
+                    diagnostics_of(error)
+                        .iter()
+                        .map(|error| located(STARLARK_BUILD_FILE_NAME, error)),
+                );
+                return;
+            }
+        };
+        let loops = targets
+            .into_iter()
+            .filter(|target| target.kind == "loop")
+            .collect::<Vec<_>>();
+        for target in struo_frontend::graph_from_targets(&loops) {
+            match self.loop_record(&target) {
+                Ok(mut record) => {
+                    if event.is_some() {
+                        decide(
+                            &mut record,
+                            Some("a loop starts by name, not from an event".to_owned()),
+                        );
                     }
-                    Err(error) => diagnostics.push(located(
-                        &path,
-                        &Diagnostic::new("workflow_loop_invalid", format!("{error:#}"))
-                            .with_target(&target.label.id),
-                    )),
+                    workflows.push(record);
                 }
+                Err(error) => diagnostics.push(located(
+                    STARLARK_BUILD_FILE_NAME,
+                    &Diagnostic::new("workflow_loop_invalid", format!("{error:#}"))
+                        .with_target(&target.label.id),
+                )),
             }
         }
     }
 
-    fn loop_record(&self, target: &struo_frontend::GraphTarget, path: &str) -> Result<Value> {
+    fn loop_record(&self, target: &struo_frontend::GraphTarget) -> Result<Value> {
         let id = &target.label.id;
         let spec = LoopSpec::from_attrs(&target.attrs).map_err(|error| {
             anyhow::anyhow!("loop `{id}` has attributes Struo cannot read: {error}")
         })?;
-        if spec.run.is_some() && path.ends_with(TOML_BUILD_FILE_NAME) {
-            bail!("loop `{id}` names a function, which only a `struo.star` can declare; move the loop to `{WORKFLOWS_PACKAGE}/{STARLARK_BUILD_FILE_NAME}`");
-        }
         let mut inputs = BTreeMap::new();
         for (name, schema) in &spec.inputs {
             let file = package_path(&target.label.package, schema);
@@ -244,7 +239,7 @@ impl Definitions {
         Ok(json!({
             "id": id,
             "source": "loop",
-            "path": path,
+            "path": STARLARK_BUILD_FILE_NAME,
             "on": [],
             "inputs": inputs,
             "run": ["struo", "run", id],
@@ -270,16 +265,6 @@ impl Definitions {
         Ok(Some(
             String::from_utf8(bytes).context("the file is not UTF-8")?,
         ))
-    }
-
-    /// The manifest of `package`, for records and diagnostics.
-    fn manifest_path(&self, package: &str) -> String {
-        let starlark = package_path(package, STARLARK_BUILD_FILE_NAME);
-        if self.root.join(&starlark).is_file() {
-            starlark
-        } else {
-            package_path(package, TOML_BUILD_FILE_NAME)
-        }
     }
 }
 
@@ -322,12 +307,10 @@ fn is_plain(path: &str) -> bool {
             .all(|component| matches!(component, Component::Normal(_)))
 }
 
-/// Writes the package's manifests at `revision`, and every `.star` file they
-/// load, below `tree`.
-fn lay_out(repository: &Path, revision: &str, package: &str, tree: &Path) -> Result<()> {
-    let mut pending = [TOML_BUILD_FILE_NAME, STARLARK_BUILD_FILE_NAME]
-        .map(|name| package_path(package, name))
-        .to_vec();
+/// Writes `struo.star` at `revision`, and every `.star` file it loads, below
+/// `tree`.
+fn lay_out(repository: &Path, revision: &str, tree: &Path) -> Result<()> {
+    let mut pending = vec![STARLARK_BUILD_FILE_NAME.to_owned()];
     let mut visited = BTreeSet::new();
     let mut globs = false;
     while let Some(file) = pending.pop() {
@@ -338,22 +321,18 @@ fn lay_out(repository: &Path, revision: &str, package: &str, tree: &Path) -> Res
         let Some(source) = blob(repository, revision, &file)? else {
             continue;
         };
-        if Path::new(&file)
-            .extension()
-            .is_some_and(|extension| extension == "star")
-        {
-            globs |= source.contains("glob(");
-            pending.extend(struo_frontend::starlark_loads(&file, &source));
-        }
+        globs |= source.contains("glob(");
+        pending.extend(struo_frontend::starlark_loads(&file, &source));
         write(tree, &file, source.as_bytes())?;
     }
     if globs {
         // `glob()` reads names only, so empty files answer it.
-        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", revision];
-        if !package.is_empty() {
-            args.extend(["--", package]);
-        }
-        for path in git(repository, &args)?.split('\0') {
+        for path in git(
+            repository,
+            &["ls-tree", "-r", "-z", "--name-only", revision],
+        )?
+        .split('\0')
+        {
             if is_plain(path) && !tree.join(path).exists() {
                 write(tree, path, b"")?;
             }

@@ -150,15 +150,15 @@ impl Workspace {
         javascript_packages::seal_npm_tree(root.path());
         std::fs::remove_file(root.path().join("install.js")).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             format!(
                 r#"
-[[target]]
-name = "Dependencies"
-kind = "react_native_dependencies"
-[target.attrs]
-resolver_inputs = ["package.json", "package-lock.json"]
-{targets}"#,
+react_native_dependencies(
+    name = "Dependencies",
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
+{targets}
+"#,
                 targets = targets.replace("{node}", &format!("{node:?}")),
             ),
         )
@@ -206,16 +206,15 @@ resolver_inputs = ["package.json", "package-lock.json"]
 fn bundle_runs_metro_through_community_cli_plugin_without_community_cli() {
     let workspace = Workspace::new(
         r#"
-[[target]]
-name = "Bundle"
-kind = "react_native_bundle"
-srcs = ["index.js"]
-deps = ["./Dependencies"]
-[target.attrs]
-platform = "android"
-hermes = false
-node = {node}
-bundle_args = ["--resolver-option", "a=1", "--resolver-option", "b=2"]
+react_native_bundle(
+    name = "Bundle",
+    srcs = ["index.js"],
+    deps = ["./Dependencies"],
+    platform = "android",
+    hermes = False,
+    node = {node},
+    bundle_args = ["--resolver-option", "a=1", "--resolver-option", "b=2"],
+)
 "#,
     );
     workspace.struo(&["build", "Bundle"]);
@@ -253,15 +252,14 @@ bundle_args = ["--resolver-option", "a=1", "--resolver-option", "b=2"]
 fn bundle_cleans_removed_assets_on_rebuild_and_cache_restore() {
     let workspace = Workspace::new(
         r#"
-[[target]]
-name = "Bundle"
-kind = "react_native_bundle"
-srcs = ["index.js"]
-deps = ["./Dependencies"]
-[target.attrs]
-platform = "android"
-hermes = false
-node = {node}
+react_native_bundle(
+    name = "Bundle",
+    srcs = ["index.js"],
+    deps = ["./Dependencies"],
+    platform = "android",
+    hermes = False,
+    node = {node},
+)
 "#,
     );
     let entry = workspace.root.path().join("index.js");
@@ -321,16 +319,15 @@ node = {node}
 fn bundle_rejects_max_workers_in_bundle_args() {
     let workspace = Workspace::new(
         r#"
-[[target]]
-name = "Bundle"
-kind = "react_native_bundle"
-srcs = ["index.js"]
-deps = ["./Dependencies"]
-[target.attrs]
-platform = "android"
-hermes = false
-node = {node}
-bundle_args = ["--max-workers=16"]
+react_native_bundle(
+    name = "Bundle",
+    srcs = ["index.js"],
+    deps = ["./Dependencies"],
+    platform = "android",
+    hermes = False,
+    node = {node},
+    bundle_args = ["--max-workers=16"],
+)
 "#,
     );
     let output = workspace.struo_unchecked(&["build", "Bundle"]);
@@ -343,15 +340,14 @@ bundle_args = ["--max-workers=16"]
 fn metro_starts_through_community_cli_plugin_without_community_cli() {
     let workspace = Workspace::new(
         r#"
-[[target]]
-name = "Metro"
-kind = "react_native_metro"
-srcs = ["index.js"]
-deps = ["./Dependencies"]
-[target.attrs]
-port = 8099
-reset_cache = true
-node = {node}
+react_native_metro(
+    name = "Metro",
+    srcs = ["index.js"],
+    deps = ["./Dependencies"],
+    port = 8099,
+    reset_cache = True,
+    node = {node},
+)
 "#,
     );
     workspace.struo(&["run", "Metro"]);
@@ -390,26 +386,24 @@ if (!config.watchFolders.includes('user-watch-folder')) throw new Error('Lost us
         LOCK,
         &install,
         r#"
-[[target]]
-name = "Bundle"
-kind = "react_native_bundle"
-srcs = ["apps/mobile/index.js", "apps/mobile/metro.config.js"]
-deps = ["./Dependencies"]
-[target.attrs]
-entry = "apps/mobile/index.js"
-metro_config = "apps/mobile/metro.config.js"
-platform = "android"
-hermes = false
-node = {node}
+react_native_bundle(
+    name = "Bundle",
+    srcs = ["apps/mobile/index.js", "apps/mobile/metro.config.js"],
+    deps = ["./Dependencies"],
+    entry = "apps/mobile/index.js",
+    metro_config = "apps/mobile/metro.config.js",
+    platform = "android",
+    hermes = False,
+    node = {node},
+)
 
-[[target]]
-name = "Metro"
-kind = "react_native_metro"
-srcs = ["apps/mobile/index.js", "apps/mobile/metro.config.js"]
-deps = ["./Dependencies"]
-[target.attrs]
-metro_config = "apps/mobile/metro.config.js"
-node = {node}
+react_native_metro(
+    name = "Metro",
+    srcs = ["apps/mobile/index.js", "apps/mobile/metro.config.js"],
+    deps = ["./Dependencies"],
+    metro_config = "apps/mobile/metro.config.js",
+    node = {node},
+)
 "#,
     );
     let root = workspace.root.path();
@@ -458,9 +452,9 @@ node = {node}
     }
     std::fs::write(root.join("pnpm-lock.yaml"), serde_json::json!({"lockfileVersion":"9.0","importers":{".":{},"apps/mobile":{"dependencies":dependencies},"packages/local":{}},"packages":packages,"snapshots":snapshots}).to_string()).unwrap();
     std::fs::remove_file(root.join("package-lock.json")).unwrap();
-    let manifest = root.join("struo.toml");
+    let manifest = root.join("struo.star");
     let targets = std::fs::read_to_string(&manifest).unwrap();
-    std::fs::write(&manifest, targets.replace("kind = \"react_native_dependencies\"", "kind = \"react_native_dependencies\"\nsrcs = ['**/package.json', 'packages/local/index.js']").replace("resolver_inputs = [\"package.json\", \"package-lock.json\"]", "member = 'apps/mobile'\nresolver_inputs = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']")).unwrap();
+    std::fs::write(&manifest, targets.replace("name = \"Dependencies\",", "name = \"Dependencies\",\n    srcs = ['**/package.json', 'packages/local/index.js'],").replace("resolver_inputs = [\"package.json\", \"package-lock.json\"]", "member = 'apps/mobile',\n    resolver_inputs = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']")).unwrap();
     workspace.struo(&["build", "Bundle"]);
     workspace.struo(&["run", "Metro"]);
 }
@@ -500,14 +494,13 @@ write('node_modules/react-native/scripts/compose-source-maps.js', \"require('fs'
             &lock,
             &install,
             r#"
-[[target]]
-name = "Bundle"
-kind = "react_native_bundle"
-srcs = ["index.js"]
-deps = ["./Dependencies"]
-[target.attrs]
-platform = "ios"
-node = {node}
+react_native_bundle(
+    name = "Bundle",
+    srcs = ["index.js"],
+    deps = ["./Dependencies"],
+    platform = "ios",
+    node = {node},
+)
 "#,
         );
         workspace.struo(&["build", "Bundle"]);

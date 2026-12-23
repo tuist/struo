@@ -34,27 +34,16 @@ Describe 'release SDK packaging scripts'
     printf 'sqlite source' > "$WORKSPACE/third_party/libsqlite3-sys/sqlite3.c"
     touch \
       "$WORKSPACE/Cargo.toml" \
-      "$WORKSPACE/crates/struo/Cargo.toml" \
-      "$WORKSPACE/crates/struo-cache-core/struo.toml" \
-      "$WORKSPACE/crates/struo-cas/struo.toml" \
-      "$WORKSPACE/crates/struo-core/struo.toml" \
-      "$WORKSPACE/crates/struo-frontend/struo.toml" \
-      "$WORKSPACE/crates/struo-host-tree/struo.toml" \
-      "$WORKSPACE/crates/struo-toolchain-guard/struo.toml" \
-      "$WORKSPACE/crates/struo-presentation/struo.toml" \
-      "$WORKSPACE/crates/struo/struo.toml" \
-      "$WORKSPACE/crates/struo-cli/struo.toml" \
-      "$WORKSPACE/crates/struo-events-client/struo.toml"
+      "$WORKSPACE/crates/struo/Cargo.toml"
 
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "cargo_dependencies"
-kind = "cargo_dependencies"
-srcs = ["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "third_party/rust/src/metadata.json", "third_party/rust/src/host-metadata.json"]
-[target.attrs]
-metadata_file = "third_party/rust/src/metadata.json"
-host_metadata_file = "third_party/rust/src/host-metadata.json"
-TOML
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+cargo_dependencies(
+    name = "cargo_dependencies",
+    srcs = ["Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "third_party/rust/src/metadata.json", "third_party/rust/src/host-metadata.json"],
+    metadata_file = "third_party/rust/src/metadata.json",
+    host_metadata_file = "third_party/rust/src/host-metadata.json",
+)
+STAR
 
     # The release manifest generator reads the locked versions of the
     # protobuf build dependencies so a dependency bump cannot silently
@@ -100,17 +89,17 @@ LOCK
 
   It 'writes snapshots at the declared paths with Windows jq output'
     setup_dependency_preparation
-    cat > struo.toml <<'TOML'
-[[target]]
-name = "cargo_dependencies"
-srcs = ["./Cargo.toml", "Cargo.toml", "./Cargo.lock", "crates/*/Cargo.toml", "./third_party/rust/src/metadata.json", "./third_party/rust/src/host-metadata.json"]
-[target.attrs]
-metadata_file = "third_party/rust/src/metadata.json"
-host_metadata_file = "third_party/rust/src/host-metadata.json"
-features = ["alpha", "beta"]
-all_features = true
-no_default_features = true
-TOML
+    cat > struo.star <<'STAR'
+cargo_dependencies(
+    name = "cargo_dependencies",
+    srcs = ["./Cargo.toml", "Cargo.toml", "./Cargo.lock", "crates/*/Cargo.toml", "./third_party/rust/src/metadata.json", "./third_party/rust/src/host-metadata.json"],
+    metadata_file = "third_party/rust/src/metadata.json",
+    host_metadata_file = "third_party/rust/src/host-metadata.json",
+    features = ["alpha", "beta"],
+    all_features = True,
+    no_default_features = True,
+)
+STAR
     printf '# root\r\n' > Cargo.toml
     mkdir -p third_party/rust/src
     printf '{}' > third_party/rust/src/metadata.json

@@ -40,7 +40,7 @@ pub enum SecretSource {
     /// machine.
     UserConfig,
     /// A `reference`, such as an item path, in a secrets manager the
-    /// workspace root declares as `[secret_providers.<provider>]`. The
+    /// workspace root declares as `secret_provider(...)`. The
     /// provider's module turns it into one of the generic sources above.
     Provider { provider: String, reference: String },
 }
@@ -158,7 +158,7 @@ fn validate_json_paths(
     Ok(())
 }
 
-/// Whether `name` can name a `[secret_providers.<name>]` entry.
+/// Whether `name` can name a `secret_provider(...)` entry.
 #[must_use]
 pub fn valid_provider_name(name: &str) -> bool {
     !name.is_empty()
@@ -182,7 +182,7 @@ pub trait SecretProviders {
 impl SecretProviders for () {
     fn source(&self, provider: &str, _reference: &str) -> Result<SecretSource, String> {
         Err(format!(
-            "the workspace declares no `[secret_providers.{provider}]`"
+            "the workspace declares no `secret_provider(name = \"{provider}\")`"
         ))
     }
 }

@@ -87,7 +87,7 @@ def _apple_facts_sdk(facts, sdk_name):
             "toolchain_component_missing",
             "toolchain",
             "the facts of toolchain instance `%s` have no `%s` SDK; its components are: %s" % (facts["instance"], name, ", ".join(sorted(facts["components"].keys())) or "none"),
-            "add `%s` to `components` in [toolchains.%s] and run `struo edit refresh-toolchain-facts %s` on a Mac with that Xcode" % (name, facts["instance"], facts["instance"]),
+            "add `%s` to `components` in `toolchain(name = \"%s\")` and run `struo edit refresh-toolchain-facts %s` on a Mac with that Xcode" % (name, facts["instance"], facts["instance"]),
         )
     return (name, component)
 

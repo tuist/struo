@@ -982,7 +982,7 @@ impl BuildSession {
                         struo_core::Executor::from_binding(binding).ok()
                             == Some(struo_core::Executor::Local)
                     }),
-                "local_execution_state requires local execution with sandbox off; disable it in struo.toml for other executors"
+                "local_execution_state requires local execution with sandbox off; disable it in struo.star for other executors"
             );
         }
         let lease =
@@ -2748,7 +2748,7 @@ mod handoff_tests {
     #[allow(clippy::too_many_lines)]
     async fn handoff_retains_uncached_metadata_and_restores_its_outputs_without_seed_reload() {
         let workspace = tempfile::tempdir().unwrap();
-        std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
+        std::fs::write(workspace.path().join("struo.star"), "").unwrap();
         let cache = CacheProvider::Local(struo_cas::Cas::open(workspace.path().join("cas")));
         let digest = cache.put_blob(b"exact parent metadata").await.unwrap();
         std::fs::create_dir(workspace.path().join("metadata-dir")).unwrap();
@@ -2891,7 +2891,7 @@ mod handoff_tests {
             assert!(inputs["metadata.txt"].materialized);
         }
         assert!(resolved.load_graph(workspace.path()).unwrap().is_empty());
-        std::fs::write(workspace.path().join("struo.toml"), "# changed\n").unwrap();
+        std::fs::write(workspace.path().join("struo.star"), "").unwrap();
         assert!(BuildSession::load_workspace_with_configuration(
             workspace.path(),
             &cache,

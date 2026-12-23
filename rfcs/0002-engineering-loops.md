@@ -186,7 +186,7 @@ trigger(
 )
 ```
 
-Registrations live in the root manifest, `struo.toml` or `struo.star`.
+Registrations live in the root manifest, `struo.star`.
 
 Events are forge-neutral. `vcs.ref_changed` means a ref now points at a
 revision, which covers branch pushes and tags. `vcs.change_proposed` means a
@@ -232,7 +232,7 @@ check migration. Missing work never becomes a successful empty aggregate.
 Repository installation binds an authorized definition revision, repository
 identity, and check obligations. This is authorization state, not a parallel
 Struo configuration file. Any future Struo-owned policy declarations use the
-existing `struo.toml` family. A protected branch is source provenance, not
+existing `struo.star`. A protected branch is source provenance, not
 permission to expose credentials to project code.
 
 These rules preserve selected check coverage, not the semantic correctness of
@@ -352,21 +352,19 @@ knowledge without needing another lifecycle owner.
 A loop target is a typed target whose primary output is evidence, not a build
 artifact.
 
-```toml
-[[target]]
-name = "new-dependency-review"
-kind = "engineering_loop"
-
-[target.attrs]
-stages = [
-  { id = "metadata", kind = "action", run = "cargo metadata" },
-  { id = "advisory-scan", kind = "action", run = "cargo deny check advisories" },
-  { id = "agent-review", kind = "agent_check", policy = "review-new-dependency" },
-  { id = "approve", kind = "human_gate" },
-]
+```starlark
+engineering_loop(
+    name = "new-dependency-review",
+    stages = [
+        {"id": "metadata", "kind": "action", "run": "cargo metadata"},
+        {"id": "advisory-scan", "kind": "action", "run": "cargo deny check advisories"},
+        {"id": "agent-review", "kind": "agent_check", "policy": "review-new-dependency"},
+        {"id": "approve", "kind": "human_gate"},
+    ],
+)
 ```
 
-The exact TOML shape is illustrative. The invariant is that loop stages are
+The exact shape is illustrative. The invariant is that loop stages are
 typed data, validated against schemas, and available through the same query and
 MCP surfaces as graph targets. Event registrations are separate data that
 invoke a loop capability; target-local trigger evaluation must not become a
@@ -525,19 +523,17 @@ the prior evidence.
 
 Struo can model review as typed checks instead of one open-ended instruction.
 
-```toml
-[[target]]
-name = "pr-review"
-kind = "review_loop"
-
-[target.attrs]
-checks = [
-  "behavioral-regression",
-  "missing-tests",
-  "docs-drift",
-  "public-api-change",
-]
-required_evidence = ["diff-summary", "focused-tests"]
+```starlark
+review_loop(
+    name = "pr-review",
+    checks = [
+        "behavioral-regression",
+        "missing-tests",
+        "docs-drift",
+        "public-api-change",
+    ],
+    required_evidence = ["diff-summary", "focused-tests"],
+)
 ```
 
 Daily use:
@@ -591,19 +587,17 @@ repair: add a runnable example and reference it from the target kind schema
 A release loop combines cacheable verification, non-cacheable evidence, and a
 human gate.
 
-```toml
-[[target]]
-name = "release"
-kind = "engineering_loop"
-
-[target.attrs]
-stages = [
-  { id = "tests", kind = "capability", target = "//:workspace", capability = "test" },
-  { id = "lint", kind = "action", run = "cargo clippy --workspace --all-targets -- -D warnings" },
-  { id = "sdk-api", kind = "policy_check", policy = "sdk-api-compatibility" },
-  { id = "release-notes", kind = "agent_check", policy = "release-notes-drift" },
-  { id = "approve", kind = "human_gate" },
-]
+```starlark
+engineering_loop(
+    name = "release",
+    stages = [
+        {"id": "tests", "kind": "capability", "target": "//:workspace", "capability": "test"},
+        {"id": "lint", "kind": "action", "run": "cargo clippy --workspace --all-targets -- -D warnings"},
+        {"id": "sdk-api", "kind": "policy_check", "policy": "sdk-api-compatibility"},
+        {"id": "release-notes", "kind": "agent_check", "policy": "release-notes-drift"},
+        {"id": "approve", "kind": "human_gate"},
+    ],
+)
 ```
 
 Status:
@@ -670,7 +664,7 @@ MCP tools should mirror these commands:
 - `struo_apply_loop_edit`
 
 As with current graph edits, agents should edit loop targets through validated
-operations instead of hand-editing TOML text.
+operations instead of hand-editing manifest text.
 
 ## Runtime Surface
 

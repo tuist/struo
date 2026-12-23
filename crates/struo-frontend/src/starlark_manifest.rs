@@ -1,8 +1,8 @@
-//! `struo.star` package files: Starlark that declares the same targets and
-//! workspace settings as `struo.toml`.
+//! The root `struo.star`: Starlark that declares every target and workspace
+//! setting.
 //!
-//! A `struo.star` evaluates to the `struo.toml` document it stands for, so
-//! every reader of a manifest, from discovery to validation, sees one shape.
+//! It evaluates to one document per directory it declares targets in, so
+//! every reader of a manifest, from settings to validation, sees one shape.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -14,124 +14,131 @@ use starlark::syntax::ast::{ArgumentP, AssignTarget, AstLiteral, Expr, Stmt};
 use starlark::syntax::{AstModule, Dialect};
 
 use crate::error::{Error, Result};
-use crate::{LoadingInputs, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
+use crate::{LoadingInputs, STARLARK_BUILD_FILE_NAME};
 
+#[cfg(test)]
+mod declaring;
 mod depset;
 mod edit;
 mod environment;
+mod example;
 mod glob;
 mod loop_function;
 mod native;
 mod render;
 mod select;
 
+#[cfg(test)]
+pub(crate) use declaring::write_declaring;
 pub use edit::EditableManifest;
+pub use example::{add_example_targets, example_packages};
 pub use loop_function::{Call, CallKind, CallOutcome, LoopFunction, Progress, RecordedCall};
-pub use render::convert_example_manifests_to_starlark;
 
+pub(crate) use environment::invalid_declaration;
 use environment::{declarers, freeze, Record, Recorder, BUILT_INS, GLOBALS};
 
 const MAX_CALL_DEPTH: usize = 64;
 const MAX_TICKS: u64 = 100_000_000;
 const MAX_HEAP_BYTES: usize = 256 * 1024 * 1024;
 
-/// The `struo.toml` source for `package`: the TOML file itself, or the
-/// document its `struo.star` evaluates to. Every file read is recorded.
-pub(crate) fn read_manifest(
+/// What the root `struo.star` declares: the TOML document of every
+/// directory it names, by workspace-relative path, with the workspace's own
+/// under the empty path. `None` when the workspace has no `struo.star`.
+pub(crate) type Manifests = BTreeMap<String, String>;
+
+/// Every file read and every `glob()` is recorded.
+pub(crate) fn read_manifests(
     root: &Path,
-    package: &str,
     loading: &mut LoadingInputs,
-) -> Result<Option<String>> {
-    read_manifest_with(root, package, &mut Reader::Recorded(loading))
+) -> Result<Option<Manifests>> {
+    read_manifests_with(root, &mut Reader::Recorded(loading))
 }
 
-/// [`read_manifest`] for a caller that does not keep loading provenance.
-pub(crate) fn read_manifest_unrecorded(root: &Path, package: &str) -> Result<Option<String>> {
-    read_manifest_with(root, package, &mut Reader::Plain)
+/// [`read_manifests`] for a caller that does not keep loading provenance.
+pub(crate) fn read_manifests_unrecorded(root: &Path) -> Result<Option<Manifests>> {
+    read_manifests_with(root, &mut Reader::Plain)
 }
 
-/// What the package's manifest evaluates to when its `struo.star` holds
-/// `source`, without writing it.
-fn read_manifest_overlay(root: &Path, package: &str, source: &str) -> Result<Option<String>> {
-    let path = root.join(package).join(STARLARK_BUILD_FILE_NAME);
-    read_manifest_with(root, package, &mut Reader::Overlay(&path, source))
+/// The workspace's own settings and targets.
+pub(crate) fn read_root(root: &Path, loading: &mut LoadingInputs) -> Result<Option<String>> {
+    Ok(read_manifests(root, loading)?.and_then(|mut manifests| manifests.remove("")))
 }
 
-fn read_manifest_with(root: &Path, package: &str, reader: &mut Reader) -> Result<Option<String>> {
-    let directory = root.join(package);
-    let toml = reader.read(&directory.join(TOML_BUILD_FILE_NAME))?;
-    if !reader.exists(&directory.join(STARLARK_BUILD_FILE_NAME))? {
-        return Ok(toml);
+/// [`read_root`] for a caller that does not keep loading provenance.
+pub(crate) fn read_root_unrecorded(root: &Path) -> Result<Option<String>> {
+    Ok(read_manifests_unrecorded(root)?.and_then(|mut manifests| manifests.remove("")))
+}
+
+/// What the workspace declares when its `struo.star` holds `source`, without
+/// writing it.
+fn read_manifests_overlay(root: &Path, source: &str) -> Result<Manifests> {
+    let path = root.join(STARLARK_BUILD_FILE_NAME);
+    Ok(read_manifests_with(root, &mut Reader::Overlay(&path, source))?.unwrap_or_default())
+}
+
+fn read_manifests_with(root: &Path, reader: &mut Reader) -> Result<Option<Manifests>> {
+    if !reader.exists(&root.join(STARLARK_BUILD_FILE_NAME))? {
+        return Ok(None);
     }
-    let display = package_path(package, STARLARK_BUILD_FILE_NAME);
-    if toml.is_some() {
-        return Err(Error::Eval {
-            message: format!(
-                "`{}` and `{display}` both declare this package; keep one of them",
-                package_path(package, TOML_BUILD_FILE_NAME)
-            ),
-            path: display,
-        });
-    }
-    let mut session = Session::new(root, package, reader);
-    session.evaluate(&display, true)?;
-    let record = session.recorder.0.into_inner();
+    let mut session = Session::new(root, reader);
+    session.evaluate(STARLARK_BUILD_FILE_NAME, true)?;
+    let mut record = session.recorder.0.into_inner();
     if let Reader::Recorded(loading) = &mut *reader {
         for glob in record.globs {
             loading.record_resolver_files(
                 root,
-                package,
+                &glob.package,
                 &glob.include,
                 &glob.exclude,
                 glob.matches,
             )?;
         }
     }
-    toml::to_string(&record.manifest)
-        .map(Some)
-        .map_err(|error| Error::Eval {
-            path: display,
-            message: error.to_string(),
+    record.packages.entry(String::new()).or_default();
+    record
+        .packages
+        .into_iter()
+        .map(|(package, manifest)| {
+            let source = toml::to_string(&manifest).map_err(|error| Error::Eval {
+                path: STARLARK_BUILD_FILE_NAME.to_owned(),
+                message: error.to_string(),
+            })?;
+            Ok((package, source))
         })
+        .collect::<Result<_>>()
+        .map(Some)
 }
 
-/// Rule modules that the root `struo.star` and the package `struo.star`
-/// files in `manifests` load, directly or through other loaded files. They
-/// join the workspace's project modules, so a loaded target kind needs no
-/// `[modules]` entry.
+/// Rule modules that the root `struo.star` loads, directly or through other
+/// loaded files. They join the workspace's project modules, so a loaded
+/// target kind needs no `modules(...)` entry.
 pub(crate) fn loaded_rule_modules(
     root: &Path,
-    manifests: &[(String, std::path::PathBuf)],
     loading: Option<&mut LoadingInputs>,
 ) -> Result<BTreeSet<String>> {
-    Ok(loaded_files(root, manifests, loading)?.0)
+    Ok(loaded_files(root, loading)?.0)
 }
 
-/// The `.star` files that `struo.star` manifests load, directly or through
-/// other loaded files: the ones that export target kinds, then all of them.
+/// The `.star` files that the root `struo.star` loads, directly or through
+/// other loaded files: the ones that export target kinds, then all of them,
+/// with the root file itself.
 pub(crate) fn loaded_files(
     root: &Path,
-    manifests: &[(String, std::path::PathBuf)],
     loading: Option<&mut LoadingInputs>,
 ) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
     let mut reader = loading.map_or(Reader::Plain, Reader::Recorded);
     let mut rule_modules = BTreeSet::new();
     let mut visited = BTreeSet::new();
-    let mut pending = manifests
-        .iter()
-        .filter(|(_, path)| {
-            path.file_name() == Some(std::ffi::OsStr::new(STARLARK_BUILD_FILE_NAME))
-        })
-        .map(|(package, _)| package_path(package, STARLARK_BUILD_FILE_NAME))
-        .collect::<Vec<_>>();
+    if !reader.exists(&root.join(STARLARK_BUILD_FILE_NAME))? {
+        return Ok((rule_modules, visited));
+    }
+    let mut pending = vec![STARLARK_BUILD_FILE_NAME.to_owned()];
     while let Some(file) = pending.pop() {
         if !visited.insert(file.clone()) {
             continue;
         }
         let ast = parse(&file, read(root, &file, &mut reader)?)?;
-        let is_manifest = file == STARLARK_BUILD_FILE_NAME
-            || file.ends_with(&format!("/{STARLARK_BUILD_FILE_NAME}"));
-        if !is_manifest && !exported_kinds(&ast).is_empty() {
+        if file != STARLARK_BUILD_FILE_NAME && !exported_kinds(&ast).is_empty() {
             rule_modules.insert(file);
             continue;
         }
@@ -194,7 +201,7 @@ struct Session<'a, 'r> {
 }
 
 impl<'a, 'r> Session<'a, 'r> {
-    fn new(root: &'a Path, package: &str, reader: &'a mut Reader<'r>) -> Self {
+    fn new(root: &'a Path, reader: &'a mut Reader<'r>) -> Self {
         Self {
             root,
             reader,
@@ -203,7 +210,6 @@ impl<'a, 'r> Session<'a, 'r> {
             stack: Vec::new(),
             recorder: Recorder(RefCell::new(Record {
                 root: root.to_path_buf(),
-                package: package.to_owned(),
                 ..Record::default()
             })),
         }
@@ -444,22 +450,77 @@ fn package_path(package: &str, file: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::edit::{flatten, span};
     use super::*;
 
+    /// `source` as a file that defines `targets()`, with its loads
+    /// outside the function.
+    fn as_function(path: &str, source: &str) -> Result<String> {
+        let ast = parse(path, source.to_owned())?;
+        let mut loads = String::new();
+        let mut body = source.to_owned();
+        for statement in flatten(ast.statement()).iter().rev() {
+            if matches!(statement.node, Stmt::Load(_)) {
+                let (begin, end) = span(source, statement);
+                loads.insert_str(0, &format!("{}\n", &source[begin..end]));
+                body.replace_range(begin..end, "");
+            }
+        }
+        let mut function = String::from("def targets():\n");
+        let mut quote: Option<&str> = None;
+        for line in body.trim().lines() {
+            if quote.is_none() && !line.trim().is_empty() {
+                function.push_str("    ");
+            }
+            function.push_str(line);
+            function.push('\n');
+            let mut rest = line;
+            loop {
+                let next = match quote {
+                    Some(open) => rest.find(open).map(|at| (at, open)),
+                    None => ["\"\"\"", "'''"]
+                        .into_iter()
+                        .filter_map(|mark| rest.find(mark).map(|at| (at, mark)))
+                        .min(),
+                };
+                let Some((at, mark)) = next else { break };
+                quote = if quote.is_none() { Some(mark) } else { None };
+                rest = &rest[at + 3..];
+            }
+        }
+        if parse(path, function.clone()).is_err() || flatten(ast.statement()).is_empty() {
+            function.push_str("    pass\n");
+        }
+        Ok(if loads.is_empty() {
+            function
+        } else {
+            format!("{loads}\n{function}")
+        })
+    }
+
+    /// Writes a file. What a test declares in `pkg/struo.star` becomes the
+    /// function that the root `struo.star` declares `pkg` with.
     pub(super) fn write(root: &Path, path: &str, contents: &str) {
+        if let Some(package) = path.strip_suffix("/struo.star") {
+            let source = as_function(path, contents).unwrap_or_else(|_| contents.to_owned());
+            write(root, &format!("{package}/targets.star"), &source);
+            return write(
+                root,
+                "struo.star",
+                &format!("load(\"{package}/targets.star\", \"targets\")\ndirectory(\"{package}\", targets)\n"),
+            );
+        }
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, contents).unwrap();
     }
 
     pub(super) fn manifest(root: &Path, package: &str) -> toml::Table {
-        toml::from_str(&read_manifest_unrecorded(root, package).unwrap().unwrap()).unwrap()
+        toml::from_str(&read_manifests_unrecorded(root).unwrap().unwrap()[package]).unwrap()
     }
 
-    pub(super) fn error(root: &Path, package: &str) -> String {
-        read_manifest_unrecorded(root, package)
-            .unwrap_err()
-            .to_string()
+    pub(super) fn error(root: &Path) -> String {
+        read_manifests_unrecorded(root).unwrap_err().to_string()
     }
 
     #[test]
@@ -477,7 +538,7 @@ mod tests {
             temp.path().join("pkg/link.star"),
         )
         .unwrap();
-        assert!(error(temp.path(), "pkg").contains("resolves outside the workspace"));
+        assert!(error(temp.path()).contains("resolves outside the workspace"));
     }
 
     #[test]
@@ -523,7 +584,7 @@ copts = { concat = [
             "app/struo.star",
             "c_library(name = \"app\", srcs = [\"a.c\"], copts = select({\"default\": \"-O2\"}) + [\"-g\"])\n",
         );
-        assert!(error(temp.path(), "app")
+        assert!(error(temp.path())
             .contains("adds a list to select() only when every branch is one too"));
     }
 
@@ -573,7 +634,7 @@ cmd = { concat = [
             "app/struo.star",
             "genrule(name = \"x\", outs = [\"x\"], cmd = select({\"default\": [\"a\"]}) + \"b\")\n",
         );
-        assert!(error(temp.path(), "app")
+        assert!(error(temp.path())
             .contains("adds a string to select() only when every branch is one too"));
     }
 
@@ -658,9 +719,8 @@ attrs = { crate_root = "src/main.rs", edition = "2024" }
             .map(|target| target["kind"].as_str().unwrap())
             .collect::<Vec<_>>();
         assert_eq!(kinds, ["copy_file", "stamped_file"]);
-        let entries = vec![("pkg".to_owned(), temp.path().join("pkg/struo.star"))];
         assert_eq!(
-            loaded_rule_modules(temp.path(), &entries, None).unwrap(),
+            loaded_rule_modules(temp.path(), None).unwrap(),
             BTreeSet::from(["rules/defs.star".to_owned()])
         );
         write(
@@ -668,7 +728,7 @@ attrs = { crate_root = "src/main.rs", edition = "2024" }
             "pkg/struo.star",
             "load(\"rules/defs.star\", \"helper\")\n",
         );
-        assert!(error(temp.path(), "pkg").contains("helper"));
+        assert!(error(temp.path()).contains("helper"));
     }
 
     #[test]
@@ -678,7 +738,7 @@ attrs = { crate_root = "src/main.rs", edition = "2024" }
             temp.path(),
             "struo.star",
             r#"
-workspace(include = ["apps/*/struo.star"], configuration = {"tokens": ["release"]})
+workspace(projects = [".", "apps/*"], configuration = {"tokens": ["release"]})
 modules(paths = ["rules/*.star"])
 toolchain(name = "cc", family = "example", facts = "toolchains/cc.json", default = True)
 secret_provider(name = "team", kind = "onepassword", settings = {"vault": "ci"})
@@ -689,7 +749,7 @@ use_infrastructure(cache = {"provider": "remote"})
         let expected: toml::Table = toml::from_str(
             r#"
 [workspace]
-include = ["apps/*/struo.star"]
+projects = [".", "apps/*"]
 configuration = { tokens = ["release"] }
 [modules]
 paths = ["rules/*.star"]
@@ -710,7 +770,7 @@ provider = "remote"
         .unwrap();
         assert_eq!(manifest(temp.path(), ""), expected);
         write(temp.path(), "pkg/struo.star", "toolchain(name = \"cc\")\n");
-        assert!(error(temp.path(), "pkg").contains("workspace root"));
+        assert!(error(temp.path()).contains("outside directory(...)"));
     }
 
     #[test]
@@ -726,10 +786,8 @@ provider = "remote"
             "c_library(name = \"lib\", srcs = glob([\"src/*.rs\"], exclude = [\"src/*_test.rs\"]))\n",
         );
         let mut loading = LoadingInputs::default();
-        let source = read_manifest(temp.path(), "pkg", &mut loading)
-            .unwrap()
-            .unwrap();
-        let manifest: toml::Table = toml::from_str(&source).unwrap();
+        let manifests = read_manifests(temp.path(), &mut loading).unwrap().unwrap();
+        let manifest: toml::Table = toml::from_str(&manifests["pkg"]).unwrap();
         assert_eq!(
             manifest["target"][0]["srcs"],
             toml::Value::Array(vec![
@@ -772,11 +830,8 @@ provider = "remote"
         );
         for (source, expected) in cases {
             write(temp.path(), "pkg/struo.star", source);
-            let message = error(temp.path(), "pkg");
+            let message = error(temp.path());
             assert!(message.contains(expected), "{source}: {message}");
         }
-        write(temp.path(), "pkg/struo.toml", "");
-        write(temp.path(), "pkg/struo.star", "");
-        assert!(error(temp.path(), "pkg").contains("keep one"));
     }
 }

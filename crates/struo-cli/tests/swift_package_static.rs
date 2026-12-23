@@ -86,11 +86,12 @@ fn legacy_dependency_surface_never_delegates_solving_or_building_to_swiftpm() {
     .unwrap();
     for attributes in [
         "",
-        "_lazy_resolution = true\n",
-        "graph_file = \"graph.json\"\n",
-        "graph_file = \"graph.json\"\n_lazy_resolution = true\n",
+        "_lazy_resolution = True",
+        "graph_file = 'graph.json'",
+        "graph_file = 'graph.json', _lazy_resolution = True",
     ] {
-        std::fs::write(root.path().join("struo.toml"), format!("[[target]]\nname = \"Packages\"\nkind = \"swift_package_dependencies\"\nsrcs = [\"Package.swift\", \"Package.resolved\", \"graph.json\"]\n[target.attrs]\nproducts = [\"Root\"]\nallow_network = true\nvendor_path = \"Vendor\"\nbuild_flags = [\"resolve\"]\n{attributes}")).unwrap();
+        std::fs::write(root.path().join("struo.star"), format!(r"swift_package_dependencies(name = 'Packages', srcs = ['Package.swift', 'Package.resolved', 'graph.json'], products = ['Root'], allow_network = True, vendor_path = 'Vendor', build_flags = ['resolve'], {attributes})
+")).unwrap();
         if attributes.starts_with("graph_file") && !attributes.contains("_lazy_resolution") {
             success(&cli(root.path(), home.path(), &["query", "targets"]));
         }
@@ -132,7 +133,15 @@ fn manifest(name: &str, dependencies: &str) -> String {
 }
 
 fn configure(root: &Path) {
-    std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"lock-update\"\nkind = \"swift_package_lock_update\"\nsrcs = [\"Package.*\"]\n").unwrap();
+    std::fs::write(
+        root.join("struo.star"),
+        r#"swift_package_lock_update(
+    name = "lock-update",
+    srcs = ["Package.*"],
+)
+"#,
+    )
+    .unwrap();
 }
 
 #[cfg(target_os = "macos")]
@@ -377,10 +386,13 @@ os.execv('/usr/bin/git', ['/usr/bin/git'] + sys.argv[1:])
         source.replace("1.0.0", "2.0.0"),
     )
     .unwrap();
-    let configuration = std::fs::read_to_string(root.path().join("struo.toml")).unwrap();
+    let configuration = std::fs::read_to_string(root.path().join("struo.star")).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        format!("{configuration}\n[target.attrs]\ndependency_refresh_identity = \"second\"\n"),
+        root.path().join("struo.star"),
+        configuration.replace(
+            "name = \"lock-update\",",
+            "name = \"lock-update\", dependency_refresh_identity = \"second\",",
+        ),
     )
     .unwrap();
     let rejected = cli(root.path(), home.path(), &["build", "lock-update"]);
@@ -400,8 +412,11 @@ os.execv('/usr/bin/git', ['/usr/bin/git'] + sys.argv[1:])
     git(&library, &["tag", "1.0.0@swift-5.1"]);
     std::fs::write(root.path().join("Package.swift"), &source).unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        format!("{configuration}\n[target.attrs]\ndependency_refresh_identity = \"third\"\n"),
+        root.path().join("struo.star"),
+        configuration.replace(
+            "name = \"lock-update\",",
+            "name = \"lock-update\", dependency_refresh_identity = \"third\",",
+        ),
     )
     .unwrap();
     let tagged = cli(root.path(), home.path(), &["build", "lock-update"]);
@@ -409,7 +424,7 @@ os.execv('/usr/bin/git', ['/usr/bin/git'] + sys.argv[1:])
     assert!(String::from_utf8_lossy(&tagged.stderr).contains("toolchain-specific"));
     git(&library, &["tag", "-d", "1.0.0@swift-5.1"]);
     std::fs::write(root.path().join("Package.swift"), &source).unwrap();
-    std::fs::write(root.path().join("struo.toml"), configuration).unwrap();
+    std::fs::write(root.path().join("struo.star"), configuration).unwrap();
     #[cfg(target_os = "macos")]
     native_accepts_candidate(root.path(), home.path(), &proposed);
 }

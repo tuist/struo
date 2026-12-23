@@ -21,14 +21,12 @@ REPO = "https://github.com/ericmj/decimal.git"
 REVISION = "592d59ac4474933f91cdc3e8e037f137f7e008b0"
 SOURCE = Path("lib/decimal.ex")
 BEAM = Path("prod/lib/decimal/ebin/Elixir.Decimal.beam")
-MANIFEST = '''[[target]]
-name = "decimal"
-kind = "mix_project"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "decimal"
-mix_env = "prod"
+MANIFEST = '''mix_project(
+    name = "decimal",
+    srcs = ["lib/**/*.ex"],
+    app_name = "decimal",
+    mix_env = "prod",
+)
 '''
 
 
@@ -110,7 +108,7 @@ def main():
             "rounds": args.rounds,
         }, indent=2) + "\n")
         if args.explicit:
-            (output / "struo.toml").write_text(MANIFEST)
+            (output / "struo.star").write_text(MANIFEST)
         trees, environments = {}, {}
         for arm in commands:
             trees[arm] = shutil.copytree(template, scratch / arm)
@@ -123,7 +121,7 @@ def main():
                 directory.mkdir(mode=0o700)
                 environments[arm][f"XDG_{key}_{'DIR' if key == 'RUNTIME' else 'HOME'}"] = str(directory)
             if args.explicit and arm in binaries:
-                (trees[arm] / "struo.toml").write_text(MANIFEST)
+                (trees[arm] / "struo.star").write_text(MANIFEST)
 
         def edit(arm, value):
             text = original.replace(marker, f"{marker}  def struo_bench_value, do: {value}\n", 1)

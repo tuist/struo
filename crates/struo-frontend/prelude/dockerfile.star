@@ -779,7 +779,7 @@ _DOCKERFILE_MANIFESTS = ["*.dockerignore", "**/*.dockerignore"] + _DOCKERFILE_CO
 def _default_dockerfile_native_project(marker):
     return native_project(
         target_kind = "dockerfile_image",
-        docs = "Recognizes a `" + marker + "` and exposes an image build without struo.toml.",
+        docs = "Recognizes a `" + marker + "` and exposes an image build without struo.star.",
         markers = [marker],
         target_name = "image",
         exclude = _DOCKERFILE_DISCOVERY_EXCLUDE,
@@ -794,7 +794,7 @@ dockerfile_lowercase = _default_dockerfile_native_project("dockerfile")
 def _named_dockerfile_native_project(marker, marker_exclude = []):
     return native_project(
         target_kind = "dockerfile_image",
-        docs = "Recognizes each `" + marker.replace("*", "<name>") + "` and exposes it as `<name>_image` without struo.toml, using a declared Compose or Bake context when available.",
+        docs = "Recognizes each `" + marker.replace("*", "<name>") + "` and exposes it as `<name>_image` without struo.star, using a declared Compose or Bake context when available.",
         markers = [marker],
         marker_exclude = ["*.dockerignore", "*.template", "*.tmpl"] + marker_exclude,
         target_name = "*_image",

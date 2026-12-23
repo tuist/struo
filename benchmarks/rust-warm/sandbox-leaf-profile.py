@@ -62,7 +62,7 @@ def main():
         if results["tools"][name] != results["tools"]["struo"]:
             raise ValueError("the variants resolved different toolchains")
         if name == "struo":
-            (root / "struo.toml").write_text('[local_execution_state]\nenabled = true\nmax_size = "2GiB"\n')
+            (root / "struo.star").write_text('local_execution_state(enabled = True, max_size = "2GiB")\n')
             command = [struo, "--cpu-limit", "4", "build", TARGET, "--quiet"]
             exe = root / ".struo/out" / TARGET / "hx"
         else:

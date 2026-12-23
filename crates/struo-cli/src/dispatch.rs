@@ -1145,13 +1145,11 @@ async fn run_query_command(
         Some(cli::QueryCmd::Schema { kind }) => commands::query::schema(workspace, output, &kind)
             .await
             .map(|()| ExitCode::SUCCESS),
-        Some(cli::QueryCmd::Example {
-            kind,
-            slug,
-            starlark,
-        }) => commands::query::example(workspace, output, &kind, &slug, starlark)
-            .await
-            .map(|()| ExitCode::SUCCESS),
+        Some(cli::QueryCmd::Example { kind, slug }) => {
+            commands::query::example(workspace, output, &kind, &slug)
+                .await
+                .map(|()| ExitCode::SUCCESS)
+        }
         Some(cli::QueryCmd::TargetKinds { query }) => {
             commands::query::target_kinds(workspace, output, query.as_deref())
                 .await
@@ -1422,17 +1420,9 @@ async fn run_edit_command(
             kind,
             slug,
             destination,
-            starlark,
-        }) => commands::edit::materialize_example(
-            workspace,
-            output,
-            &kind,
-            &slug,
-            &destination,
-            starlark,
-        )
-        .await
-        .map(|()| ExitCode::SUCCESS),
+        }) => commands::edit::materialize_example(workspace, output, &kind, &slug, &destination)
+            .await
+            .map(|()| ExitCode::SUCCESS),
         None => anyhow::bail!("edit subcommand required"),
     }
 }
@@ -2009,7 +1999,7 @@ fn resolve_verb_targets(
                 .collect::<Vec<_>>();
             if let Some(first) = named.first() {
                 anyhow::bail!(
-                    "`struo {verb}` without a name leaves out targets that only `struo.toml` or \
+                    "`struo {verb}` without a name leaves out targets that only `struo.star` or \
                      `struo.star` declares: {}. \
                      Name the ones you want, such as `struo {verb} {first}`, \
                      or run `struo {verb} --all`",

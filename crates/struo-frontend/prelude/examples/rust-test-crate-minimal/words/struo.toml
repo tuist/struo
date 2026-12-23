@@ -1,9 +1,0 @@
-[[target]]
-name = "words"
-kind = "rust_library"
-srcs = ["src/**/*.rs"]
-visibility = ["public"]
-
-[target.attrs]
-crate_name = "words"
-edition = "2021"

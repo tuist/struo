@@ -258,7 +258,7 @@ impl Executor {
         {
             return Err(Error::RemoteProviderConfig {
                 provider: binding.provider.clone(),
-                message: "Tuist remote execution has no worker image; Struo binds the image the project's execution service advertises when `struo build --remote` starts, or set `execution_image` on a `kind = \"tuist\"` infrastructure in the workspace struo.toml to pin one, such as sha-<commit>".into(),
+                message: "Tuist remote execution has no worker image; Struo binds the image the project's execution service advertises when `struo build --remote` starts, or set `execution_image` on a `kind = \"tuist\"` infrastructure in the root struo.star to pin one, such as sha-<commit>".into(),
             });
         }
         Self::validate_default_environment(binding, executor, |name| {

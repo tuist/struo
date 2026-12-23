@@ -481,15 +481,12 @@ fs.writeFileSync('dist/result', String(load('library') + load('./components/Butt
 }
 
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "The credential change must follow successful discovery and cache priming in the same workspace."
-)]
 fn discovered_nested_yarn_graph_rejects_credentials_before_cache_replay() {
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     let valid = "# Set npmAuthToken only in your user config.\n# npmAuthToken: \"\"\nnodeLinker: node-modules\nyarnPath: yarn.cjs\n";
     for (path, contents) in [
+        ("struo.star", "workspace(projects = ['packages/*'])\n"),
         (".yarnrc.yml", "npmAuthToken: root-config-sentinel\n"),
         (
             "packages/ui/package.json",
@@ -595,8 +592,17 @@ throw new Error('graph acquisition must not execute the native manager');
         .contains("rewritten-config-sentinel"));
     std::fs::write(&config, valid).unwrap();
     std::fs::write(
-        root.join("packages/ui/struo.toml"),
-        "[[target]]\nname = 'react-native-dependencies'\nkind = 'javascript_dependencies'\n[target.attrs]\nresolver_inputs = ['package.json', 'yarn.lock', '.yarnrc.yml']\npackage_manager_files = ['.yarnrc.yml']\npackage_manager_executable = 'packages/ui/yarn.cjs'\n",
+        root.join("struo.star"),
+        r#"def packages_ui():
+    javascript_dependencies(
+        name = "react-native-dependencies",
+        package_manager_executable = "packages/ui/yarn.cjs",
+        package_manager_files = [".yarnrc.yml"],
+        resolver_inputs = ["package.json", "yarn.lock", ".yarnrc.yml"],
+    )
+
+directory("packages/ui", packages_ui)
+"#,
     )
     .unwrap();
     let output = install();
@@ -607,8 +613,15 @@ throw new Error('graph acquisition must not execute the native manager');
     );
     assert!(!staged.exists());
     std::fs::write(
-        root.join("packages/ui/struo.toml"),
-        "[[target]]\nname = 'react-native-dependencies'\nkind = 'javascript_dependencies'\n[target.attrs]\nresolver_inputs = ['package.json', 'yarn.lock', '.yarnrc.yml']\n",
+        root.join("struo.star"),
+        r#"def packages_ui():
+    javascript_dependencies(
+        name = "react-native-dependencies",
+        resolver_inputs = ["package.json", "yarn.lock", ".yarnrc.yml"],
+    )
+
+directory("packages/ui", packages_ui)
+"#,
     )
     .unwrap();
     std::fs::write(&config, proxy).unwrap();
@@ -632,8 +645,12 @@ fn dependency_lifecycle_reexecutes_without_a_hermetic_runtime() {
     }
     javascript_packages::seal_npm_tree(workspace.path());
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = 'Dependencies'\nkind = 'react_native_dependencies'\n[target.attrs]\nresolver_inputs = ['package.json', 'package-lock.json']\n",
+        workspace.path().join("struo.star"),
+        r#"react_native_dependencies(
+    name = "Dependencies",
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
+"#,
     )
     .unwrap();
     let generated = workspace
@@ -722,33 +739,38 @@ fs.writeFileSync('dist/result', value);
     std::fs::write(lock_path, lock.to_string()).unwrap();
     std::fs::remove_dir_all(workspace.path().join("example/node_modules")).unwrap();
     std::fs::write(
-        workspace.path().join("struo.toml"),
-            r#"
-[[target]]
-name = "Dependencies"
-kind = "react_native_dependencies"
-srcs = ["package.json", "example/package.json", "packages/local/package.json", "packages/local/index.js"]
-[target.attrs]
-resolver_inputs = ["package.json", "package-lock.json"]
-member = "example"
+        workspace.path().join("struo.star"),
+        r#"react_native_dependencies(
+    name = "Dependencies",
+    srcs = [
+        "package.json",
+        "example/package.json",
+        "packages/local/package.json",
+        "packages/local/index.js",
+    ],
+    member = "example",
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
+
+load("example/targets.star", "example")
+directory("example", example)
 "#,
     )
     .unwrap();
     std::fs::write(
-        workspace.path().join("example/struo.toml"),
+        workspace.path().join("example/targets.star"),
         format!(
-            r#"
-[[target]]
-name = "Library"
-kind = "javascript_build"
-srcs = ["../packages/local/source.txt", "build.js"]
-deps = ["../Dependencies"]
-[target.attrs]
-script = "build"
-package_dir = "example"
-outputs = ["example/dist"]
-node = {node:?}
-env = {{ BUILD_SUFFIX = "explicit" }}
+            r#"def example():
+    javascript_build(
+        name = "Library",
+        srcs = ["../packages/local/source.txt", "build.js"],
+        deps = ["../Dependencies"],
+        script = "build",
+        package_dir = "example",
+        outputs = ["example/dist"],
+        node = {node:?},
+        env = {{"BUILD_SUFFIX": "explicit"}},
+    )
 "#,
         ),
     )
@@ -848,9 +870,11 @@ fn workspace_root_target_installs_sibling_workspace_packages() {
         )),
         workspace.path(),
     );
-    let manifest = workspace.path().join("struo.toml");
+    let manifest = workspace.path().join("struo.star");
     let mut contents = std::fs::read_to_string(&manifest).unwrap();
-    contents.push_str("\n[[target]]\nname = 'Probe'\nkind = 'javascript_build'\ndeps = ['Dependencies']\nsrcs = ['apps/mobile/build.js']\n[target.attrs]\nscript = 'build'\npackage_dir = 'apps/mobile'\noutputs = ['apps/mobile/dist']\n");
+    contents.push_str(r"
+javascript_build(name = 'Probe', deps = ['Dependencies'], srcs = ['apps/mobile/build.js'], script = 'build', package_dir = 'apps/mobile', outputs = ['apps/mobile/dist'])
+");
     std::fs::write(manifest, contents).unwrap();
     let package = workspace.path().join("apps/mobile/package.json");
     let mut contents: serde_json::Value =
@@ -889,10 +913,6 @@ fn workspace_root_target_installs_sibling_workspace_packages() {
 // `npm run` and `pnpm run` only run package.json scripts, so a package binary
 // such as `expo` runs through the manager's exec command instead.
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "Each manager runs the same binary-discovery fixture and observable product assertions."
-)]
 fn javascript_build_runs_package_binaries_through_the_package_manager() {
     let node = Command::new("node")
         .args(["-p", "process.execPath"])
@@ -942,25 +962,23 @@ fn javascript_build_runs_package_binaries_through_the_package_manager() {
         );
         seal_tree(workspace.path(), manager, &[]);
         std::fs::write(
-            workspace.path().join("struo.toml"),
+            workspace.path().join("struo.star"),
             format!(
                 r#"
-[[target]]
-name = "Dependencies"
-kind = "react_native_dependencies"
-[target.attrs]
-lockfile = "{lockfile}"
-resolver_inputs = ["package.json", "{lockfile}"]
+react_native_dependencies(
+    name = "Dependencies",
+    lockfile = "{lockfile}",
+    resolver_inputs = ["package.json", "{lockfile}"],
+)
 
-[[target]]
-name = "Export"
-kind = "javascript_build"
-deps = ["./Dependencies"]
-[target.attrs]
-command = "tool"
-args = ["export", "--out", "dist"]
-outputs = ["dist"]
-node = {node:?}
+javascript_build(
+    name = "Export",
+    deps = ["./Dependencies"],
+    command = "tool",
+    args = ["export", "--out", "dist"],
+    outputs = ["dist"],
+    node = {node:?},
+)
 "#,
             ),
         )
@@ -1023,8 +1041,13 @@ fn pnpm_install_leaves_out_its_checkout_specific_state() {
         .unwrap();
     }
     std::fs::write(
-        workspace.path().join("struo.toml"),
-        "[[target]]\nname = 'Dependencies'\nkind = 'react_native_dependencies'\n[target.attrs]\nlockfile = 'pnpm-lock.yaml'\nresolver_inputs = ['package.json', 'pnpm-lock.yaml']\n",
+        workspace.path().join("struo.star"),
+        r#"react_native_dependencies(
+    name = "Dependencies",
+    lockfile = "pnpm-lock.yaml",
+    resolver_inputs = ["package.json", "pnpm-lock.yaml"],
+)
+"#,
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -1094,7 +1117,22 @@ fn native_berry_runs_a_pinned_binary_without_native_installation() {
     let lock_path = root.path().join("yarn.lock");
     let lock = std::fs::read_to_string(&lock_path).unwrap().replace("  version: 8\n", "  version: 10\n").replace("  resolution: \"tool@npm:1.0.0\"\n", "  resolution: \"tool@npm:1.0.0\"\n  languageName: node\n  linkType: hard\n  bin: {fixture-tool: cli.cjs}\n").replace("  resolution: \"app@workspace:.\"\n", "  resolution: \"app@workspace:.\"\n  languageName: unknown\n  linkType: soft\n");
     std::fs::write(lock_path, lock).unwrap();
-    std::fs::write(root.path().join("struo.toml"), "[[target]]\nname='dependencies'\nkind='javascript_dependencies'\n[[target]]\nname='compile'\nkind='javascript_build'\ndeps=['node_modules']\nsrcs=['yarn.lock','.yarnrc.yml']\n[target.attrs]\nscript='build'\noutputs=['dist']\n").unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"javascript_dependencies(
+    name = "dependencies",
+)
+
+javascript_build(
+    name = "compile",
+    srcs = ["yarn.lock", ".yarnrc.yml"],
+    deps = ["node_modules"],
+    outputs = ["dist"],
+    script = "build",
+)
+"#,
+    )
+    .unwrap();
     for linker in ["node-modules", "pnpm"] {
         std::fs::write(root.path().join(".yarnrc.yml"), format!("nodeLinker: {linker}\nyarnPath: .yarn/releases/yarn.cjs\nenableGlobalCache: false\n")).unwrap();
         for _ in 0..2 {
@@ -1177,24 +1215,22 @@ else {
         write_package(&workspace, "hermes-compiler", "0.14.0", &[]);
         seal_tree(&workspace, "yarn", &[]);
         let manifest = r#"
-[[target]]
-name = "Dependencies"
-kind = "react_native_dependencies"
-srcs = ["package.json", "example/package.json", ".yarn/install-state.gz"]
-[target.attrs]
-resolver_inputs = ["package.json", "yarn.lock", ".yarnrc.yml"]
+react_native_dependencies(
+    name = "Dependencies",
+    srcs = ["package.json", "example/package.json", ".yarn/install-state.gz"],
+    resolver_inputs = ["package.json", "yarn.lock", ".yarnrc.yml"],
+)
 
-[[target]]
-name = "Library"
-kind = "javascript_build"
-srcs = [".yarn/install-state.gz"]
-deps = ["./Dependencies"]
-[target.attrs]
-script = "build"
-package_dir = "example"
-outputs = ["example/dist"]
+javascript_build(
+    name = "Library",
+    srcs = [".yarn/install-state.gz"],
+    deps = ["./Dependencies"],
+    script = "build",
+    package_dir = "example",
+    outputs = ["example/dist"],
+)
 "#;
-        let config = workspace.join("struo.toml");
+        let config = workspace.join("struo.star");
         std::fs::write(&config, manifest).unwrap();
         let run = || {
             Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -1265,7 +1301,7 @@ outputs = ["example/dist"]
                 &config,
                 manifest.replace(
                     "script = \"build\"",
-                    "script = \"build\"\nargs = [\"replay\"]",
+                    "script = \"build\",\n    args = [\"replay\"]",
                 ),
             )
             .unwrap();

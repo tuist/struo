@@ -8,9 +8,8 @@
 
 seed_custom_module_workspace() {
   mkdir -p "$WORKSPACE/modules"
-  cat > "$WORKSPACE/struo.toml" <<'EOF'
-[modules]
-paths = ["modules/*.star"]
+  cat > "$WORKSPACE/struo.star" <<'EOF'
+modules(paths = ["modules/*.star"])
 EOF
   cat > "$WORKSPACE/modules/demo.star" <<'EOF'
 demo_kind = target_kind(
@@ -85,8 +84,8 @@ Describe 'struo query example'
     When call "$STRUO_BIN" --format json query example apple_library apple-library-minimal
     The status should be success
     The stdout should include '"slug":"apple-library-minimal"'
-    The stdout should include '"path":"apps/Hello/struo.toml"'
-    The stdout should include '"contents":"[[target]]'
+    The stdout should include '"path":"struo.star"'
+    The stdout should include 'apple_library('
   End
 
   It 'materializes a starter example through MCP'
@@ -95,7 +94,7 @@ Describe 'struo query example'
     When call /bin/sh -c 'printf "%s\n" "$1" | "$2" -C "$3" mcp' sh "$mcp_request" "$STRUO_BIN" "$REPO_ROOT"
     The status should be success
     The stdout should include 'apple-library-minimal'
-    The stdout should include 'apps/Hello/struo.toml'
+    The stdout should include 'struo.star'
     The stdout should include 'Hello.swift'
   End
 End
@@ -111,7 +110,7 @@ Describe 'struo edit materialize-example'
     The stdout should include '"id":"crates/hello/hello"'
     The stdout should include '"valid":true'
     The stdout should not include 'pub fn'
-    The path "$WORKSPACE/crates/hello/struo.toml" should be file
+    The path "$WORKSPACE/struo.star" should be file
     The path "$WORKSPACE/crates/hello/src/lib.rs" should be file
   End
 
@@ -132,10 +131,10 @@ Describe 'workspace custom module CLI surface'
 
   seed_failed_resolution() {
     seed_custom_module_workspace
-    cat >> "$WORKSPACE/struo.toml" <<'EOF'
-[[target]]
-name = "Broken"
-kind = "broken_resolver"
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+load("modules/demo.star", "broken_resolver")
+
+broken_resolver(name = "Broken")
 EOF
     cat >> "$WORKSPACE/modules/demo.star" <<'EOF'
 def _resolve(ctx):
@@ -198,8 +197,8 @@ EOF
     When call "$STRUO_BIN" -C "$WORKSPACE" --format json edit apply --file "$WORKSPACE/edit.json"
     The status should be success
     The stdout should include '"applied":true'
-    The path "$WORKSPACE/apps/Hello/struo.toml" should be file
-    The contents of file "$WORKSPACE/apps/Hello/struo.toml" should include 'kind = "demo_kind"'
+    The path "$WORKSPACE/struo.star" should be file
+    The contents of file "$WORKSPACE/struo.star" should include 'demo_kind('
   End
 End
 
@@ -209,39 +208,28 @@ Describe 'struo query expression'
 
   seed_query_expression_workspace() {
     mkdir -p "$WORKSPACE/apps/Hello"
-    cat > "$WORKSPACE/apps/Hello/struo.toml" <<'EOF'
-[[target]]
-name = "Core"
-kind = "apple_library"
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
 
-[target.attrs]
-platform = "ios"
+def apps_Hello():
+    apple_library(name = "Core", platform = "ios")
 
-[[target]]
-name = "DesignSystem"
-kind = "apple_framework"
-deps = ["./Core"]
+    apple_framework(
+        name = "DesignSystem",
+        deps = ["./Core"],
+        platform = "ios",
+        bundle_id = "dev.struo.DesignSystem",
+    )
 
-[target.attrs]
-platform = "ios"
-bundle_id = "dev.struo.DesignSystem"
+    apple_application(
+        name = "App",
+        deps = ["./DesignSystem"],
+        platform = "ios",
+        bundle_id = "dev.struo.App",
+    )
 
-[[target]]
-name = "App"
-kind = "apple_application"
-deps = ["./DesignSystem"]
+    apple_test_bundle(name = "AppTests", deps = ["./Core"], platform = "ios")
 
-[target.attrs]
-platform = "ios"
-bundle_id = "dev.struo.App"
-
-[[target]]
-name = "AppTests"
-kind = "apple_test_bundle"
-deps = ["./Core"]
-
-[target.attrs]
-platform = "ios"
+directory("apps/Hello", apps_Hello)
 EOF
   }
 
@@ -336,15 +324,17 @@ Describe 'struo query target'
 
   seed_apple_library_target() {
     mkdir -p "$WORKSPACE/apps/Hello"
-    cat > "$WORKSPACE/apps/Hello/struo.toml" <<'EOF'
-[[target]]
-name = "Hello"
-kind = "apple_library"
-srcs = ["Sources/**/*.swift"]
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
 
-[target.attrs]
-platform = "ios"
-minimum_os = "17.0"
+def apps_Hello():
+    apple_library(
+        name = "Hello",
+        srcs = ["Sources/**/*.swift"],
+        platform = "ios",
+        minimum_os = "17.0",
+    )
+
+directory("apps/Hello", apps_Hello)
 EOF
   }
 
@@ -430,7 +420,7 @@ Describe 'struo edit apply'
     When call "$STRUO_BIN" -C "$WORKSPACE" --format json edit apply
     The status should be success
     The stdout should include '"applied":true'
-    The path "$WORKSPACE/apps/Hello/struo.toml" should be file
+    The path "$WORKSPACE/struo.star" should be file
   End
 
   It 'reads the operation batch from --file instead of stdin'
@@ -440,17 +430,19 @@ EOF
     When call "$STRUO_BIN" -C "$WORKSPACE" --format json edit apply --file "$WORKSPACE/edit.json"
     The status should be success
     The stdout should include '"applied":true'
-    The path "$WORKSPACE/apps/Hello/struo.toml" should be file
+    The path "$WORKSPACE/struo.star" should be file
   End
 
   It 'returns structured diagnostics and leaves the file untouched on failure'
     mkdir -p "$WORKSPACE/apps/Hello"
-    cat > "$WORKSPACE/apps/Hello/struo.toml" <<'EOF'
-[[target]]
-name = "Hello"
-kind = "apple_library"
+    cat >> "$WORKSPACE/struo.star" <<'EOF'
+
+def apps_Hello():
+    apple_library(name = "Hello")
+
+directory("apps/Hello", apps_Hello)
 EOF
-    original_sha="$(shasum "$WORKSPACE/apps/Hello/struo.toml" | awk '{print $1}')"
+    original_sha="$(shasum "$WORKSPACE/struo.star" | awk '{print $1}')"
     Data
       #|{"package":"apps/Hello","operations":[{"op":"delete","target_name":"Missing"}]}
     End
@@ -458,7 +450,7 @@ EOF
     The status should be success
     The stdout should include '"applied":false'
     The stdout should include '"code":"target_not_found"'
-    new_sha="$(shasum "$WORKSPACE/apps/Hello/struo.toml" | awk '{print $1}')"
+    new_sha="$(shasum "$WORKSPACE/struo.star" | awk '{print $1}')"
     The variable new_sha should equal "$original_sha"
   End
 
@@ -473,22 +465,15 @@ EOF
   End
 End
 
-Describe 'struo build with a mistake in struo.toml'
+Describe 'struo build with a mistake in struo.star'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
   write_genrule() {
     printf 'hello\n' > "$WORKSPACE/in.txt"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "copy"
-kind = "$1"
-srcs = ["in.txt"]
-
-[target.attrs]
-$2 = ["out.txt"]
-cmd = "cp \$< \$@"
-TOML
+    cat > "$WORKSPACE/struo.star" <<STAR
+$1(name = "copy", srcs = ["in.txt"], $2 = ["out.txt"], cmd = "cp \$< \$@")
+STAR
   }
 
   It 'suggests the kind that a misspelled one meant'

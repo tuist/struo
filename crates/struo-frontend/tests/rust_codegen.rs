@@ -7,9 +7,9 @@ fn fixture(backend: &str, extra: &str) -> TempDir {
     let root = TempDir::new().unwrap();
     fs::write(root.path().join("lib.rs"), "pub fn value() -> u32 { 17 }\n").unwrap();
     fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
-            "[[target]]\nname = 'lib'\nkind = 'rust_library'\nsrcs = ['lib.rs']\n\n[target.attrs]\ncrate_root = 'lib.rs'\ncodegen_backend = '{backend}'\n{extra}\n"
+            "rust_library(name = 'lib', srcs = ['lib.rs'], crate_root = 'lib.rs', codegen_backend = '{backend}', {extra})\n"
         ),
     )
     .unwrap();
@@ -79,7 +79,7 @@ fn external_backend_is_explicit_and_its_bytes_partition_compiler_identity() {
 fn external_backend_rejects_missing_plugins_coverage_and_lto() {
     for (extra, code) in [
         ("", "rust.codegen_backend_missing"),
-        ("coverage = true", "rust.codegen_backend_coverage"),
+        ("coverage = True", "rust.codegen_backend_coverage"),
         ("rustc_flags = ['-Clto=thin']", "rust.codegen_backend_lto"),
     ] {
         let root = fixture("absent.so", extra);

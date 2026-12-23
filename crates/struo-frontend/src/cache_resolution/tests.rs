@@ -1,3 +1,4 @@
+use crate::starlark_manifest::write_declaring;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
@@ -28,13 +29,15 @@ fn defaults_to_local_without_configuration() {
 fn workspace_provider_beats_user_default() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[infrastructure.cache]
-provider = "local"
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    cache = {"provider": "local"},
+)
 
-[infrastructures.local]
-kind = "local"
+infrastructure(
+    name = "local",
+    kind = "local",
+)
 "#,
     )
     .unwrap();
@@ -58,15 +61,15 @@ account = "acme"
 #[test]
 fn override_beats_workspace_provider() {
     let tmp = TempDir::new().unwrap();
-    std::fs::write(
-        tmp.path().join("struo.toml"),
+    write_declaring(
+        tmp.path(),
+        "",
         r#"
 [cache_provider]
 kind = "tuist"
 account = "acme"
 "#,
-    )
-    .unwrap();
+    );
 
     let config = resolve_cache_provider(
         tmp.path(),
@@ -82,17 +85,18 @@ account = "acme"
 fn resolves_named_workspace_provider_scope() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[infrastructure.cache]
-provider = "shared"
-project = "app"
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    cache = {"project": "app", "provider": "shared"},
+)
 
-[infrastructures.shared]
-kind = "tuist"
-url = "https://cache.example.com"
-account = "acme"
-project = "default"
+infrastructure(
+    name = "shared",
+    account = "acme",
+    kind = "tuist",
+    project = "default",
+    url = "https://cache.example.com",
+)
 "#,
     )
     .unwrap();
@@ -239,16 +243,18 @@ fn object_store_providers_resolve_from_workspace_direct_and_user_config() {
 
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[infrastructure.cache]
-provider = "bucket"
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    cache = {"provider": "bucket"},
+)
 
-[infrastructures.bucket]
-kind = "object_store"
-url = "s3://team-cache/struo"
-read_only = true
-options = { endpoint = "http://localhost:9000", region = "us-east-1" }
+infrastructure(
+    name = "bucket",
+    kind = "object_store",
+    options = {"endpoint": "http://localhost:9000", "region": "us-east-1"},
+    read_only = True,
+    url = "s3://team-cache/struo",
+)
 "#,
     )
     .unwrap();
@@ -268,11 +274,11 @@ options = { endpoint = "http://localhost:9000", region = "us-east-1" }
         })
     );
 
-    std::fs::write(
-        tmp.path().join("struo.toml"),
+    write_declaring(
+        tmp.path(),
+        "",
         "[cache_provider]\nkind = \"object_store\"\nurl = \"gs://team-cache\"\n",
-    )
-    .unwrap();
+    );
     let ResolvedCacheProviderConfig::ObjectStore(direct) =
         resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).unwrap()
     else {
@@ -281,7 +287,7 @@ options = { endpoint = "http://localhost:9000", region = "us-east-1" }
     assert_eq!(direct.store.url, "gs://team-cache");
     assert!(!direct.store.read_only);
 
-    std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
+    std::fs::remove_file(tmp.path().join("struo.star")).unwrap();
     let user_config = write_user_config(
         tmp.path(),
         "[infrastructure.cache]\nname = \"dev\"\n\n[infrastructures.dev]\nkind = \"object_store\"\nurl = \"az://cache\"\n",
@@ -300,11 +306,11 @@ options = { endpoint = "http://localhost:9000", region = "us-east-1" }
 #[test]
 fn object_store_providers_reject_unknown_fields() {
     let tmp = TempDir::new().unwrap();
-    std::fs::write(
-        tmp.path().join("struo.toml"),
+    write_declaring(
+        tmp.path(),
+        "",
         "[cache_provider]\nkind = \"object_store\"\nurl = \"s3://b\"\nsecret_access_key = \"x\"\n",
-    )
-    .unwrap();
+    );
     assert!(resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).is_err());
 }
 
@@ -312,17 +318,19 @@ fn object_store_providers_reject_unknown_fields() {
 fn reapi_providers_resolve_and_keep_credentials_out_of_the_manifest() {
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[infrastructure.cache]
-provider = "bazel"
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    cache = {"provider": "bazel"},
+)
 
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-instance_name = "main"
-headers_env = { "x-api-key" = "BAZEL_API_KEY" }
-platform = { OSFamily = "linux" }
+infrastructure(
+    name = "bazel",
+    headers_env = {"x-api-key": "BAZEL_API_KEY"},
+    instance_name = "main",
+    kind = "reapi",
+    platform = {"OSFamily": "linux"},
+    url = "grpcs://remote.example.com",
+)
 "#,
     )
     .unwrap();
@@ -355,22 +363,14 @@ platform = { OSFamily = "linux" }
         "url = \"grpc://c\"\ntoken = \"literal\"",
         "url = \"grpc://c\"\nmax_concurrency = 0",
     ] {
-        std::fs::write(
-            tmp.path().join("struo.toml"),
-            format!("[infrastructure.cache]\nprovider = \"bazel\"\n\n[infrastructures.bazel]\nkind = \"reapi\"\n{invalid}\n"),
-        )
-        .unwrap();
+        write_declaring(tmp.path(), "", &format!("[infrastructure.cache]\nprovider = \"bazel\"\n\n[infrastructures.bazel]\nkind = \"reapi\"\n{invalid}\n"));
         assert!(
             resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).is_err(),
             "{invalid}"
         );
     }
 
-    std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[cache_provider]\nkind = \"reapi\"\nurl = \"https://bazel-cache.example.com\"\nread_only = true\n",
-    )
-    .unwrap();
+    write_declaring(tmp.path(), "", "[cache_provider]\nkind = \"reapi\"\nurl = \"https://bazel-cache.example.com\"\nread_only = true\n");
     let ResolvedCacheProviderConfig::Reapi(direct) =
         resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).unwrap()
     else {
@@ -380,14 +380,14 @@ platform = { OSFamily = "linux" }
         (direct.service.url.as_str(), direct.service.read_only),
         ("https://bazel-cache.example.com", true)
     );
-    std::fs::write(
-        tmp.path().join("struo.toml"),
+    write_declaring(
+        tmp.path(),
+        "",
         "[cache_provider]\nkind = \"reapi\"\nurl = \"grpc://c\"\nmax_concurrency = 0\n",
-    )
-    .unwrap();
+    );
     assert!(resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).is_err());
 
-    std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
+    std::fs::remove_file(tmp.path().join("struo.star")).unwrap();
     let user_config = write_user_config(
         tmp.path(),
         "[infrastructure.cache]\nname = \"team\"\n\n[infrastructures.team]\nkind = \"reapi\"\nurl = \"grpcs://remote.example.com\"\n\n[infrastructures.team.auth]\nkind = \"basic\"\nusername_env = \"CACHE_USER\"\npassword_env = \"CACHE_PASSWORD\"\n",
@@ -433,7 +433,7 @@ fn oidc_auth_audience_and_exchange_are_user_config_only() {
             None,
         ),
     ] {
-        std::fs::write(tmp.path().join("struo.toml"), manifest).unwrap();
+        write_declaring(tmp.path(), "", manifest);
         let result = resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None);
         match rejected_field {
             Some(field) => {
@@ -447,7 +447,7 @@ fn oidc_auth_audience_and_exchange_are_user_config_only() {
         }
     }
 
-    std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
+    std::fs::remove_file(tmp.path().join("struo.star")).unwrap();
     let user_oidc = write_user_config(
         tmp.path(),
         "[infrastructure.cache]\nname = \"team\"\n\n[infrastructures.team]\nkind = \"reapi\"\nurl = \"grpcs://remote.example.com\"\n\n[infrastructures.team.auth]\nkind = \"oidc\"\naudience = \"https://auth.example.com\"\nauthorization_server = \"https://auth.example.com\"\ngrant = \"jwt-bearer\"\n",
@@ -478,20 +478,22 @@ fn http_cache_providers_resolve_and_keep_credentials_out_of_the_manifest() {
 
     let tmp = TempDir::new().unwrap();
     std::fs::write(
-        tmp.path().join("struo.toml"),
-        r#"
-[infrastructure.cache]
-provider = "depot"
+        tmp.path().join("struo.star"),
+        r#"use_infrastructure(
+    cache = {"provider": "depot"},
+)
 
-[infrastructures.depot]
-kind = "http_cache"
-url = "https://cache.depot.dev"
-read_only = true
-
-[infrastructures.depot.auth]
-kind = "basic"
-username_env = "DEPOT_ORG_ID"
-password_env = "DEPOT_CACHE_TOKEN"
+infrastructure(
+    name = "depot",
+    auth = {
+        "kind": "basic",
+        "password_env": "DEPOT_CACHE_TOKEN",
+        "username_env": "DEPOT_ORG_ID",
+    },
+    kind = "http_cache",
+    read_only = True,
+    url = "https://cache.depot.dev",
+)
 "#,
     )
     .unwrap();
@@ -511,11 +513,7 @@ password_env = "DEPOT_CACHE_TOKEN"
         })
     );
 
-    std::fs::write(
-        tmp.path().join("struo.toml"),
-        "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://cache.example.com\"\nkey_prefix = \"team/\"\n",
-    )
-    .unwrap();
+    write_declaring(tmp.path(), "", "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://cache.example.com\"\nkey_prefix = \"team/\"\n");
     let ResolvedCacheProviderConfig::HttpCache(direct) =
         resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).unwrap()
     else {
@@ -530,14 +528,14 @@ password_env = "DEPOT_CACHE_TOKEN"
         "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"oidc\", unknown = \"x\" }\n",
         "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"bearer\", token_env = \"T\", username_env = \"U\" }\n",
     ] {
-        std::fs::write(tmp.path().join("struo.toml"), invalid).unwrap();
+        write_declaring(tmp.path(), "", invalid);
         assert!(
             resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).is_err(),
             "{invalid}"
         );
     }
 
-    std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
+    std::fs::remove_file(tmp.path().join("struo.star")).unwrap();
     let user_config = write_user_config(
         tmp.path(),
         "[infrastructure.cache]\nname = \"ns\"\n\n[infrastructures.ns]\nkind = \"http_cache\"\nurl = \"https://httpcache.ord.namespaceapis.com/main\"\nauth = { kind = \"bearer\", token_env = \"NSC_CACHE_TOKEN\" }\n",

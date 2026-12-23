@@ -1,4 +1,4 @@
-//! Atomic editor for `struo.toml` manifests.
+//! Atomic editor for what `struo.star` declares, as a TOML document.
 //!
 //! Callers describe their edit as a list of [`EditOperation`]s
 //! (`create`, `update`, `delete`) against a single manifest source
@@ -16,7 +16,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value};
 use crate::graph::{built_in_target_kind_schemas_result, Diagnostic, TargetKindSchema};
 use crate::target_validator::validate_target;
 
-/// One mutation against the `[[target]]` array in a `struo.toml`.
+/// One mutation against the targets a directory declares.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum EditOperation {
@@ -99,7 +99,7 @@ pub fn apply_operations_with_schemas(
     let mut doc: DocumentMut = toml_src.parse().map_err(|err: toml_edit::TomlError| {
         vec![Diagnostic::new(
             "toml_parse_error",
-            format!("could not parse `struo.toml`: {err}"),
+            format!("could not parse `struo.star`: {err}"),
         )]
     })?;
 

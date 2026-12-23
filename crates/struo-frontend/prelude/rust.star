@@ -5174,7 +5174,7 @@ def _cargo_workspace_source_root(ctx, package):
     relative = _cargo_owner_relative_path(ctx, _cargo_workspace_package_root(package))
     if relative != None:
         return relative
-    fail(ctx["label"]["id"] + ": Cargo workspace package `" + package["name"] + "` is outside the adapted project root; run Struo from a common workspace root or declare an explicit struo.toml workspace")
+    fail(ctx["label"]["id"] + ": Cargo workspace package `" + package["name"] + "` is outside the adapted project root; run Struo from a common workspace root or declare an explicit struo.star workspace")
 
 def _cargo_workspace_name(value):
     return "cargo_" + value.replace("-", "_").replace(".", "_")

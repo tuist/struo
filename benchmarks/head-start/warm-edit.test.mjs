@@ -90,7 +90,7 @@ if (fs.existsSync(cache) && fs.readFileSync(cache, 'utf8') !== tool) throw new E
 fs.writeFileSync(cache, tool);
 fs.writeFileSync('artifact', fs.readFileSync('leaf.rs'));
 fs.writeFileSync('compiler-state', 'warm');
-fs.appendFileSync(process.env.WARM_EDIT_RESULTS + '/observations.jsonl', JSON.stringify({tool, cwd, inode:fs.statSync('.').ino, leaf:fs.readFileSync('leaf.rs','utf8'), config:fs.existsSync('struo.toml') ? fs.readFileSync('struo.toml','utf8') : ''})+'\\n');
+fs.appendFileSync(process.env.WARM_EDIT_RESULTS + '/observations.jsonl', JSON.stringify({tool, cwd, inode:fs.statSync('.').ino, leaf:fs.readFileSync('leaf.rs','utf8'), config:fs.existsSync('struo.star') ? fs.readFileSync('struo.star','utf8') : ''})+'\\n');
 `);
   fs.chmodSync(fake, 0o755);
   fs.writeFileSync(path.join(bins, 'rustc'), '#!/bin/sh\necho fake-rustc\n', { mode: 0o755 });

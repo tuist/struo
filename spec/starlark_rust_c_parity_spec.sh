@@ -26,16 +26,16 @@ Describe 'struo.star Rust and C parity'
 
   write_rust_crate_workspace() {
     : > "$WORKSPACE/struo.star"
-    write_file words/struo.star 'rust_library(
+    printf '%s\n' 'rust_library(
     name = "words",
     srcs = ["src/lib.rs"],
     crate_name = "words",
     visibility = ["public"],
-)'
+)' | declare_directory words
     write_file words/src/lib.rs 'pub fn salutation() -> &'"'"'static str {
     "hello"
 }'
-    write_file greeting/struo.star 'rust_library(
+    printf '%s\n' 'rust_library(
     name = "greeting",
     srcs = ["src/lib.rs"],
     deps = ["../words/words"],
@@ -48,7 +48,7 @@ rust_test(
     name = "greeting_test",
     crate = "./greeting",
     srcs = ["tests/extra_tests.rs"],
-)'
+)' | declare_directory greeting
     write_file greeting/src/lib.rs 'pub fn greeting(name: &str) -> String {
     format!("{}, {}{}", words::salutation(), capitalize(name), suffix())
 }
@@ -114,14 +114,14 @@ fn extra_source_reaches_private_items() {
   It 'runs the unit tests of a library with a build script from another package'
     Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
     : > "$WORKSPACE/struo.star"
-    write_file lib/struo.star 'rust_library(
+    printf '%s\n' 'rust_library(
     name = "lib",
     srcs = ["src/lib.rs"],
     crate_name = "lib",
     edition = "2021",
     build_script = "build.rs",
     visibility = ["public"],
-)'
+)' | declare_directory lib
     write_file lib/build.rs 'fn main() {
     println!("cargo:rustc-env=GREETING=hi");
     println!("cargo:rustc-cfg=from_build_script");
@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(super::answer(), 42);
     }
 }'
-    write_file tests/struo.star 'rust_test(name = "lib_test", crate = "../lib/lib")'
+    printf '%s\n' 'rust_test(name = "lib_test", crate = "../lib/lib")' | declare_directory tests
     run_crate_test() {
       export STRUO_CACHE_PROVIDER=local
       "$STRUO_BIN" -C "$WORKSPACE" test --quiet tests/lib_test >/dev/null || return 1
@@ -169,12 +169,12 @@ mod tests {
 
   It 'checks the visibility of inherited dependencies from the test package'
     : > "$WORKSPACE/struo.star"
-    write_file lib/struo.star 'rust_library(name = "internal", srcs = ["internal.rs"], crate_root = "internal.rs", visibility = ["package:lib"])
+    printf '%s\n' 'rust_library(name = "internal", srcs = ["internal.rs"], crate_root = "internal.rs", visibility = ["package:lib"])
 
-rust_library(name = "lib", srcs = ["lib.rs"], crate_root = "lib.rs", deps = ["./internal"], visibility = ["public"])'
+rust_library(name = "lib", srcs = ["lib.rs"], crate_root = "lib.rs", deps = ["./internal"], visibility = ["public"])' | declare_directory lib
     write_file lib/internal.rs 'pub fn value() -> u32 { 1 }'
     write_file lib/lib.rs 'pub fn value() -> u32 { internal::value() }'
-    write_file tests/struo.star 'rust_test(name = "lib_test", crate = "../lib/lib")'
+    printf '%s\n' 'rust_test(name = "lib_test", crate = "../lib/lib")' | declare_directory tests
 
     When run "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
     The status should be success
@@ -183,9 +183,9 @@ rust_library(name = "lib", srcs = ["lib.rs"], crate_root = "lib.rs", deps = ["./
 
   It 'rejects a rust_test crate that is not a Rust library'
     : > "$WORKSPACE/struo.star"
-    write_file pkg/struo.star 'c_library(name = "native", srcs = ["native.c"])
+    printf '%s\n' 'c_library(name = "native", srcs = ["native.c"])
 
-rust_test(name = "native_test", crate = "./native")'
+rust_test(name = "native_test", crate = "./native")' | declare_directory pkg
     write_file pkg/native.c 'int native(void) { return 1; }'
 
     validate_and_list() {
@@ -201,7 +201,7 @@ rust_test(name = "native_test", crate = "./native")'
 
   write_c_workspace() {
     : > "$WORKSPACE/struo.star"
-    write_file native/answer/struo.star 'c_library(
+    printf '%s\n' 'c_library(
     name = "answer",
     srcs = ["src/answer.c", "src/answer_internal.h"],
     hdrs = ["answer.h"],
@@ -215,7 +215,7 @@ c_library(
     strip_include_prefix = "public",
     include_prefix = "pfx",
     visibility = ["public"],
-)'
+)' | declare_directory native/answer
     write_file native/answer/answer.h 'int answer(void);'
     write_file native/answer/src/answer_internal.h '#define ANSWER_VALUE 42'
     write_file native/answer/src/answer.c '#include "answer_internal.h"
@@ -229,11 +229,11 @@ int prefixed(void) { return 7; }'
   It 'lets a dependent include a public header by workspace path and under include_prefix'
     Skip if 'C toolchain is unavailable' c_toolchain_unavailable
     write_c_workspace
-    write_file app/struo.star 'c_library(
+    printf '%s\n' 'c_library(
     name = "app",
     srcs = ["app.c"],
     deps = ["../native/answer/answer", "../native/answer/prefixed"],
-)'
+)' | declare_directory app
     write_file app/app.c '#include "native/answer/answer.h"
 #include "answer.h"
 #include "pfx/inner/prefixed.h"
@@ -254,7 +254,7 @@ int total(void) { return answer() + prefixed(); }'
   It 'hides the stripped header path from dependents'
     Skip if 'C toolchain is unavailable' c_toolchain_unavailable
     write_c_workspace
-    write_file app/struo.star 'c_library(name = "app", srcs = ["app.c"], deps = ["../native/answer/prefixed"])'
+    printf '%s\n' 'c_library(name = "app", srcs = ["app.c"], deps = ["../native/answer/prefixed"])' | declare_directory app
     write_file app/app.c '#include "inner/prefixed.h"
 int total(void) { return prefixed(); }'
 
@@ -266,7 +266,7 @@ int total(void) { return prefixed(); }'
   It 'keeps a header listed in srcs private to its library'
     Skip if 'C toolchain is unavailable' c_toolchain_unavailable
     write_c_workspace
-    write_file app/struo.star 'c_library(name = "app", srcs = ["app.c"], deps = ["../native/answer/answer"])'
+    printf '%s\n' 'c_library(name = "app", srcs = ["app.c"], deps = ["../native/answer/answer"])' | declare_directory app
     write_file app/app.c '#include "answer_internal.h"
 int total(void) { return ANSWER_VALUE; }'
 
@@ -278,7 +278,7 @@ int total(void) { return ANSWER_VALUE; }'
   It 'keeps a private header unreachable by its workspace path'
     Skip if 'C toolchain is unavailable' c_toolchain_unavailable
     write_c_workspace
-    write_file app/struo.star 'c_library(name = "app", srcs = ["app.c"], deps = ["../native/answer/answer"])'
+    printf '%s\n' 'c_library(name = "app", srcs = ["app.c"], deps = ["../native/answer/answer"])' | declare_directory app
     write_file app/app.c '#include "native/answer/src/answer_internal.h"
 int total(void) { return ANSWER_VALUE; }'
 
@@ -289,15 +289,8 @@ int total(void) { return ANSWER_VALUE; }'
 
   It 'prefers a library include directory over a same-named file at the workspace root'
     Skip if 'C toolchain is unavailable' c_toolchain_unavailable
-    write_file struo.toml ''
     write_file config.h '#error picked the workspace root config.h'
-    write_file pkg/struo.toml '[[target]]
-name = "lib"
-kind = "c_library"
-srcs = ["a.c"]
-
-[target.attrs]
-includes = ["inc"]'
+    write_file struo.star 'directory("pkg", lambda: c_library(name = "lib", srcs = ["a.c"], includes = ["inc"]))'
     write_file pkg/inc/config.h '#define V 1'
     write_file pkg/a.c '#include "config.h"
 int v(void) { return V; }'

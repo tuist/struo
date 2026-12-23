@@ -1,9 +1,0 @@
-[[target]]
-name = "AppTests"
-kind = "apple_test_bundle"
-srcs = ["AppTests/Sources/*.swift"]
-
-[target.attrs]
-platform = "macos"
-swift_testing = true
-labels = ["swift-testing"]

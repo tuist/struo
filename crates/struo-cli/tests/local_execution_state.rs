@@ -21,8 +21,25 @@ def _impl(ctx):
     return {}
 timestamp_fixture = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 "#).unwrap();
-    std::fs::write(root.path().join("struo.toml"),
-        "[modules]\npaths = ['fixture.star']\n[local_execution_state]\nenabled = true\nmax_size = '8MiB'\n[[target]]\nname = 'app'\nkind = 'timestamp_fixture'\n").unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"load("fixture.star", "timestamp_fixture")
+
+local_execution_state(
+    enabled = True,
+    max_size = "8MiB",
+)
+
+modules(
+    paths = ["fixture.star"],
+)
+
+timestamp_fixture(
+    name = "app",
+)
+"#,
+    )
+    .unwrap();
     let edit = |value: &str, seconds, nanos| {
         let path = root.path().join("source");
         std::fs::write(&path, value).unwrap();
@@ -151,25 +168,24 @@ async fn successful_private_output_releases_consumers_before_later_producer_acti
         std::fs::write(root.path().join("compatibility"), "v1").unwrap();
         std::fs::write(root.path().join("source"), "A").unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             format!(
                 r#"
-[modules]
-paths = ["fixture.star"]
-[local_execution_state]
-enabled = true
-max_size = "8MiB"
-[[target]]
-name = "producer"
-kind = "history_fixture"
-[target.attrs]
-wait_for_consumer = true
-directory_output = {directory_output}
-[[target]]
-name = "consumer"
-kind = "history_fixture"
-deps = ["producer"]
-"#
+load("fixture.star", "history_fixture")
+
+modules(paths = ["fixture.star"])
+
+local_execution_state(enabled = True, max_size = "8MiB")
+
+history_fixture(
+    name = "producer",
+    wait_for_consumer = True,
+    directory_output = {},
+)
+
+history_fixture(name = "consumer", deps = ["producer"])
+"#,
+                if directory_output { "True" } else { "False" }
             ),
         )
         .unwrap();
@@ -182,11 +198,11 @@ deps = ["producer"]
             std::fs::read_to_string(root.path().join(".struo/out/producer/finished")).unwrap(),
             "finished"
         );
-        let manifest = root.path().join("struo.toml");
+        let manifest = root.path().join("struo.star");
         let contents = std::fs::read_to_string(&manifest).unwrap();
         std::fs::write(
             &manifest,
-            contents.replace("wait_for_consumer = true", "replace_parent = true"),
+            contents.replace("wait_for_consumer = True", "replace_parent = True"),
         )
         .unwrap();
         std::fs::write(root.path().join("source"), "B").unwrap();
@@ -229,27 +245,27 @@ async fn private_history_reuses_matching_results_and_recovers_failed_attempts() 
     std::fs::write(root.path().join("fixture.star"), MODULE).unwrap();
     std::fs::write(root.path().join("compatibility"), "v1").unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
+        root.path().join("struo.star"),
         format!(
             r#"
-[modules]
-paths = ["fixture.star"]
-[local_execution_state]
-enabled = true
-max_size = "8MiB"
-[infrastructures.shared]
-kind = "http_cache"
-url = "http://{address}"
-auth = {{ kind = "bearer", token_env = "CACHE_TOKEN" }}
-[infrastructure.cache]
-provider = "shared"
-[[target]]
-name = "producer"
-kind = "history_fixture"
-[[target]]
-name = "consumer"
-kind = "history_fixture"
-deps = ["producer"]
+load("fixture.star", "history_fixture")
+
+modules(paths = ["fixture.star"])
+
+local_execution_state(enabled = True, max_size = "8MiB")
+
+infrastructure(
+    name = "shared",
+    kind = "http_cache",
+    url = "http://{address}",
+    auth = {{"kind": "bearer", "token_env": "CACHE_TOKEN"}},
+)
+
+use_infrastructure(cache = {{"provider": "shared"}})
+
+history_fixture(name = "producer")
+
+history_fixture(name = "consumer", deps = ["producer"])
 "#
         ),
     )
@@ -295,20 +311,17 @@ async fn checkouts_share_stateful_results_but_not_their_state() {
         std::fs::write(root.path().join("compatibility"), "v1").unwrap();
         std::fs::write(root.path().join("source"), source).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             r#"
-[modules]
-paths = ["fixture.star"]
-[local_execution_state]
-enabled = true
-max_size = "8MiB"
-[[target]]
-name = "producer"
-kind = "history_fixture"
-[[target]]
-name = "consumer"
-kind = "history_fixture"
-deps = ["producer"]
+load("fixture.star", "history_fixture")
+
+modules(paths = ["fixture.star"])
+
+local_execution_state(enabled = True, max_size = "8MiB")
+
+history_fixture(name = "producer")
+
+history_fixture(name = "consumer", deps = ["producer"])
 "#,
         )
         .unwrap();
@@ -347,20 +360,17 @@ async fn portable_state_seeds_first_edit_in_a_second_checkout() {
         std::fs::write(root.path().join("compatibility"), "v1").unwrap();
         std::fs::write(root.path().join("source"), source).unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
+            root.path().join("struo.star"),
             r#"
-[modules]
-paths = ["fixture.star"]
-[local_execution_state]
-enabled = true
-max_size = "8MiB"
-[[target]]
-name = "producer"
-kind = "history_fixture"
-[[target]]
-name = "consumer"
-kind = "history_fixture"
-deps = ["producer"]
+load("fixture.star", "history_fixture")
+
+modules(paths = ["fixture.star"])
+
+local_execution_state(enabled = True, max_size = "8MiB")
+
+history_fixture(name = "producer")
+
+history_fixture(name = "consumer", deps = ["producer"])
 "#,
         )
         .unwrap();
@@ -398,8 +408,12 @@ fn rust_second_checkout_reuses_seeded_state_and_still_rejects_unstable_features(
         )
         .unwrap();
         std::fs::write(
-            root.path().join("struo.toml"),
-            "[local_execution_state]\nenabled = true\nmax_size = '1GiB'\n",
+            root.path().join("struo.star"),
+            r#"local_execution_state(
+    enabled = True,
+    max_size = "1GiB",
+)
+"#,
         )
         .unwrap();
         std::fs::write(
@@ -487,8 +501,12 @@ fn rust_workspace_edits_and_reverts_produce_current_executable_behavior() {
     )
     .unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[local_execution_state]\nenabled = true\nmax_size = '1GiB'\n",
+        root.path().join("struo.star"),
+        r#"local_execution_state(
+    enabled = True,
+    max_size = "1GiB",
+)
+"#,
     )
     .unwrap();
     std::fs::write(
@@ -559,8 +577,12 @@ fn a_source_edited_while_queued_cannot_publish_under_its_previous_key() {
     std::fs::write(root.path().join("compatibility"), "v1").unwrap();
     std::fs::write(root.path().join("source"), "A").unwrap();
     std::fs::write(
-        root.path().join("struo.toml"),
-        "[modules]\npaths = ['fixture.star']\n[local_execution_state]\nenabled = true\nmax_size = '8MiB'\n[[target]]\nname = 'producer'\nkind = 'history_fixture'\n",
+        root.path().join("struo.star"),
+        r"load('fixture.star', 'history_fixture')
+modules(paths = ['fixture.star'])
+local_execution_state(enabled = True, max_size = '8MiB')
+history_fixture(name = 'producer')
+",
     )
     .unwrap();
     success(
@@ -648,8 +670,25 @@ def _impl(ctx):
     return {}
 race_fixture = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 "#).unwrap();
-    std::fs::write(root.path().join("struo.toml"),
-        "[modules]\npaths = ['fixture.star']\n[local_execution_state]\nenabled = true\nmax_size = '8MiB'\n[[target]]\nname = 'app'\nkind = 'race_fixture'\n").unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"load("fixture.star", "race_fixture")
+
+local_execution_state(
+    enabled = True,
+    max_size = "8MiB",
+)
+
+modules(
+    paths = ["fixture.star"],
+)
+
+race_fixture(
+    name = "app",
+)
+"#,
+    )
+    .unwrap();
     std::fs::write(root.path().join("source"), "A").unwrap();
     let child = command(root.path(), home.path(), "app")
         .stdout(Stdio::piped())

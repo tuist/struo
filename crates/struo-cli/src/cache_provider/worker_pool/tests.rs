@@ -283,7 +283,22 @@ fn rejects_file_and_parent_directory_symlinks() {
 #[test]
 fn resolve_execution_snapshots_named_sprites_binding() {
     let root = workspace();
-    write(root.path(), "struo.toml", "[infrastructures.fleet]\nkind='sprites'\n[infrastructure.execution]\nprovider='fleet'\n[infrastructure.execution.properties.worker_pool]\nmax_workers=10\nsetup=[['tool','prepare']]\n");
+    write(
+        root.path(),
+        "struo.star",
+        r#"use_infrastructure(
+    execution = {
+        "properties": {"worker_pool": {"max_workers": 10, "setup": [["tool", "prepare"]]}},
+        "provider": "fleet",
+    },
+)
+
+infrastructure(
+    name = "fleet",
+    kind = "sprites",
+)
+"#,
+    );
     let xdg = struo_core::Xdg {
         cache_home: root.path().join("cache"),
         state_home: root.path().join("state"),

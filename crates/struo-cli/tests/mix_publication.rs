@@ -29,7 +29,16 @@ fn success(output: Output) {
 fn fixture(root: &Path) {
     std::fs::create_dir_all(root.join("local/lib")).unwrap();
     std::fs::create_dir_all(root.join("helpers/empty")).unwrap();
-    std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"mix_dependencies\"\nsrcs = [\"mix.exs\", \"helpers/**/*\"]\n[target.attrs]\nresolver_inputs = [\"mix.exs\", \"mix.lock\", \"helpers/**/*\"]\n").unwrap();
+    std::fs::write(
+        root.join("struo.star"),
+        r#"mix_dependencies(
+    name = "deps",
+    srcs = ["mix.exs", "helpers/**/*"],
+    resolver_inputs = ["mix.exs", "mix.lock", "helpers/**/*"],
+)
+"#,
+    )
+    .unwrap();
     std::fs::write(root.join("mix.exs"), "defmodule Root.Project do\n use Mix.Project\n def project, do: [app: :root, version: \"1.0.0\", context: File.read!(\"helpers/value.bin\"), deps: [{:local, path: \"local\"}]]\nend\n").unwrap();
     std::fs::write(root.join("helpers/value.bin"), [255, 3]).unwrap();
     std::fs::write(root.join("local/mix.exs"), "defmodule Local.Project do\n use Mix.Project\n def project, do: [app: :local, version: \"1.0.0\"]\nend\n").unwrap();
@@ -93,7 +102,7 @@ fn mix_lock_publication_rejects_a_file_becoming_a_selected_directory() {
     let root = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     fixture(root.path());
-    let config = root.path().join("struo.toml");
+    let config = root.path().join("struo.star");
     let text = std::fs::read_to_string(&config).unwrap();
     std::fs::write(
         config,
@@ -152,7 +161,7 @@ fn mix_multisegment_resolver_globs_ignore_unrelated_nested_symlinks() {
     let root = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     fixture(root.path());
-    let config = root.path().join("struo.toml");
+    let config = root.path().join("struo.star");
     let text = std::fs::read_to_string(&config).unwrap();
     std::fs::write(
         config,
@@ -183,7 +192,7 @@ fn mix_lock_publication_preserves_glob_classes_containing_separators() {
         let selected = format!("{directory}/config/dev.exs");
         std::fs::create_dir_all(root.path().join(directory).join("config")).unwrap();
         std::fs::write(root.path().join(&selected), "original").unwrap();
-        let config = root.path().join("struo.toml");
+        let config = root.path().join("struo.star");
         let text = std::fs::read_to_string(&config).unwrap();
         std::fs::write(
             config,
@@ -288,7 +297,7 @@ fn mix_shallow_resolver_globs_ignore_unrelated_nested_symlinks() {
     let root = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     fixture(root.path());
-    let config = root.path().join("struo.toml");
+    let config = root.path().join("struo.star");
     let text = std::fs::read_to_string(&config).unwrap();
     std::fs::write(config, text.replace("[\"mix.exs\"", "[\"*.exs\"")).unwrap();
     std::fs::create_dir(root.path().join("tools")).unwrap();
@@ -333,7 +342,7 @@ fn mix_lock_publication_guards_declared_context_and_native_mix_accepts_it() {
     assert!(!root.path().join("mix.lock").exists(), "check wrote a lock");
     for path in [
         "mix.exs",
-        "struo.toml",
+        "struo.star",
         "local/mix.exs",
         "helpers/value.bin",
     ] {

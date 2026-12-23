@@ -36,7 +36,7 @@ fn trigger() -> TriggerSpec {
 
 #[test]
 fn public_contract_round_trips_and_resolves_explicit_configuration() {
-    let triggers = load_triggers_toml_str("struo.toml", SOURCE).unwrap();
+    let triggers = load_triggers_toml_str("struo.star", SOURCE).unwrap();
     assert_eq!(triggers, [trigger()]);
     let json = serde_json::to_string(&triggers).unwrap();
     assert_eq!(
@@ -50,12 +50,12 @@ fn public_contract_round_trips_and_resolves_explicit_configuration() {
         configuration.tokens,
         ["linux-x86_64", "linux", "x86_64", "default"]
     );
-    assert!(load_triggers_toml_str("struo.toml", "[workspace]\n")
+    assert!(load_triggers_toml_str("struo.star", "[workspace]\n")
         .unwrap()
         .is_empty());
     let legacy = SOURCE.replace("verb = ", "capability = ");
     assert_eq!(
-        load_triggers_toml_str("struo.toml", &legacy).unwrap(),
+        load_triggers_toml_str("struo.star", &legacy).unwrap(),
         [trigger()]
     );
 }
@@ -69,7 +69,7 @@ fn reads_validates_and_edits_without_evaluating_missing_or_malicious_modules() {
     )
     .unwrap();
     let src = format!("[modules]\npaths = [\"malicious.bzl\", \"missing.bzl\"]\n{SOURCE}");
-    let path = root.path().join("struo.toml");
+    let path = root.path().join("struo.star");
     std::fs::write(&path, &src).unwrap();
     let triggers = load_triggers_toml_str(&path.display().to_string(), &src).unwrap();
     assert_eq!(triggers, [trigger()]);
@@ -83,7 +83,7 @@ fn reads_validates_and_edits_without_evaluating_missing_or_malicious_modules() {
     )
     .unwrap();
     assert_eq!(
-        load_triggers_toml_str("struo.toml", &edited).unwrap(),
+        load_triggers_toml_str("struo.star", &edited).unwrap(),
         triggers
     );
     assert!(edited.contains("paths = [\"malicious.bzl\", \"missing.bzl\"]"));
@@ -93,7 +93,7 @@ fn reads_validates_and_edits_without_evaluating_missing_or_malicious_modules() {
 fn trigger_reader_does_not_validate_unrelated_target_or_module_shapes() {
     let src = format!("modules = 42\ntarget = [{{ future_field = true }}]\n{SOURCE}");
     assert_eq!(
-        load_triggers_toml_str("struo.toml", &src).unwrap(),
+        load_triggers_toml_str("struo.star", &src).unwrap(),
         [trigger()]
     );
 }
@@ -101,36 +101,31 @@ fn trigger_reader_does_not_validate_unrelated_target_or_module_shapes() {
 #[test]
 fn ordinary_manifest_entry_points_accept_root_triggers_without_loading_modules() {
     let src = format!("[modules]\npaths = [\"missing.bzl\"]\n{SOURCE}");
-    assert!(crate::load_toml_str("struo.toml", &src).unwrap().is_empty());
-    assert!(crate::load_cache_provider_toml_str("struo.toml", &src)
+    assert!(crate::load_toml_str("struo.star", &src).unwrap().is_empty());
+    assert!(crate::load_cache_provider_toml_str("struo.star", &src)
         .unwrap()
         .is_none());
-    crate::load_infrastructure_toml_str("struo.toml", &src).unwrap();
+    crate::load_infrastructure_toml_str("struo.star", &src).unwrap();
     assert_eq!(
-        crate::manifest::load_module_paths_toml_str("struo.toml", &src).unwrap(),
+        crate::manifest::load_module_paths_toml_str("struo.star", &src).unwrap(),
         ["missing.bzl"]
     );
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("struo.toml"), src).unwrap();
+    crate::starlark_manifest::write_declaring(root.path(), "", &src);
     crate::load_workspace_configuration(root.path()).unwrap();
 }
 
 #[test]
 fn package_manifests_reject_trigger_declarations_with_root_repair() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("struo.toml"), SOURCE).unwrap();
-    std::fs::create_dir(root.path().join("checks")).unwrap();
-    std::fs::write(root.path().join("checks/struo.toml"), SOURCE).unwrap();
-    let crate::Error::Triggers { diagnostics, .. } =
-        crate::load_workspace(root.path()).unwrap_err()
-    else {
-        panic!("expected structured trigger diagnostics");
-    };
-    assert_eq!(diagnostics[0].code, "trigger_root_only");
-    assert_eq!(diagnostics[0].attribute.as_deref(), Some("trigger"));
-    assert!(!diagnostics[0].repairs.is_empty());
+    crate::starlark_manifest::write_declaring(root.path(), "checks", SOURCE);
+    let error = crate::load_workspace(root.path()).unwrap_err().to_string();
+    assert!(error.contains("top level"), "{error}");
+    let diagnostic = super::root_only_diagnostic();
+    assert_eq!(diagnostic.code, "trigger_root_only");
+    assert_eq!(diagnostic.attribute.as_deref(), Some("trigger"));
     assert!(crate::manifest::load_toml_with(
-        "checks/struo.toml",
+        "checks/struo.star",
         "trigger = []",
         root.path(),
         "checks"
@@ -142,7 +137,7 @@ fn package_manifests_reject_trigger_declarations_with_root_repair() {
 fn ordinary_loads_retain_structured_trigger_validation_failures() {
     let src = SOURCE.replace("vcs.ref_changed", "other");
     let crate::Error::Triggers { diagnostics, .. } =
-        crate::load_toml_str("struo.toml", &src).unwrap_err()
+        crate::load_toml_str("struo.star", &src).unwrap_err()
     else {
         panic!("expected structured trigger diagnostics");
     };
@@ -161,7 +156,7 @@ verb = "test"
 configuration = { os = "linux", arch = "x86_64", tokens = [] }
 "#;
     assert_eq!(
-        load_triggers_toml_str("struo.toml", source).unwrap(),
+        load_triggers_toml_str("struo.star", source).unwrap(),
         [trigger()]
     );
 }

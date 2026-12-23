@@ -92,7 +92,20 @@ record = target_kind(verbs = [verb("build", [])], impl = _record)
 product = target_kind()
 project = target_kind(resolver = _seed)
 "#).unwrap();
-        std::fs::write(workspace.path().join("struo.toml"), "[modules]\npaths = [\"module.star\"]\n[[target]]\nname = \"root\"\nkind = \"project\"\n").unwrap();
+        std::fs::write(
+            workspace.path().join("struo.star"),
+            r#"load("module.star", "project")
+
+modules(
+    paths = ["module.star"],
+)
+
+project(
+    name = "root",
+)
+"#,
+        )
+        .unwrap();
         let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
         let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
         let session = BuildSession::new_with_options(

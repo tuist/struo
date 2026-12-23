@@ -17,7 +17,25 @@ record = target_kind(verbs = [verb("build", [])], impl = _record)
 "#,
     )
     .unwrap();
-    std::fs::write(workspace.path().join("struo.toml"), "[modules]\npaths = [\"module.star\"]\n[[target]]\nname = \"fixture\"\nkind = \"record\"\n[[target]]\nname = \"dependencies\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n").unwrap();
+    std::fs::write(
+        workspace.path().join("struo.star"),
+        r#"load("module.star", "record")
+
+modules(
+    paths = ["module.star"],
+)
+
+record(
+    name = "fixture",
+)
+
+zig_dependencies(
+    name = "dependencies",
+    srcs = ["build.zig.zon"],
+)
+"#,
+    )
+    .unwrap();
     std::fs::write(
         workspace.path().join("build.zig.zon"),
         r#".{ .dependencies = .{

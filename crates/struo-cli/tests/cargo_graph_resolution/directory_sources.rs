@@ -194,8 +194,12 @@ fn directory_source_can_use_the_workspace_root() {
     std::fs::remove_file(root.path().join("Cargo.lock")).unwrap();
     write_file(
         root.path(),
-        "struo.toml",
-        "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['Cargo.*','.cargo/config.toml']\n",
+        "struo.star",
+        r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["Cargo.*", ".cargo/config.toml"],
+)
+"#,
     );
     success(&invoke(root.path(), home.path(), &["build", "lock"]));
     success(&invoke(
@@ -236,10 +240,16 @@ fn nested_project_directory_sources_stay_relative_to_the_project() {
         }
         write_file(
             root.path(),
-            "struo.toml",
-            "[workspace]\ninclude=['apps/demo/struo.toml']\n",
+            "struo.star",
+            r#"def demo():
+    cargo_workspace(
+        name = "cargo",
+        srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml"],
+    )
+
+directory("apps/demo", demo)
+"#,
         );
-        write_file(&project, "struo.toml", "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','Cargo.lock','.cargo/config.toml']\n");
         write_file(&project, ".cargo/config.toml", &format!("[source.crates-io]\nreplace-with='local'\n[source.local]\ndirectory='{spelling}'\n"));
         let output = invoke(
             root.path(),
@@ -261,7 +271,7 @@ fn nested_project_directory_sources_stay_relative_to_the_project() {
         } else {
             "Cargo.lock"
         };
-        write_file(&project, "struo.toml", &format!("[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['Cargo.*','.cargo/config.toml']\n[target.attrs]\nlockfile='{lockfile}'\n"));
+        write_file(root.path(), "struo.star", &format!("directory('apps/demo', lambda: cargo_lockfile(name = 'lock', srcs = ['Cargo.*', '.cargo/config.toml'], lockfile = '{lockfile}'))\n"));
         success(&invoke(
             root.path(),
             home.path(),
@@ -340,7 +350,15 @@ fn directory_source_proposals_guard_new_candidates_in_existing_directories() {
         } else {
             std::fs::create_dir(root.path().join("vendor/empty")).unwrap();
         }
-        write_file(root.path(), "struo.toml", "[[target]]\nname='lock'\nkind='cargo_lockfile'\nsrcs=['Cargo.toml','Cargo.lock','.cargo/config.toml']\n");
+        write_file(
+            root.path(),
+            "struo.star",
+            r#"cargo_lockfile(
+    name = "lock",
+    srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml"],
+)
+"#,
+        );
         success(&invoke(root.path(), home.path(), &["build", "lock"]));
         let args = [
             "edit",
