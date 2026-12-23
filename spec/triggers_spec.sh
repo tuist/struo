@@ -204,6 +204,32 @@ EOF
     The path "$WORKSPACE/.struo/out" should not be exist
   End
 
+  It 'refuses a trigger that would pass without starting its loop'
+    create_trigger_workspace
+    mkdir "$WORKSPACE/workflows"
+    cat > "$WORKSPACE/workflows/struo.star" <<'EOF'
+def release(inputs):
+    fail("the loop ran")
+
+loop(name = "release", run = release)
+EOF
+    cat >> "$WORKSPACE/struo.toml" <<'EOF'
+[[trigger.invoke]]
+target = "workflows/release"
+verb = "run"
+configuration = { os = "linux", arch = "x86_64", tokens = [] }
+EOF
+    commit_trigger_workspace loop
+    struo --format json edit activate-triggers --revision "$REVISION" >/dev/null
+
+    When call struo --format json run --trigger verify-main --event "$SPEC_ROOT/event.json"
+    The status should equal 1
+    The stdout should include '"status":"failed"'
+    The stdout should include '"code":"trigger_loop_unsupported"'
+    The stdout should include 'struo run workflows/release'
+    The path "$WORKSPACE/.struo/out" should not be exist
+  End
+
   It 'keeps a failed invocation in the aggregate instead of returning green'
     create_trigger_workspace
     cat > "$WORKSPACE/modules/check.star" <<'EOF'

@@ -42,7 +42,8 @@ This tests the target `checks/core` when `main` changes.
 - `on` says which event starts the trigger, and for which branches or tags.
 - `target` is an existing target, and `verb` is the command to run on it:
   `build`, `test`, or `run`. `struo query verbs <target>` lists what a target
-  supports.
+  supports. A trigger can't run a [loop](/guide/loops); the trigger fails if you
+  ask it to.
 - `configuration` is the system to build for. The CI machine must match it.
 
 Add more `[[trigger.invoke]]` tables to run more targets. In a `struo.star`, write

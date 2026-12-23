@@ -72,6 +72,26 @@ impl TriggerBatch {
             let session = &sessions[index];
             let target = session.target(&invocation.target)?;
             ensure_verb(target, &invocation.verb)?;
+            // A loop's `run` verb declares no actions, so it would pass here
+            // without the loop ever starting.
+            if target.kind == "loop" && invocation.verb == "run" {
+                return Err(struo_frontend::analysis::AnalysisFailure {
+                    diagnostic: Diagnostic::new(
+                        "trigger_loop_unsupported",
+                        format!(
+                            "`{0}` is a loop, which only `struo run {0}` can start",
+                            invocation.target
+                        ),
+                    )
+                    .with_target(&invocation.target)
+                    .with_attribute("invoke")
+                    .with_repair(format!(
+                        "Remove this invocation, and start the loop with `struo run {}` and its `--input` values",
+                        invocation.target
+                    )),
+                }
+                .into());
+            }
             if !session.has_implementation(target) {
                 bail!(
                     "trigger target `{}` needs an analysis-backed target kind",
