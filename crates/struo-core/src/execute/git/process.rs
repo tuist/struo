@@ -430,11 +430,7 @@ async fn read_batch_records<R: AsyncRead + Unpin>(
                     .map_err(|_| invalid("cannot set source executable bit"))?;
             }
             #[cfg(not(unix))]
-            if item.executable {
-                return Err(invalid(
-                    "executable source modes are unsupported on this host",
-                ));
-            }
+            let _ = item.executable;
         } else {
             if item.size > 4096 {
                 return Err(invalid("symbolic link target exceeds limit"));

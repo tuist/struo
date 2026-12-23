@@ -732,11 +732,16 @@ impl Action {
             if let Action::GitAcquire { cache_only, .. } = &mut keyed {
                 *cache_only = false;
             }
-            return keyed.digest_in(match submodules.as_str() {
+            let domain: &[u8] = match submodules.as_str() {
                 "recursive" => b"struo.action.git_acquire.recursive.v3\0",
                 "omit" => b"struo.action.git_acquire.omit.v1\0",
                 _ => b"struo.action.git_acquire.v2\0",
-            });
+            };
+            // Trees acquired on Windows hold link targets as plain files and no
+            // executable bits, so other hosts must not reuse them.
+            #[cfg(windows)]
+            let domain = &[domain, b"windows\0"].concat();
+            return keyed.digest_in(domain);
         }
         if let Action::FetchResponse { .. } = self {
             let mut keyed = self.clone();

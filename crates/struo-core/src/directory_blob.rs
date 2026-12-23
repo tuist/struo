@@ -599,13 +599,40 @@ fn restore_directory(
         }
         return staged.publish(logical_path, abs);
     }
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     if private || atomic {
         return Err(invalid_directory(
             logical_path,
             "safe private snapshot restoration unavailable",
         ));
     }
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+    if private || atomic {
+        let failed = |source| Error::RestoreOutput {
+            path: logical_path.to_string(),
+            source,
+        };
+        let parent = abs.parent().unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent).map_err(failed)?;
+        let staging = tempfile::Builder::new()
+            .prefix(".struo-tree-")
+            .tempdir_in(parent)
+            .map_err(failed)?;
+        let root = staging.path().join("tree");
+        std::fs::create_dir(&root).map_err(failed)?;
+        restore_directory_entries(logical_path, &root, version_one, &mut reader)?;
+        return publish_atomic_directory(logical_path, &root, abs);
+    }
     prepare_directory_restore(logical_path, abs)?;
+    restore_directory_entries(logical_path, abs, version_one, &mut reader)
+}
+
+fn restore_directory_entries(
+    logical_path: &str,
+    abs: &Path,
+    version_one: bool,
+    mut reader: impl Read,
+) -> Result<()> {
     while let Some(entry) =
         read_streamed_directory_entry(logical_path, abs, version_one, &mut reader)?
     {

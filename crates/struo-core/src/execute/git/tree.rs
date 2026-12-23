@@ -365,12 +365,13 @@ async fn create_link(
             .await
             .map_err(|_| invalid("cannot create source symbolic link"))
     }
+    // Creating links can need elevated rights on Windows, so write what Git
+    // checks out there by default: a file that holds the link's target.
     #[cfg(not(unix))]
     {
-        let _ = path;
-        Err(invalid(
-            "source symbolic links are unsupported on this host",
-        ))
+        tokio::fs::write(path, target)
+            .await
+            .map_err(|_| invalid("cannot write source symbolic link"))
     }
 }
 

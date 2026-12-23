@@ -14,7 +14,7 @@ pub(super) use paths::validate_workspace;
 
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::executor::staging::StagingPermit;
 use crate::{Action, Error, ExecutionPermit, Integrity, RemoteIoLimits, Result};
@@ -24,8 +24,30 @@ use super::{file_step, spawn_admitted};
 
 struct StagedResponse {
     directory: tempfile::TempDir,
-    body: std::fs::File,
+    /// Publication closes the body, because Windows cannot rename a directory
+    /// that holds an open file.
+    body: Mutex<Option<std::fs::File>>,
     _staging: Option<StagingPermit>,
+}
+
+impl StagedResponse {
+    fn with_body<T>(
+        &self,
+        work: impl FnOnce(&std::fs::File) -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        let body = self.body.lock().expect("response body lock poisoned");
+        work(
+            body.as_ref()
+                .ok_or_else(|| std::io::Error::other("response body is closed"))?,
+        )
+    }
+
+    fn close_body(&self) {
+        self.body
+            .lock()
+            .expect("response body lock poisoned")
+            .take();
+    }
 }
 
 pub(super) fn validate_request(action: &Action) -> Result<Option<&str>> {
@@ -206,7 +228,9 @@ pub(super) async fn fetch_response(
                 source,
                 git_revision.as_deref(),
                 *git_object_prefix,
-                staged.body.try_clone().map_err(|e| failed(e.to_string()))?,
+                staged
+                    .with_body(std::fs::File::try_clone)
+                    .map_err(|e| failed(e.to_string()))?,
                 bound,
                 &parent,
                 lease.cloned(),
@@ -295,7 +319,7 @@ async fn stage_response(
             let body = std::fs::File::create(directory.path().join("body"))?;
             Ok(StagedResponse {
                 directory,
-                body,
+                body: Mutex::new(Some(body)),
                 _staging: staging,
             })
         })
@@ -320,8 +344,7 @@ fn publish_response(
     };
     if !response.found {
         staged
-            .body
-            .set_len(0)
+            .with_body(|body| body.set_len(0))
             .map_err(|_| failed("clearing response body failed"))?;
     }
     let mut metadata = serde_json::json!({ "version": 1, "status": status });
@@ -360,6 +383,7 @@ fn publish_response(
     if tokio::time::Instant::now() >= deadline {
         return Err(Error::Timeout(limits.artifact_download_timeout));
     }
+    staged.close_body();
     crate::directory_blob::publish_atomic_directory(label, staged.directory.path(), absolute)
 }
 
@@ -395,7 +419,7 @@ async fn append(
     lease: Option<&ExecutionPermit>,
 ) -> Result<()> {
     file_step(lease, "fetch_response", "body", move || {
-        (&staged.body).write_all(&bytes)
+        staged.with_body(|mut body| body.write_all(&bytes))
     })
     .await
 }

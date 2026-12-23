@@ -734,7 +734,7 @@ fn cancelled_write_retains_staging_file_and_execution_permit() {
         let body = std::fs::File::create(path.join("body")).unwrap();
         let staged = Arc::new(super::StagedResponse {
             directory,
-            body,
+            body: std::sync::Mutex::new(Some(body)),
             _staging: Some(staging),
         });
         let (started, started_rx) = mpsc::channel();

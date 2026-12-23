@@ -87,8 +87,9 @@ pub(super) async fn materialize(
             let relative = relative.join(path);
             let path = relative
                 .to_str()
-                .ok_or_else(|| invalid("non-UTF-8 submodule path"))?;
-            tree::validate_path(path)?;
+                .ok_or_else(|| invalid("non-UTF-8 submodule path"))?
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            tree::validate_path(&path)?;
             budget.charge_metadata((path.len() + remote.len() + pin.len() + 128) as u64, limits)?;
             if pending.len().saturating_add(count) >= limits.max_archive_entries {
                 return Err(invalid("recursive source repository limit exceeded"));

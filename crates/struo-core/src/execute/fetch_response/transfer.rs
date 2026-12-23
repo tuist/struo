@@ -207,9 +207,15 @@ pub(super) async fn file(
             use std::os::unix::fs::OpenOptionsExt as _;
             options.custom_flags(libc::O_NONBLOCK);
         }
-        let mut source = match options.open(path) {
+        let mut source = match options.open(&path) {
             Ok(source) => source,
-            Err(error) if allow_not_found && error.kind() == std::io::ErrorKind::NotFound => {
+            // Windows reports a directory opened with a trailing separator as
+            // not found.
+            Err(error)
+                if allow_not_found
+                    && error.kind() == std::io::ErrorKind::NotFound
+                    && !path.is_dir() =>
+            {
                 return Ok(false)
             }
             Err(_) => return Err(failed("opening source file failed")),
@@ -243,8 +249,8 @@ pub(super) async fn file(
             if let Some(hasher) = &mut hasher {
                 hasher.update(&buffer[..length]);
             }
-            (&staged.body)
-                .write_all(&buffer[..length])
+            staged
+                .with_body(|mut body| body.write_all(&buffer[..length]))
                 .map_err(|_| failed("writing response body failed"))?;
         }
         verify(hasher, integrity.as_ref())?;
