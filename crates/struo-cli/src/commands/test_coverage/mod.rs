@@ -43,6 +43,7 @@ pub(crate) async fn run(
     )
     .await?;
     let succeeded = execution.runs.iter().all(|run| run["success"] == true);
+    let tests = super::test_schedule::render_human(&execution);
     let value = json!({"schema": "struo.portable_test_execution.v1", "plan_id": portable.id,
         "selected_batch_ids": portable.plan.batches.iter().map(|batch| &batch.id).collect::<Vec<_>>(),
         "complete": true, "success": succeeded, "execution": execution});
@@ -71,7 +72,7 @@ pub(crate) async fn run(
         output,
         || {
             format!(
-                "Tests {}; coverage report {}\n",
+                "{tests}Tests {}; coverage report {}\n",
                 if succeeded { "passed" } else { "failed" },
                 if result["coverage_reported"] == true {
                     "submitted"
@@ -110,8 +111,8 @@ pub(crate) async fn run_selected(
     let metadata = metadata::collect(workspace).await;
     let before = Before::capture(workspace, &graph, &impact_runs).await;
     let started = std::time::Instant::now();
-    let (execution, modules, succeeded) = if plan.batches.is_empty() {
-        (Value::Null, Ok(Vec::new()), true)
+    let (execution, modules, succeeded, tests) = if plan.batches.is_empty() {
+        (Value::Null, Ok(Vec::new()), true, String::new())
     } else {
         let execution = super::test_schedule::execute(
             workspace,
@@ -124,6 +125,7 @@ pub(crate) async fn run_selected(
         )
         .await?;
         let succeeded = execution.runs.iter().all(|run| run["success"] == true);
+        let tests = super::test_schedule::render_human(&execution);
         let assigned = plan
             .batches
             .iter()
@@ -136,7 +138,7 @@ pub(crate) async fn run_selected(
         let modules = report::project(&value, &plan.id, &plan, &assigned)
             .map(|(modules, _)| modules)
             .context("selected test results are not reportable");
-        (value, modules, succeeded)
+        (value, modules, succeeded, tests)
     };
     let duration = u64::try_from(started.elapsed().as_millis())
         .unwrap_or(u64::MAX)
@@ -165,7 +167,12 @@ pub(crate) async fn run_selected(
         "selection_reported": reported.is_ok()});
     super::query::write_body(
         output,
-        || format!("Tests {}\n", if succeeded { "passed" } else { "failed" }),
+        || {
+            format!(
+                "{tests}Tests {}\n",
+                if succeeded { "passed" } else { "failed" }
+            )
+        },
         &result,
     )
     .await?;

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::TestExecutionReport;
 
-pub(super) fn render_human(report: &TestExecutionReport) -> String {
+pub(crate) fn render_human(report: &TestExecutionReport) -> String {
     let passed = report
         .runs
         .iter()
