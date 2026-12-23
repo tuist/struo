@@ -370,8 +370,55 @@ See [Bazel Remote APIs](/guide/infrastructure/reapi) for every field.
 The provider name is a workspace policy label. Script headers and command-line
 options select it by name without coupling the script to a provider. See
 [Remote Execution](/guide/infrastructure/remote-execution) and the
-[Tuist guide](/guide/infrastructure/tuist) for worker images and macOS
-sandboxes.
+[Tuist guide](/guide/infrastructure/tuist).
+
+## Tuist settings
+
+Fields of an infrastructure with `kind = "tuist"`:
+
+| Field | Meaning |
+| --- | --- |
+| `account` | The Tuist account that owns the project. |
+| `project` | The Tuist project. Use the same one for the cache and for execution. |
+| `execution_image` | The Linux worker image to require, such as `"sha-..."`. Without it, Struo uses the image Tuist currently runs, and actions run again after Tuist updates it. With it, builds fail instead. |
+
+Fields of `[infrastructure.execution.properties.sandbox]`, which selects macOS
+sandboxes instead of Linux workers:
+
+| Field | Meaning |
+| --- | --- |
+| `xcode` | Exact Xcode version, from those Tuist offers. Defaults to Tuist's default. |
+| `os` | macOS release, such as `macos-26`, when Tuist offers that Xcode on several. |
+| `memory_gb` | Sandbox memory: 8, 16 or 24. |
+| `lifetime_minutes` | Longest a sandbox may live, from 5 to 1440 minutes. Defaults to 60. |
+
+Environment variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `TUIST_TOKEN` | An account token to sign in with. The `ci` scope group covers the cache and live runs. For single scopes, the cache needs `project:cache:read` and `project:cache:write`, and live runs need `project:runs:write`. |
+| `TUIST_OIDC_TOKEN` | An OpenID Connect identity token, for runners where Struo can't find one itself. It finds one on GitHub Actions, CircleCI, Bitrise, and in Amp orbs. |
+| `TUIST_OIDC_ACCOUNT` | The Tuist account to use when the identity is connected to several. |
+| `TUIST_CACHE_ENDPOINT` | Replaces the shared cache address, for a machine that reaches Tuist through another one. Remote workers must read from the same cache. |
+| `TUIST_EXECUTION_ENDPOINT` | Replaces the remote execution address. |
+| `STRUO_WORKER_TOOLCHAIN_GUARD` | Only for a Struo you built from source: an Apple silicon build of its toolchain guard, which macOS sandboxes need. |
+
+Rules for remote actions:
+
+| | Linux workers | macOS sandboxes |
+| --- | --- | --- |
+| Platform | `linux/amd64` | The selected macOS and Xcode |
+| Denied network access | Fails | Works |
+| Timeout | At most ten minutes | At most `lifetime_minutes` |
+| Changed storage of symbolic links in outputs | Works | Fails |
+
+An action on a Linux worker that sets no `PATH` gets
+`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. When all workers
+are busy, it waits for up to fifteen minutes. When its command fails, Struo still
+downloads the outputs it wrote. Tuist can run an action more than once, for
+example after a restart.
+
+A published artifact and its dependencies can be up to 20 GiB.
 
 ## Targets
 
