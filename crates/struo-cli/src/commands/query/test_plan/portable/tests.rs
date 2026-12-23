@@ -491,3 +491,58 @@ fn portable_binding_tracks_links_that_leave_the_workspace() {
     std::fs::write(outside.path().join("later"), "created").unwrap();
     assert_ne!(fingerprint(), before);
 }
+
+/// A cached build leaves a dependency's outputs off disk until an action reads
+/// them, so running the tests can add them without changing any input.
+#[test]
+fn portable_binding_ignores_whether_dependency_outputs_are_on_disk() {
+    let (workspace, mut graph, _) = fixture();
+    std::fs::write(
+        workspace.path().join("struo.star"),
+        r#"modules(
+    paths = ["custom.star"],
+)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.path().join("custom.star"),
+        "def _impl(ctx):\n    return {\"sources\": walk_files(\".struo/out\", workspace_relative = True)}\ncustom_test = target_kind(impl = _impl)\n",
+    )
+    .unwrap();
+    let mut producer = graph[0].clone();
+    producer.label.id = "crates/source".into();
+    producer.label.name = "source".into();
+    producer.label.package = "crates".into();
+    producer.srcs = vec![];
+    graph.push(producer);
+    graph[0].deps = vec!["crates/source".into()];
+    graph[0]
+        .srcs
+        .push(".struo/out/crates/source/tree/**".into());
+    let fingerprint =
+        |graph: &[GraphTarget]| discovery_fingerprint(workspace.path(), graph, "tests").unwrap();
+    std::fs::create_dir_all(workspace.path().join(".struo/out")).unwrap();
+    let before = fingerprint(&graph);
+
+    let tree = workspace.path().join(".struo/out/crates/source/tree");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::write(tree.join("lib.rs"), "produced").unwrap();
+    assert_eq!(fingerprint(&graph), before);
+
+    let mut changed = graph.clone();
+    changed[1].attrs.insert(
+        "checksum".into(),
+        struo_frontend::AttrValue::String("changed".into()),
+    );
+    assert_ne!(fingerprint(&changed), before);
+
+    // Nothing in the graph produces this file, so its contents still count.
+    let other = workspace.path().join(".struo/out/other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("data"), "first").unwrap();
+    graph[0].srcs.push(".struo/out/other/data".into());
+    let before = fingerprint(&graph);
+    std::fs::write(other.join("data"), "second").unwrap();
+    assert_ne!(fingerprint(&graph), before);
+}

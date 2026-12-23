@@ -37,6 +37,12 @@ pub(crate) fn discovery_fingerprint_recorded(
         queue.extend(node.dependency_ids().cloned());
         closure.push(node);
     }
+    let produced = Produced(
+        closure
+            .iter()
+            .map(|node| format!(".struo/out/{}", node.label.id))
+            .collect(),
+    );
     let kinds = closure.iter().map(|node| node.kind.clone()).collect();
     let engine = AnalysisEngine::for_metadata_target_kinds_recorded(workspace, &kinds, loading)?;
     let mut digest = InputDigestBuilder::new(b"struo.portable-test-discovery.v2");
@@ -44,13 +50,14 @@ pub(crate) fn discovery_fingerprint_recorded(
     for node in closure {
         let id = &node.label.id;
         let started = Instant::now();
-        let provider = if engine.target_kind_has_impl(&node.kind) {
+        let mut provider = if engine.target_kind_has_impl(&node.kind) {
             engine
                 .analyze_target_verb(node, workspace, &[], "metadata")?
                 .provider
         } else {
             Value::Null
         };
+        produced.remove_listed(&mut provider);
         tracing::trace!(target_id = %id, elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX), "portable discovery metadata");
         if id == target {
             ensure!(
@@ -75,9 +82,44 @@ pub(crate) fn discovery_fingerprint_recorded(
             json!({"target":node, "provider":provider})
         };
         digest.push_bytes(&serde_json::to_vec(&configuration)?);
-        hash_target_inputs(&mut digest, workspace, node, &provider)?;
+        hash_target_inputs(&mut digest, workspace, node, &provider, &produced)?;
     }
     Ok(digest.finish().to_string())
+}
+
+/// Output directories of the targets a fingerprint covers. Their contents
+/// follow from definitions the fingerprint already hashes, and a cached build
+/// leaves them off disk until an action reads them, so the fingerprint must not
+/// depend on whether they are there.
+struct Produced(HashSet<String>);
+
+impl Produced {
+    fn contains(&self, path: &str) -> bool {
+        path.starts_with(".struo/out/")
+            && Path::new(path)
+                .ancestors()
+                .filter_map(Path::to_str)
+                .any(|directory| self.0.contains(directory))
+    }
+
+    /// Drop produced files from the lists in `value`, which a target kind can
+    /// fill from what it finds on disk.
+    fn remove_listed(&self, value: &mut Value) {
+        match value {
+            Value::Array(items) => {
+                items.retain(|item| !item.as_str().is_some_and(|path| self.contains(path)));
+                for item in items.iter_mut() {
+                    self.remove_listed(item);
+                }
+            }
+            Value::Object(fields) => {
+                for field in fields.values_mut() {
+                    self.remove_listed(field);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn hash_target_inputs(
@@ -85,6 +127,7 @@ fn hash_target_inputs(
     workspace: &Path,
     node: &GraphTarget,
     provider: &Value,
+    produced: &Produced,
 ) -> Result<()> {
     let started = Instant::now();
     let mut inputs = BTreeSet::new();
@@ -133,6 +176,9 @@ fn hash_target_inputs(
         // same files from the workspace root.
         let (package, pattern) = climbing_source(&node.label.package, pattern)?;
         let source = WorkspacePath::try_from(pattern.as_str())?;
+        if produced.contains(source.as_str()) {
+            continue;
+        }
         // Wildcard patterns go through the walk `glob()` uses, which never
         // enters an excluded tree such as a build output directory. A path
         // without wildcards is looked up rather than walked, and one that
