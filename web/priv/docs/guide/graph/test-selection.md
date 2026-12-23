@@ -7,12 +7,12 @@ You may not need this. Struo already skips a test whose files haven't changed, a
 long as it can find the earlier result. Selection helps with tests that can't be
 cached, and avoids checking each target.
 
-There are two ways to select tests. Following the build graph needs no setup.
+There are two ways to select tests. Following the graph needs no setup.
 Adding coverage leaves out more tests, and needs an infrastructure provider.
 
 ## Plan affected tests before running
 
-Pass the files that changed. Struo follows the build graph from those files to
+Pass the files that changed. Struo follows the graph from those files to
 every test that depends on them:
 
 ```sh
@@ -41,7 +41,7 @@ schedule or on your main branch.
 
 ## Coverage-assisted selection
 
-Following the build graph can run more tests than needed, because one changed file
+Following the graph can run more tests than needed, because one changed file
 selects every test in the targets that use it. Coverage records which code each
 test ran. With it, Struo can run only the tests that ran the code you changed.
 
@@ -103,7 +103,7 @@ don't count as covered. When Struo reports coverage, it prints how many of a
 target's tests this applies to.
 
 If the provider has no coverage for the project yet or can't be reached, or your
-checkout has uncommitted changes, Struo falls back to the build graph's selection
+checkout has uncommitted changes, Struo falls back to the graph's selection
 and says why.
 
 Commit your work first, and run from the directory with the root `struo.toml`.

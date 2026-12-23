@@ -1,10 +1,10 @@
-# Build Graph
+# Graph
 
 Describe a project as named targets, and Struo can build, test, run, and lint
 each one, reuse finished work, and run only what a change affects.
 
 A **target** is one part of the project, such as a library, an app, or a test
-suite. The **build graph** is all the targets and what each depends on. If your
+suite. The **graph** is all the targets and what each depends on. If your
 project already has files that describe this, such as a `Cargo.toml` or an Xcode
 project, Struo reads them. You declare targets yourself only for the rest.
 
@@ -51,7 +51,8 @@ so build it by name or with `--all`.
 
 Declare a target when Struo can't find one on its own. This happens when your
 project has no native build file, or when one step sits outside it, such as
-generating a file.
+generating a file. The examples here use `struo.toml`, and
+[Syntax](/guide/syntax) shows how to write the same in Starlark.
 
 Create `config/settings.txt`, then save this as `config/struo.toml`:
 
@@ -96,7 +97,7 @@ into an empty directory:
 
 ```sh
 struo edit materialize-example rust_binary rust-binary-minimal
-struo build crates/hello/hello
+struo build Hello
 ```
 
 The [target kind reference](/reference/prelude/) has the same information with
@@ -169,6 +170,24 @@ struo lint quality/python
 
 `struo query verbs <target>` lists the commands one target accepts.
 
+### Compare two fresh builds
+
+`struo build --verify-reproducible <target>` builds a target twice and compares
+the results. See [Check a Script or Build](/guide/scripted/checks#check-repeated-execution).
+
+### Inspect the graph from a build
+
+Tools that need the complete graph can add `--graph-inventory` to a build with
+JSON output. The result then lists the target and everything it depends on:
+
+```sh
+struo --format json build <target> --graph-inventory
+```
+
+Add `--graph-inventory-srcs` to include sources, and
+`--graph-inventory-attr KEY` to include one setting. The command fails if any
+part of the graph couldn't be worked out, so a list you receive is complete.
+
 ## Select configuration-specific values
 
 A setting can depend on the platform or build mode, so one target covers several
@@ -196,30 +215,13 @@ Each public name in those files becomes a target kind, and works like a built-in
 one. [Write your own target kind](/guide/graph/starlark#write-your-own-target-kind)
 has a short example.
 
-### Compare two fresh builds
-
-`struo build --verify-reproducible <target>` builds a target twice and compares
-the results. See [Check a Script or Build](/guide/scripted/checks#check-repeated-execution).
-
-### Inspect the graph from a build
-
-Tools that need the complete graph can add `--graph-inventory` to a build with
-JSON output. The result then lists every target with its kind and dependencies:
-
-```sh
-struo --format json build <target> --graph-inventory
-```
-
-Add `--graph-inventory-srcs` to include sources, and
-`--graph-inventory-attr KEY` to include one setting. The command fails if any
-part of the graph couldn't be worked out, so a list you receive is complete.
-
 ## Next steps
 
 - [Find Your Project Type](/guide/graph/ecosystems): the guide for your
   language or build tool.
-- [Run Tests](/guide/graph/testing): run tests and read their results.
 - [Configurations](/guide/graph/configuration): build for several platforms or
   modes.
-- [Starlark Build Files](/guide/graph/starlark): avoid repeating yourself when
-  many targets look alike.
+- [System Dependencies](/guide/graph/system-dependencies): give a target a tool
+  or library without installing it.
+- [Loops](/guide/loops): decide what happens after a build or test, such as
+  trying again or asking a person.

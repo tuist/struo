@@ -133,7 +133,7 @@ If you are choosing between build systems, read
 
 ## Next steps
 
-- [Key Concepts](/guide/concepts): what an action, a target, and the build graph
+- [Key Concepts](/guide/concepts): what an action, a target, and the graph
   are.
 - [Scripts](/guide/scripted/): cache a script from your own project.
 - [Use Struo in CI](/guide/ci): let CI and your team reuse the same results.

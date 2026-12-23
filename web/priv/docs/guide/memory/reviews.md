@@ -17,7 +17,7 @@ The usual fix is to dismiss every review on every push. That throws away the
 with agents reviewing every change, each rerun costs time and money and can give
 a different answer.
 
-Struo knows from the build graph that `payments` depends
+Struo knows from the graph that `payments` depends
 on `ledger` and not on `search`, so:
 
 - a change to `ledger` makes the `payments` review **stale**;
@@ -106,7 +106,7 @@ when those files change. It names the input. Run the command from a workspace
 that contains it, or pass `--whole-tree` to record a review that covers only
 this workspace.
 
-Struo reads the build graph from your checkout, so recording with `--subject`
+Struo reads the graph from your checkout, so recording with `--subject`
 needs a clean checkout of the commit the review read, with no uncommitted or
 untracked files. Ignored files are fine. Otherwise it refuses and names a file
 that differs. Pass `--whole-tree` to skip the graph and cover the whole
@@ -136,7 +136,7 @@ Each one is in one of three states:
 - `stale`: a covered file changed, was added, or was removed. Struo lists the
   changed files when the reviewed commit is in your repository.
 - `unknown`: Struo could not tell, and says why. For example, a review imported
-  from CI that Struo hasn't yet checked against your build graph.
+  from CI that Struo hasn't yet checked against your graph.
 
 `--stale` lists the `stale` and `unknown` ones, since Struo never treats an
 unknown review as fresh. To refresh a stale review, run the reviewer again and
@@ -203,9 +203,9 @@ long as the files it covered are unchanged. Without the reviewed commit, Struo
 can tell that a review went stale but not which files changed.
 
 An imported review of a target reports `unknown` instead of `fresh` until Struo
-checks its coverage against your own build graph. That happens on the next
+checks its coverage against your own graph. That happens on the next
 `struo query evidence --stale` from a clean checkout, and Struo remembers the
-result. If your build graph leaves out less than CI's did, the review stays
+result. If your graph leaves out less than CI's did, the review stays
 `unknown`.
 
 ## Next steps

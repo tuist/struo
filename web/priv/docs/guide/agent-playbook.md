@@ -126,6 +126,6 @@ past a check.
 ## Next steps
 
 - [MCP tools](/reference/mcp/tools): inputs and results of every tool.
-- [Agent Loops](/guide/loops): let Struo decide what an agent does next.
-- [Starlark Build Files](/guide/graph/starlark): the format to use when targets
+- [Loops](/guide/loops): let Struo decide what an agent does next.
+- [Starlark](/guide/graph/starlark): the format to use when targets
   repeat.

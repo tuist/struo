@@ -29,5 +29,5 @@ reason. New steps include `wait_for_approval`, `permission`, `changed`, and
 `comment_on_issue`.
 
 Loops written as a `steps` list keep working, and their runs continue after you
-upgrade. Read [Let Agents Change Code Under Your Rules](/docs/guide/loops) for
+upgrade. Read [Loops](/docs/guide/loops) for
 the new form and how to move a loop over.

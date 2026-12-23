@@ -1,4 +1,4 @@
-# Build Configurations
+# Configurations
 
 Build the same target for another platform, or in a release mode, without
 declaring it twice. You choose a configuration on the command line, and the
@@ -6,6 +6,11 @@ target's settings change with it.
 
 Results of different configurations are kept apart, so switching back and forth
 doesn't rebuild anything.
+
+The examples use `struo.toml`. Defaults, flags, config settings, and platforms
+go in the one at the root, and the rest goes with each target.
+[Write it in Starlark](#write-it-in-starlark) shows the same settings in a
+`struo.star`.
 
 ## Declare workspace defaults
 
@@ -119,19 +124,12 @@ type = "bool"
 default = false
 ```
 
-A root `struo.star` declares the same flags with `string_flag`, `bool_flag`,
-and `int_flag`:
-
-```starlark
-string_flag(name = "mode", build_setting_default = "fastbuild", values = ["fastbuild", "dbg", "opt"])
-bool_flag(name = "lto", build_setting_default = False)
-```
-
 Every flag contributes the token `<name>=<value>`, such as `mode=fastbuild` or
-`lto=false`, so a select names it directly:
+`lto=false`, so a target's select names it directly:
 
-```starlark
-copts = select({"mode=opt": ["-O2"], "default": []})
+```toml
+[target.attrs]
+copts = { select = { "mode=opt" = ["-O2"], default = [] } }
 ```
 
 `--config mode=opt` sets the flag for one invocation. Struo checks the value
@@ -144,11 +142,11 @@ workspace settings: a package manifest that declares one fails to load.
 
 A config setting names a set of tokens that must all be active:
 
-```starlark
-config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
+```toml
+[config_settings.linux_opt]
+match_all = ["linux", "mode=opt"]
 ```
 
-which writes `[config_settings.linux_opt] match_all = ["linux", "mode=opt"]`.
 When every token matches, the setting's name becomes a token ahead of all
 others, so a `linux_opt` branch wins over `linux` and `mode=opt` branches in
 the same select. An entry that looks like `<flag>=<value>` must name a declared
@@ -160,8 +158,12 @@ tokens, such as `linux` or `release`, are accepted as written.
 A platform names an operating system, an architecture, flag values, and extra
 tokens:
 
-```starlark
-platform(name = "linux_arm", os = "linux", arch = "aarch64", tokens = ["musl"], flags = {"mode": "opt"})
+```toml
+[platforms.linux_arm]
+os = "linux"
+arch = "aarch64"
+tokens = ["musl"]
+flags = { mode = "opt" }
 ```
 
 `--config platform=linux_arm` applies all of them at once. Other `--config`
@@ -173,9 +175,15 @@ A platform can extend one parent, as Bazel's `parents` does. `constraints`
 maps a setting to the token that is active for it, so a child replaces only
 the settings it names:
 
-```starlark
-platform(name = "base", os = "linux", arch = "x86_64", constraints = {"libc": "glibc", "board": "dev"})
-platform(name = "musl", parents = ["base"], constraints = {"libc": "musl"})
+```toml
+[platforms.base]
+os = "linux"
+arch = "x86_64"
+constraints = { libc = "glibc", board = "dev" }
+
+[platforms.musl]
+parents = ["base"]
+constraints = { libc = "musl" }
 ```
 
 `--config platform=musl` activates `linux`, `x86_64`, `musl`, and `dev`. The
@@ -197,15 +205,19 @@ the host, builds for the configured platform instead.
 Any target can set `target_compatible_with`, a list of tokens that must all be
 active:
 
-```starlark
-c_library(name = "epoll", srcs = ["epoll.c"], target_compatible_with = ["linux"])
+```toml
+[[target]]
+name = "epoll"
+kind = "c_library"
+srcs = ["epoll.c"]
+target_compatible_with = ["linux"]
 ```
 
 It accepts `select`, and the token `incompatible` is never active, so a target
 can also say where it does not build:
 
-```starlark
-target_compatible_with = select({"linux": [], "default": ["incompatible"]})
+```toml
+target_compatible_with = { select = { linux = [], default = ["incompatible"] } }
 ```
 
 A target is incompatible when one of its tokens is inactive, or when it
@@ -224,9 +236,53 @@ chain `through` which it comes. Validation still checks the visibility and
 providers of incompatible targets, so the graph stays valid in every
 configuration.
 
+## Write it in Starlark
+
+A root `struo.star` declares defaults, flags, config settings, and platforms
+with functions:
+
+```starlark
+workspace(configuration = {
+    "os": "linux",
+    "arch": "arm64",
+    "tokens": ["release"],
+})
+
+string_flag(
+    name = "mode",
+    build_setting_default = "fastbuild",
+    values = ["fastbuild", "dbg", "opt"],
+)
+bool_flag(name = "lto", build_setting_default = False)
+
+config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
+
+platform(
+    name = "linux_arm",
+    os = "linux",
+    arch = "aarch64",
+    tokens = ["musl"],
+    flags = {"mode": "opt"},
+)
+```
+
+`int_flag` declares a whole number, and `platform` also takes `parents` and
+`constraints`.
+
+A target calls `select()`, and `+` joins values as `concat` does:
+
+```starlark
+c_library(
+    name = "net",
+    srcs = select({"linux": ["epoll.c"], "default": ["poll.c"]}),
+    copts = ["-Wall"] + select({"mode=opt": ["-O2"], "default": []}),
+    target_compatible_with = ["linux"],
+)
+```
+
 ## Next steps
 
-- [Build Graph](/guide/graph/): declare targets and dependencies to
+- [Graph](/guide/graph/): declare targets and dependencies to
   configure.
 - [Manifest reference](/reference/manifest): see every
   `[workspace.configuration]` field.

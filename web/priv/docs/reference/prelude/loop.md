@@ -29,8 +29,9 @@ a pull request.
 
 ## Loops written as `steps`
 
-Loops may also list their steps in `steps`, the form Struo 4.1.0 introduced. The
-[loops guide](/docs/guide/loops) shows how to move one to a function.
+Loops may also list their steps in `steps`, the form Struo 4.1.0 introduced. Those
+loops keep working. Write new ones as functions, as the
+[Loops](/guide/loops) guide does.
 
 Every step in the list has a name, unique in the loop. Agent and person steps
 take the name first; verb steps default their name to the verb, so a second
@@ -57,6 +58,26 @@ corrected call as its repair, when:
 | `loop_on_failure_not_action` | `on_failure` holds a step that is not an action |
 | `loop_action_without_approval` | An action needs an approval, because it neither merges nor sets `without_approval = True`, but no earlier `require` holds an observed approval, or it sits in `on_failure` |
 | `loop_merge_without_approval` | An action that merges has no earlier `require` holding an observed approval, such as `approved()`, or sits in `on_failure` |
+
+### Move a list of steps to a function
+
+| In a `steps` list | In a function |
+| --- | --- |
+| `require(passed("test"), clear("review"))` | `if tests.ok and findings.ok:` |
+| `else_back_to = "write"` | `continue` in a `for` around the steps |
+| Reasons sent back on their own | `feedback = [tests, findings]` |
+| `max_retries = 3` | `for attempt in range(4):` |
+| `require(approved(), no_requested_changes())` | `decision = wait_for_approval()` |
+| `require(granted("send", by = "leads"))` | `permission("send", by = "leads", agents = [writer])` |
+| `when = touches("auth/**")` | `if changed("auth/**"):` |
+| `sees = ["plan"]` | `sees = [plan]` |
+| `"Fix #{input:issue.number}"` | `"Fix #%s" % inputs["issue"]["number"]` |
+| `on_failure = [...]` | Call the actions before `fail(...)` |
+
+In a `steps` list, an answer to `ask_person` holds until something the step
+`sees` changes. In a function, each call asks again.
+
+Changing the file starts a new run for each key, as any change to a loop does.
 
 ## Attributes
 

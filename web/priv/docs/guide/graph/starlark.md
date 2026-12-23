@@ -1,21 +1,38 @@
-# Starlark Build Files
+# Starlark
 
-You can declare a whole Struo build in [Starlark](https://starlark-lang.org/),
-the Python-like language Bazel uses for `BUILD` files, without writing any
-`struo.toml`. Each package gets a `struo.star` that declares its targets,
-shared `.star` files hold macros and custom target kinds, and the `struo.star`
-at the workspace root holds workspace settings.
+[Starlark](https://starlark-lang.org/) is a small language that resembles
+Python. Bazel uses it for `BUILD` files. Struo uses it for everything you can
+express in its [language](/guide/language): targets, your own target kinds,
+workspace settings, and [loops](/guide/loops). If you haven't decided between
+Starlark and `struo.toml`, [Syntax](/guide/syntax) compares them.
 
-A `struo.star` accepts the same targets and settings as a
-[`struo.toml`](/reference/manifest), and every command treats the two alike.
-Pick Starlark when packages repeat the same declarations or you want logic
-such as functions and loops. A package uses one file or the other, never both,
-and one workspace can mix packages of each kind.
+The code goes in two kinds of files:
 
-This page builds one small workspace step by step: a C library, a Rust library
-that calls it, a release configuration, a macro, and a custom target kind.
+- A `struo.star` declares the targets of the directory it's in, called a
+  **package**. The one at the root of the workspace also holds its settings.
+- Other `.star` files hold functions that several packages share.
+
+This page writes a graph step by step: a C library, a Rust library that calls
+it, a release configuration, a macro, and a custom target kind.
+[Loops](/guide/loops) has its own page.
 
 ## Start with one target
+
+You need a C compiler and Rust. Start in an empty directory and add an empty
+`struo.star`, which marks the root of the workspace. Then create a C library
+with one function:
+
+```c
+// native/answer/answer.h
+int answer(void);
+```
+
+```c
+// native/answer/answer.c
+#include "answer.h"
+
+int answer(void) { return 42; }
+```
 
 Every target kind is a function with the kind's name. Call it with the target
 name and the kind's attributes as keyword arguments. This is
@@ -43,8 +60,22 @@ its type and whether it is required.
 
 ## Depend on other targets
 
-`deps` names the targets a target consumes. This Rust library in
-`crates/greeting/struo.star` calls the C library:
+`deps` names the targets a target consumes. This Rust library calls the C
+library:
+
+```rust
+// crates/greeting/src/lib.rs
+extern "C" {
+    fn answer() -> i32;
+}
+
+pub fn greeting() -> String {
+    let release = cfg!(feature = "release");
+    format!("answer {}, release {release}", unsafe { answer() })
+}
+```
+
+Declare it in `crates/greeting/struo.star`, and name the C library in `deps`:
 
 ```starlark
 rust_library(
@@ -54,6 +85,10 @@ rust_library(
     edition = "2021",
     deps = ["native/answer/answer"],
 )
+```
+
+```sh
+struo build crates/greeting/greeting
 ```
 
 A dependency is a [target id](/reference/manifest#target-identifiers):
@@ -109,21 +144,27 @@ compiler and linker flags, and the Rust kinds' `rustc_flags` and
 `linker_flags`. [Configurations](/guide/graph/configuration) covers tokens,
 platforms, and workspace defaults.
 
-The root `struo.star` can declare typed flags and named conditions as in
-Bazel. `string_flag`, `bool_flag`, and `int_flag` add a token such as
-`mode=opt` that `--config mode=opt` sets, `config_setting(name = "linux_opt",
-match_all = ["linux", "mode=opt"])` names a combination that wins over the
-tokens it combines, and `platform(...)` names a configuration that
-`--config platform=<name>` applies and other platforms can extend with
-`parents`. A `genrule`'s `tools` build for the host. Any target can set
-`target_compatible_with`, and the Bazel idiom
-`select({"linux": [], "default": ["incompatible"]})` works.
+The root `struo.star` can also declare flags, named conditions, and platforms.
+[Write it in Starlark](/guide/graph/configuration#write-it-in-starlark) shows
+the functions, which follow Bazel's names.
 
 ## Generate files
 
 A `genrule` runs a shell command that reads `srcs` and writes `outs`. Name it
 in another target's `srcs` to compile what it writes. Here a header is filled
 in from a template, and a C library includes it:
+
+```c
+// native/config/config.h.in
+#define ANSWER @ANSWER@
+```
+
+```c
+// native/config/src/config.c
+#include "config.h"
+
+int configured_answer(void) { return ANSWER; }
+```
 
 ```starlark
 # native/config/struo.star
@@ -194,6 +235,16 @@ def rust_crate(name, deps = [], **kwargs):
         edition = "2021",
         deps = ["./" + name],
     )
+```
+
+Add a test for the library:
+
+```rust
+// crates/greeting/tests/greeting_test.rs
+#[test]
+fn includes_the_answer() {
+    assert!(greeting::greeting().contains("42"));
+}
 ```
 
 `crates/greeting/struo.star` shrinks to one call, and the package gains a
@@ -330,8 +381,8 @@ workspace `mise.toml`; see [Tool Requirements](/reference/modules/#tool-requirem
 
 `struo edit apply` and its [MCP tool](/guide/agent-playbook#create-and-run-a-typed-graph)
 add, change, and remove targets in a `struo.star`. They keep your comments and
-rewrite only what changes. A target that a macro or a loop creates has to be
-edited by hand.
+rewrite only what changes. You edit a target by hand when code creates it, such
+as a macro.
 
 To start from a working example in this format, add `--starlark`:
 
@@ -342,6 +393,7 @@ struo edit materialize-example rust_binary rust-binary-minimal --starlark
 ## Next steps
 
 - [Modules reference](/reference/modules/): everything a target kind can do.
+- [Loops](/guide/loops): write a workflow as a function.
 - [Configurations](/guide/graph/configuration): platforms, flags, and `select`.
 - [Bazel](/guide/graph/bazel): build a workspace that has Bazel files. A
   `struo.star` doesn't read them.

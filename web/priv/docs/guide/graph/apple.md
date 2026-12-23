@@ -196,7 +196,7 @@ match, the most specific one wins.
 
 The settings that decide the platform can't use `select` themselves. These are
 `platform`, `sdk_variant`, `archs`, and `mac_catalyst`. See
-[Build Configurations](/guide/graph/configuration) to change the configuration
+[Configurations](/guide/graph/configuration) to change the configuration
 from the command line.
 
 ## macOS applications and distribution

@@ -608,5 +608,5 @@ project with Forge.
 - [Use Struo in CI](/guide/ci): share results between CI and your team.
 - [System Dependencies](/guide/graph/system-dependencies): give a crate a library
   or tool without installing it.
-- [Build Configurations](/guide/graph/configuration): switch platforms and modes
+- [Configurations](/guide/graph/configuration): switch platforms and modes
   from the command line.

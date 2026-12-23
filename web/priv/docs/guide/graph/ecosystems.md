@@ -111,7 +111,7 @@ differently, and attach `graph-repro.tar.gz` from the same directory.
 
 ## Next steps
 
-- [Build Graph](/guide/graph/): how targets work, and how to declare one.
+- [Graph](/guide/graph/): how targets work, and how to declare one.
 - [Run Tests](/guide/graph/testing): run tests and read the results.
 - [Target kinds](/reference/prelude/): every kind, with its settings and
   examples.

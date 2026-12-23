@@ -2996,7 +2996,7 @@ signing identities still come from a compatible executor.
 Use workspace-relative target IDs for both bindings. Tool roots are declared
 action inputs and do not modify `PATH`. Event triggers use the dependency
 closure of each selected target, so no extra declaration is needed in a
-trigger. For scripts, use the [`tool` header](/guide/scripted/tools#use-a-tool-from-the-build-graph).
+trigger. For scripts, use the [`tool` header](/guide/scripted/tools#use-a-tool-from-the-graph).
 
 ## Loops
 

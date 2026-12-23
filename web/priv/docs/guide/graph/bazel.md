@@ -169,7 +169,7 @@ it.
 ## Next steps
 
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Starlark Build Files](/guide/graph/starlark): write new targets in a language
+- [Starlark](/guide/graph/starlark): write new targets in a language
   close to your `BUILD` files.
 - [Bazel Alternatives](/guide/bazel-alternatives): decide whether to move away from
   Bazel.

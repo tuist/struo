@@ -205,7 +205,7 @@ javac_opts = { select = { android = ["-Xlint:deprecation"], default = [] } }
 
 You can select on `android`, `debug`, `default`, and the platform versions, such as
 `compile_sdk_35` and `min_sdk_23`. `compile_sdk` and `min_sdk_version` can't use
-`select` themselves. See [Build Configurations](/guide/graph/configuration) to
+`select` themselves. See [Configurations](/guide/graph/configuration) to
 change the configuration from the command line.
 
 ## Use Struo next to Gradle

@@ -1,6 +1,6 @@
 # Key Concepts
 
-Six words carry most of this guide. Read them once here, with one small project
+Seven words carry most of this guide. Read them once here, with one small project
 as the example: a website with a packaging script and some tests.
 
 ## Action
@@ -41,16 +41,22 @@ Every target has a **target kind**, which says what it is. A `rust_binary` can
 be built and run. A `jest_test` can be tested. The guide and the output of
 `struo query` sometimes call these commands the target's verbs.
 
-## Build graph
+## Graph
 
 Targets depend on each other: the app needs the library, and the tests need the
-app. The build graph is all the targets and those connections.
+app. The graph is all the targets and those connections.
 
 It is what lets Struo build only what a target needs, run independent work at
 the same time, and tell which tests a changed file can affect.
 
 You rarely write the graph by hand. For a project Struo understands, it reads
 the graph from your existing files. `struo query targets` shows it.
+
+## Loop
+
+A loop is a function that decides what happens next. It can run the website's
+tests, ask a person whether the result is ready, and try again or stop. The
+graph says what exists, and a [loop](/guide/loops) says what to do with it.
 
 ## `struo.toml`
 
@@ -59,7 +65,8 @@ it when you want to share a cache, or to declare a target Struo can't find on it
 own.
 
 You can write the same content as `struo.star` in Starlark, a small language
-that resembles Python. This guide shows `struo.toml`.
+that resembles Python. Most of this guide shows `struo.toml`, and
+[Syntax](/guide/syntax) compares the two.
 
 ## Infrastructure provider
 

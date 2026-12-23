@@ -3,7 +3,7 @@
 Give a script a tool that Struo downloads or builds, so everyone runs the same
 version without installing it.
 
-## Use a tool from the build graph
+## Use a tool from the graph
 
 This example assumes your `tools/struo.toml` declares a target named `protoc`, a
 compiler for Protocol Buffers.

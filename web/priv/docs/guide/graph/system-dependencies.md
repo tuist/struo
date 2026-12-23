@@ -77,7 +77,8 @@ cat report.txt
 
 The second run restores `Found libc.a`. Change the message and run again:
 the script reruns, but the library stays cached. To run the script every
-time, add `# struo uncached` below the first line. See [script caching](/guide/scripted/tools#use-a-tool-from-the-build-graph).
+time, add `# struo uncached` below the first line. See
+[Use a Pinned Tool in a Script](/guide/scripted/tools).
 
 ## Cargo
 
@@ -294,3 +295,11 @@ values. Choose a tool that runs on the build machine, or a library for the
 platform you're targeting. If the package isn't listed, you can
 [supply a custom pin](/reference/modules/#system-dependencies)
 or [build it on a remote worker](/reference/modules/#build-a-frozen-derivation-on-a-remote-worker).
+
+## Next steps
+
+- [Configurations](/guide/graph/configuration): build for the platform your
+  library targets.
+- [Write your own target kind](/guide/graph/starlark#write-your-own-target-kind):
+  write kinds like `bundle`, step by step.
+- [Scripts](/guide/scripted/): cache a script you already have.

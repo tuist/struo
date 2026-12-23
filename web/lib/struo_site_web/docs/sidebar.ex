@@ -247,12 +247,23 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
-        label: "Build Graph",
-        slug: "/docs/guide/graph",
+        label: "Language",
+        slug: "/docs/guide/language",
         items: [
-          %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
-          %Item{label: "System Dependencies", slug: "/docs/guide/graph/system-dependencies"},
-          %Item{label: "Starlark Build Files", slug: "/docs/guide/graph/starlark"}
+          %Item{
+            label: "Syntax",
+            slug: "/docs/guide/syntax",
+            items: [%Item{label: "Starlark", slug: "/docs/guide/graph/starlark"}]
+          },
+          %Item{
+            label: "Graph",
+            slug: "/docs/guide/graph",
+            items: [
+              %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
+              %Item{label: "System Dependencies", slug: "/docs/guide/graph/system-dependencies"}
+            ]
+          },
+          %Item{label: "Loops", slug: "/docs/guide/loops"}
         ]
       },
       %Group{
@@ -345,7 +356,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         items: [
           %Item{label: "Connect an Agent", slug: "/docs/guide/harness"},
           %Item{label: "What Agents Can Do", slug: "/docs/guide/agent-playbook"},
-          %Item{label: "Agent Loops", slug: "/docs/guide/loops"},
           %Item{
             label: "Memory",
             slug: "/docs/guide/memory",

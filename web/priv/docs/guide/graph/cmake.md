@@ -241,5 +241,5 @@ struo exec -- python3 scripts/refresh-cmake-snapshot.py
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
 - [Test Selection](/guide/graph/test-selection): select tests in a pull
   request.
-- [Build Graph](/guide/graph/#start-from-a-native-project): connect CMake targets
+- [Graph](/guide/graph/#start-from-a-native-project): connect CMake targets
   with the rest of a repository.

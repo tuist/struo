@@ -32,7 +32,7 @@ provider = "workers"
 use the same provider for both. Each provider's guide lists its own settings and
 how to sign in.
 
-## Run build graph actions remotely
+## Run graph actions remotely
 
 Add `--remote` to a build or test:
 

@@ -41,7 +41,7 @@ Struo starts from what a repository already contains:
 - **Existing scripts.** Comment lines declare a script's inputs and outputs, and
   Struo reuses its result. See [Scripts](/guide/scripted/).
 - **Declared targets.** You can describe the rest in `struo.toml` or Starlark. See
-  [Build Graph](/guide/graph/).
+  [Graph](/guide/graph/).
 
 A [shared cache](/guide/infrastructure/#share-results-across-machines) can be an
 HTTP server, your own storage bucket, or a hosted service.

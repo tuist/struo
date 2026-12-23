@@ -23,5 +23,5 @@ a person allows what the next steps can do. A server can also run loops:
 `struo loop start` asks it for a run at a commit, and the run's steps, grants,
 and access records show up on the server as they happen.
 
-Read [Let Agents Change Code Under Your Rules](/docs/guide/loops) to write your
+Read [Loops](/docs/guide/loops) to write your
 first loop.

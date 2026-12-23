@@ -34,10 +34,10 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "a group with its own page doesn't list that page again" do
     groups = Sidebar.guide_tree() ++ Sidebar.reference_tree()
-    graph = Enum.find(groups, &(&1.label == "Build Graph"))
+    language = Enum.find(groups, &(&1.label == "Language"))
 
-    assert graph.slug == "/docs/guide/graph"
-    assert Enum.count(Sidebar.pages(graph), &(&1.slug == "/docs/guide/graph")) == 1
+    assert language.slug == "/docs/guide/language"
+    assert Enum.count(Sidebar.pages(language), &(&1.slug == "/docs/guide/language")) == 1
 
     for group <- groups, group.slug do
       refute Enum.any?(group.items, &(&1.slug == group.slug or &1.label == "Overview"))
@@ -102,14 +102,14 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "project types live in their own group with logos" do
     toolchains = Enum.find(Sidebar.guide_tree(), &(&1.label == "Project Types"))
-    graph = Enum.find(Sidebar.guide_tree(), &(&1.label == "Build Graph"))
+    language = Enum.find(Sidebar.guide_tree(), &(&1.label == "Language"))
 
     labels = Enum.map(toolchains.items, & &1.label)
 
     assert labels == Enum.sort(labels)
     assert Enum.all?(toolchains.items, &is_binary(&1.icon))
     assert Enum.find(toolchains.items, &(&1.label == "Bazel")).icon == "bazel"
-    refute Enum.any?(graph.items, &(&1.label in labels))
+    refute Enum.any?(language.items, &(&1.label in labels))
   end
 
   test "exposes linting guides, commands, modules, and target kinds" do
