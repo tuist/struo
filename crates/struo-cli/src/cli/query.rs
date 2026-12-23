@@ -264,7 +264,7 @@ pub enum QueryCmd {
         all: bool,
     },
 
-    /// List agent loop runs in this workspace, newest first.
+    /// List loop runs in this workspace, newest first.
     ///
     /// Each run reports its loop, key, status, the reason it stopped, its
     /// latest commit, and each step's result.

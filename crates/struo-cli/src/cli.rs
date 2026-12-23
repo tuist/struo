@@ -713,7 +713,7 @@ pub enum Cmd {
         cmd: Option<EvidenceCmd>,
     },
 
-    /// Answer and rebase agent loop runs.
+    /// Answer and rebase loop runs.
     ///
     /// `struo run <loop>` starts or continues a run of a `loop` target.
     /// `loop answer` records a person's answer to an `ask_person` step, and

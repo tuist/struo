@@ -243,7 +243,7 @@ def _loop_impl(ctx):
     }
 
 loop = target_kind(
-    docs = "An agent loop: a Starlark function that changes code with agents or commands, checks it with verbs and reviews, and decides with `if`, `for`, and `fail` whether to try again or go on to actions such as opening a pull request. `struo run` starts or continues a run. Call the built-in steps inside the function, such as `edit`, `test`, `review`, `ask_person`, and a forge's actions.",
+    docs = "A loop: a Starlark function that combines builds, tests, commands, people, and agents, none of them required, and decides with `if`, `for`, and `fail` whether to try again or go on to actions such as opening a pull request. `struo run` starts or continues a run. Call the built-in steps inside the function, such as `build`, `test`, `edit`, `review`, `ask_person`, and a forge's actions.",
     attrs = [
         attr("inputs", "map<string, string>", default = "{}", docs = "Input name to a package-relative JSON Schema file, such as `{\"issue\": \"schemas/issue.json\"}`.", configurable = False),
         attr("key", "string", docs = "A dot path into the inputs that names the run, such as `issue.number`. Without it, a run is keyed by the current branch.", configurable = False),

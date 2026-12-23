@@ -20,15 +20,20 @@ skipping hidden directories. The root manifest can limit that scan:
 
 ```toml
 [workspace]
-include = ["apps/*/struo.toml", "packages/*/struo.toml"]
+include = ["apps/*/struo.toml", "apps/*/struo.star", "packages/*/struo.toml"]
 exclude = ["packages/experimental/struo.toml"]
 ```
 
 `include` and `exclude` contain workspace-relative glob patterns. They match
-both `struo.toml` manifests and native project markers such as `Cargo.toml` and
-`mix.exs`. An excluded path is always omitted. When `include` is empty, every
-discovered manifest and native project is included unless `exclude` removes
-it.
+`struo.toml` and `struo.star` manifests and native project markers such as
+`Cargo.toml` and `mix.exs`. A pattern that ends in `struo.toml` does not match a
+`struo.star`, so list both when packages use both. An excluded path is always
+omitted. When `include` is empty, every discovered manifest and native project
+is included unless `exclude` removes it.
+
+Keep [loops](/guide/loops) in `workflows/struo.star`, or in the root manifest.
+Struo loads the manifest directly in `workflows/` even when `include` does not
+name it. To leave it out, add `workflows` to `exclude`.
 
 A directory exclusion also excludes its descendants: `exclude = ["Demos"]`
 prunes the entire `Demos` subtree, without excluding a sibling named
@@ -57,10 +62,11 @@ These tables are read only from the root manifest:
 | `[secret_providers.<name>]` | Names the secrets manager a `secret_from_provider` source reads from. See below. |
 | `[secret_fingerprints]` | Names the variable holding the key that makes secret fingerprints match across machines. See below. |
 | `[coverage]` | Limits reported coverage and coverage-based test selection to the files matching `paths`. |
+| `[[trigger]]` | Says which targets to build, test, or run when an event happens. See [Triggers](/guide/infrastructure/triggers). |
 | `[test_selection]` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
 
 Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
-`[coverage]`, `[test_selection]`, `[toolchains.<name>]`, `[secret_providers.<name>]`, `[secret_fingerprints]`, `[flags.<name>]`,
+`[coverage]`, `[test_selection]`, `[[trigger]]`, `[toolchains.<name>]`, `[secret_providers.<name>]`, `[secret_fingerprints]`, `[flags.<name>]`,
 `[config_settings.<name>]` or `[platforms.<name>]` are rejected. Keep shared module
 and infrastructure configuration at the workspace root so every package sees
 the same definitions.

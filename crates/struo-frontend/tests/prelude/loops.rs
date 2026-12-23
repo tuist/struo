@@ -481,7 +481,7 @@ fn drive(
 fn a_loop_function_runs_checks_together_and_sends_reasons_back() {
     let source = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("prelude/examples/loop-fix-issue/loops/struo.star"),
+            .join("prelude/examples/loop-fix-issue/workflows/struo.star"),
     )
     .unwrap()
     .replace("name = \"fix-issue\"", "name = \"fix\"");

@@ -7,7 +7,7 @@ pub enum LoopCmd {
     /// The answer is recorded on the run that the inputs select. The next
     /// `struo run <loop>` reads it and moves past the step.
     Answer {
-        /// Loop target id, such as `loops/fix-issue`.
+        /// Loop target id, such as `workflows/fix-issue`.
         #[usage(value_name = "LOOP")]
         loop_target: String,
         /// Name of the `ask_person` step. A loop function that asks again

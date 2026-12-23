@@ -1,4 +1,4 @@
-//! Agent loops: `struo run <loop>` starts or continues a run of a `loop`
+//! Loops: `struo run <loop>` starts or continues a run of a `loop`
 //! target, and `struo loop` and `struo query loop-*` answer, rebase, and
 //! inspect runs.
 

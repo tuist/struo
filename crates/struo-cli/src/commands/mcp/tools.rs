@@ -659,16 +659,16 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_query_loop_runs",
-            description: "List agent loop runs in this workspace, newest first.",
+            description: "List loop runs in this workspace, newest first.",
             long_description: "Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `target` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "target": { "type": "string", "description": "Optional loop target id, such as `loops/fix-issue`." },
+                    "target": { "type": "string", "description": "Optional loop target id, such as `workflows/fix-issue`." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20, "description": "Newest runs to return." }
                 }
             }),
-            example_return: "{\n  \"schema\": \"struo.loop_runs.v1\",\n  \"runs\": [{\n    \"schema\": \"struo.loop_report.v1\",\n    \"run\": \"019b3c5e-...\",\n    \"loop\": \"loops/fix-issue\",\n    \"key\": \"412\",\n    \"status\": \"waiting\",\n    \"reason\": \"`approved` is pending\",\n    \"retries\": 1,\n    \"steps\": [{ \"step\": \"write\", \"status\": \"changed\" }]\n  }]\n}",
+            example_return: "{\n  \"schema\": \"struo.loop_runs.v1\",\n  \"runs\": [{\n    \"schema\": \"struo.loop_report.v1\",\n    \"run\": \"019b3c5e-...\",\n    \"loop\": \"workflows/fix-issue\",\n    \"key\": \"412\",\n    \"status\": \"waiting\",\n    \"reason\": \"`approved` is pending\",\n    \"retries\": 1,\n    \"steps\": [{ \"step\": \"write\", \"status\": \"changed\" }]\n  }]\n}",
         },
         ToolDefinition {
             name: "struo_query_loop_audit",
@@ -682,7 +682,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["run"]
             }),
-            example_return: "{\n  \"schema\": \"struo.loop_audit.v1\",\n  \"run\": \"019b3c5e-...\",\n  \"loop\": \"loops/fix-issue\",\n  \"dropped\": 0,\n  \"records\": [{ \"kind\": \"secret\", \"record\": { \"secret\": \"forge-write\", \"source_kind\": \"env\", \"attribution\": { \"step\": \"open_pull_request\", \"attempt\": 1 } } }]\n}",
+            example_return: "{\n  \"schema\": \"struo.loop_audit.v1\",\n  \"run\": \"019b3c5e-...\",\n  \"loop\": \"workflows/fix-issue\",\n  \"dropped\": 0,\n  \"records\": [{ \"kind\": \"secret\", \"record\": { \"secret\": \"forge-write\", \"source_kind\": \"env\", \"attribution\": { \"step\": \"open_pull_request\", \"attempt\": 1 } } }]\n}",
         },
         ToolDefinition {
             name: "struo_query_graph_fingerprint",

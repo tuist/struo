@@ -17,6 +17,10 @@ use crate::manifest::{
 use crate::target::Target;
 use crate::{STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
+/// The package every workspace keeps its loops in. Its manifest loads even
+/// when `[workspace] include` names only other packages.
+const WORKFLOWS_PACKAGE: &str = "workflows";
+
 /// Load a single manifest from disk and return its targets.
 pub fn load_file(path: &Path) -> Result<Vec<Target>> {
     let display = path.display().to_string();
@@ -350,7 +354,9 @@ impl WorkspaceScan {
         if self.excludes(path) {
             return false;
         }
-        self.include.is_empty() || self.include.iter().any(|pattern| pattern.matches(path))
+        self.include.is_empty()
+            || is_workflows_manifest(path)
+            || self.include.iter().any(|pattern| pattern.matches(path))
     }
 
     pub(crate) fn includes_native_project(&self, manifest_path: &str, marker_path: &str) -> bool {
@@ -548,8 +554,28 @@ pub(crate) fn manifest_entries(
             entries.push((pkg, entry.into_path()));
         }
     }
+    // `include` pruned the directory from the walk, so look for its manifest
+    // directly instead of listing everything below it.
+    if !scan.includes_top_level_dir(OsStr::new(WORKFLOWS_PACKAGE)) {
+        let directory = root.join(WORKFLOWS_PACKAGE);
+        if std::fs::symlink_metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
+            for name in [TOML_BUILD_FILE_NAME, STARLARK_BUILD_FILE_NAME] {
+                let path = directory.join(name);
+                if scan.includes(&format!("{WORKFLOWS_PACKAGE}/{name}"))
+                    && std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
+                {
+                    entries.push((WORKFLOWS_PACKAGE.to_owned(), path));
+                }
+            }
+        }
+    }
     entries.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     Ok(entries)
+}
+
+fn is_workflows_manifest(path: &str) -> bool {
+    path.split_once('/')
+        .is_some_and(|(package, name)| package == WORKFLOWS_PACKAGE && is_manifest_file(Some(name)))
 }
 
 fn is_manifest_file(name: Option<&str>) -> bool {
@@ -606,6 +632,55 @@ kind = "custom_library"
         let targets = load_workspace(tmp.path()).unwrap();
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].id(), "crates/keep/keep");
+    }
+
+    #[test]
+    fn include_never_hides_the_workflows_manifest() {
+        let library = |name: &str| format!("filegroup(name = \"{name}\", srcs = [])\n");
+        for (settings, expected) in [
+            (
+                "include = [\"app/struo.toml\"]",
+                &["app/app", "workflows/release"][..],
+            ),
+            (
+                "include = [\"a*/struo.toml\"]",
+                &["app/app", "workflows/release"],
+            ),
+            (
+                "include = [\"app/struo.toml\"]\nexclude = [\"workflows\"]",
+                &["app/app"],
+            ),
+            (
+                "include = [\"a*/struo.toml\"]\nexclude = [\"workflows/struo.star\"]",
+                &["app/app"],
+            ),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            write(
+                &root.join("struo.toml"),
+                &format!("[workspace]\n{settings}\n"),
+            );
+            write(
+                &root.join("app/struo.toml"),
+                "[[target]]\nname = \"app\"\nkind = \"custom_library\"\n",
+            );
+            write(&root.join("workflows/struo.star"), &library("release"));
+            write(
+                &root.join("workflows/nested/struo.star"),
+                &library("nested"),
+            );
+            write(&root.join("workflows/mix.exs"), "native");
+            write(&root.join("tools/workflows/struo.star"), &library("tools"));
+
+            let targets = load_workspace(root).unwrap();
+
+            assert_eq!(
+                targets.iter().map(Target::id).collect::<Vec<_>>(),
+                expected,
+                "{settings}"
+            );
+        }
     }
 
     #[test]

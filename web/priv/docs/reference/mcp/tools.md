@@ -1676,7 +1676,7 @@ Returns the same record shape as `struo query evidence --format json`: durable a
 
 ## `struo_query_loop_runs`
 
-List agent loop runs in this workspace, newest first.
+List loop runs in this workspace, newest first.
 
 Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `target` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.
 
@@ -1688,7 +1688,7 @@ Returns the runs of `loop` targets that `struo run <loop>` started here. Each ru
   "properties": {
     "target": {
       "type": "string",
-      "description": "Optional loop target id, such as `loops/fix-issue`."
+      "description": "Optional loop target id, such as `workflows/fix-issue`."
     },
     "limit": {
       "type": "integer",
@@ -1709,7 +1709,7 @@ Returns the runs of `loop` targets that `struo run <loop>` started here. Each ru
   "runs": [{
     "schema": "struo.loop_report.v1",
     "run": "019b3c5e-...",
-    "loop": "loops/fix-issue",
+    "loop": "workflows/fix-issue",
     "key": "412",
     "status": "waiting",
     "reason": "`approved` is pending",
@@ -1752,7 +1752,7 @@ Returns the access records of one loop run: each secret a step read and each out
 {
   "schema": "struo.loop_audit.v1",
   "run": "019b3c5e-...",
-  "loop": "loops/fix-issue",
+  "loop": "workflows/fix-issue",
   "dropped": 0,
   "records": [{ "kind": "secret", "record": { "secret": "forge-write", "source_kind": "env", "attribution": { "step": "open_pull_request", "attempt": 1 } } }]
 }
