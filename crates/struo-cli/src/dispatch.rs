@@ -1091,6 +1091,27 @@ async fn run_query_command(
         Some(cli::QueryCmd::Workspace) => commands::query::workspace(workspace, output)
             .await
             .map(|()| ExitCode::SUCCESS),
+        Some(cli::QueryCmd::Workflows { at, event }) => {
+            let event = event
+                .map(|path| commands::triggers::read_input(Some(path)))
+                .transpose()?;
+            let value = commands::workflows::list(workspace, at.as_deref(), event)?;
+            if output.format == cli::Format::Human {
+                use tokio::io::AsyncWriteExt;
+                let mut stdout = tokio::io::stdout();
+                stdout
+                    .write_all(commands::workflows::render(&value).as_bytes())
+                    .await?;
+                stdout.flush().await?;
+            } else {
+                commands::triggers::write(output, &value).await?;
+            }
+            Ok(if value["diagnostics"] == serde_json::json!([]) {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
         Some(cli::QueryCmd::Triggers) => {
             let value = commands::triggers::list(workspace)?;
             commands::triggers::write(output, &value).await?;

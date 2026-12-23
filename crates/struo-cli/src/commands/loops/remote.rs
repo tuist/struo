@@ -265,6 +265,7 @@ pub(crate) async fn activation(workspace: &Path, xdg: &Xdg, publish: bool) -> Re
     let graph =
         crate::commands::graph::trigger_configuration(configuration).load_graph(workspace)?;
     let mut loops = Vec::new();
+    let mut warnings = Vec::new();
     for target in graph.into_iter().filter(|target| target.kind == "loop") {
         let spec = LoopSpec::from_attrs(&target.attrs).map_err(|error| {
             anyhow::anyhow!(
@@ -272,6 +273,13 @@ pub(crate) async fn activation(workspace: &Path, xdg: &Xdg, publish: bool) -> Re
                 target.label.id
             )
         })?;
+        if !["", struo_frontend::WORKFLOWS_PACKAGE].contains(&target.label.package.as_str()) {
+            warnings.push(format!(
+                "`struo query workflows` does not list `{}`, so a host that asks which workflows this repository has will not find it; move it to `{}/`",
+                target.label.id,
+                struo_frontend::WORKFLOWS_PACKAGE
+            ));
+        }
         let mut schemas = serde_json::Map::new();
         for (name, path) in &spec.inputs {
             let file = if target.label.package.is_empty() {
@@ -307,5 +315,6 @@ pub(crate) async fn activation(workspace: &Path, xdg: &Xdg, publish: bool) -> Re
             "key": activation.key_path,
             "definition_digest": activation.definition_digest,
         })).collect::<Vec<_>>(),
+        "warnings": warnings,
     }))
 }

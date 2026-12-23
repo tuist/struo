@@ -39,7 +39,7 @@ use args::{
     MaterializeExampleArgs, RunTargetArgs, RunTestsArgs, RuntimeLogsArgs, RuntimeSessionArgs,
     StartTargetArgs, TargetExecutionArgs, TargetKindFilterArgs, TestAttemptQueryArgs,
     TestPlanQueryArgs, ToolchainInstanceArgs, TriggerActivationArgs, TriggerEventArgs,
-    TriggerListArgs, ValidateActionsArgs, ValidateModuleArgs, VerificationQueryArgs,
+    TriggerListArgs, ValidateActionsArgs, ValidateModuleArgs, VerificationQueryArgs, WorkflowsArgs,
 };
 use jsonrpc::{
     text_content, tool_error, tool_error_from_error, JsonRpcRequest, JsonRpcResponse,
@@ -258,6 +258,7 @@ impl Server {
         struo_core::start_invocation();
         let result = match call.name.as_str() {
             "struo_query_workspace" => crate::commands::query::workspace_value(&self.workspace),
+            "struo_query_workflows" => self.tool_query_workflows(&call.arguments),
             "struo_list_triggers" => self.tool_list_triggers(&call.arguments),
             "struo_validate_trigger" => {
                 crate::commands::triggers::validate(tool_args(&call.arguments))
@@ -338,6 +339,11 @@ impl Server {
             }
             Err(error) => tool_error_from_error(id, &error),
         }
+    }
+
+    fn tool_query_workflows(&self, args: &Value) -> Result<Value> {
+        let args: WorkflowsArgs = parse_args(args)?;
+        crate::commands::workflows::list(&self.workspace, args.at.as_deref(), args.event)
     }
 
     fn tool_list_triggers(&self, args: &Value) -> Result<Value> {

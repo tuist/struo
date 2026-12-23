@@ -17,7 +17,7 @@ pub(super) fn read_bounded(reader: impl Read) -> Result<Vec<u8>> {
     Ok(raw)
 }
 
-pub(super) fn read(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
     read_bounded(File::open(path).with_context(|| format!("opening {}", path.display()))?)
 }
 

@@ -142,6 +142,84 @@ Call this first when filesystem tools and the Struo server may have different wo
 }
 ```
 
+## `struo_query_workflows`
+
+List the workflows a repository offers: its triggers and loops.
+
+Reads only the root manifest, the manifest in `workflows/`, and the files they load, without walking the repository, loading the graph, or running build tools. Each record has an `id`, its `source` (`trigger` or `loop`), the `path` that declares it, the events it starts `on`, the JSON Schema of each input, and the `run` command that starts it. `source` and `id` together identify a record. Pass `at` to read the definitions from a commit. Pass `event` with `at` to add `started`, and a `reason` when it is false; the event's `revision` is the commit under test, and `at` is where the rules come from. A definition that cannot be read appears in `diagnostics`, so the list is complete only when `diagnostics` is empty. Loops in other folders still run, but are not listed. Matches `struo query workflows --at <rev> --event <path> --format json`.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "type": "string",
+      "description": "Commit to read the definitions from. The working tree when omitted."
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "type": "string",
+          "enum": [
+            "vcs.ref_changed",
+            "vcs.change_proposed",
+            "schedule",
+            "manual"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact fully qualified ref the event is about: the pushed ref, or a change request's target branch."
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "description": "Full commit the change starts from, used by affected invocations."
+        }
+      },
+      "required": [
+        "event",
+        "ref",
+        "revision"
+      ]
+    }
+  },
+  "dependentRequired": {
+    "event": [
+      "at"
+    ]
+  }
+}
+```
+
+**Example return**
+
+```json
+{
+  "schema": "struo.workflows.v1",
+  "definition_revision": "4be1c09d2a71e5f3c0b8d9a6e2f417c3b5d8a901",
+  "workflows": [{
+    "id": "workflows/fix-issue",
+    "source": "loop",
+    "path": "workflows/struo.star",
+    "on": [],
+    "inputs": { "issue": { "type": "object" } },
+    "run": ["struo", "run", "workflows/fix-issue"]
+  }],
+  "diagnostics": []
+}
+```
+
 ## `struo_list_triggers`
 
 List root trigger declarations and their separately activated snapshot.

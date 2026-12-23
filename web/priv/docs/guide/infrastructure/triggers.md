@@ -153,6 +153,37 @@ changes nothing if one of them is invalid. Coding agents can use the same
 operations as [MCP tools](/reference/mcp/tools). Editing, activating, and running
 need `struo mcp --allow-run`.
 
+## List what a repository offers
+
+A service that hosts repositories can ask which triggers and
+[loops](/guide/loops) one has, at any commit:
+
+```sh
+struo query workflows --at main
+```
+
+```text
+verify-main          trigger  vcs.ref_changed refs/heads/main
+workflows/fix-issue  loop     inputs: issue
+```
+
+Struo reads the root manifest, the manifest in `workflows/`, and the files they
+load. It doesn't search other folders or run your build tools, and with `--at` it
+doesn't need a checkout, so a bare repository works. Loops in other folders still
+run, but they aren't listed. Add `--format json` for each workflow's inputs and
+the command that starts it.
+
+Pass an event file to see which workflows it starts, and why the others don't:
+
+```sh
+struo query workflows --at main --event /tmp/event.json
+```
+
+`--at` names the commit the rules come from, and `revision` in the event is the
+commit to test. Use an approved commit for `--at`, so a pull request can't remove
+its own tests. The command fails if it can't read a definition, after it lists the
+others. If the root manifest is broken, it lists nothing.
+
 ## Connect a CI service
 
 Your CI job must do three things on a clean checkout of the commit to test:

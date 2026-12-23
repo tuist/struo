@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 /// The trailer that marks every commit Struo authors for a run.
 pub(super) const RUN_TRAILER: &str = "Struo-Loop-Run";
 
-pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     git_env(dir, &[], args)
 }
 

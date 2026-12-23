@@ -19,7 +19,7 @@ use crate::{STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
 /// The package every workspace keeps its loops in. Its manifest loads even
 /// when `[workspace] include` names only other packages.
-const WORKFLOWS_PACKAGE: &str = "workflows";
+pub const WORKFLOWS_PACKAGE: &str = "workflows";
 
 /// Load a single manifest from disk and return its targets.
 pub fn load_file(path: &Path) -> Result<Vec<Target>> {
@@ -153,6 +153,41 @@ pub fn load_declared_targets(root: &Path) -> Result<Vec<Target>> {
     let mut loading = crate::LoadingInputs::default();
     let scan = load_workspace_scan_recorded(root, &mut loading)?;
     declared_targets(root, &scan, &mut loading)
+}
+
+/// The targets the manifest of `package` declares, read without looking at
+/// any other package. `None` when the workspace loads no manifest there.
+pub fn load_package_targets(root: &Path, package: &str) -> Result<Option<Vec<Target>>> {
+    let mut directory = root.to_path_buf();
+    for name in package.split('/').filter(|_| !package.is_empty()) {
+        directory.push(name);
+        if name.is_empty()
+            || name.starts_with('.')
+            || !std::fs::symlink_metadata(&directory).is_ok_and(|metadata| metadata.is_dir())
+        {
+            return Ok(None);
+        }
+    }
+    let scan = load_workspace_scan(root)?;
+    let Some(display) = [STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME]
+        .into_iter()
+        .filter(|name| {
+            std::fs::symlink_metadata(directory.join(name)).is_ok_and(|metadata| metadata.is_file())
+        })
+        .map(|name| {
+            if package.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{package}/{name}")
+            }
+        })
+        .find(|path| scan.includes(path))
+    else {
+        return Ok(None);
+    };
+    let source =
+        crate::starlark_manifest::read_manifest_unrecorded(root, package)?.unwrap_or_default();
+    load_toml_with_configuration(&display, &source, root, package, &scan.configuration).map(Some)
 }
 
 fn declared_targets(

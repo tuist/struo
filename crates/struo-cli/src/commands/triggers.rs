@@ -15,7 +15,8 @@ use tokio::io::AsyncWriteExt;
 
 use crate::cli::{Format, Output};
 
-pub(crate) use registration::{activate, plan};
+pub(crate) use registration::{activate, plan, Observation};
+pub(crate) use storage::read as read_file;
 pub(crate) use worker::run;
 
 #[derive(Deserialize)]

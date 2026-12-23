@@ -31,4 +31,5 @@ pub(crate) mod toolchain_facts;
 pub mod triggers;
 pub mod util;
 pub mod verification;
+pub(crate) mod workflows;
 pub mod xcodebuild;

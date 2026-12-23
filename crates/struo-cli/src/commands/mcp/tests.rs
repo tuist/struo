@@ -194,6 +194,7 @@ fn tools_list_advertises_the_full_tool_surface() {
         vec![
             "struo_query_artifacts".to_string(),
             "struo_query_workspace".to_string(),
+            "struo_query_workflows".to_string(),
             "struo_list_triggers".to_string(),
             "struo_validate_trigger".to_string(),
             "struo_plan_trigger".to_string(),

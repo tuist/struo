@@ -12,6 +12,25 @@ pub enum QueryCmd {
     /// discovery or validation calls.
     Workspace,
 
+    /// List the workflows this repository offers: its triggers and loops.
+    ///
+    /// Reads only the root manifest, the manifest in `workflows/`, and the
+    /// files they load, so it neither walks the repository nor runs its build
+    /// tools. Loops in other folders still run, but are not listed. Fails
+    /// when a definition cannot be read, after listing the others. A root
+    /// manifest that cannot be read leaves the list empty.
+    Workflows {
+        /// Read the definitions from this commit instead of the working
+        /// tree. Works in a bare repository.
+        #[usage(long, value_name = "REV")]
+        at: Option<String>,
+        /// JSON event, as `struo run --trigger` takes. Says for each workflow
+        /// whether the event starts it. Needs `--at`, because the event's
+        /// revision is the commit under test, not where the rules come from.
+        #[usage(long, value_name = "PATH")]
+        event: Option<PathBuf>,
+    },
+
     /// List data-only root trigger declarations and their activated snapshot.
     Triggers,
 
@@ -338,6 +357,7 @@ impl QueryCmd {
     pub fn surface_path(&self) -> Vec<&'static str> {
         match self {
             Self::Workspace => vec!["workspace"],
+            Self::Workflows { .. } => vec!["workflows"],
             Self::Triggers => vec!["triggers"],
             Self::ValidateTrigger { .. } => vec!["validate-trigger"],
             Self::TriggerPlan { .. } => vec!["trigger-plan"],

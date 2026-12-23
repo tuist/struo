@@ -142,6 +142,18 @@ pub(crate) fn loaded_files(
     Ok((rule_modules, visited))
 }
 
+/// The workspace-relative files that the `.star` file `path` holding `source`
+/// loads. Empty when it does not parse, which evaluating it reports.
+#[must_use]
+pub fn starlark_loads(path: &str, source: &str) -> Vec<String> {
+    parse(path, source.to_owned()).map_or_default(|ast| {
+        ast.loads()
+            .into_iter()
+            .filter_map(|load| resolve_load(path, load.module_id).ok())
+            .collect()
+    })
+}
+
 /// Reads files, recording them in loading provenance when there is one.
 enum Reader<'a> {
     Recorded(&'a mut LoadingInputs),

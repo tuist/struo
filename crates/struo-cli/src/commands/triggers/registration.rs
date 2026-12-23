@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use struo_cas::Digest;
@@ -23,7 +23,7 @@ pub(super) struct Activation {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Observation {
+pub(crate) struct Observation {
     pub event: String,
     #[serde(rename = "ref")]
     pub reference: String,
@@ -33,6 +33,34 @@ pub(super) struct Observation {
     /// every test.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+}
+
+impl Observation {
+    /// Reads an event and rejects one no trigger could ever name.
+    pub(crate) fn parse(event: Value) -> Result<Self> {
+        let observation: Self = serde_json::from_value(event).context("parsing ref observation")?;
+        if !struo_frontend::TRIGGER_EVENTS.contains(&observation.event.as_str()) {
+            bail!(
+                "unknown event `{}`; use one of: {}",
+                observation.event,
+                struo_frontend::TRIGGER_EVENTS.join(", ")
+            );
+        }
+        Ok(observation)
+    }
+
+    /// Why this event does not start what `on` declares, or `None` when it
+    /// does.
+    pub(crate) fn mismatch(&self, on: &struo_frontend::TriggerOn) -> Option<String> {
+        if on.event != self.event {
+            return Some(format!("starts on {}, not {}", on.event, self.event));
+        }
+        let matches = on
+            .refs
+            .iter()
+            .any(|pattern| struo_frontend::ref_matches(pattern, &self.reference));
+        (!matches).then(|| format!("{} matches none of: {}", self.reference, on.refs.join(", ")))
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -153,12 +181,7 @@ pub(super) fn select(workspace: &Path, id: &str, event: Value) -> Result<Selecti
         .ok_or_else(|| failure("trigger_not_found", format!("activated registration has no trigger `{id}`"), "Use struo query triggers to find activated ids, or explicitly activate a new definition revision"))?;
     let observation: Observation =
         serde_json::from_value(event).context("parsing ref observation")?;
-    let matches_ref = trigger
-        .on
-        .refs
-        .iter()
-        .any(|pattern| struo_frontend::ref_matches(pattern, &observation.reference));
-    if trigger.on.event != observation.event || !matches_ref {
+    if observation.mismatch(&trigger.on).is_some() {
         return Err(failure(
             "trigger_event_mismatch",
             "observation does not match the activated trigger",

@@ -7,7 +7,7 @@ mod agent;
 mod command;
 mod engine;
 mod function;
-mod git;
+pub(crate) mod git;
 mod grants;
 mod remote;
 mod secrets;
@@ -31,14 +31,26 @@ pub(crate) use remote::{activation, answer as answer_on_server, continue_run, st
 use engine::Run;
 use state::{now_ms, RunRecord, RunStatus, RunStore, RUN_SCHEMA};
 
-/// The loop target `id` in the workspace graph at `HEAD`, or `None` when the
-/// target is not a loop.
+/// The loop target `id`, or `None` when the target is not a loop. An id names
+/// its package, so that manifest answers first, and only a target it does not
+/// declare needs the whole graph.
 pub(crate) fn find_loop(workspace: &Path, id: &str) -> Result<Option<(GraphTarget, LoopSpec)>> {
-    let configuration = struo_frontend::load_workspace_configuration(workspace)?;
-    let graph =
-        crate::commands::graph::trigger_configuration(configuration).load_graph(workspace)?;
     let id = id.trim_start_matches("//");
-    let Some(target) = graph.into_iter().find(|target| target.label.id == id) else {
+    let package = id.rsplit_once('/').map_or("", |(package, _)| package);
+    let declared = struo_frontend::load_package_targets(workspace, package)?
+        .unwrap_or_default()
+        .into_iter()
+        .find(|target| target.id() == id);
+    let target = if let Some(target) = declared {
+        struo_frontend::graph_from_targets(&[target]).pop()
+    } else {
+        let configuration = struo_frontend::load_workspace_configuration(workspace)?;
+        crate::commands::graph::trigger_configuration(configuration)
+            .load_graph(workspace)?
+            .into_iter()
+            .find(|target| target.label.id == id)
+    };
+    let Some(target) = target else {
         return Ok(None);
     };
     if target.kind != "loop" {
@@ -155,7 +167,7 @@ fn function_files(root: &Path, package: &str, spec: &LoopSpec) -> Result<BTreeSe
 
 /// Commits, protected paths, and the steps' copies of the code are all paths
 /// from the repository root, so the workspace must be that root.
-fn require_repository_root(workspace: &Path) -> Result<()> {
+pub(crate) fn require_repository_root(workspace: &Path) -> Result<()> {
     let prefix = git::git(workspace, &["rev-parse", "--show-prefix"])?;
     if !prefix.trim().is_empty() {
         bail!(

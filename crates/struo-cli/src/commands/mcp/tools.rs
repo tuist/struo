@@ -153,6 +153,21 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
             example_return: "{\n  \"root\": \"/work/project\",\n  \"configuration\": {\n    \"os\": \"linux\",\n    \"arch\": \"aarch64\",\n    \"tokens\": [\"linux-arm64\", \"linux-aarch64\", \"linux\", \"arm64\", \"aarch64\", \"default\"]\n  },\n  \"root_manifest\": { \"path\": \"/work/project/struo.toml\", \"exists\": false },\n  \"target_count\": 0,\n  \"packages\": [],\n  \"empty\": true,\n  \"suggested_calls\": [\n    { \"tool\": \"struo_list_target_kinds\", \"arguments\": {}, \"reason\": \"Discover a target kind and starter for this empty workspace.\" }\n  ]\n}",
         },
         ToolDefinition {
+            name: "struo_query_workflows",
+            description: "List the workflows a repository offers: its triggers and loops.",
+            long_description: "Reads only the root manifest, the manifest in `workflows/`, and the files they load, without walking the repository, loading the graph, or running build tools. Each record has an `id`, its `source` (`trigger` or `loop`), the `path` that declares it, the events it starts `on`, the JSON Schema of each input, and the `run` command that starts it. `source` and `id` together identify a record. Pass `at` to read the definitions from a commit. Pass `event` with `at` to add `started`, and a `reason` when it is false; the event's `revision` is the commit under test, and `at` is where the rules come from. A definition that cannot be read appears in `diagnostics`, so the list is complete only when `diagnostics` is empty. Loops in other folders still run, but are not listed. Matches `struo query workflows --at <rev> --event <path> --format json`.",
+            input_schema: json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "at": { "type": "string", "description": "Commit to read the definitions from. The working tree when omitted." },
+                    "event": trigger_event_schema()
+                },
+                "dependentRequired": { "event": ["at"] }
+            }),
+            example_return: "{\n  \"schema\": \"struo.workflows.v1\",\n  \"definition_revision\": \"4be1c09d2a71e5f3c0b8d9a6e2f417c3b5d8a901\",\n  \"workflows\": [{\n    \"id\": \"workflows/fix-issue\",\n    \"source\": \"loop\",\n    \"path\": \"workflows/struo.star\",\n    \"on\": [],\n    \"inputs\": { \"issue\": { \"type\": \"object\" } },\n    \"run\": [\"struo\", \"run\", \"workflows/fix-issue\"]\n  }],\n  \"diagnostics\": []\n}",
+        },
+        ToolDefinition {
             name: "struo_list_triggers",
             description: "List root trigger declarations and their separately activated snapshot.",
             long_description: "Reads data-only root manifest metadata and activation state without loading the graph or evaluating project modules. Candidate declaration edits do not replace the activated contract. Matches `struo query triggers`.",

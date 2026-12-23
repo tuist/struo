@@ -28,6 +28,15 @@ pub(super) struct TriggerListArgs {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct WorkflowsArgs {
+    #[serde(default)]
+    pub(super) at: Option<String>,
+    #[serde(default)]
+    pub(super) event: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ToolchainInstanceArgs {
     #[serde(default)]
     pub(super) instance: Option<String>,

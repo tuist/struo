@@ -118,7 +118,9 @@ pub use manifest_editor::{
 };
 pub use module_contract::{module_authoring_contract, ContractEntry, ModuleAuthoringContract};
 pub use script::{parse_script_annotations, script_has_struo_directives, ScriptAnnotations};
-pub use starlark_manifest::{convert_example_manifests_to_starlark, EditableManifest};
+pub use starlark_manifest::{
+    convert_example_manifests_to_starlark, starlark_loads, EditableManifest,
+};
 pub use target::{AttrValue, Target};
 pub use target_ref::{
     absolutize, normalize_cli_target, normalize_cli_target_from, normalize_manifest_target,
@@ -145,9 +147,10 @@ pub use triggers::{
 };
 pub use workspace::{
     load_cache_provider, load_cache_provider_override, load_declared_targets, load_file,
-    load_infrastructure_config, load_local_cache_max_size, load_secret_fingerprint_key_env,
-    load_secret_providers, load_workspace, load_workspace_with_configuration,
-    load_workspace_with_configuration_recorded, load_workspace_with_native_seeds,
+    load_infrastructure_config, load_local_cache_max_size, load_package_targets,
+    load_secret_fingerprint_key_env, load_secret_providers, load_workspace,
+    load_workspace_with_configuration, load_workspace_with_configuration_recorded,
+    load_workspace_with_native_seeds, WORKFLOWS_PACKAGE,
 };
 pub use workspace_validator::{
     edit_distance, missing_dependency_diagnostic, nearest_name, validate_workspace,
