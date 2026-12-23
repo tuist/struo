@@ -7,6 +7,8 @@ defmodule StruoSite.Changelog do
   the RSS/Atom feeds.
   """
 
+  alias StruoSiteWeb.Docs.HTML
+
   defmodule Entry do
     @moduledoc false
     defstruct [:slug, :title, :date, :html, :summary]
@@ -43,7 +45,7 @@ defmodule StruoSite.Changelog do
       slug: file |> Path.basename(".md"),
       title: Map.get(frontmatter, "title", "Update"),
       date: parse_date(Map.get(frontmatter, "date")),
-      html: StruoSite.Blog.MarkdownConverter.render(body),
+      html: body |> StruoSite.Blog.MarkdownConverter.render() |> HTML.rewrite_links(),
       summary: summary(body)
     }
   end
