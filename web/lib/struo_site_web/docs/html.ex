@@ -25,6 +25,25 @@ defmodule StruoSiteWeb.Docs.HTML do
   @heading_regex ~r/<h([2-4]) id="([^"]*)">(.*?)<a[^>]*class="anchor"[^>]*><\/a><\/h\1>/s
   @code_window_content_regex ~r/(<div data-part="code"><code>)(.*?)(<\/code><\/div>)/s
 
+  @doc """
+  Render markdown with MDEx, adding the `starlark` fence language.
+
+  The highlighter has no Starlark parser and would leave such a fence uncolored.
+  Starlark shares Python's syntax, so it is highlighted as Python and keeps its
+  own language name.
+  """
+  def from_markdown!(markdown, options) do
+    renderers = %{"starlark" => fn _language, _meta, code -> render_starlark(code, options) end}
+
+    MDEx.to_html!(markdown, [codefence_renderers: renderers] ++ options)
+  end
+
+  defp render_starlark(code, options) do
+    %MDEx.Document{nodes: [%MDEx.CodeBlock{info: "python", literal: code}]}
+    |> MDEx.to_html!(options)
+    |> String.replace(~s(class="language-python"), ~s(class="language-starlark"), global: false)
+  end
+
   @doc "Turn `noora-alert-src` placeholders into Noora alert markup."
   def build_alerts(html) do
     Regex.replace(@alert_regex, html, fn _full, status, title, body ->

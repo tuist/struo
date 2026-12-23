@@ -42,7 +42,7 @@ group.
 
 ## Example
 
-```python
+```starlark
 test_suite(name = "all_tests", tests = ["./greeting_test", "./length_test"])
 
 # Every test of the package labeled `unit` and not `slow`.

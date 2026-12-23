@@ -50,7 +50,7 @@ defmodule StruoSiteWeb.Docs.Markdown do
     rendered =
       source
       |> Containers.preprocess()
-      |> MDEx.to_html!(@mdex_options)
+      |> HTML.from_markdown!(@mdex_options)
 
     # Read-only parse for the title and outline; the output stays a string so
     # syntax-highlighting whitespace is never collapsed by Floki.

@@ -31,6 +31,6 @@ verbs of `actual`.
 
 ## Example
 
-```python
+```starlark
 alias(name = "version", actual = "./version_file")
 ```

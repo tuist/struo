@@ -52,7 +52,7 @@ Each file exports one or more target kinds as public symbols, which are module
 globals that do not start with `_`. The symbol's name becomes the kind's name
 unless the kind sets `kind`:
 
-```python
+```starlark
 def _copy_impl(ctx):
     out = declare_output("copied.txt")
     srcs = glob(ctx["srcs"])
@@ -175,7 +175,7 @@ of lists to join. Read it with `_configured_attr(ctx, name, default)`.
 `configurable = False`. The kind still declares the verb and provider. An omitted
 attribute uses its default, or false:
 
-```python
+```starlark
 genrule_like = target_kind(
     attrs = [attr(
         "executable",
@@ -209,7 +209,7 @@ the `deps` role with `deps = [...]` and other roles under
 
 For example, this role takes exactly one target:
 
-```python
+```starlark
 dep("deps", ["application"], min_count = 1, max_count = 1)
 ```
 
@@ -283,7 +283,7 @@ plus the files of the targets it names.
 
 To accept targets in `srcs`, declare a `srcs` role that requires `files`:
 
-```python
+```starlark
 deps = [dep("srcs", ["files"], "Targets whose files are compiled as sources.")]
 ```
 
@@ -315,7 +315,7 @@ files relative to each other: copy the sources under one directory at these path
 `tool(name, executables = [], expose = [])` says that a kind needs a tool from the
 workspace `mise.toml`:
 
-```python
+```starlark
 rust_binary = target_kind(
     docs = "Builds a Rust executable.",
     tools = [tool("rust", executables = ["rustc"], expose = ["bin", "lib"])],
@@ -359,7 +359,7 @@ example is a real directory with its manifest and sources.
 | `platforms` | `[]` | Platforms the example runs on |
 | `entrypoint` | `None` | The kind of the target the example declares, when the advertised kind only appears after a build expands a [deferred graph](#deferred-graph-discovery-experimental) |
 
-```python
+```starlark
 examples = [
     example(
         "stamp-minimal",
@@ -402,7 +402,7 @@ of the content.
 Record where the kind came from with
 `source_reference(system, symbol, url, use_when, content_digest = None)`:
 
-```python
+```starlark
 generated_text = target_kind(
     docs = "Generates one text file from declared lines.",
     attrs = [
@@ -487,7 +487,7 @@ properties.
 To report an error with a repair, call `fail` with `struo.diagnostic.v1 ` followed
 by one JSON object:
 
-```python
+```starlark
 fail("struo.diagnostic.v1 " + json_encode({
     "code": "stamp_text_empty",
     "message": ctx["label"]["id"] + ": `text` is empty",
@@ -533,7 +533,7 @@ wrote, declare that directory as an input of the copy.
 
 ### Run a command
 
-```python
+```starlark
 run_action(
     argv = [compiler, "-c", "src/main.c", "-o", object_file],
     inputs = ["src/main.c", "include/api.h"],
@@ -610,7 +610,7 @@ Details that change what you should write:
 Struo starts an action when its estimate fits the memory and CPU budget. Raise the
 estimate for heavy commands:
 
-```python
+```starlark
 resources = {
     "cpu_slots": 1,
     "memory_bytes": 2 * 1024 * 1024 * 1024,
@@ -661,7 +661,7 @@ files they read without declaring them.
 Use `sandbox = "read-only-workspace"` to run a program you do not control, such as
 an executable manifest, without letting it write to the project:
 
-```python
+```starlark
 run_action(
     argv = [tool, "describe", "--out", private_path(out)],
     env = {"TOOL_HOME": private_path("home")},
@@ -727,7 +727,7 @@ declare each file that should select tests.
 `ready_outputs` lists files that other targets may read while the command still
 runs. The command announces each file with one line of JSON:
 
-```python
+```starlark
 run_action(
     argv = argv,
     outputs = [metadata, library],
@@ -760,7 +760,7 @@ command later fails, or the file changed, the build fails.
 `cmd_args(args, use_arg_file = None, format = None, before_each = None)` builds
 part of a command line from strings and transitive sets without copying them:
 
-```python
+```starlark
 argv = [
     compiler,
     cmd_args(include_dirs, before_each = "-I"),
@@ -799,7 +799,7 @@ except `extract_zip` and `merge_test_coverage`. `expand_actions` accepts only
 leaves out directories, generated files and files outside the workspace, and makes
 paths relative to the Git checkout, or to `GIT_WORK_TREE` when it is set.
 
-```python
+```starlark
 presentation = _action_metadata(
     package = _action_package("custom", "library", version = "1.2", origin = "registry"),
     platforms = [_action_platform("custom", "native-target", label = "Target platform")],
@@ -857,7 +857,7 @@ result. Where the signature shows them, `identifier` names the action and
 | `"tree"` | Files and directory contents, replacing the destination and keeping links as links. `[]` makes an empty directory |
 | `"files"` | A list of files into a directory, each at its path below `strip_prefix`. A file outside `strip_prefix` fails analysis. The outputs are the files, so several copies can fill one directory |
 
-```python
+```starlark
 copy_path(["web/a.css", "web/js/b.js"], out_dir, kind = "files", strip_prefix = "web")
 copy_path("vendor/Kit.framework", bundle, kind = "tree", exclude_names = ["Headers", "*.tbd"])
 ```
@@ -878,7 +878,7 @@ file, and a link to a directory outside it fails analysis.
 `write_archive(entries, output, sha256_output = None, format = "tar", inputs = [], identifier = None, cacheable = True, uncompressed_sha256_output = None)`
 writes an archive whose bytes depend only on its entries:
 
-```python
+```starlark
 write_archive(
     [
         {"kind": "file", "source": binary, "path": "bin/tool", "mode": 493},
@@ -918,7 +918,7 @@ size rules of [`download`](#downloads) apply, based on the size of the file.
 `download(*, urls, destination, integrity, extract = None, strip_components = 0, authorization_env = None, memory_bytes = None, identifier = None)`
 fetches content whose digest you know:
 
-```python
+```starlark
 download(
     urls = ["https://example.com/tool-1.2.0.tar.gz"],
     destination = declare_output("tool"),
@@ -981,7 +981,7 @@ cannot overlap the source or pass through a symbolic link.
 `fetch_response(...)` fetches something that can change, such as a package index,
 and keeps the answer until you ask for a new one:
 
-```python
+```starlark
 fetch_response(
     url = "https://registry.example.com/left-pad",
     destination = declare_output("left-pad"),
@@ -1044,7 +1044,7 @@ An infrastructure provider whose cache cannot makes the action fail.
 declares actions that depend on the result of an earlier one, such as a compiler's
 dependency scan:
 
-```python
+```starlark
 def finish_plan(ctx):
     scan = json_decode(host_file_read(workspace_root() + "/" + ctx["inputs"][0]))
     run_action(
@@ -1080,7 +1080,7 @@ The planner runs on every build, and its actions use the cache as usual.
 Use `read_artifacts` when the planner must read exactly what a command wrote, not a
 file that something else may have changed. It maps paths to byte limits:
 
-```python
+```starlark
 expand_actions("finish_plan", [scan], [out], {}, read_artifacts = {scan: 1024 * 1024})
 ```
 
@@ -1108,7 +1108,7 @@ state gives an action a private directory for them. People turn it on in the
 [root manifest](/reference/manifest#local-execution-state). Check for it first, and
 keep the ordinary command when it is off:
 
-```python
+```starlark
 state = None
 argv = ["compiler", "source", "-o", output]
 if local_execution_state_enabled():
@@ -1185,7 +1185,7 @@ Put tool versions and compiler paths that should invalidate results in
 Return `struo_executable` for a program that other targets run or package. The
 helper builds both fields:
 
-```python
+```starlark
 def _tool_impl(ctx):
     binary = declare_output("tool")
     run_action(argv = ["compiler", "-o", binary], outputs = [binary])
@@ -1204,7 +1204,7 @@ def _tool_impl(ctx):
 `architecture`, `variant` and `linkage`, which defaults to `"unknown"`. A consumer
 asks for the provider and does not need to know the language:
 
-```python
+```starlark
 deps = [dep("programs", ["struo_executable"], "Programs to package.")]
 ```
 
@@ -1284,7 +1284,7 @@ To support `struo artifact` export and publication, declare
 `verb("artifact", ["default", "artifact"])` and the `struo_artifact_info` provider,
 and return:
 
-```python
+```starlark
 {
     "artifact_info": {
         "schema": "struo.artifact_info.v2",
@@ -1342,7 +1342,7 @@ files belong under `.struo/tmp`. Do builds and downloads in actions.
 
 ### Platform, environment and tools
 
-```python
+```starlark
 compiler = host_which("cc")
 flags = host_env("CFLAGS", default = None)
 ```
@@ -1374,7 +1374,7 @@ relative. It needs a Unix system.
 `host_command(argv, env = {}, cwd = None, merge_stderr = False, check = True, max_output_bytes = None, *, read_only_workspace = False, allow_network_bind = False, files = {})`
 runs a command and returns its standard output:
 
-```python
+```starlark
 version = host_command([host_which("cc"), "--version"]).split("\n")[0]
 ```
 
@@ -1406,7 +1406,7 @@ does not run.
 `host_cached_command(argv, inputs, env = {}, cwd = None, check = True, identity = None, *, files = {}, merge_stderr = False)`
 keeps the output across commands until something you listed changes:
 
-```python
+```starlark
 graph = host_cached_command(
     [tool, "print-graph"],
     inputs = [workspace_root() + "/project.lock"],
@@ -1451,7 +1451,7 @@ Prefer [`git_acquire`](#get-source-from-git) when an action can do the work.
 
 These take paths on the computer. Build workspace paths with `workspace_root()`.
 
-```python
+```starlark
 lock = host_file_read(workspace_root() + "/project.lock", optional = True)
 ```
 
@@ -1490,7 +1490,7 @@ one.
 
 ### Find source files
 
-```python
+```starlark
 sources = glob(ctx["srcs"], exclude = ["**/*_test.c"])
 ```
 
@@ -1529,7 +1529,7 @@ entries, so a copy keeps them. No walk follows links. Names that start with
 These functions read only their arguments. A decoder fails on invalid input unless
 you capture the error.
 
-```python
+```starlark
 manifest = toml_decode(ctx["files"]["project.toml"])
 result = json_decode(text, capture_errors = True)
 if result["error"]:
@@ -1582,7 +1582,7 @@ one is exceeded.
 
 ### Work with text, addresses and digests
 
-```python
+```starlark
 digest = content_digest(text, "sha256", output_encoding = "base64")
 ```
 
@@ -1603,7 +1603,7 @@ digest = content_digest(text, "sha256", output_encoding = "base64")
 system's configuration. The text cannot reach files, processes, the network or
 actions.
 
-```python
+```starlark
 values = evaluate_starlark(
     source = ctx["files"]["settings.bzl"],
     bindings = {"HOST": host_os()},
@@ -1690,7 +1690,7 @@ it. Analysis reads the record, never the installation, and the action finds the
 matching installation where it runs. The root manifest declares each
 [toolchain instance](/reference/manifest#toolchain-instances).
 
-```python
+```starlark
 facts = toolchain_facts("acme-sdk", schema = "acme.sdk.v1")
 version = facts["variants"]["linux-x86_64"]["record"]["version"]
 headers = toolchain_path("acme", "sdk", "include")
@@ -1763,7 +1763,7 @@ somewhere else.
 tells `struo edit refresh-toolchain-facts` how to write a record. Export it from a
 module:
 
-```python
+```starlark
 acme_sdk = toolchain_family(
     name = "acme-sdk",
     schema = "acme.sdk.v1",
@@ -1809,7 +1809,7 @@ A field that grows with every dependency, such as headers or libraries, gets slo
 when each target copies its dependencies' lists. A transitive set holds the target's
 own items and refers to its dependencies' sets:
 
-```python
+```starlark
 headers = transitive_set(
     direct = own_headers,
     transitive = [dep.get("transitive_headers") for dep in ctx["deps"]],
@@ -1849,7 +1849,7 @@ come from. The value is never part of the declaration. Printing a secret shows
 `secret("name")`, and Struo reads the value on the computer that uses it, when
 something needs it. For a walkthrough, see the [Security](/guide/security) guide.
 
-```python
+```starlark
 forge_write = secret("forge-write", sources = [
     secret_from_user_config(),
     secret_from_env("STRUO_FORGE_WRITE"),
@@ -1900,7 +1900,7 @@ source = { command = ["/usr/bin/security", "find-generic-password", "-s", "struo
 `run_action(secrets = {"VAR": secret_value})` hands a secret to a command as an
 environment variable:
 
-```python
+```starlark
 registry = secret("registry", sources = [
     secret_from_provider("team", "ci/registry-token"),
     secret_from_env("CI_REGISTRY_TOKEN"),
@@ -1945,7 +1945,7 @@ value when the command starts, at most once per run.
 A resolver reads text such as a lockfile while the graph loads and returns more
 targets. Set it with `target_kind(resolver = ...)`:
 
-```python
+```starlark
 def _resolve(ctx):
     lock = json_decode(ctx["files"]["project.lock"])
     return {
@@ -2050,7 +2050,7 @@ Report them on the targets you emit, with `_dependency_inventory`, a
 `list<map<string, string>>`, when one target uses several packages. A target can
 have both.
 
-```python
+```starlark
 "attrs": {
     "_dependency_inventory": {
         "resolver_id": content_sha256("acme.v1\n" + ctx["label"]["id"]),
@@ -2165,7 +2165,7 @@ call `struo_lock_stale` when they don't satisfy the manifests.
 `struo.toml`. Each match creates one target, the seed, whose resolver adds the
 rest:
 
-```python
+```starlark
 native = native_project(
     name = "native",
     target_kind = "native_workspace",
@@ -2260,7 +2260,7 @@ struo query targets
 A directory can hold several entry points, such as a workspace file beside its
 projects. `native_entry_point(ctx, kind, attribute, preferences)` picks one:
 
-```python
+```starlark
 def _native_workspace_resolver(ctx):
     entry = ctx["attr"].get("entry") or native_entry_point(
         ctx,
@@ -2290,7 +2290,7 @@ Use a deferred graph when the targets depend on something a build must fetch fir
 such as package metadata. A resolver promises targets, and a callback defines them
 after the fetch:
 
-```python
+```starlark
 def _resolver(ctx):
     return {
         "targets": [{
@@ -2416,7 +2416,7 @@ it. They are experimental.
 | `zig_update_manifest(source, edits)` | New `build.zig.zon` text. `edits` maps an alias to `url`, `hash`, `path` and `lazy`, or to `None` to remove it. A new `url` needs a `hash`. `path` replaces `url` and `hash`. Comments and unknown fields stay |
 | `mix_resolve`, `mix_version_matches`, `mix_encode_lock` | See [`mix_dependencies`](/reference/prelude/mix_dependencies#experimental-prelude-owned-hex-selection) |
 
-```python
+```starlark
 proposed = gradle_lockfile_encode(None, {"compileClasspath": ["org.example:library:1.2.0"]})
 ```
 
@@ -2449,7 +2449,7 @@ The result has a `status`:
 | `conflict` | `code` and `message`: a version conflict or a feature that is not supported |
 | `resolved` | The selection. pnpm returns `lock` and `lockfile`, npm and Bun add `members`, and Yarn Berry returns `entries`, `archives` and `members`. Yarn Classic returns its entries, metadata, members and lock text |
 
-```python
+```starlark
 round = javascript_resolve_pnpm(manifests, metadata)
 if round["status"] == "metadata":
     missing = round["packages"]
@@ -2565,7 +2565,7 @@ a complete `test_starter`, a matching `test_target_starter`, and a
 
 Declare the provider and the verb:
 
-```python
+```starlark
 providers = ["struo_test_info"]
 verbs = [verb("test", ["default", "test_results", "logs"])]
 ```
@@ -2573,7 +2573,7 @@ verbs = [verb("test", ["default", "test_results", "logs"])]
 When `ctx["verb"]` is `test`, declare the action that runs the tests. Return
 `test_info` for every verb:
 
-```python
+```starlark
 {
     "schema": "struo.test_info.v1",
     "target": ctx["label"]["id"],
@@ -2676,7 +2676,7 @@ list depends on something you cannot declare. If collection fails, fail the acti
 
 To let Struo select tests by the code they ran, also return `coverage_selection`:
 
-```python
+```starlark
 "coverage_selection": {
     "inputs": test_and_configuration_paths,
     "tool": collector_name,
@@ -2717,7 +2717,7 @@ result file per test, with each test exactly once. The action is never cached.
 `struo query` can export a test plan that other workers run. To let a plan work where
 tools are installed elsewhere, return `portable_test_configuration`:
 
-```python
+```starlark
 "portable_test_configuration": _portable_test_configuration(
     ctx,
     ["python"],
@@ -2738,7 +2738,7 @@ valid only for the exact same target and settings. See
 A lint kind runs an analyzer and reports in the
 [Static Analysis Results Interchange Format](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html):
 
-```python
+```starlark
 providers = ["struo_lint_info"]
 verbs = [verb("lint", ["default", "lint_results"])]
 ```
@@ -2808,7 +2808,7 @@ a compatible store layout and are not supported by this import.
 For an executable, declare `dep("artifact_tools", ["artifact"])` and pass
 the same environment and inputs to the action:
 
-```python
+```starlark
 env = {}
 roots = _artifact_tool_inputs(ctx, {"GEN_ROOT": "tools/generator"}, env)
 out = declare_output("generated.txt")

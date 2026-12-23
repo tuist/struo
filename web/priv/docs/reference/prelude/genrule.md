@@ -81,7 +81,7 @@ cmd = "sed 's/@ANSWER@/42/' $< > $@"
 
 The same target in `struo.star`:
 
-```python
+```starlark
 genrule(
     name = "config_header",
     srcs = ["config.h.in"],
@@ -95,7 +95,7 @@ genrule(
 This example writes a script, then runs it from a second rule. Struo sets the
 execute permission, so the command only needs to write the file.
 
-```python
+```starlark
 genrule(
     name = "greet",
     outs = ["greet.sh"],

@@ -45,7 +45,7 @@ The following module runs a project-owned Python adapter. The adapter receives
 the report destination and declared sources, writes the portable report, and
 uses process code `1` when it found issues.
 
-```python
+```starlark
 def _package_path(ctx, path):
     package = ctx["label"]["package"]
     if package:
@@ -190,7 +190,7 @@ integrated.
 When the analyzer already produces the portable report, the implementation can
 invoke it directly:
 
-```python
+```starlark
 argv = [
     analyzer,
     "--format", "sarif",
@@ -217,7 +217,7 @@ missing plugin, crash, or incomplete report must remain an action failure.
 When the analyzer only emits its own machine-readable format, declare two
 actions:
 
-```python
+```starlark
 native = lint_dir + "/native-results.json"
 adapter = lint_dir + "/native-to-sarif.py"
 

@@ -122,7 +122,7 @@ default = false
 A root `struo.star` declares the same flags with `string_flag`, `bool_flag`,
 and `int_flag`:
 
-```python
+```starlark
 string_flag(name = "mode", build_setting_default = "fastbuild", values = ["fastbuild", "dbg", "opt"])
 bool_flag(name = "lto", build_setting_default = False)
 ```
@@ -130,7 +130,7 @@ bool_flag(name = "lto", build_setting_default = False)
 Every flag contributes the token `<name>=<value>`, such as `mode=fastbuild` or
 `lto=false`, so a select names it directly:
 
-```python
+```starlark
 copts = select({"mode=opt": ["-O2"], "default": []})
 ```
 
@@ -144,7 +144,7 @@ workspace settings: a package manifest that declares one fails to load.
 
 A config setting names a set of tokens that must all be active:
 
-```python
+```starlark
 config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
 ```
 
@@ -160,7 +160,7 @@ tokens, such as `linux` or `release`, are accepted as written.
 A platform names an operating system, an architecture, flag values, and extra
 tokens:
 
-```python
+```starlark
 platform(name = "linux_arm", os = "linux", arch = "aarch64", tokens = ["musl"], flags = {"mode": "opt"})
 ```
 
@@ -173,7 +173,7 @@ A platform can extend one parent, as Bazel's `parents` does. `constraints`
 maps a setting to the token that is active for it, so a child replaces only
 the settings it names:
 
-```python
+```starlark
 platform(name = "base", os = "linux", arch = "x86_64", constraints = {"libc": "glibc", "board": "dev"})
 platform(name = "musl", parents = ["base"], constraints = {"libc": "musl"})
 ```
@@ -197,14 +197,14 @@ the host, builds for the configured platform instead.
 Any target can set `target_compatible_with`, a list of tokens that must all be
 active:
 
-```python
+```starlark
 c_library(name = "epoll", srcs = ["epoll.c"], target_compatible_with = ["linux"])
 ```
 
 It accepts `select`, and the token `incompatible` is never active, so a target
 can also say where it does not build:
 
-```python
+```starlark
 target_compatible_with = select({"linux": [], "default": ["incompatible"]})
 ```
 

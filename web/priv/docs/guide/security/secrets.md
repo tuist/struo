@@ -18,7 +18,7 @@ curl --fail --header "Authorization: Bearer $REGISTRY_TOKEN" \
 [target](/guide/concepts#target) instead, with a small [target kind](/guide/graph/starlark#write-your-own-target-kind)
 that you copy once. Save this as `release/publish.star`:
 
-```python
+```starlark
 registry = secret("registry", source = secret_from_env("CI_REGISTRY_TOKEN"))
 
 def _publish_impl(ctx):
@@ -89,7 +89,7 @@ cache and uploads it to your shared cache, even with `# struo uncached`.
 
 A secret has a name and one or more places to find its value:
 
-```python
+```starlark
 registry = secret("registry", sources = [
     secret_from_provider("team", "registry-token/credential"),
     secret_from_env("CI_REGISTRY_TOKEN"),
@@ -121,7 +121,7 @@ Some steps with a secret give the same result every time, such as downloading a
 private package at a fixed version. Set `secret_caching` so Struo can reuse it, and
 remove `cacheable = False`:
 
-```python
+```starlark
 run_action(
     argv = ["fetch", "--version", "2.3.4"],
     secrets = {"REGISTRY_TOKEN": registry},

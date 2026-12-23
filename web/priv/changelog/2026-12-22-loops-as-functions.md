@@ -6,7 +6,7 @@ date: 2026-12-22
 A `loop` target now takes a Starlark function. `for` and `continue` try again,
 `if` decides, and calling a step such as `edit`, `test`, or `review` runs it:
 
-```python
+```starlark
 def fix_issue(inputs):
     feedback = None
     for attempt in range(4):

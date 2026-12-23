@@ -31,7 +31,7 @@ A loop writes that routine down once:
 
 A loop is a Starlark function and a `loop` target that names it:
 
-```python
+```starlark
 # loops/struo.star
 writer = amp(prompt = "prompts/write.md")
 reviewer = claude(prompt = "prompts/review.md")
@@ -92,7 +92,7 @@ The [loop reference](/reference/prelude/loop) lists every attribute, and the
 `ask_agent` returns data that matches a JSON Schema, as `.output`. The function
 can branch on it and run steps for each item:
 
-```python
+```starlark
 def do_task(task, plan):
     feedback = None
     for attempt in range(3):
@@ -168,7 +168,7 @@ branch, start a new run.
 `ask_person` asks a yes or no question. The run shows the question and what it
 `sees`, and you answer it, with a note when the answer needs a reason:
 
-```python
+```starlark
 feedback = None
 for attempt in range(4):
     plan = ask_agent("plan", agent = planner, output = "schemas/plan.json", feedback = feedback)
@@ -197,7 +197,7 @@ one it asks. An answer counts only for the question it names. To ask once, call
 Some agents should not start until someone agrees, such as one that sends your
 code to a model service. Call `permission` before them:
 
-```python
+```starlark
 def fix_issue(inputs):
     permission("send-code-to-claude", by = "maintainers", agents = [writer])
     edit("write", agent = writer)
@@ -328,7 +328,7 @@ kind = "vault"
 settings = { address = "https://vault.example.com" }
 ```
 
-```python
+```starlark
 secret("deploy", source = secret_from_provider("team-vault", "ci/deploy#token"))
 ```
 

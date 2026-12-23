@@ -19,7 +19,7 @@ settings = { vault = "ci" }
 
 Then point the secret at an item in it:
 
-```python
+```starlark
 registry = secret(
     "registry",
     source = secret_from_provider("team", "registry-token/credential"),
@@ -76,7 +76,7 @@ kind.
 
 ### Environment variables
 
-```python
+```starlark
 secret_from_env("CI_REGISTRY_TOKEN")
 ```
 
@@ -85,7 +85,7 @@ Actions or Buildkite.
 
 ### Commands
 
-```python
+```starlark
 secret_from_command(
     ["/usr/bin/security", "find-generic-password", "-s", "registry", "-w"],
 )
@@ -98,7 +98,7 @@ inside your repository.
 
 If the command prints JSON, name the field that holds the value with `json_path`:
 
-```python
+```starlark
 secret_from_command(
     ["vault", "kv", "get", "-format=json", "ci/registry"],
     json_path = "data.data.token",
@@ -111,7 +111,7 @@ then appears in [access records](/guide/security/access-records#versions).
 
 ### Files
 
-```python
+```starlark
 secret_from_file("/etc/ci/registry.json", json_path = "token")
 ```
 
@@ -123,7 +123,7 @@ file. `version_json_path` works here too.
 Let people keep a credential somewhere else, such as their own keychain, by listing
 `secret_from_user_config()` first:
 
-```python
+```starlark
 registry = secret("registry", sources = [
     secret_from_user_config(),
     secret_from_provider("team", "registry-token/credential"),

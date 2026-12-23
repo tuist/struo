@@ -28,7 +28,7 @@ The target emits `files`, the group's paths, and exposes `build` with the
 
 ## Example
 
-```python
+```starlark
 genrule(name = "stamp", outs = ["stamp.txt"], cmd = "echo generated > $@")
 
 filegroup(

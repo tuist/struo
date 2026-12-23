@@ -20,6 +20,10 @@ This is a Phoenix application that serves the Struo marketing site and the docum
 
 - `assets/js/campaign_links.js` tags links to tuist.dev when they are followed, so pages need no hand-written campaign. Hand-tag only links read without JavaScript, such as Markdown served to agents (`/docs-markdown`), with `utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=<placement>` before any `#fragment`. Configuration defaults and structured-data IDs stay plain.
 
+## Code Snippets
+
+- Fence Starlark, such as `struo.star` files and target kind code, as `starlark`. It gets Python's highlighting and a Starlark label. Use `python` only for real Python.
+
 ## Changelog
 
 - When you ship a substantive user-facing change, add an entry under `priv/changelog/`

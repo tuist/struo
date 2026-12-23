@@ -21,7 +21,7 @@ Every target kind is a function with the kind's name. Call it with the target
 name and the kind's attributes as keyword arguments. This is
 `native/answer/struo.star`:
 
-```python
+```starlark
 c_library(
     name = "answer",
     srcs = ["answer.c"],
@@ -46,7 +46,7 @@ its type and whether it is required.
 `deps` names the targets a target consumes. This Rust library in
 `crates/greeting/struo.star` calls the C library:
 
-```python
+```starlark
 rust_library(
     name = "greeting",
     srcs = glob(["src/**/*.rs"]),
@@ -77,7 +77,7 @@ as `#include "native/answer/answer.h"`, as in Bazel. `include_prefix` and
 `select()` picks a value from the active configuration. Here a `release`
 token turns on a Rust feature:
 
-```python
+```starlark
 rust_library(
     name = "greeting",
     srcs = glob(["src/**/*.rs"]),
@@ -125,7 +125,7 @@ A `genrule` runs a shell command that reads `srcs` and writes `outs`. Name it
 in another target's `srcs` to compile what it writes. Here a header is filled
 in from a template, and a C library includes it:
 
-```python
+```starlark
 # native/config/struo.star
 genrule(
     name = "config_header",
@@ -175,7 +175,7 @@ A macro is a function that declares targets. Put it in a `.star` file and
 `load()` it where you need it. This macro declares a library and its
 integration test:
 
-```python
+```starlark
 # rules/macros.star
 def rust_crate(name, deps = [], **kwargs):
     rust_library(
@@ -199,7 +199,7 @@ def rust_crate(name, deps = [], **kwargs):
 `crates/greeting/struo.star` shrinks to one call, and the package gains a
 test target:
 
-```python
+```starlark
 load("rules/macros.star", "rust_crate")
 
 rust_crate(
@@ -235,7 +235,7 @@ targets declared so far in the package, by name, and
 `native.existing_rule(name)` returns one of them or `None`. A macro can use it
 to declare a shared target only once:
 
-```python
+```starlark
 def c_lib_once(name, srcs):
     if native.existing_rule(name) == None:
         native.c_library(name = name, srcs = srcs)
@@ -258,7 +258,7 @@ when a pattern matches nothing.
 When no built-in kind fits, define one with `target_kind()`. This kind writes
 a text file:
 
-```python
+```starlark
 # rules/stamp.star
 def _stamp_impl(ctx):
     out = declare_output(ctx["label"]["name"] + ".txt")
@@ -281,7 +281,7 @@ those names belong to every target.
 
 Load it like a macro and call it like a built-in kind:
 
-```python
+```starlark
 # apps/hello/struo.star
 load("rules/stamp.star", "stamp")
 
@@ -302,7 +302,7 @@ The `struo.star` at the workspace root marks the workspace and holds its
 settings. Each setting is a function that takes the keys of the matching
 [root manifest table](/reference/manifest#root-only-tables):
 
-```python
+```starlark
 workspace(
     exclude = ["vendor"],
     configuration = {"tokens": ["release"]},

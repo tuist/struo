@@ -26,6 +26,26 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
     assert html =~ ~s(data-part="copy-source")
   end
 
+  test "labels Starlark and Python snippets with their own language" do
+    %{html: html} =
+      Markdown.render("""
+      ```starlark
+      glob(["<a>"])
+      ```
+
+      ```python
+      print("hi")
+      ```
+      """)
+
+    tree = Floki.parse_fragment!(html)
+
+    assert tree |> Floki.find(~s([data-part="language"])) |> Enum.map(&Floki.text/1) ==
+             ["starlark", "python"]
+
+    assert html =~ "glob([&quot;&lt;a&gt;&quot;])"
+  end
+
   test "renders ::: tip as a Noora alert" do
     %{html: html} = Markdown.render("::: tip Heads Up\nBe precise.\n:::\n")
 

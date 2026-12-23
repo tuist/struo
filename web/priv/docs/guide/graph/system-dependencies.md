@@ -253,7 +253,7 @@ entry for the same variable.
 To include the library in a custom build output, save this as `bundle.star`
 in `system-deps`. It copies one file from the dependency into the result.
 
-```python
+```starlark
 def _bundle(ctx):
     root = ctx["deps"][0]["artifact_root"]
     out = declare_output("libc.a")

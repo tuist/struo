@@ -80,7 +80,7 @@ checks the steps, and `run`, which `struo run` uses to start or continue a run.
 
 ## Example
 
-```python
+```starlark
 writer = amp(prompt = "prompts/write.md")
 reviewer = claude(prompt = "prompts/review.md")
 

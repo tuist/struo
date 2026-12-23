@@ -109,7 +109,7 @@ For more control, you can define the build graph yourself. This can help you opt
 
 Inside a custom Starlark target kind, you could declare this action:
 
-```python
+```starlark
 generated = declare_output("api.ts")
 run_action(
     argv = ["python3", "tools/generate.py", "api/schema.json", generated],

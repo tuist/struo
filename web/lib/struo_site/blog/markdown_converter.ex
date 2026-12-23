@@ -28,7 +28,7 @@ defmodule StruoSite.Blog.MarkdownConverter do
 
   def render(markdown) do
     markdown
-    |> MDEx.to_html!(@mdex_options)
+    |> HTML.from_markdown!(@mdex_options)
     |> HTML.wrap_code_blocks()
   end
 end
