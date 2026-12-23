@@ -44,7 +44,7 @@ Describe 'Xcode unit test framework copies'
   check_conflicting_copies() {
     prepare_fixture || return 1
     build_fixture_target ConflictingTests && return 1
-    grep -q 'ConflictingTests: framework bundle collision for `Shared.framework`' "$SPEC_ROOT/build.err" || return 1
+    grep -q '`ConflictingTests`: framework bundle collision for `Shared.framework`' "$SPEC_ROOT/build.err" || return 1
     echo 'two authored copies conflict'
   }
 
