@@ -845,6 +845,12 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
             "Cargo.toml",
             "[package]\nname='app'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nfast={version='1',features=['answer']}\n[target.'cfg(target_os = \"none\")'.dependencies]\nslow='1'\n",
         );
+        // A mapping for a package this platform does not compile is skipped.
+        write_file(
+            root.path(),
+            "struo.toml",
+            "[[target]]\nname='cargo'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','.cargo/config.toml']\n[target.attrs.build_script_sources.'slow@1.0.0']\n'../fast/src/lib.rs'='fast@1.0.0/src/lib.rs'\n",
+        );
     }
     if mode == "path" {
         write_file(

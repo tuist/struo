@@ -670,6 +670,10 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
     lowering_ctx = {key: value for key, value in args["ctx"].items() if key not in ("files", "_cargo_cache_root")}
     lowering_ctx["files"] = config_files
     lowering_ctx["_cargo_manifest_profile"] = manifest_profile
+    if all_sources:
+        # Mappings may name packages that only other platforms compile, which a
+        # lowering skips. Its own packages cannot tell those from a wrong name.
+        lowering_ctx["locked_packages"] = [{"name": package["name"], "version": package["version"], "source": None if package["source"].startswith("path+") else package["source"]} for package in selection]
     lowering_ctx = freeze(lowering_ctx)
     local = args.get("local")
     lowering_local = freeze({
