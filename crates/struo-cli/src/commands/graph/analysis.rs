@@ -63,9 +63,10 @@ use self::actions::{
     Repair,
 };
 use self::analysis_memo::AnalysisMemo;
+use self::cached_graph::CachedGraph;
 pub(crate) use self::graph_tools::prepare_graph_tools;
 use self::graph_tools::{resolve_graph_tools, write_graph_tool_cache, GRAPH_TOOL_ENVIRONMENT_KEYS};
-use self::input_layers::{InputLayer, InputLayers};
+use self::input_layers::{InputLayer, InputLayers, StoredLayers};
 use self::resolution_cache::ResolutionCache;
 use self::scheduler::{BuildScheduler, DependencyInputs};
 use self::source_digest_cache::SourceDigestCache;
@@ -184,12 +185,57 @@ impl BuildOutcome {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
+#[serde(try_from = "StoredDiscovery")]
 pub(super) struct DiscoverySnapshot {
     pub graph: Vec<GraphTarget>,
     pub loading: struo_frontend::LoadingInputs,
     outcomes: BTreeMap<String, BuildOutcome>,
     fingerprints: Vec<DiscoveryFingerprint>,
+}
+
+/// How workers receive a [`DiscoverySnapshot`]. Targets share most of their
+/// dependency lists and inputs, so writing those per target would grow with
+/// the square of the graph.
+#[derive(Deserialize)]
+struct StoredDiscovery {
+    graph: CachedGraph,
+    loading: struo_frontend::LoadingInputs,
+    outcomes: BTreeMap<String, BuildOutcome>,
+    input_layers: StoredLayers<'static>,
+    /// Positions in `input_layers` of the outcomes that have a layer.
+    outcome_layers: BTreeMap<String, usize>,
+    fingerprints: Vec<DiscoveryFingerprint>,
+}
+
+impl TryFrom<StoredDiscovery> for DiscoverySnapshot {
+    type Error = anyhow::Error;
+
+    fn try_from(stored: StoredDiscovery) -> Result<Self> {
+        let layers = stored
+            .input_layers
+            .restore()
+            .context("invocation discovery inputs are out of order")?;
+        let mut outcomes = stored.outcomes;
+        for (id, position) in stored.outcome_layers {
+            let outcome = outcomes
+                .get_mut(&id)
+                .with_context(|| format!("invocation discovery has no outcome for `{id}`"))?;
+            let layer = layers
+                .get(position)
+                .with_context(|| format!("invocation discovery has no inputs for `{id}`"))?;
+            outcome.input_layer = Some(Arc::clone(layer));
+        }
+        Ok(Self {
+            graph: stored
+                .graph
+                .decode()
+                .context("invocation discovery graph is invalid or exceeds its memory budget")?,
+            loading: stored.loading,
+            outcomes,
+            fingerprints: stored.fingerprints,
+        })
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -393,9 +439,11 @@ impl BuildSession {
     ) -> Result<crate::commands::test_schedule::DiscoveryHandoff> {
         #[derive(Serialize)]
         struct Snapshot<'a> {
-            graph: Vec<&'a GraphTarget>,
+            graph: CachedGraph,
             loading: &'a struo_frontend::LoadingInputs,
-            outcomes: BTreeMap<&'a String, std::borrow::Cow<'a, BuildOutcome>>,
+            outcomes: BTreeMap<&'a String, &'a BuildOutcome>,
+            input_layers: StoredLayers<'a>,
+            outcome_layers: BTreeMap<&'a String, usize>,
             fingerprints: Vec<DiscoveryFingerprint>,
         }
         crate::commands::test_schedule::DiscoveryHandoff::capture_with(|writer| {
@@ -411,19 +459,16 @@ impl BuildSession {
                 .discovery_outcomes
                 .lock()
                 .expect("discovery outcomes lock");
-            let outcomes: BTreeMap<_, _> = completed
-                .iter()
-                .map(|(id, outcome)| {
-                    if outcome.available_inputs.is_empty() && outcome.input_layer.is_some() {
-                        let mut materialized = outcome.clone();
-                        materialized.available_inputs =
-                            outcome.resolved_available_inputs().into_owned();
-                        (id, std::borrow::Cow::Owned(materialized))
-                    } else {
-                        (id, std::borrow::Cow::Borrowed(outcome))
-                    }
-                })
-                .collect();
+            let outcomes: BTreeMap<_, _> = completed.iter().collect();
+            let mut input_layers = StoredLayers::default();
+            let mut outcome_layers = BTreeMap::new();
+            for (id, outcome) in &outcomes {
+                if let (true, Some(layer)) =
+                    (outcome.available_inputs.is_empty(), &outcome.input_layer)
+                {
+                    outcome_layers.insert(*id, input_layers.store(layer));
+                }
+            }
             let mut fingerprints = Vec::new();
             for (id, outcome) in &outcomes {
                 for (path, digest) in &outcome.result.outputs {
@@ -441,9 +486,11 @@ impl BuildSession {
             serde_json::to_writer(
                 writer,
                 &Snapshot {
-                    graph,
+                    graph: CachedGraph::encode(graph),
                     loading,
                     outcomes,
+                    input_layers,
+                    outcome_layers,
                     fingerprints,
                 },
             )?;
@@ -2766,7 +2813,14 @@ mod handoff_tests {
                 per_action_outcomes: Vec::new(),
                 tracked_reads: None,
                 cache_keys: Vec::new(),
-                input_layer: None,
+                input_layer: Some(InputLayer::whole(&BTreeMap::from([(
+                    "metadata.txt".to_string(),
+                    AvailableInput {
+                        blob_digest: digest,
+                        same_target: false,
+                        materialized: true,
+                    },
+                )]))),
             },
         );
         let loading = parent.loading.clone();
@@ -2831,6 +2885,10 @@ mod handoff_tests {
                 outcome.provider["discovered"],
                 serde_json::json!(["unpromised-test"])
             );
+            let inputs = outcome.resolved_available_inputs();
+            assert_eq!(inputs.len(), 1);
+            assert_eq!(inputs["metadata.txt"].blob_digest, digest);
+            assert!(inputs["metadata.txt"].materialized);
         }
         assert!(resolved.load_graph(workspace.path()).unwrap().is_empty());
         std::fs::write(workspace.path().join("struo.toml"), "# changed\n").unwrap();

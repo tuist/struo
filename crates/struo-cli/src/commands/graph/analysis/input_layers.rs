@@ -1,7 +1,9 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
+use serde::{Deserialize, Serialize};
 
 use super::AvailableInput;
 
@@ -209,6 +211,69 @@ impl InputLayers {
     }
 }
 
+/// Layers written once each, however many targets stand on them. A layer
+/// follows every layer below it and names those by position.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(transparent)]
+pub(super) struct StoredLayers<'a> {
+    layers: Vec<StoredLayer<'a>>,
+    #[serde(skip)]
+    positions: FxHashMap<*const InputLayer, usize>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct StoredLayer<'a> {
+    entries: Cow<'a, [(String, AvailableInput)]>,
+    below: Vec<usize>,
+}
+
+impl<'a> StoredLayers<'a> {
+    /// Add `layer` and the layers below it, and return its position.
+    pub fn store(&mut self, layer: &'a Arc<InputLayer>) -> usize {
+        let mut pending = vec![(layer, false)];
+        while let Some((layer, below_stored)) = pending.pop() {
+            if self.positions.contains_key(&Arc::as_ptr(layer)) {
+                continue;
+            }
+            if !below_stored {
+                pending.push((layer, true));
+                pending.extend(layer.below.0.iter().map(|below| (below, false)));
+                continue;
+            }
+            let below = layer
+                .below
+                .0
+                .iter()
+                .map(|below| self.positions[&Arc::as_ptr(below)])
+                .collect();
+            self.positions.insert(Arc::as_ptr(layer), self.layers.len());
+            self.layers.push(StoredLayer {
+                entries: Cow::Borrowed(&layer.entries),
+                below,
+            });
+        }
+        self.positions[&Arc::as_ptr(layer)]
+    }
+
+    /// The layers by position, sharing what the stored ones shared. `None`
+    /// when a layer names one that does not precede it.
+    pub fn restore(self) -> Option<Vec<Arc<InputLayer>>> {
+        let mut layers: Vec<Arc<InputLayer>> = Vec::with_capacity(self.layers.len());
+        for stored in self.layers {
+            let below = stored
+                .below
+                .into_iter()
+                .map(|position| layers.get(position).cloned())
+                .collect::<Option<_>>()?;
+            layers.push(Arc::new(InputLayer {
+                entries: stored.entries.into_owned(),
+                below: InputLayers(below),
+            }));
+        }
+        Some(layers)
+    }
+}
+
 impl Drop for InputLayer {
     /// Layers chain as deep as the dependency graph. Releasing them in a loop
     /// keeps a long chain from overflowing the stack.
@@ -377,6 +442,51 @@ mod tests {
         assert!(flat["a"].materialized);
         assert!(!flat["b"].materialized);
         assert!(flat.values().all(|input| !input.same_target));
+    }
+
+    #[test]
+    fn stored_layers_keep_shared_inputs_once_and_restore_the_same_values() {
+        let base = InputLayer::whole(&BTreeMap::from([
+            ("base".to_string(), input(1, false)),
+            ("both".to_string(), input(2, false)),
+        ]));
+        let on = |below: &[&Arc<InputLayer>], path: &str, value| {
+            InputLayer::above(
+                &InputLayers::new(below.iter().map(|layer| Arc::clone(layer)).collect()),
+                [(path.to_string(), input(value, true))],
+            )
+        };
+        let left = on(&[&base], "both", 3);
+        let right = on(&[&base], "right", 4);
+        // `left` replaces a path of `base`, so the order of the two decides
+        // which value `top` and `swapped` see.
+        let top = on(&[&base, &left], "top", 5);
+        let swapped = on(&[&left, &right, &base], "top", 6);
+        let roots = [&top, &swapped, &base];
+
+        let mut stored = StoredLayers::default();
+        let positions = roots.map(|layer| stored.store(layer));
+        let text = serde_json::to_string(&stored).unwrap();
+        assert_eq!(text.matches("\"base\"").count(), 1);
+
+        let restored = serde_json::from_str::<StoredLayers>(&text)
+            .unwrap()
+            .restore()
+            .unwrap();
+        for (layer, position) in roots.into_iter().zip(positions) {
+            let expected = InputLayers::new(vec![Arc::clone(layer)]).flatten();
+            let actual = InputLayers::new(vec![Arc::clone(&restored[position])]).flatten();
+            assert_eq!(comparable(&actual), comparable(&expected));
+        }
+        let shared = &restored[positions[2]];
+        assert!(Arc::ptr_eq(shared, &restored[positions[0]].below.0[0]));
+        assert!(Arc::ptr_eq(shared, &restored[positions[1]].below.0[2]));
+
+        let forward = r#"[{"entries": [], "below": [1]}, {"entries": [], "below": []}]"#;
+        assert!(serde_json::from_str::<StoredLayers>(forward)
+            .unwrap()
+            .restore()
+            .is_none());
     }
 
     #[test]
