@@ -5003,7 +5003,8 @@ def _cargo_build_script_source_files(ctx, packages, workspace_member_ids, materi
                 _cargo_source_fail("Source package `" + source_parts[0] + "` is not selected for this consumer's platform")
             provider = _cargo_source_package(source_parts[0], selected_providers)
             root = _cargo_package_root(provider)
-            if not materialize_sources and not workspace_member_ids.get(provider["id"]):
+            # Path packages, such as local patches, build in place rather than from the vendor directory.
+            if not materialize_sources and not workspace_member_ids.get(provider["id"]) and not provider.get("_graph_host_source_root"):
                 vendor_root = _cargo_vendor_source_root(ctx, vendor_dir, provider, _cargo_target_name(provider, duplicate_counts))
                 package_path = (ctx.get("label") or {}).get("package") or ""
                 root = _workspace_absolute((package_path + "/" if package_path else "") + vendor_root)

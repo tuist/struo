@@ -269,6 +269,27 @@ result = repr(specs())
 }
 
 #[test]
+fn cargo_sources_read_path_providers_in_place_and_others_from_the_vendor_directory() {
+    let result = eval_prelude_source_to_repr(format!(
+        r#"{}
+def source_file(provider):
+    return _cargo_build_script_source_files(ctx, [backend, provider], {{}}, False, "third-party", {{}})["backend-id"]["graphics/src/scene.rs"]
+result = repr([source_file(dict(graphics, _graph_host_source_root = "/cargo/graphics")), source_file(dict(graphics, _graph_host_source_root = ""))])
+"#,
+        fixture()
+    ))
+    .unwrap();
+    assert!(
+        result.contains(r#"["/cargo/graphics/src/scene.rs", "#),
+        "{result}"
+    );
+    assert!(
+        result.contains(r#"desktop/third-party/graphics-0.2.2/src/scene.rs"]"#),
+        "{result}"
+    );
+}
+
+#[test]
 fn cargo_sources_resolve_provider_origins_against_the_complete_lock() {
     for (locked, selected) in [
         ("[backend, graphics, other]", "[backend, graphics]"),
