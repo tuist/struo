@@ -321,8 +321,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Local Cache", slug: "/docs/guide/local-execution/local-cache"},
           %Item{label: "Memory Limits", slug: "/docs/guide/local-execution/memory-limits"},
           %Item{
-            label: "Unchanged Builds",
-            slug: "/docs/guide/local-execution/unchanged-builds"
+            label: "Incremental Builds",
+            slug: "/docs/guide/local-execution/incremental-builds"
           },
           %Item{
             label: "Terminal Integration",

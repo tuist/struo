@@ -45,6 +45,8 @@ defmodule StruoSiteWeb.PageController do
                    "/docs/guide/infrastructure/providers" =>
                      "/docs/reference/infrastructure/providers",
                    "/docs/guide/infrastructure/tuist-tests" => "/docs/guide/graph/test-selection",
+                   "/docs/guide/local-execution/unchanged-builds" =>
+                     "/docs/guide/local-execution/incremental-builds",
                    "/docs/guide/infrastructure/sprites" =>
                      "/docs/guide/infrastructure#available-providers"
                  },

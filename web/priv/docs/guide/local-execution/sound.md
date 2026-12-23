@@ -58,5 +58,5 @@ apt-get update && apt-get install -y libasound2
 
 - [Terminal Integration](/guide/local-execution/terminal-controls): see the status of a run in
   your terminal's tab or notifications.
-- [Unchanged Builds](/guide/local-execution/unchanged-builds): see why a cached build finishes so
+- [Incremental Builds](/guide/local-execution/incremental-builds): see why a cached build finishes so
   quickly.

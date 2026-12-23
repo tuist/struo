@@ -112,6 +112,11 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert redirected_to(conn, 301) == "/docs/guide/graph/test-selection"
   end
 
+  test "the unchanged builds guide moved to incremental builds", %{conn: conn} do
+    conn = get(conn, "/docs/guide/local-execution/unchanged-builds")
+    assert redirected_to(conn, 301) == "/docs/guide/local-execution/incremental-builds"
+  end
+
   test "removed execution provider guides redirect to Tuist workers", %{conn: conn} do
     conn = get(conn, "/docs/guide/infrastructure/e2b")
 
