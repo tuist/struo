@@ -24,6 +24,7 @@ Describe 'Xcode app icon setting'
 
   build_icon_only_catalog() {
     cp -R "$REPO_ROOT/fixtures/xcode_app_icon/." "$WORKSPACE/"
+    declare_projects app
     app="$WORKSPACE/.struo/out/app/ReproApp/ReproApp.app"
     build_app cold || return 1
     build_app warm || return 1

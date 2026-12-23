@@ -446,6 +446,7 @@ Describe 'Dockerfile default builder'
 
   build_with_bake_context() {
     git -C "$WORKSPACE" init -q || return
+    declare_projects 'apps/*'
     local package="apps/web-${SPEC_ROOT##*.}"
     mkdir -p "$WORKSPACE/$package"
     printf 'repo root\n' > "$WORKSPACE/shared.txt"
@@ -493,6 +494,7 @@ EOF_BAKE
 
   build_empty_bake_context() {
     git -C "$WORKSPACE" init -q || return
+    declare_projects 'apps/*'
     local package="apps/empty-${SPEC_ROOT##*.}"
     mkdir -p "$WORKSPACE/$package" "$WORKSPACE/--quiet"
     printf 'FROM scratch\nCOPY . /context/\n' > "$WORKSPACE/$package/Dockerfile"
@@ -527,6 +529,7 @@ EOF_BAKE
 
   build_with_linked_ignore() {
     git -C "$WORKSPACE" init -q || return
+    declare_projects 'apps/*'
     local package="apps/ignore-${SPEC_ROOT##*.}"
     mkdir -p "$WORKSPACE/$package" "$WORKSPACE/assets"
     printf 'FROM scratch\nCOPY . /context/\nONBUILD ENV SAMPLE=yes\n' > "$WORKSPACE/$package/Dockerfile"

@@ -701,6 +701,7 @@ SWIFT
 
   build_implicit_executables() {
     package="$WORKSPACE${1:+/$1}"
+    if [ -n "$1" ]; then declare_projects "$1"; fi
     mkdir -p "$package/Sources/Library" "$package/Sources/Implicit" "$package/Sources/Hidden" \
       "$package/Sources/Empty" "$package/Sources/ImplicitExecutablesPackageTests" \
       "$package/Sources/CTool" "$package/Tests/LibraryTests"

@@ -16,6 +16,7 @@ Describe 'Xcode project paths outside the project directory'
 
   build_sibling_paths() {
     cp -R "$REPO_ROOT/fixtures/xcode_parent_relative_paths/." "$WORKSPACE/"
+    declare_projects app
     build_repro "$WORKSPACE" app/ReproApp || return
     app="$(find "$WORKSPACE/.struo/out" -type d -name ReproApp.app | head -n 1)"
     [ -n "$app" ] || return 1
