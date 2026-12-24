@@ -48,43 +48,49 @@ pub struct StepProxy {
 
 impl StepProxy {
     /// Starts a proxy on a loopback port with a fresh token.
-    pub async fn start(policy: ProxyPolicy) -> Result<Self, ProxyError> {
-        policy.validate()?;
-        let upstreams = policy
-            .upstreams
-            .into_iter()
-            .map(|upstream| {
-                let client = reqwest::Client::builder()
-                    .no_proxy()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .dns_resolver(super::address::PolicyResolver {
-                        allow_private: upstream.allow_private,
-                    })
-                    .build()
-                    .map_err(|error| {
-                        ProxyError::Invalid(format!("building the upstream client failed: {error}"))
-                    })?;
-                Ok((upstream, client))
-            })
-            .collect::<Result<_, ProxyError>>()?;
-        let token = format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
-        let address = listener.local_addr()?;
-        let shared = Arc::new(Shared {
-            address,
-            token,
-            upstreams,
-            allow: policy.allow,
-            ledger: Ledger::new(policy.budgets, policy.attribution),
-            cancel: CancellationToken::new(),
-            slots: Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS)),
-        });
-        tokio::spawn(accept(listener, Arc::clone(&shared)));
-        Ok(Self { address, shared })
+    pub fn start(
+        policy: ProxyPolicy,
+    ) -> futures::future::BoxFuture<'static, Result<Self, ProxyError>> {
+        Box::pin(async move {
+            policy.validate()?;
+            let upstreams = policy
+                .upstreams
+                .into_iter()
+                .map(|upstream| {
+                    let client = reqwest::Client::builder()
+                        .no_proxy()
+                        .redirect(reqwest::redirect::Policy::none())
+                        .dns_resolver(super::address::PolicyResolver {
+                            allow_private: upstream.allow_private,
+                        })
+                        .build()
+                        .map_err(|error| {
+                            ProxyError::Invalid(format!(
+                                "building the upstream client failed: {error}"
+                            ))
+                        })?;
+                    Ok((upstream, client))
+                })
+                .collect::<Result<_, ProxyError>>()?;
+            let token = format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            );
+            let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+            let address = listener.local_addr()?;
+            let shared = Arc::new(Shared {
+                address,
+                token,
+                upstreams,
+                allow: policy.allow,
+                ledger: Ledger::new(policy.budgets, policy.attribution),
+                cancel: CancellationToken::new(),
+                slots: Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS)),
+            });
+            tokio::spawn(accept(listener, Arc::clone(&shared)));
+            Ok(Self { address, shared })
+        })
     }
 
     /// The base URL a harness uses for upstream `name`, in place of the

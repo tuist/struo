@@ -185,12 +185,17 @@ impl CacheProvider {
     /// Store a blob already held in memory and return its digest.
     ///
     /// Prefer [`put_stream`](Self::put_stream) for anything file-sized.
-    pub async fn put_blob(&self, bytes: &[u8]) -> Result<Digest> {
-        match self {
-            Self::Local(cas) => cas.put_blob(bytes).await,
-            Self::Tuist(cache) => cache.put_blob(bytes).await,
-            Self::Remote(cache) => cache.put_blob(bytes).await,
-        }
+    pub fn put_blob<'a>(
+        &'a self,
+        bytes: &'a [u8],
+    ) -> futures::future::BoxFuture<'a, Result<Digest>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.put_blob(bytes).await,
+                Self::Tuist(cache) => cache.put_blob(bytes).await,
+                Self::Remote(cache) => cache.put_blob(bytes).await,
+            }
+        })
     }
 
     /// Store a blob by streaming it, without holding it all in memory.
@@ -245,26 +250,31 @@ impl CacheProvider {
     /// the same size policy as [`put_stream`](Self::put_stream). The Tuist
     /// tier checks which ones it lacks in one request per batch. Best effort,
     /// like every remote write.
-    pub async fn publish_blobs(&self, digests: &[Digest]) -> Result<()> {
-        let local = match self {
-            Self::Local(_) => return Ok(()),
-            Self::Tuist(cache) => cache.local(),
-            Self::Remote(cache) => cache.local(),
-        };
-        let mut small = Vec::with_capacity(digests.len());
-        for digest in digests {
-            if local.blob_size(digest).await? <= STREAM_REMOTE_UPLOAD_LIMIT {
-                small.push(*digest);
+    pub fn publish_blobs<'a>(
+        &'a self,
+        digests: &'a [Digest],
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let local = match self {
+                Self::Local(_) => return Ok(()),
+                Self::Tuist(cache) => cache.local(),
+                Self::Remote(cache) => cache.local(),
+            };
+            let mut small = Vec::with_capacity(digests.len());
+            for digest in digests {
+                if local.blob_size(digest).await? <= STREAM_REMOTE_UPLOAD_LIMIT {
+                    small.push(*digest);
+                }
             }
-        }
-        small.sort_unstable_by_key(|digest| *digest.as_bytes());
-        small.dedup();
-        match self {
-            Self::Local(_) => {}
-            Self::Tuist(cache) => cache.publish_local_blobs(&small).await,
-            Self::Remote(cache) => cache.publish_local_blobs(&small).await,
-        }
-        Ok(())
+            small.sort_unstable_by_key(|digest| *digest.as_bytes());
+            small.dedup();
+            match self {
+                Self::Local(_) => {}
+                Self::Tuist(cache) => cache.publish_local_blobs(&small).await,
+                Self::Remote(cache) => cache.publish_local_blobs(&small).await,
+            }
+            Ok(())
+        })
     }
 
     /// Read a whole blob into memory, consulting the remote tier on a
@@ -273,12 +283,17 @@ impl CacheProvider {
     /// Use [`copy_blob_to_file`](Self::copy_blob_to_file) or
     /// [`read_blob_limited`](Self::read_blob_limited) when the blob may
     /// be large.
-    pub async fn get_blob(&self, digest: &Digest) -> Result<Vec<u8>> {
-        match self {
-            Self::Local(cas) => cas.get_blob(digest).await,
-            Self::Tuist(cache) => cache.get_blob(digest).await,
-            Self::Remote(cache) => cache.get_blob(digest).await,
-        }
+    pub fn get_blob<'a>(
+        &'a self,
+        digest: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<Vec<u8>>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.get_blob(digest).await,
+                Self::Tuist(cache) => cache.get_blob(digest).await,
+                Self::Remote(cache) => cache.get_blob(digest).await,
+            }
+        })
     }
 
     /// Materialize a blob at `destination`, streaming it rather than
@@ -289,20 +304,29 @@ impl CacheProvider {
     /// blob is confirmed absent; a local copy that fails verification is
     /// removed and reported as corrupt, after one refetch when a remote tier
     /// holds it.
-    pub async fn copy_blob_to_file(&self, digest: &Digest, destination: &Path) -> Result<()> {
-        match self {
-            Self::Local(cas) => cas.copy_blob_to_file(digest, destination).await,
-            Self::Tuist(cache) => cache.copy_blob_to_file(digest, destination).await,
-            Self::Remote(cache) => cache.copy_blob_to_file(digest, destination).await,
-        }
+    pub fn copy_blob_to_file<'a>(
+        &'a self,
+        digest: &'a Digest,
+        destination: &'a Path,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.copy_blob_to_file(digest, destination).await,
+                Self::Tuist(cache) => cache.copy_blob_to_file(digest, destination).await,
+                Self::Remote(cache) => cache.copy_blob_to_file(digest, destination).await,
+            }
+        })
     }
 
     /// Fetch missing remote blobs into the local tier in bounded collections.
     ///
     /// A local-only provider does nothing. This does not pin or verify existing
     /// local content; subsequent reads still verify and recover from eviction.
-    pub async fn prefetch_blobs(&self, digests: &[Digest]) -> Result<()> {
-        self.prefetch_blobs_guarded(digests, ()).await
+    pub fn prefetch_blobs<'a>(
+        &'a self,
+        digests: &'a [Digest],
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move { self.prefetch_blobs_guarded(digests, ()).await })
     }
 
     /// Prefetch while retaining an owner through any active ingestion work.
@@ -328,8 +352,12 @@ impl CacheProvider {
     ///
     /// Raw immutable storage can be pinned without copying. Compressed storage
     /// and filesystems without hardlink support use bounded decoding instead.
-    pub async fn stage_blob(&self, digest: &Digest, parent: &Path) -> Result<crate::StagedBlob> {
-        self.stage_blob_guarded(digest, parent, ()).await
+    pub fn stage_blob<'a>(
+        &'a self,
+        digest: &'a Digest,
+        parent: &'a Path,
+    ) -> futures::future::BoxFuture<'a, Result<crate::StagedBlob>> {
+        Box::pin(async move { self.stage_blob_guarded(digest, parent, ()).await })
     }
 
     /// Verify and stream a blob's decoded bytes directly into `sink` in a
@@ -431,62 +459,70 @@ impl CacheProvider {
     /// Returns the bytes and whether the blob was longer than `limit`.
     /// Reading the tail is what a caller wants when surfacing the end of
     /// a long log without paying for the whole thing.
-    pub async fn read_blob_limited(
-        &self,
-        digest: &Digest,
+    pub fn read_blob_limited<'a>(
+        &'a self,
+        digest: &'a Digest,
         limit: u64,
         from_end: bool,
-    ) -> Result<(Vec<u8>, bool)> {
-        let directory = tempfile::tempdir().map_err(|source| crate::Error::Io {
-            path: std::env::temp_dir(),
-            source,
-        })?;
-        let path = directory.path().join("blob");
-        self.copy_blob_to_file(digest, &path).await?;
-        let mut file = tokio::fs::File::open(&path)
-            .await
-            .map_err(|source| crate::Error::Io {
-                path: path.clone(),
+    ) -> futures::future::BoxFuture<'a, Result<(Vec<u8>, bool)>> {
+        Box::pin(async move {
+            let directory = tempfile::tempdir().map_err(|source| crate::Error::Io {
+                path: std::env::temp_dir(),
                 source,
             })?;
-        let len = file
-            .metadata()
-            .await
-            .map_err(|source| crate::Error::Io {
-                path: path.clone(),
-                source,
-            })?
-            .len();
-        let truncated = len > limit;
-        if from_end && truncated {
-            file.seek(SeekFrom::Start(len - limit))
+            let path = directory.path().join("blob");
+            self.copy_blob_to_file(digest, &path).await?;
+            let mut file =
+                tokio::fs::File::open(&path)
+                    .await
+                    .map_err(|source| crate::Error::Io {
+                        path: path.clone(),
+                        source,
+                    })?;
+            let len = file
+                .metadata()
                 .await
                 .map_err(|source| crate::Error::Io {
                     path: path.clone(),
                     source,
-                })?;
-        }
-        let capacity = usize::try_from(len.min(limit)).map_err(|_| crate::Error::Io {
-            path: path.clone(),
-            source: std::io::Error::other("blob limit exceeds addressable memory"),
-        })?;
-        let mut bytes = Vec::with_capacity(capacity);
-        file.take(limit)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|source| crate::Error::Io { path, source })?;
-        Ok((bytes, truncated))
+                })?
+                .len();
+            let truncated = len > limit;
+            if from_end && truncated {
+                file.seek(SeekFrom::Start(len - limit))
+                    .await
+                    .map_err(|source| crate::Error::Io {
+                        path: path.clone(),
+                        source,
+                    })?;
+            }
+            let capacity = usize::try_from(len.min(limit)).map_err(|_| crate::Error::Io {
+                path: path.clone(),
+                source: std::io::Error::other("blob limit exceeds addressable memory"),
+            })?;
+            let mut bytes = Vec::with_capacity(capacity);
+            file.take(limit)
+                .read_to_end(&mut bytes)
+                .await
+                .map_err(|source| crate::Error::Io { path, source })?;
+            Ok((bytes, truncated))
+        })
     }
 
     /// Size in bytes of a locally-held blob. Callers that want the
     /// size after a remote fetch should call [`get_blob`](Self::get_blob)
     /// first so the blob is present in the local tier.
-    pub async fn blob_size(&self, digest: &Digest) -> Result<u64> {
-        match self {
-            Self::Local(cas) => cas.blob_size(digest).await,
-            Self::Tuist(cache) => cache.local().blob_size(digest).await,
-            Self::Remote(cache) => cache.local().blob_size(digest).await,
-        }
+    pub fn blob_size<'a>(
+        &'a self,
+        digest: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<u64>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.blob_size(digest).await,
+                Self::Tuist(cache) => cache.local().blob_size(digest).await,
+                Self::Remote(cache) => cache.local().blob_size(digest).await,
+            }
+        })
     }
 
     /// True if a content-addressed blob exists. For Tuist this consults
@@ -495,12 +531,17 @@ impl CacheProvider {
     ///
     /// `false` means the blob is confirmed absent. A remote tier that cannot
     /// answer, or refuses to, is an error rather than `false`.
-    pub async fn has_blob(&self, digest: &Digest) -> Result<bool> {
-        match self {
-            Self::Local(cas) => cas.has_blob(digest).await,
-            Self::Tuist(cache) => cache.has_blob(digest).await,
-            Self::Remote(cache) => cache.has_blob(digest).await,
-        }
+    pub fn has_blob<'a>(
+        &'a self,
+        digest: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.has_blob(digest).await,
+                Self::Tuist(cache) => cache.has_blob(digest).await,
+                Self::Remote(cache) => cache.has_blob(digest).await,
+            }
+        })
     }
 
     /// Whether the blob is already in the store this machine holds, asking no
@@ -509,12 +550,17 @@ impl CacheProvider {
     /// Separate from [`has_blob`](Self::has_blob) so a caller with a cheaper
     /// local alternative can ask the free question first and only reach for the
     /// network when the answer matters.
-    pub async fn has_local_blob(&self, digest: &Digest) -> Result<bool> {
-        match self {
-            Self::Local(cas) => cas.has_blob(digest).await,
-            Self::Tuist(cache) => cache.has_local_blob(digest).await,
-            Self::Remote(cache) => cache.local().has_blob(digest).await,
-        }
+    pub fn has_local_blob<'a>(
+        &'a self,
+        digest: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.has_blob(digest).await,
+                Self::Tuist(cache) => cache.has_local_blob(digest).await,
+                Self::Remote(cache) => cache.local().has_blob(digest).await,
+            }
+        })
     }
 
     /// Stage a bounded group of in-memory blobs in the local tier, then
@@ -538,36 +584,52 @@ impl CacheProvider {
     /// Reuse an already stored local blob, refreshing its collection grace.
     /// Like a duplicate put, this checks presence, not contents. Reads still
     /// verify integrity. No remote request is made.
-    pub async fn reuse_local_blob(&self, digest: &Digest) -> Result<bool> {
-        let cas = match self {
-            Self::Local(cas) => cas,
-            Self::Tuist(cache) => cache.local(),
-            Self::Remote(cache) => cache.local(),
-        };
-        if !cas.has_blob(digest).await? {
-            return Ok(false);
-        }
-        crate::filesystem::mark_used(vec![cas.blob_path(digest)]).await;
-        Ok(true)
+    pub fn reuse_local_blob<'a>(
+        &'a self,
+        digest: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let cas = match self {
+                Self::Local(cas) => cas,
+                Self::Tuist(cache) => cache.local(),
+                Self::Remote(cache) => cache.local(),
+            };
+            if !cas.has_blob(digest).await? {
+                return Ok(false);
+            }
+            crate::filesystem::mark_used(vec![cas.blob_path(digest)]).await;
+            Ok(true)
+        })
     }
 
     /// Record the result of an action under its action digest.
-    pub async fn put_action_result(&self, action: &Digest, result: &ActionResult) -> Result<()> {
-        match self {
-            Self::Local(cas) => cas.put_action_result(action, result).await,
-            Self::Tuist(cache) => cache.put_action_result(action, result).await,
-            Self::Remote(cache) => cache.put_action_result(action, result).await,
-        }
+    pub fn put_action_result<'a>(
+        &'a self,
+        action: &'a Digest,
+        result: &'a ActionResult,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.put_action_result(action, result).await,
+                Self::Tuist(cache) => cache.put_action_result(action, result).await,
+                Self::Remote(cache) => cache.put_action_result(action, result).await,
+            }
+        })
     }
 
     /// Read the configured authoritative tier without filtering missing blobs.
     /// Object and HTTP stores must support conditional creation.
-    pub async fn retained_action_result(&self, action: &Digest) -> Result<Option<ActionResult>> {
-        match self {
-            Self::Local(cas) => cas.get_action_result(action).await,
-            Self::Remote(cache) => cache.retained_action_result(action).await,
-            Self::Tuist(cache) => cache.retained_action_result(action).await,
-        }
+    pub fn retained_action_result<'a>(
+        &'a self,
+        action: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<Option<ActionResult>>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.get_action_result(action).await,
+                Self::Remote(cache) => cache.retained_action_result(action).await,
+                Self::Tuist(cache) => cache.retained_action_result(action).await,
+            }
+        })
     }
 
     /// Establish a first result and return the authoritative winner. Callers
@@ -575,16 +637,18 @@ impl CacheProvider {
     /// conditional-create stores do this atomically. A Remote Execution API
     /// cache can only overwrite, so simultaneous first writers may return
     /// different winners before every later lookup agrees on the last one.
-    pub async fn establish_action_result(
-        &self,
-        action: &Digest,
-        result: &ActionResult,
-    ) -> Result<ActionResult> {
-        match self {
-            Self::Local(cas) => cas.establish_action_result(action, result).await,
-            Self::Remote(cache) => cache.establish_action_result(action, result).await,
-            Self::Tuist(cache) => cache.establish_action_result(action, result).await,
-        }
+    pub fn establish_action_result<'a>(
+        &'a self,
+        action: &'a Digest,
+        result: &'a ActionResult,
+    ) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.establish_action_result(action, result).await,
+                Self::Remote(cache) => cache.establish_action_result(action, result).await,
+                Self::Tuist(cache) => cache.establish_action_result(action, result).await,
+            }
+        })
     }
 
     /// Look up a cached action result.
@@ -594,51 +658,63 @@ impl CacheProvider {
     /// cannot answer, refuses the request, or returns a malformed entry is an
     /// error; use [`Error::kind`](crate::Error::kind) to tell them apart. A
     /// local record that fails to decode is reported as corrupt.
-    pub async fn get_action_result(&self, action: &Digest) -> Result<Option<ActionResult>> {
-        Ok(self
-            .lookup_action_result(action)
-            .await?
-            .map(|hit| hit.result))
+    pub fn get_action_result<'a>(
+        &'a self,
+        action: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<Option<ActionResult>>> {
+        Box::pin(async move {
+            Ok(self
+                .lookup_action_result(action)
+                .await?
+                .map(|hit| hit.result))
+        })
     }
 
     /// Look up an action result, retaining any provider-side availability check
     /// so execution does not have to repeat it once per referenced blob.
-    pub async fn lookup_action_result(&self, action: &Digest) -> Result<Option<ActionCacheHit>> {
-        match self {
-            Self::Local(cas) => {
-                Ok(cas
-                    .get_action_result(action)
-                    .await?
-                    .map(|result| ActionCacheHit {
-                        result,
-                        blobs_available: false,
-                    }))
+    pub fn lookup_action_result<'a>(
+        &'a self,
+        action: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<Option<ActionCacheHit>>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => {
+                    Ok(cas
+                        .get_action_result(action)
+                        .await?
+                        .map(|result| ActionCacheHit {
+                            result,
+                            blobs_available: false,
+                        }))
+                }
+                Self::Tuist(cache) => cache.lookup_action_result(action).await,
+                Self::Remote(cache) => cache.lookup_action_result(action).await,
             }
-            Self::Tuist(cache) => cache.lookup_action_result(action).await,
-            Self::Remote(cache) => cache.lookup_action_result(action).await,
-        }
+        })
     }
 
     /// Look up an action result without probing remote output blobs up front.
     /// Callers using this recover from evicted blobs lazily on materialization.
-    pub async fn lookup_action_result_lazy(
-        &self,
-        action: &Digest,
-    ) -> Result<Option<LazyActionCacheHit>> {
-        match self {
-            Self::Local(cas) => {
-                Ok(cas
-                    .get_action_result(action)
-                    .await?
-                    .map(|result| LazyActionCacheHit {
-                        result,
-                        blobs_available: false,
-                        remote_unchecked: false,
-                    }))
+    pub fn lookup_action_result_lazy<'a>(
+        &'a self,
+        action: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<Option<LazyActionCacheHit>>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => {
+                    Ok(cas
+                        .get_action_result(action)
+                        .await?
+                        .map(|result| LazyActionCacheHit {
+                            result,
+                            blobs_available: false,
+                            remote_unchecked: false,
+                        }))
+                }
+                Self::Tuist(cache) => cache.lookup_action_result_lazy(action).await,
+                Self::Remote(cache) => cache.lookup_action_result_lazy(action).await,
             }
-            Self::Tuist(cache) => cache.lookup_action_result_lazy(action).await,
-            Self::Remote(cache) => cache.lookup_action_result_lazy(action).await,
-        }
+        })
     }
 
     /// Abort any unclaimed speculative blob prefetches started by a remote bundle.
@@ -650,39 +726,51 @@ impl CacheProvider {
 
     /// Prefetch a remote action-result bundle into this provider's in-memory
     /// read-through map. Lookups still verify exact computed action digests.
-    pub async fn prefetch_action_bundle(&self, key: &Digest) -> Result<usize> {
-        match self {
-            Self::Remote(cache) => cache.prefetch_action_bundle(key).await,
-            Self::Local(_) | Self::Tuist(_) => Ok(0),
-        }
+    pub fn prefetch_action_bundle<'a>(
+        &'a self,
+        key: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<usize>> {
+        Box::pin(async move {
+            match self {
+                Self::Remote(cache) => cache.prefetch_action_bundle(key).await,
+                Self::Local(_) | Self::Tuist(_) => Ok(0),
+            }
+        })
     }
 
     /// Prefetch a remote action-result bundle and immediately begin streaming
     /// any output blobs the bundle marks for eager materialization into
     /// `staging_dir`.
-    pub async fn prefetch_action_bundle_with_outputs(
-        &self,
-        key: &Digest,
+    pub fn prefetch_action_bundle_with_outputs<'a>(
+        &'a self,
+        key: &'a Digest,
         staging_dir: Option<PathBuf>,
         strip_header: Option<(&'static [u8], usize)>,
-    ) -> Result<usize> {
-        match self {
-            Self::Remote(cache) => {
-                cache
-                    .prefetch_action_bundle_with_outputs(key, staging_dir, strip_header)
-                    .await
+    ) -> futures::future::BoxFuture<'a, Result<usize>> {
+        Box::pin(async move {
+            match self {
+                Self::Remote(cache) => {
+                    cache
+                        .prefetch_action_bundle_with_outputs(key, staging_dir, strip_header)
+                        .await
+                }
+                Self::Local(_) | Self::Tuist(_) => Ok(0),
             }
-            Self::Local(_) | Self::Tuist(_) => Ok(0),
-        }
+        })
     }
 
     /// Claim an eagerly prefetched output file for `digest`, awaiting an
     /// in-flight download when one was already started by the bundle prefetch.
-    pub async fn take_prefetched_file(&self, digest: &Digest) -> Option<crate::PrefetchedFile> {
-        match self {
-            Self::Remote(cache) => cache.take_prefetched_file(digest).await,
-            Self::Local(_) | Self::Tuist(_) => None,
-        }
+    pub fn take_prefetched_file<'a>(
+        &'a self,
+        digest: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Option<crate::PrefetchedFile>> {
+        Box::pin(async move {
+            match self {
+                Self::Remote(cache) => cache.take_prefetched_file(digest).await,
+                Self::Local(_) | Self::Tuist(_) => None,
+            }
+        })
     }
 
     /// This provider with writes to a Remote Execution API tier queued behind
@@ -704,57 +792,75 @@ impl CacheProvider {
     /// Wait until the remote writes a
     /// [`deferring_publication`](Self::deferring_publication) provider queued
     /// have finished or failed.
-    pub async fn flush_publications(&self) {
-        if let Self::Tuist(cache) = self {
-            cache.flush_publications().await;
-        }
+    pub fn flush_publications<'a>(&'a self) -> futures::future::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if let Self::Tuist(cache) = self {
+                cache.flush_publications().await;
+            }
+        })
     }
 
     /// Flush any remote action-result hits queued for background local mirroring.
-    pub async fn flush_pending_mirrors(&self) {
-        if let Self::Remote(cache) = self {
-            cache.flush_pending_mirrors().await;
-        }
+    pub fn flush_pending_mirrors<'a>(&'a self) -> futures::future::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if let Self::Remote(cache) = self {
+                cache.flush_pending_mirrors().await;
+            }
+        })
     }
 
     /// Publish this session's observed action results as one compressed remote
     /// prefetch bundle under `key`, tagging `prefetch_blobs` for eager download
     /// on fresh checkouts.
-    pub async fn publish_action_bundle(
-        &self,
-        key: &Digest,
-        prefetch_blobs: &[Digest],
-    ) -> Result<()> {
-        match self {
-            Self::Remote(cache) => cache.publish_action_bundle(key, prefetch_blobs).await,
-            Self::Local(_) | Self::Tuist(_) => Ok(()),
-        }
+    pub fn publish_action_bundle<'a>(
+        &'a self,
+        key: &'a Digest,
+        prefetch_blobs: &'a [Digest],
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            match self {
+                Self::Remote(cache) => cache.publish_action_bundle(key, prefetch_blobs).await,
+                Self::Local(_) | Self::Tuist(_) => Ok(()),
+            }
+        })
     }
 
     /// Drop a cached action result, returning whether one was present.
-    pub async fn forget_action(&self, action: &Digest) -> Result<bool> {
-        match self {
-            Self::Local(cas) => cas.forget_action(action).await,
-            Self::Tuist(cache) => cache.forget_action(action).await,
-            Self::Remote(cache) => cache.local().forget_action(action).await,
-        }
+    pub fn forget_action<'a>(
+        &'a self,
+        action: &'a Digest,
+    ) -> futures::future::BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.forget_action(action).await,
+                Self::Tuist(cache) => cache.forget_action(action).await,
+                Self::Remote(cache) => cache.local().forget_action(action).await,
+            }
+        })
     }
 
     /// Count what the local tier currently holds.
-    pub async fn stats(&self) -> Result<Stats> {
-        match self {
-            Self::Local(cas) => cas.stats().await,
-            Self::Tuist(cache) => cache.local().stats().await,
-            Self::Remote(cache) => cache.local().stats().await,
-        }
+    pub fn stats<'a>(&'a self) -> futures::future::BoxFuture<'a, Result<Stats>> {
+        Box::pin(async move {
+            match self {
+                Self::Local(cas) => cas.stats().await,
+                Self::Tuist(cache) => cache.local().stats().await,
+                Self::Remote(cache) => cache.local().stats().await,
+            }
+        })
     }
 
     /// Reclaim local disk space until it fits within `max_bytes`.
     ///
     /// Only the local tier is collected: the Tuist remote tier is shared
     /// and managed server-side, so `gc` never deletes from it.
-    pub async fn gc(&self, max_bytes: u64, grace: Duration, dry_run: bool) -> Result<GcReport> {
-        self.local().gc(max_bytes, grace, dry_run).await
+    pub fn gc<'a>(
+        &'a self,
+        max_bytes: u64,
+        grace: Duration,
+        dry_run: bool,
+    ) -> futures::future::BoxFuture<'a, Result<GcReport>> {
+        Box::pin(async move { self.local().gc(max_bytes, grace, dry_run).await })
     }
 
     /// Record a use of each local action result that is present, for
@@ -778,22 +884,24 @@ impl CacheProvider {
     /// is already within budget.
     ///
     /// Nothing used within `grace` is evicted; see [`Cas::gc`].
-    pub async fn maybe_evict_over_cap(
-        &self,
+    pub fn maybe_evict_over_cap<'a>(
+        &'a self,
         cap_bytes: u64,
         grace: Duration,
-    ) -> Result<Option<GcReport>> {
-        if cap_bytes == 0 {
-            return Ok(None);
-        }
-        let stats = self.stats().await?;
-        let used = stats.blob_bytes.saturating_add(stats.action_bytes);
-        if used <= cap_bytes {
-            return Ok(None);
-        }
-        let target = cap_bytes.saturating_mul(4) / 5;
-        let report = self.gc(target, grace, false).await?;
-        Ok(Some(report))
+    ) -> futures::future::BoxFuture<'a, Result<Option<GcReport>>> {
+        Box::pin(async move {
+            if cap_bytes == 0 {
+                return Ok(None);
+            }
+            let stats = self.stats().await?;
+            let used = stats.blob_bytes.saturating_add(stats.action_bytes);
+            if used <= cap_bytes {
+                return Ok(None);
+            }
+            let target = cap_bytes.saturating_mul(4) / 5;
+            let report = self.gc(target, grace, false).await?;
+            Ok(Some(report))
+        })
     }
 }
 

@@ -7,10 +7,7 @@ use struo_frontend::{edit_distance, GraphTarget, TargetKindSchema};
 const MAX_SUGGESTIONS: usize = 5;
 
 /// The error for a target id that `ids` does not contain.
-pub fn unknown_target<'a>(
-    wanted: &str,
-    ids: impl IntoIterator<Item = &'a str>,
-) -> anyhow::Error {
+pub fn unknown_target<'a>(wanted: &str, ids: impl IntoIterator<Item = &'a str>) -> anyhow::Error {
     let ids = ids.into_iter().collect::<Vec<_>>();
     if ids.is_empty() {
         return anyhow::anyhow!(

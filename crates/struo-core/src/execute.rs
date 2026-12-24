@@ -52,46 +52,50 @@ pub fn validate_local_zip_paths(
     })
 }
 
-pub(crate) async fn run(
-    action: &Action,
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub(crate) fn run<'a>(
+    action: &'a Action,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     stream_to_parent: bool,
     validate_contract: bool,
-) -> Result<ActionResult> {
-    run_observed(
-        action,
-        workspace_root,
-        cache,
-        stream_to_parent,
-        validate_contract,
-        None,
-    )
-    .await
+) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
+    Box::pin(async move {
+        run_observed(
+            action,
+            workspace_root,
+            cache,
+            stream_to_parent,
+            validate_contract,
+            None,
+        )
+        .await
+    })
 }
 
-pub(crate) async fn run_observed(
-    action: &Action,
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub(crate) fn run_observed<'a>(
+    action: &'a Action,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     stream_to_parent: bool,
     validate_contract: bool,
-    observer: Option<&dyn ActionOutputObserver>,
-) -> Result<ActionResult> {
-    run_admitted(
-        action,
-        workspace_root,
-        cache,
-        stream_to_parent,
-        if validate_contract {
-            RunMode::Contract
-        } else {
-            RunMode::Fresh
-        },
-        observer,
-        None,
-    )
-    .await
+    observer: Option<&'a dyn ActionOutputObserver>,
+) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
+    Box::pin(async move {
+        run_admitted(
+            action,
+            workspace_root,
+            cache,
+            stream_to_parent,
+            if validate_contract {
+                RunMode::Contract
+            } else {
+                RunMode::Fresh
+            },
+            observer,
+            None,
+        )
+        .await
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,27 +105,29 @@ pub(crate) enum RunMode {
     Contract,
 }
 
-pub(crate) async fn run_admitted(
-    action: &Action,
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub(crate) fn run_admitted<'a>(
+    action: &'a Action,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     stream_to_parent: bool,
     mode: RunMode,
-    observer: Option<&dyn ActionOutputObserver>,
+    observer: Option<&'a dyn ActionOutputObserver>,
     lease: Option<ExecutionPermit>,
-) -> Result<ActionResult> {
-    run_admitted_with_setup(
-        action,
-        workspace_root,
-        cache,
-        stream_to_parent,
-        mode,
-        observer,
-        lease,
-        remote::CommandFilesystemSetup::default(),
-        OutputCapture::Store,
-    )
-    .await
+) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
+    Box::pin(async move {
+        run_admitted_with_setup(
+            action,
+            workspace_root,
+            cache,
+            stream_to_parent,
+            mode,
+            observer,
+            lease,
+            remote::CommandFilesystemSetup::default(),
+            OutputCapture::Store,
+        )
+        .await
+    })
 }
 
 /// Whether a command's declared outputs are stored in the cache after it runs.
@@ -144,32 +150,34 @@ pub enum OutputCapture<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_admitted_with_setup(
-    action: &Action,
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub(crate) fn run_admitted_with_setup<'a>(
+    action: &'a Action,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     stream_to_parent: bool,
     mode: RunMode,
-    observer: Option<&dyn ActionOutputObserver>,
+    observer: Option<&'a dyn ActionOutputObserver>,
     lease: Option<ExecutionPermit>,
-    setup: remote::CommandFilesystemSetup<'_>,
-    capture: OutputCapture<'_>,
-) -> Result<ActionResult> {
-    let work = Box::pin(run_scoped(
-        action,
-        workspace_root,
-        cache,
-        stream_to_parent,
-        mode,
-        observer,
-        lease.clone(),
-        setup,
-        capture,
-    ));
-    match lease {
-        Some(lease) => crate::with_execution_permit(lease, work).await,
-        None => work.await,
-    }
+    setup: remote::CommandFilesystemSetup<'a>,
+    capture: OutputCapture<'a>,
+) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
+    Box::pin(async move {
+        let work = Box::pin(run_scoped(
+            action,
+            workspace_root,
+            cache,
+            stream_to_parent,
+            mode,
+            observer,
+            lease.clone(),
+            setup,
+            capture,
+        ));
+        match lease {
+            Some(lease) => crate::with_execution_permit(lease, work).await,
+            None => work.await,
+        }
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -634,253 +642,257 @@ async fn execute_portable_action(
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-async fn execute_command(
-    action: &Action,
-    workspace_root: &Path,
-    cache: &CacheProvider,
+fn execute_command<'a>(
+    action: &'a Action,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     stream_to_parent: bool,
     mode: RunMode,
-    observer: Option<&dyn ActionOutputObserver>,
+    observer: Option<&'a dyn ActionOutputObserver>,
     lease: Option<ExecutionPermit>,
-    setup: remote::CommandFilesystemSetup<'_>,
-    capture: OutputCapture<'_>,
-) -> Result<(ActionResult, bool)> {
-    let validate_contract = mode == RunMode::Contract;
-    let Action::RunCommand {
-        argv,
-        env,
-        cwd,
-        inputs,
-        outputs,
-        output_symlink_mode,
-        resources,
-        timeout_ms,
-        success_exit_codes,
-        remote,
-        stdout_path,
-        stderr_path,
-        sandbox,
-        network,
-        toolchain_guard: guard_manifest,
-        ..
-    } = action
-    else {
-        unreachable!("execute_command only accepts command actions")
-    };
-
-    let workspace_artifacts =
-        if let OutputCapture::WorkspacePrivateArtifacts { limits, receipts } = capture {
-            local::validate_workspace_artifacts(action, setup, limits)?;
-            if validate_contract || receipts.get().is_some() {
-                return Err(Executor::Local.unsupported(
-                    "workspace private artifact capture with auditing or reused receipts",
-                ));
-            }
-            Some((limits, receipts))
-        } else {
-            action.validate_execution_policy()?;
-            None
+    setup: remote::CommandFilesystemSetup<'a>,
+    capture: OutputCapture<'a>,
+) -> futures::future::BoxFuture<'a, Result<(ActionResult, bool)>> {
+    Box::pin(async move {
+        let validate_contract = mode == RunMode::Contract;
+        let Action::RunCommand {
+            argv,
+            env,
+            cwd,
+            inputs,
+            outputs,
+            output_symlink_mode,
+            resources,
+            timeout_ms,
+            success_exit_codes,
+            remote,
+            stdout_path,
+            stderr_path,
+            sandbox,
+            network,
+            toolchain_guard: guard_manifest,
+            ..
+        } = action
+        else {
+            unreachable!("execute_command only accepts command actions")
         };
-    if *sandbox == SandboxMode::ReadOnlyWorkspace
-        && (!setup.clean_paths.is_empty()
-            || !setup.create_dirs.is_empty()
-            || !setup.post_setup_inputs.is_empty()
-            || validate_contract
-            || capture != OutputCapture::Store)
-    {
-        return Err(Executor::Local.unsupported(
-            "read-only-workspace with filesystem setup, staging, or access auditing",
-        ));
-    }
-    let executor = Executor::resolve(action)?;
-    let guarded = guard_manifest
-        .as_deref()
-        .filter(|_| executor == Executor::Local)
-        .map(|manifest| toolchain_guard::Guarded::prepare(manifest, argv, outputs));
-    let guarded = match guarded {
-        Some(prepare) => Some(prepare.await?),
-        None => None,
-    };
-    let invocation = local::Invocation {
-        guard_prefix: guarded
-            .as_ref()
-            .map_or(0, |guard| guard.argv.len() - argv.len()),
-        argv: guarded
-            .as_ref()
-            .map_or(argv.as_slice(), |guarded| guarded.argv.as_slice()),
-        env,
-        cwd: cwd.as_ref(),
-        timeout_ms: *timeout_ms,
-        redirect: local::Redirect {
-            stdout: stdout_path.as_deref(),
-            stderr: stderr_path.as_deref(),
-        },
-        network: *network,
-        read_only_workspace: *sandbox == SandboxMode::ReadOnlyWorkspace,
-        workspace_artifacts,
-        outputs,
-        success_exit_codes,
-        lease: lease.as_ref(),
-        trace: None,
-    };
-    let verdict = || {
-        guarded
-            .as_ref()
-            .map_or(Ok(()), toolchain_guard::Guarded::verdict)
-    };
 
-    if let OutputCapture::PrivateArtifacts { limits, receipts } = capture {
-        if executor != Executor::Local
-            || !matches!(sandbox, SandboxMode::Inputs | SandboxMode::CopiedInputs)
-            || validate_contract
-            || stdout_path.is_some()
-            || stderr_path.is_some()
-            || receipts.get().is_some()
-            || limits.is_empty()
-            || limits.iter().any(|(path, limit)| {
-                *limit == 0
-                    || *limit > 8 * 1024 * 1024
-                    || path.as_str().is_empty()
-                    || !outputs.contains(path)
-            })
+        let workspace_artifacts =
+            if let OutputCapture::WorkspacePrivateArtifacts { limits, receipts } = capture {
+                local::validate_workspace_artifacts(action, setup, limits)?;
+                if validate_contract || receipts.get().is_some() {
+                    return Err(Executor::Local.unsupported(
+                        "workspace private artifact capture with auditing or reused receipts",
+                    ));
+                }
+                Some((limits, receipts))
+            } else {
+                action.validate_execution_policy()?;
+                None
+            };
+        if *sandbox == SandboxMode::ReadOnlyWorkspace
+            && (!setup.clean_paths.is_empty()
+                || !setup.create_dirs.is_empty()
+                || !setup.post_setup_inputs.is_empty()
+                || validate_contract
+                || capture != OutputCapture::Store)
         {
-            return Err(executor.unsupported("private artifact capture for this command"));
+            return Err(Executor::Local.unsupported(
+                "read-only-workspace with filesystem setup, staging, or access auditing",
+            ));
         }
-    }
-    if let OutputCapture::PrivateArtifacts { limits, .. }
-    | OutputCapture::WorkspacePrivateArtifacts { limits, .. } = capture
-    {
-        let required =
-            8 * 1024 * 1024 + 4 * limits.values().map(|&limit| u64::from(limit)).sum::<u64>();
-        if lease
-            .as_ref()
-            .is_none_or(|lease| lease.host_request().memory_bytes < required)
-        {
-            return Err(Error::PrivateArtifactMemory { required });
-        }
-    }
-    if executor == Executor::Local && *sandbox == SandboxMode::Off {
-        if workspace_artifacts.is_some() {
-            for path in stdout_path.iter().chain(stderr_path.iter()) {
-                local::validate_redirect(path, workspace_root)?;
+        let executor = Executor::resolve(action)?;
+        let guarded = guard_manifest
+            .as_deref()
+            .filter(|_| executor == Executor::Local)
+            .map(|manifest| toolchain_guard::Guarded::prepare(manifest, argv, outputs));
+        let guarded = match guarded {
+            Some(prepare) => Some(prepare.await?),
+            None => None,
+        };
+        let invocation = local::Invocation {
+            guard_prefix: guarded
+                .as_ref()
+                .map_or(0, |guard| guard.argv.len() - argv.len()),
+            argv: guarded
+                .as_ref()
+                .map_or(argv.as_slice(), |guarded| guarded.argv.as_slice()),
+            env,
+            cwd: cwd.as_ref(),
+            timeout_ms: *timeout_ms,
+            redirect: local::Redirect {
+                stdout: stdout_path.as_deref(),
+                stderr: stderr_path.as_deref(),
+            },
+            network: *network,
+            read_only_workspace: *sandbox == SandboxMode::ReadOnlyWorkspace,
+            workspace_artifacts,
+            outputs,
+            success_exit_codes,
+            lease: lease.as_ref(),
+            trace: None,
+        };
+        let verdict = || {
+            guarded
+                .as_ref()
+                .map_or(Ok(()), toolchain_guard::Guarded::verdict)
+        };
+
+        if let OutputCapture::PrivateArtifacts { limits, receipts } = capture {
+            if executor != Executor::Local
+                || !matches!(sandbox, SandboxMode::Inputs | SandboxMode::CopiedInputs)
+                || validate_contract
+                || stdout_path.is_some()
+                || stderr_path.is_some()
+                || receipts.get().is_some()
+                || limits.is_empty()
+                || limits.iter().any(|(path, limit)| {
+                    *limit == 0
+                        || *limit > 8 * 1024 * 1024
+                        || path.as_str().is_empty()
+                        || !outputs.contains(path)
+                })
+            {
+                return Err(executor.unsupported("private artifact capture for this command"));
             }
         }
-        for (paths, mode) in [
-            (setup.clean_paths, PreparePathMode::Remove),
-            (setup.create_dirs, PreparePathMode::Directory),
-        ] {
-            for path in paths {
-                prepare_path(path, mode, workspace_root, lease.as_ref()).await?;
+        if let OutputCapture::PrivateArtifacts { limits, .. }
+        | OutputCapture::WorkspacePrivateArtifacts { limits, .. } = capture
+        {
+            let required =
+                8 * 1024 * 1024 + 4 * limits.values().map(|&limit| u64::from(limit)).sum::<u64>();
+            if lease
+                .as_ref()
+                .is_none_or(|lease| lease.host_request().memory_bytes < required)
+            {
+                return Err(Error::PrivateArtifactMemory { required });
             }
         }
-    }
-    if executor != Executor::Local && capture == OutputCapture::Leave {
-        return Err(executor.unsupported("leaving outputs uncaptured"));
-    }
-    if executor != Executor::Local && validate_contract {
-        return Err(executor.unsupported("filesystem contract auditing"));
-    }
-    if executor != Executor::Local && observer.is_some() {
-        return Err(executor.unsupported("live output observers"));
-    }
-    let result = match (executor, stream_to_parent, sandbox) {
-        (
-            Executor::Microsandbox
-            | Executor::E2b
-            | Executor::Daytona
-            | Executor::Boat
-            | Executor::LangSmith
-            | Executor::Together
-            | Executor::Northflank
-            | Executor::Cloudflare
-            | Executor::Sprites
-            | Executor::Tensorlake
-            | Executor::OpenSandbox
-            | Executor::Vercel
-            | Executor::Runloop
-            | Executor::Blaxel
-            | Executor::Docker
-            | Executor::Tuist
-            | Executor::TuistSandbox
-            | Executor::Reapi,
-            _,
-            _,
-        ) => {
-            let state_root = remote::scoped_state_root();
-            Box::pin(remote::execute_command(
-                executor,
-                remote.as_deref().expect("remote executor has a binding"),
-                remote::PreparedCommand {
-                    state_root: state_root.as_deref(),
-                    lease: lease.clone(),
-                    argv,
-                    env,
-                    cwd: cwd.as_ref(),
-                    inputs,
-                    outputs,
-                    resources,
-                    redirect: invocation.redirect,
-                    timeout_ms: *timeout_ms,
-                    success_exit_codes,
-                },
-                guard_manifest.as_deref(),
-                *network,
-                workspace_root,
-                cache,
-                stream_to_parent,
-                setup,
-                mode == RunMode::Fresh,
-            ))
-            .await
+        if executor == Executor::Local && *sandbox == SandboxMode::Off {
+            if workspace_artifacts.is_some() {
+                for path in stdout_path.iter().chain(stderr_path.iter()) {
+                    local::validate_redirect(path, workspace_root)?;
+                }
+            }
+            for (paths, mode) in [
+                (setup.clean_paths, PreparePathMode::Remove),
+                (setup.create_dirs, PreparePathMode::Directory),
+            ] {
+                for path in paths {
+                    prepare_path(path, mode, workspace_root, lease.as_ref()).await?;
+                }
+            }
         }
-        (Executor::Local, _, SandboxMode::Inputs | SandboxMode::CopiedInputs) => {
-            let result = sandbox::execute_sandboxed_command(
-                action,
-                invocation,
-                sandbox::SandboxPolicy {
-                    inputs,
-                    outputs,
-                    output_symlink_mode: *output_symlink_mode,
-                    copy_inputs: *sandbox == SandboxMode::CopiedInputs,
-                    validate_contract,
-                    capture,
-                    lease: lease.as_ref(),
+        if executor != Executor::Local && capture == OutputCapture::Leave {
+            return Err(executor.unsupported("leaving outputs uncaptured"));
+        }
+        if executor != Executor::Local && validate_contract {
+            return Err(executor.unsupported("filesystem contract auditing"));
+        }
+        if executor != Executor::Local && observer.is_some() {
+            return Err(executor.unsupported("live output observers"));
+        }
+        let result = match (executor, stream_to_parent, sandbox) {
+            (
+                Executor::Microsandbox
+                | Executor::E2b
+                | Executor::Daytona
+                | Executor::Boat
+                | Executor::LangSmith
+                | Executor::Together
+                | Executor::Northflank
+                | Executor::Cloudflare
+                | Executor::Sprites
+                | Executor::Tensorlake
+                | Executor::OpenSandbox
+                | Executor::Vercel
+                | Executor::Runloop
+                | Executor::Blaxel
+                | Executor::Docker
+                | Executor::Tuist
+                | Executor::TuistSandbox
+                | Executor::Reapi,
+                _,
+                _,
+            ) => {
+                let state_root = remote::scoped_state_root();
+                Box::pin(remote::execute_command(
+                    executor,
+                    remote.as_deref().expect("remote executor has a binding"),
+                    remote::PreparedCommand {
+                        state_root: state_root.as_deref(),
+                        lease: lease.clone(),
+                        argv,
+                        env,
+                        cwd: cwd.as_ref(),
+                        inputs,
+                        outputs,
+                        resources,
+                        redirect: invocation.redirect,
+                        timeout_ms: *timeout_ms,
+                        success_exit_codes,
+                    },
+                    guard_manifest.as_deref(),
+                    *network,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
                     setup,
-                },
-                workspace_root,
-                cache,
-                stream_to_parent,
-                observer,
-            )
-            .await;
-            verdict()?;
-            return result.map(|result| (result, true));
-        }
-        (Executor::Local, _, SandboxMode::Off | SandboxMode::ReadOnlyWorkspace) => match observer {
-            Some(observer) => {
-                local::execute_command_observed(
+                    mode == RunMode::Fresh,
+                ))
+                .await
+            }
+            (Executor::Local, _, SandboxMode::Inputs | SandboxMode::CopiedInputs) => {
+                let result = sandbox::execute_sandboxed_command(
+                    action,
                     invocation,
+                    sandbox::SandboxPolicy {
+                        inputs,
+                        outputs,
+                        output_symlink_mode: *output_symlink_mode,
+                        copy_inputs: *sandbox == SandboxMode::CopiedInputs,
+                        validate_contract,
+                        capture,
+                        lease: lease.as_ref(),
+                        setup,
+                    },
                     workspace_root,
                     cache,
                     stream_to_parent,
                     observer,
                 )
-                .await
+                .await;
+                verdict()?;
+                return result.map(|result| (result, true));
             }
-            None if stream_to_parent => {
-                local::execute_command_streaming(invocation, workspace_root, cache).await
+            (Executor::Local, _, SandboxMode::Off | SandboxMode::ReadOnlyWorkspace) => {
+                match observer {
+                    Some(observer) => {
+                        local::execute_command_observed(
+                            invocation,
+                            workspace_root,
+                            cache,
+                            stream_to_parent,
+                            observer,
+                        )
+                        .await
+                    }
+                    None if stream_to_parent => {
+                        local::execute_command_streaming(invocation, workspace_root, cache).await
+                    }
+                    None => local::execute_command(invocation, workspace_root, cache).await,
+                }
             }
-            None => local::execute_command(invocation, workspace_root, cache).await,
-        },
-    };
-    verdict()?;
-    let result = result?;
-    Ok((
-        result,
-        matches!(executor, Executor::Tuist | Executor::Reapi)
-            || *sandbox == SandboxMode::ReadOnlyWorkspace
-            || workspace_artifacts.is_some(),
-    ))
+        };
+        verdict()?;
+        let result = result?;
+        Ok((
+            result,
+            matches!(executor, Executor::Tuist | Executor::Reapi)
+                || *sandbox == SandboxMode::ReadOnlyWorkspace
+                || workspace_artifacts.is_some(),
+        ))
+    })
 }
 
 fn copy_sandbox_output_blocking(source: &Path, destination: &Path) -> std::io::Result<()> {
@@ -924,24 +936,26 @@ fn empty_file_action_result() -> ActionResult {
     }
 }
 
-pub(crate) async fn prepare_path(
-    path: &WorkspacePath,
+pub(crate) fn prepare_path<'a>(
+    path: &'a WorkspacePath,
     mode: PreparePathMode,
-    workspace_root: &Path,
-    lease: Option<&ExecutionPermit>,
-) -> Result<()> {
-    match mode {
-        PreparePathMode::Remove => remove_path(path, workspace_root, lease).await,
-        PreparePathMode::Directory => ensure_dir(path, workspace_root, lease).await,
-        PreparePathMode::Unlink => {
-            let root = workspace_root.to_owned();
-            let relative = PathBuf::from(path.as_str());
-            file_step(lease, "unlink_path", path.as_str(), move || {
-                fs::unlink_without_following(&root, &relative)
-            })
-            .await
+    workspace_root: &'a Path,
+    lease: Option<&'a ExecutionPermit>,
+) -> futures::future::BoxFuture<'a, Result<()>> {
+    Box::pin(async move {
+        match mode {
+            PreparePathMode::Remove => remove_path(path, workspace_root, lease).await,
+            PreparePathMode::Directory => ensure_dir(path, workspace_root, lease).await,
+            PreparePathMode::Unlink => {
+                let root = workspace_root.to_owned();
+                let relative = PathBuf::from(path.as_str());
+                file_step(lease, "unlink_path", path.as_str(), move || {
+                    fs::unlink_without_following(&root, &relative)
+                })
+                .await
+            }
         }
-    }
+    })
 }
 
 async fn write_file(

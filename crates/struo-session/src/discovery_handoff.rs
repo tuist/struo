@@ -84,9 +84,7 @@ impl DiscoveryHandoff {
         Self::capture_with(|writer| Ok(serde_json::to_writer(writer, &value()?)?))
     }
 
-    pub fn capture_with(
-        value: impl FnOnce(&mut dyn std::io::Write) -> Result<()>,
-    ) -> Result<Self> {
+    pub fn capture_with(value: impl FnOnce(&mut dyn std::io::Write) -> Result<()>) -> Result<Self> {
         let _memory = reserve(CAPTURE_MEMORY_BYTES)?;
         let mut bytes = Vec::new();
         value(&mut BoundedWriter {

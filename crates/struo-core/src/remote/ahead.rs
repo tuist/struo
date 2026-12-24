@@ -100,31 +100,33 @@ pub(super) fn announce(outputs: impl FnOnce() -> Option<RemoteOutputs>) {
 /// The build joins the run only when it derives the same action from the files
 /// it installed, so a wrong guess costs an execution and never a result.
 /// Returns `None` when the action did not run ahead.
-pub async fn execute_ahead(
-    action: &Action,
-    workspace: &Path,
-    cache: &CacheProvider,
-    clean_paths: &[WorkspacePath],
-    create_dirs: &[WorkspacePath],
-    known: &RemoteOutputs,
-) -> Result<Option<ExecutedAhead>> {
-    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-    {
-        let setup = super::CommandFilesystemSetup {
-            clean_paths,
-            create_dirs,
-            ..Default::default()
-        };
-        futures::FutureExt::boxed(super::tuist::execute_ahead(
-            action, workspace, cache, setup, known,
-        ))
-        .await
-    }
-    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-    {
-        let _ = (action, workspace, cache, clean_paths, create_dirs, known);
-        Ok(None)
-    }
+pub fn execute_ahead<'a>(
+    action: &'a Action,
+    workspace: &'a Path,
+    cache: &'a CacheProvider,
+    clean_paths: &'a [WorkspacePath],
+    create_dirs: &'a [WorkspacePath],
+    known: &'a RemoteOutputs,
+) -> futures::future::BoxFuture<'a, Result<Option<ExecutedAhead>>> {
+    Box::pin(async move {
+        #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+        {
+            let setup = super::CommandFilesystemSetup {
+                clean_paths,
+                create_dirs,
+                ..Default::default()
+            };
+            futures::FutureExt::boxed(super::tuist::execute_ahead(
+                action, workspace, cache, setup, known,
+            ))
+            .await
+        }
+        #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+        {
+            let _ = (action, workspace, cache, clean_paths, create_dirs, known);
+            Ok(None)
+        }
+    })
 }
 
 #[cfg(test)]

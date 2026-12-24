@@ -93,78 +93,80 @@ pub struct SecretAccess {
 /// is. An available source that fails ends resolution with an error: Struo
 /// never falls back to the next source, so a broken session can't be
 /// silently replaced by another credential.
-pub async fn resolve_secret(
-    spec: &SecretSpec,
-    context: &SecretContext<'_>,
-) -> Result<ResolvedSecret, SecretError> {
-    let mut tried = Vec::new();
-    for (index, declared) in spec.sources.iter().enumerate() {
-        let (source, from_user_config) = match declared {
-            SecretSource::UserConfig => match context.user_sources.get(&spec.name) {
-                Some(SecretSource::UserConfig) => {
-                    return Err(SecretError::Invalid(format!(
+pub fn resolve_secret<'a>(
+    spec: &'a SecretSpec,
+    context: &'a SecretContext<'a>,
+) -> futures::future::BoxFuture<'a, Result<ResolvedSecret, SecretError>> {
+    Box::pin(async move {
+        let mut tried = Vec::new();
+        for (index, declared) in spec.sources.iter().enumerate() {
+            let (source, from_user_config) = match declared {
+                SecretSource::UserConfig => match context.user_sources.get(&spec.name) {
+                    Some(SecretSource::UserConfig) => {
+                        return Err(SecretError::Invalid(format!(
                     "the user configuration's source for secret `{}` can't itself be user_config",
                     spec.name
                 )))
-                }
-                Some(source) => (source, true),
-                None => {
-                    tried.push(format!(
-                        "no `[secrets.{}]` entry in the user configuration",
-                        spec.name
-                    ));
+                    }
+                    Some(source) => (source, true),
+                    None => {
+                        tried.push(format!(
+                            "no `[secrets.{}]` entry in the user configuration",
+                            spec.name
+                        ));
+                        continue;
+                    }
+                },
+                source => (source, false),
+            };
+            let failed = |kind: &'static str, reason: String| SecretError::Failed {
+                name: spec.name.clone(),
+                kind,
+                reason,
+            };
+            let (reader, provider) = lower_provider(source, context, &failed)?;
+            let (value, version) = match read_source(&reader, context)
+                .await
+                .map_err(|reason| failed(reader.kind(), reason))?
+            {
+                Read::Value(value, version) => (value, version),
+                Read::Unavailable(why) => {
+                    tried.push(match &provider {
+                        Some(provider) => format!("provider `{provider}`: {why}"),
+                        None => why,
+                    });
                     continue;
                 }
-            },
-            source => (source, false),
-        };
-        let failed = |kind: &'static str, reason: String| SecretError::Failed {
-            name: spec.name.clone(),
-            kind,
-            reason,
-        };
-        let (reader, provider) = lower_provider(source, context, &failed)?;
-        let (value, version) = match read_source(&reader, context)
-            .await
-            .map_err(|reason| failed(reader.kind(), reason))?
-        {
-            Read::Value(value, version) => (value, version),
-            Read::Unavailable(why) => {
-                tried.push(match &provider {
-                    Some(provider) => format!("provider `{provider}`: {why}"),
-                    None => why,
-                });
-                continue;
+            };
+            if value.len() < MIN_SECRET_BYTES {
+                return Err(failed(
+                    reader.kind(),
+                    format!("the value is shorter than {MIN_SECRET_BYTES} bytes"),
+                ));
             }
-        };
-        if value.len() < MIN_SECRET_BYTES {
-            return Err(failed(
-                reader.kind(),
-                format!("the value is shorter than {MIN_SECRET_BYTES} bytes"),
-            ));
-        }
-        let at_unix_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| {
-                u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+            let at_unix_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |elapsed| {
+                    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+                });
+            return Ok(ResolvedSecret {
+                value: SecretValue(value),
+                access: SecretAccess {
+                    subject: context.subject.clone(),
+                    secret: spec.name.clone(),
+                    source_index: index,
+                    source_kind: reader.kind(),
+                    from_user_config,
+                    provider,
+                    version,
+                    at_unix_ms,
+                },
             });
-        return Ok(ResolvedSecret {
-            value: SecretValue(value),
-            access: SecretAccess {
-                subject: context.subject.clone(),
-                secret: spec.name.clone(),
-                source_index: index,
-                source_kind: reader.kind(),
-                from_user_config,
-                provider,
-                version,
-                at_unix_ms,
-            },
-        });
-    }
-    Err(SecretError::Unavailable {
-        name: spec.name.clone(),
-        tried: tried.join("; "),
+        }
+        Err(SecretError::Unavailable {
+            name: spec.name.clone(),
+            tried: tried.join("; "),
+        })
     })
 }
 

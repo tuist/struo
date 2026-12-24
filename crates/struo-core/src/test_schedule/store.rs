@@ -32,47 +32,57 @@ impl TestTimingStore {
         self.store.path()
     }
 
-    pub async fn append(&self, attempts: &[TestBatchAttempt]) -> Result<()> {
-        if attempts.is_empty() {
-            return Ok(());
-        }
-        let db = self.store.connect().await?;
-        let models = attempts
-            .iter()
-            .map(record_to_active_model)
-            .collect::<Result<Vec<_>>>()?;
-        entity::Entity::insert_many(models)
-            .exec(&db)
-            .await
-            .context("writing test batch attempts")?;
-        Ok(())
+    pub fn append<'a>(
+        &'a self,
+        attempts: &'a [TestBatchAttempt],
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            if attempts.is_empty() {
+                return Ok(());
+            }
+            let db = self.store.connect().await?;
+            let models = attempts
+                .iter()
+                .map(record_to_active_model)
+                .collect::<Result<Vec<_>>>()?;
+            entity::Entity::insert_many(models)
+                .exec(&db)
+                .await
+                .context("writing test batch attempts")?;
+            Ok(())
+        })
     }
 
-    pub async fn load(&self) -> Result<Vec<TestBatchAttempt>> {
-        if !self.path().exists() {
-            return Ok(Vec::new());
-        }
-        let db = self.store.connect().await?;
-        entity::Entity::find()
-            .order_by_asc(entity::Column::StartedAtUnixMs)
-            .all(&db)
-            .await
-            .with_context(|| format!("reading test timings from `{}`", self.path().display()))?
-            .into_iter()
-            .map(record_from_model)
-            .collect()
+    pub fn load<'a>(&'a self) -> futures::future::BoxFuture<'a, Result<Vec<TestBatchAttempt>>> {
+        Box::pin(async move {
+            if !self.path().exists() {
+                return Ok(Vec::new());
+            }
+            let db = self.store.connect().await?;
+            entity::Entity::find()
+                .order_by_asc(entity::Column::StartedAtUnixMs)
+                .all(&db)
+                .await
+                .with_context(|| format!("reading test timings from `{}`", self.path().display()))?
+                .into_iter()
+                .map(record_from_model)
+                .collect()
+        })
     }
 
-    pub async fn duration_estimates(&self) -> Result<BTreeMap<String, u64>> {
-        if !self.path().exists() {
-            return Ok(BTreeMap::new());
-        }
-        let db = self.store.connect().await?;
-        // Bound the read in SQL to the most recent successful, uncached attempts
-        // per batch rather than deserializing the whole history on every schedule.
-        // DURATION_SAMPLE_LIMIT is an internal constant, so inlining it is safe.
-        let sql = format!(
-            "SELECT batch_id, duration_ms FROM ( \
+    pub fn duration_estimates<'a>(
+        &'a self,
+    ) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, u64>>> {
+        Box::pin(async move {
+            if !self.path().exists() {
+                return Ok(BTreeMap::new());
+            }
+            let db = self.store.connect().await?;
+            // Bound the read in SQL to the most recent successful, uncached attempts
+            // per batch rather than deserializing the whole history on every schedule.
+            // DURATION_SAMPLE_LIMIT is an internal constant, so inlining it is safe.
+            let sql = format!(
+                "SELECT batch_id, duration_ms FROM ( \
                  SELECT batch_id, duration_ms, \
                      ROW_NUMBER() OVER ( \
                          PARTITION BY batch_id ORDER BY started_at_unix_ms DESC, id DESC \
@@ -80,32 +90,33 @@ impl TestTimingStore {
                  FROM test_batch_attempts \
                  WHERE status = 'passed' AND (cache IS NULL OR cache <> 'hit') \
              ) WHERE recency <= {DURATION_SAMPLE_LIMIT}"
-        );
-        let rows =
-            DurationSample::find_by_statement(Statement::from_string(DbBackend::Sqlite, sql))
-                .all(&db)
-                .await
-                .with_context(|| {
-                    format!("reading test timings from `{}`", self.path().display())
-                })?;
-        let mut samples = BTreeMap::<String, Vec<u64>>::new();
-        for row in rows {
-            let duration = u64::try_from(row.duration_ms).unwrap_or(0);
-            samples.entry(row.batch_id).or_default().push(duration);
-        }
-        Ok(samples
-            .into_iter()
-            .map(|(batch_id, mut durations)| {
-                durations.sort_unstable();
-                let middle = durations.len() / 2;
-                let estimate = if durations.len().is_multiple_of(2) {
-                    durations[middle - 1].saturating_add(durations[middle]) / 2
-                } else {
-                    durations[middle]
-                };
-                (batch_id, estimate)
-            })
-            .collect())
+            );
+            let rows =
+                DurationSample::find_by_statement(Statement::from_string(DbBackend::Sqlite, sql))
+                    .all(&db)
+                    .await
+                    .with_context(|| {
+                        format!("reading test timings from `{}`", self.path().display())
+                    })?;
+            let mut samples = BTreeMap::<String, Vec<u64>>::new();
+            for row in rows {
+                let duration = u64::try_from(row.duration_ms).unwrap_or(0);
+                samples.entry(row.batch_id).or_default().push(duration);
+            }
+            Ok(samples
+                .into_iter()
+                .map(|(batch_id, mut durations)| {
+                    durations.sort_unstable();
+                    let middle = durations.len() / 2;
+                    let estimate = if durations.len().is_multiple_of(2) {
+                        durations[middle - 1].saturating_add(durations[middle]) / 2
+                    } else {
+                        durations[middle]
+                    };
+                    (batch_id, estimate)
+                })
+                .collect())
+        })
     }
 }
 

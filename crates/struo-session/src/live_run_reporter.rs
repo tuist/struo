@@ -65,26 +65,29 @@ impl LiveRunReporter {
 
     /// Signal the reporter that the run is done and wait for it to
     /// flush. Idempotent; safe to call once per spawn.
-    pub async fn finish(mut self) {
-        if let Some(sampler) = self.system_sampler.take() {
-            sampler.stop().await;
-        }
-        if let Some(tx) = self.shutdown.take() {
-            let _ = tx.send(());
-        }
-        match self.handle.await {
-            Ok(Ok(seq)) => {
-                tracing::debug!(final_seq = seq, "live run reporter drained");
+    pub fn finish(mut self) -> futures::future::BoxFuture<'static, ()> {
+        Box::pin(async move {
+            if let Some(sampler) = self.system_sampler.take() {
+                sampler.stop().await;
             }
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "live run reporter finished with error");
-                crate::terminal::output().line(&delivery_failure(&error));
+            if let Some(tx) = self.shutdown.take() {
+                let _ = tx.send(());
             }
-            Err(error) => {
-                tracing::warn!(%error, "live run reporter task ended abnormally");
-                crate::terminal::output().line("Struo insights reporter stopped unexpectedly\n");
+            match self.handle.await {
+                Ok(Ok(seq)) => {
+                    tracing::debug!(final_seq = seq, "live run reporter drained");
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "live run reporter finished with error");
+                    crate::terminal::output().line(&delivery_failure(&error));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "live run reporter task ended abnormally");
+                    crate::terminal::output()
+                        .line("Struo insights reporter stopped unexpectedly\n");
+                }
             }
-        }
+        })
     }
 }
 
@@ -115,221 +118,227 @@ fn delivery_failure(error: &TransportError) -> String {
 /// Establish reporting with a bounded preflight, then stream in the background.
 /// Missing configuration or a connection failure is logged without failing
 /// the build.
-pub async fn spawn(
-    bus: &RunEventBus,
-    workspace: &Path,
+pub fn spawn<'a>(
+    bus: &'a RunEventBus,
+    workspace: &'a Path,
     xdg: Xdg,
     account: Option<String>,
     project: Option<String>,
     output: crate::cli::Output,
-) -> LiveRunReporter {
-    spawn_with_test_context(bus, workspace, xdg, account, project, output, None).await
+) -> futures::future::BoxFuture<'a, LiveRunReporter> {
+    Box::pin(async move {
+        spawn_with_test_context(bus, workspace, xdg, account, project, output, None).await
+    })
 }
 
 #[allow(clippy::too_many_lines)]
-pub async fn spawn_with_test_context(
-    bus: &RunEventBus,
-    workspace: &Path,
+pub fn spawn_with_test_context<'a>(
+    bus: &'a RunEventBus,
+    workspace: &'a Path,
     xdg: Xdg,
     account: Option<String>,
     project: Option<String>,
     output: crate::cli::Output,
     test_context: Option<struo_events_client::proto::TestRunContext>,
-) -> LiveRunReporter {
-    let terminal = crate::terminal::Policy::new(output);
-    let workspace = workspace.to_path_buf();
-    let bus_rx = bus.subscribe();
-    let config = resolve_config(&workspace, &xdg).ok();
-    let (shutdown_tx, shutdown_rx) = oneshot::channel();
-    let (ready_tx, ready_rx) = oneshot::channel();
-    let system_sampler = crate::bus_events::spawn_system_sampler(bus);
+) -> futures::future::BoxFuture<'a, LiveRunReporter> {
+    Box::pin(async move {
+        let terminal = crate::terminal::Policy::new(output);
+        let workspace = workspace.to_path_buf();
+        let bus_rx = bus.subscribe();
+        let config = resolve_config(&workspace, &xdg).ok();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let system_sampler = crate::bus_events::spawn_system_sampler(bus);
 
-    // Remote actions name the run by the same ID its events carry, so the
-    // service can join them to it, even when no event stream connects.
-    let run_id = new_run_id();
-    struo_cas::request_metadata::set_invocation(run_id.clone(), crate::cli::CLI_VERSION);
+        // Remote actions name the run by the same ID its events carry, so the
+        // service can join them to it, even when no event stream connects.
+        let run_id = new_run_id();
+        struo_cas::request_metadata::set_invocation(run_id.clone(), crate::cli::CLI_VERSION);
 
-    let handle = tokio::task::spawn_blocking(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            tracing::debug!("Struo live reporter: could not start event runtime");
-            return Ok(0);
-        };
-        runtime.block_on(async move {
-            let account = account.unwrap_or_default();
-            let project = project.unwrap_or_default();
-
-            let Some(ResolvedCacheProviderConfig::Tuist(config)) = config else {
-                tracing::debug!("Struo live reporter: no events provider configured");
+        let handle = tokio::task::spawn_blocking(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                tracing::debug!("Struo live reporter: could not start event runtime");
                 return Ok(0);
             };
-            let provider_config = Arc::new(config);
-            let Some(endpoint_url) = resolve_events(&provider_config).await else {
-                tracing::debug!("Struo live reporter: no events endpoint configured");
-                return Ok(0);
-            };
+            runtime.block_on(async move {
+                let account = account.unwrap_or_default();
+                let project = project.unwrap_or_default();
 
-            // Resolving a token can run a blocking `OpenID Connect` exchange,
-            // which must not run on this runtime.
-            let token_config = Arc::clone(&provider_config);
-            let token_xdg = xdg.clone();
-            let token = tokio::task::spawn_blocking(move || read_token(&token_config, &token_xdg))
-                .await
-                .ok()
-                .flatten();
-            let Some(token) = token else {
-                tracing::debug!("Struo live reporter: no credentials configured");
-                return Ok(0);
-            };
+                let Some(ResolvedCacheProviderConfig::Tuist(config)) = config else {
+                    tracing::debug!("Struo live reporter: no events provider configured");
+                    return Ok(0);
+                };
+                let provider_config = Arc::new(config);
+                let Some(endpoint_url) = resolve_events(&provider_config).await else {
+                    tracing::debug!("Struo live reporter: no events endpoint configured");
+                    return Ok(0);
+                };
 
-            let channel = match build_channel(&endpoint_url).await {
-                Ok(channel) => channel,
-                Err(error) => {
-                    tracing::debug!(
-                        error = %error_chain(&error),
-                        "Struo live reporter: gRPC connect failed"
-                    );
+                // Resolving a token can run a blocking `OpenID Connect` exchange,
+                // which must not run on this runtime.
+                let token_config = Arc::clone(&provider_config);
+                let token_xdg = xdg.clone();
+                let token =
+                    tokio::task::spawn_blocking(move || read_token(&token_config, &token_xdg))
+                        .await
+                        .ok()
+                        .flatten();
+                let Some(token) = token else {
+                    tracing::debug!("Struo live reporter: no credentials configured");
                     return Ok(0);
-                }
-            };
+                };
 
-            let config = TransportConfig {
-                run_id: run_id.clone(),
-                batch_flush: Duration::from_millis(150),
-                cancel_drain: CANCEL_DRAIN,
-                limits: SessionLimits::default(),
-                ..TransportConfig::default()
-            };
-            let project_id = tuist_project_id(&account, &project);
-            let client = match project_id.as_deref() {
-                Some(project_id) => {
-                    EventClient::authenticated_with_project_id(channel, config, &token, project_id)
-                }
-                None => EventClient::authenticated(channel, config, &token)
-                    .map_err(CredentialsError::from),
-            };
-            let mut client = match client {
-                Ok(client) => client,
-                Err(CredentialsError::Token(_)) => {
-                    tracing::debug!("Struo live reporter: invalid authorization metadata");
-                    return Ok(0);
-                }
-                Err(CredentialsError::ProjectId) => {
-                    tracing::debug!("Struo live reporter: project id is not valid metadata");
-                    return Ok(0);
-                }
-            };
-            let git_rev = source_files::revision(&workspace).await;
-            let git_branch = source_files::branch(&workspace).await;
-            let mut source_file_tasks = tokio::task::JoinSet::new();
-            let source_workspace = workspace.clone();
-            let source_revision = git_rev.clone();
-            source_file_tasks.spawn(async move {
-                source_files::collect(&source_workspace, &source_revision).await
-            });
-            let caps = tokio::time::timeout(Duration::from_secs(5), client.capabilities())
+                let channel = match build_channel(&endpoint_url).await {
+                    Ok(channel) => channel,
+                    Err(error) => {
+                        tracing::debug!(
+                            error = %error_chain(&error),
+                            "Struo live reporter: gRPC connect failed"
+                        );
+                        return Ok(0);
+                    }
+                };
+
+                let config = TransportConfig {
+                    run_id: run_id.clone(),
+                    batch_flush: Duration::from_millis(150),
+                    cancel_drain: CANCEL_DRAIN,
+                    limits: SessionLimits::default(),
+                    ..TransportConfig::default()
+                };
+                let project_id = tuist_project_id(&account, &project);
+                let client = match project_id.as_deref() {
+                    Some(project_id) => EventClient::authenticated_with_project_id(
+                        channel, config, &token, project_id,
+                    ),
+                    None => EventClient::authenticated(channel, config, &token)
+                        .map_err(CredentialsError::from),
+                };
+                let mut client = match client {
+                    Ok(client) => client,
+                    Err(CredentialsError::Token(_)) => {
+                        tracing::debug!("Struo live reporter: invalid authorization metadata");
+                        return Ok(0);
+                    }
+                    Err(CredentialsError::ProjectId) => {
+                        tracing::debug!("Struo live reporter: project id is not valid metadata");
+                        return Ok(0);
+                    }
+                };
+                let git_rev = source_files::revision(&workspace).await;
+                let git_branch = source_files::branch(&workspace).await;
+                let mut source_file_tasks = tokio::task::JoinSet::new();
+                let source_workspace = workspace.clone();
+                let source_revision = git_rev.clone();
+                source_file_tasks.spawn(async move {
+                    source_files::collect(&source_workspace, &source_revision).await
+                });
+                let caps = tokio::time::timeout(Duration::from_secs(5), client.capabilities())
+                    .await
+                    .map_err(|_| TransportError::PreflightTimeout)??;
+                let allowlist_version = match caps.safe_literal_allowlist_version.as_str() {
+                    crate::argv_normalize::SAFE_LITERAL_ALLOWLIST_VERSION => {
+                        crate::argv_normalize::SAFE_LITERAL_ALLOWLIST_VERSION
+                    }
+                    crate::argv_normalize::BASE_SAFE_LITERAL_ALLOWLIST_VERSION => {
+                        crate::argv_normalize::BASE_SAFE_LITERAL_ALLOWLIST_VERSION
+                    }
+                    _ => return Err(TransportError::UnsupportedCapabilities),
+                };
+                let key = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    client.argv_hash_key(project_id.clone().unwrap_or_default()),
+                )
                 .await
                 .map_err(|_| TransportError::PreflightTimeout)??;
-            let allowlist_version = match caps.safe_literal_allowlist_version.as_str() {
-                crate::argv_normalize::SAFE_LITERAL_ALLOWLIST_VERSION => {
-                    crate::argv_normalize::SAFE_LITERAL_ALLOWLIST_VERSION
+                let mut argv: Vec<String> = std::env::args().collect();
+                if let Some(command) = argv.first_mut() {
+                    *command = "struo".to_string();
                 }
-                crate::argv_normalize::BASE_SAFE_LITERAL_ALLOWLIST_VERSION => {
-                    crate::argv_normalize::BASE_SAFE_LITERAL_ALLOWLIST_VERSION
-                }
-                _ => return Err(TransportError::UnsupportedCapabilities),
-            };
-            let key = tokio::time::timeout(
-                Duration::from_secs(5),
-                client.argv_hash_key(project_id.clone().unwrap_or_default()),
-            )
-            .await
-            .map_err(|_| TransportError::PreflightTimeout)??;
-            let mut argv: Vec<String> = std::env::args().collect();
-            if let Some(command) = argv.first_mut() {
-                *command = "struo".to_string();
-            }
-            let source_snapshot = source_file_tasks
-                .join_next()
-                .await
-                .and_then(Result::ok)
-                .unwrap_or_default();
-            let safe_context =
-                if allowlist_version == crate::argv_normalize::SAFE_LITERAL_ALLOWLIST_VERSION {
-                    build_safe_context(&workspace)
-                } else {
-                    SafeContext::empty()
+                let source_snapshot = source_file_tasks
+                    .join_next()
+                    .await
+                    .and_then(Result::ok)
+                    .unwrap_or_default();
+                let safe_context =
+                    if allowlist_version == crate::argv_normalize::SAFE_LITERAL_ALLOWLIST_VERSION {
+                        build_safe_context(&workspace)
+                    } else {
+                        SafeContext::empty()
+                    };
+                let metadata = struo_events_client::proto::RunStarted {
+                    // `STRUO_VERSION` is stamped by `crates/struo-cli/build.rs`
+                    // from `STRUO_RELEASE_VERSION` at release time and
+                    // falls back to the crate version for local builds,
+                    // so this always reads the version the operator
+                    // shipped rather than the workspace placeholder.
+                    once_version: env!("STRUO_VERSION").to_string(),
+                    protocol_version: "1.0".to_string(),
+                    host_class: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+                    git_rev,
+                    argv_normalized: crate::argv_normalize::normalize_argv_with_context(
+                        &argv,
+                        &key.key_bytes,
+                        &safe_context,
+                    ),
+                    argv_hash_key_id: key.key_id,
+                    cwd_relative: crate::argv_normalize::cwd_relative(&workspace, &workspace),
+                    safe_literal_allowlist_version: allowlist_version.to_string(),
+                    project_id: project_id.unwrap_or_default(),
+                    is_ci: struo_events_client::environment::is_ci(),
+                    git_branch,
+                    test_context,
+                    ..Default::default()
                 };
-            let metadata = struo_events_client::proto::RunStarted {
-                // `STRUO_VERSION` is stamped by `crates/struo-cli/build.rs`
-                // from `STRUO_RELEASE_VERSION` at release time and
-                // falls back to the crate version for local builds,
-                // so this always reads the version the operator
-                // shipped rather than the workspace placeholder.
-                once_version: env!("STRUO_VERSION").to_string(),
-                protocol_version: "1.0".to_string(),
-                host_class: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-                git_rev,
-                argv_normalized: crate::argv_normalize::normalize_argv_with_context(
-                    &argv,
-                    &key.key_bytes,
-                    &safe_context,
-                ),
-                argv_hash_key_id: key.key_id,
-                cwd_relative: crate::argv_normalize::cwd_relative(&workspace, &workspace),
-                safe_literal_allowlist_version: allowlist_version.to_string(),
-                project_id: project_id.unwrap_or_default(),
-                is_ci: struo_events_client::environment::is_ci(),
-                git_branch,
-                test_context,
-                ..Default::default()
-            };
 
-            let signals = SignalWatcher::install();
-            let cancellation = RunCancellation::new();
-            let _ = ready_tx.send(caps.supported_features.clone());
-            let renewal_xdg = xdg.clone();
-            let transport = client
-                .with_metadata(metadata)
-                .with_source_files(source_snapshot)
-                .with_cancellation(cancellation.clone())
-                .with_token_provider(move || {
-                    let config = Arc::clone(&provider_config);
-                    let xdg = renewal_xdg.clone();
-                    async move {
-                        tokio::task::spawn_blocking(move || read_token(&config, &xdg))
-                            .await
-                            .ok()
-                            .flatten()
-                    }
-                })
-                .with_dashboard_link(move |link| {
-                    if !output.quiet {
-                        let link = terminal.dashboard(link);
-                        crate::terminal::output().line(&format!("\n  ↗ Struo live: {link}\n\n"));
-                    }
-                })
-                .run_with_reconnect(bus_rx, shutdown_rx, ReconnectPolicy::default());
-            match signals {
-                Some(signals) => stream_until_signal(transport, signals, &cancellation).await,
-                None => transport.await,
-            }
-        })
-    });
+                let signals = SignalWatcher::install();
+                let cancellation = RunCancellation::new();
+                let _ = ready_tx.send(caps.supported_features.clone());
+                let renewal_xdg = xdg.clone();
+                let transport = client
+                    .with_metadata(metadata)
+                    .with_source_files(source_snapshot)
+                    .with_cancellation(cancellation.clone())
+                    .with_token_provider(move || {
+                        let config = Arc::clone(&provider_config);
+                        let xdg = renewal_xdg.clone();
+                        async move {
+                            tokio::task::spawn_blocking(move || read_token(&config, &xdg))
+                                .await
+                                .ok()
+                                .flatten()
+                        }
+                    })
+                    .with_dashboard_link(move |link| {
+                        if !output.quiet {
+                            let link = terminal.dashboard(link);
+                            crate::terminal::output()
+                                .line(&format!("\n  ↗ Struo live: {link}\n\n"));
+                        }
+                    })
+                    .run_with_reconnect(bus_rx, shutdown_rx, ReconnectPolicy::default());
+                match signals {
+                    Some(signals) => stream_until_signal(transport, signals, &cancellation).await,
+                    None => transport.await,
+                }
+            })
+        });
 
-    let supported_features = tokio::time::timeout(Duration::from_secs(12), ready_rx)
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default();
-    LiveRunReporter {
-        handle,
-        shutdown: Some(shutdown_tx),
-        system_sampler: Some(system_sampler),
-        supported_features,
-    }
+        let supported_features = tokio::time::timeout(Duration::from_secs(12), ready_rx)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        LiveRunReporter {
+            handle,
+            shutdown: Some(shutdown_tx),
+            system_sampler: Some(system_sampler),
+            supported_features,
+        }
+    })
 }
 
 /// Drive the transport while watching for termination signals. On the first
@@ -375,36 +384,38 @@ async fn stream_until_signal(
 /// The event service's channel, bearer token, and project id, for calls
 /// other than the event stream, such as starting and advancing loop runs.
 /// Fails with the step that is missing, so the person can fix it.
-pub async fn service_endpoint(
-    workspace: &Path,
-    xdg: &Xdg,
+pub fn service_endpoint<'a>(
+    workspace: &'a Path,
+    xdg: &'a Xdg,
     token: Option<String>,
-) -> anyhow::Result<(Channel, String, Option<String>)> {
-    use anyhow::Context as _;
-    let ResolvedCacheProviderConfig::Tuist(config) = resolve_config(workspace, xdg)? else {
-        anyhow::bail!(
+) -> futures::future::BoxFuture<'a, anyhow::Result<(Channel, String, Option<String>)>> {
+    Box::pin(async move {
+        use anyhow::Context as _;
+        let ResolvedCacheProviderConfig::Tuist(config) = resolve_config(workspace, xdg)? else {
+            anyhow::bail!(
             "no server is configured; add an `[infrastructure.cache]` provider to the root `struo.star`"
         );
-    };
-    let url = resolve_events(&config)
-        .await
-        .with_context(|| format!("{} does not advertise an events endpoint", config.url))?;
-    let token_xdg = xdg.clone();
-    let token_config = config.clone();
-    let token = match token {
-        Some(token) => token,
-        None => tokio::task::spawn_blocking(move || read_token(&token_config, &token_xdg))
-            .await?
-            .context("no credentials for the server; sign in with `struo auth login`")?,
-    };
-    let channel = build_channel(&url)
-        .await
-        .map_err(|error| anyhow::anyhow!("connecting to {url}: {}", error_chain(&error)))?;
-    let project_id = tuist_project_id(
-        &crate::cache_provider::account(workspace).unwrap_or_default(),
-        &crate::cache_provider::project(workspace).unwrap_or_default(),
-    );
-    Ok((channel, token, project_id))
+        };
+        let url = resolve_events(&config)
+            .await
+            .with_context(|| format!("{} does not advertise an events endpoint", config.url))?;
+        let token_xdg = xdg.clone();
+        let token_config = config.clone();
+        let token = match token {
+            Some(token) => token,
+            None => tokio::task::spawn_blocking(move || read_token(&token_config, &token_xdg))
+                .await?
+                .context("no credentials for the server; sign in with `struo auth login`")?,
+        };
+        let channel = build_channel(&url)
+            .await
+            .map_err(|error| anyhow::anyhow!("connecting to {url}: {}", error_chain(&error)))?;
+        let project_id = tuist_project_id(
+            &crate::cache_provider::account(workspace).unwrap_or_default(),
+            &crate::cache_provider::project(workspace).unwrap_or_default(),
+        );
+        Ok((channel, token, project_id))
+    })
 }
 
 /// The project id this provider's server expects. It is the only place the
@@ -428,14 +439,18 @@ async fn resolve_events(config: &TuistCacheConfig) -> Option<String> {
     }
 }
 
-pub async fn build_channel(url: &str) -> Result<Channel, tonic::transport::Error> {
-    let mut endpoint =
-        Endpoint::from_shared(normalize_grpc_url(url))?.connect_timeout(Duration::from_secs(5));
-    // The parsed URI lowercases the scheme, so `HTTPS://` is matched too.
-    if endpoint.uri().scheme_str() == Some("https") {
-        endpoint = endpoint.tls_config(ClientTlsConfig::new().with_enabled_roots())?;
-    }
-    endpoint.connect().await
+pub fn build_channel<'a>(
+    url: &'a str,
+) -> futures::future::BoxFuture<'a, Result<Channel, tonic::transport::Error>> {
+    Box::pin(async move {
+        let mut endpoint =
+            Endpoint::from_shared(normalize_grpc_url(url))?.connect_timeout(Duration::from_secs(5));
+        // The parsed URI lowercases the scheme, so `HTTPS://` is matched too.
+        if endpoint.uri().scheme_str() == Some("https") {
+            endpoint = endpoint.tls_config(ClientTlsConfig::new().with_enabled_roots())?;
+        }
+        endpoint.connect().await
+    })
 }
 
 // tonic reports a failed connect as a bare "transport error" and keeps the
