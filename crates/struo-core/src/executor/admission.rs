@@ -232,15 +232,15 @@ impl ExecutionPermit {
         crate::execute::spawn_admitted(Some(self), work).await
     }
 
-    pub(crate) async fn acquire_staging(&self, bytes: u64) -> crate::Result<StagingPermit> {
+    pub async fn acquire_staging(&self, bytes: u64) -> crate::Result<StagingPermit> {
         self.staging.acquire(bytes).await
     }
 
-    pub(crate) fn capture_budget(&self) -> CapturePermit {
+    pub fn capture_budget(&self) -> CapturePermit {
         self.staging.capture()
     }
 
-    pub(crate) fn io_limits(&self) -> RemoteIoLimits {
+    pub fn io_limits(&self) -> RemoteIoLimits {
         self.io_limits
     }
 
@@ -252,7 +252,7 @@ impl ExecutionPermit {
         self.leases.host.clone().with_lifetime_owner(self.clone())
     }
 
-    pub(crate) fn host_request(&self) -> &ResourceRequest {
+    pub fn host_request(&self) -> &ResourceRequest {
         self.leases.host.request()
     }
 

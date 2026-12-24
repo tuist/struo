@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use super::{validate_output_links, Directory};
 use crate::{RemoteIoLimits, Result, WorkspacePath};
 
-pub(in crate::remote) fn validate_output_tree(
+pub fn validate_output_tree(
     directory: &Directory,
     outputs: &[WorkspacePath],
     limits: RemoteIoLimits,

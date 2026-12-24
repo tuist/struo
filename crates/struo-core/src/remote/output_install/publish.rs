@@ -50,7 +50,7 @@ impl Parents<'_> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn install_outputs(
+pub fn install_outputs(
     files: &Directory,
     backup: &Directory,
     workspace: &Directory,

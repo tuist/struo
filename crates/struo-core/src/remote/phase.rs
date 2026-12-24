@@ -5,7 +5,7 @@ use std::future::Future;
 use std::time::{Duration, Instant};
 use tracing::Instrument;
 
-pub(super) async fn run<T>(
+pub async fn run<T>(
     executor: &'static str,
     phase: &'static str,
     future: impl Future<Output = Result<T>>,
@@ -37,20 +37,20 @@ pub(super) async fn run<T>(
 /// maintenance run outside it under their own bounds, so a slow delete never
 /// turns a finished action into a timeout and a spent budget never skips
 /// cleanup.
-pub(super) struct Deadline {
+pub struct Deadline {
     budget: Option<Duration>,
     spent: Duration,
 }
 
 impl Deadline {
-    pub(super) fn new(timeout_ms: Option<u64>) -> Self {
+    pub fn new(timeout_ms: Option<u64>) -> Self {
         Self {
             budget: timeout_ms.map(Duration::from_millis),
             spent: Duration::ZERO,
         }
     }
 
-    pub(super) async fn within<T>(&mut self, future: impl Future<Output = Result<T>>) -> Result<T> {
+    pub async fn within<T>(&mut self, future: impl Future<Output = Result<T>>) -> Result<T> {
         let Some(budget) = self.budget else {
             return future.await;
         };
@@ -59,23 +59,6 @@ impl Deadline {
         let result = tokio::time::timeout(remaining, future).await;
         self.spent = self.spent.saturating_add(started.elapsed());
         result.map_err(|_| Error::Timeout(budget))?
-    }
-}
-
-#[cfg(test)]
-pub(super) mod testing {
-    /// An action budget no harness wait can outlast (they give up after five
-    /// seconds) and shorter than every transport bound (the shortest is
-    /// reconciliation's twenty seconds), so spending it fires the action
-    /// deadline and nothing else.
-    pub(in crate::remote) const BUDGET_MS: u64 = 10_000;
-
-    /// Spend the whole budget at once. The clock is paused only while the
-    /// timers already due fire; sockets keep real time throughout.
-    pub(in crate::remote) async fn spend_budget() {
-        tokio::time::pause();
-        tokio::time::advance(std::time::Duration::from_millis(BUDGET_MS)).await;
-        tokio::time::resume();
     }
 }
 

@@ -5,11 +5,11 @@ use crate::remote::{phase_permit, PhasePermit};
 use crate::{ExecutionPermit, RemoteIoLimits, Result, WorkspacePath};
 
 mod build;
-pub(in crate::remote) mod plan;
+pub mod plan;
 #[cfg(all(test, any(target_os = "linux", target_vendor = "apple")))]
 mod tests;
 
-pub(in crate::remote) async fn create_input_archive_limited(
+pub async fn create_input_archive_limited(
     workspace_root: &Path,
     inputs: &[WorkspacePath],
     provider: &'static str,

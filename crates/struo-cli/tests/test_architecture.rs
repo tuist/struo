@@ -4,8 +4,8 @@ use std::path::PathBuf;
 fn production_test_orchestration_stays_ecosystem_neutral() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let sources = [
-        "src/argv_normalize.rs",
-        "src/bus_events.rs",
+        "../struo-session/src/argv_normalize.rs",
+        "../struo-session/src/bus_events.rs",
         "src/commands/graph/mod.rs",
         "src/commands/mcp.rs",
         "src/commands/mcp/tools.rs",
