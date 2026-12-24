@@ -12,7 +12,7 @@ use crate::remote::path::validate_output_tree;
 use crate::{outputs, RemoteIoLimits, Result, WorkspacePath};
 
 impl OutputStaging {
-    pub(super) async fn capture_owned(
+    pub async fn capture_owned(
         self,
         roots: &[WorkspacePath],
         outputs: &[WorkspacePath],
@@ -40,7 +40,7 @@ impl OutputStaging {
         Ok((staging, phase, captured))
     }
 
-    pub(in crate::remote) async fn capture(
+    pub async fn capture(
         &mut self,
         roots: &[WorkspacePath],
         outputs: &[WorkspacePath],

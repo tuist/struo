@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use crate::remote::path::Directory;
 use crate::{Error, Result};
 
-pub(super) fn with_output_lock<T>(
+pub fn with_output_lock<T>(
     workspace: &Directory,
     check: impl Fn() -> Result<()>,
     operation: impl FnOnce() -> Result<T>,

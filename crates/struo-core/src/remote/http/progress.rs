@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 #[derive(Clone)]
-pub(in crate::remote) struct Progress(Arc<Inner>);
+pub struct Progress(Arc<Inner>);
 
 struct Inner {
     state: Mutex<State>,
@@ -21,7 +21,7 @@ struct State {
 }
 
 impl Progress {
-    pub(in crate::remote) fn new() -> Self {
+    pub fn new() -> Self {
         Self(Arc::new(Inner {
             state: Mutex::new(State {
                 latest: Instant::now(),
@@ -60,7 +60,7 @@ impl Progress {
         }
     }
 
-    pub(in crate::remote) fn track<S: Stream>(&self, stream: S) -> impl Stream<Item = S::Item> {
+    pub fn track<S: Stream>(&self, stream: S) -> impl Stream<Item = S::Item> {
         let progress = self.clone();
         let mut stream = Box::pin(stream);
         futures::stream::poll_fn(move |cx| {
@@ -74,7 +74,7 @@ impl Progress {
         })
     }
 
-    pub(in crate::remote) fn track_bytes<S, T, E>(
+    pub fn track_bytes<S, T, E>(
         &self,
         stream: S,
         length: u64,
@@ -100,7 +100,7 @@ impl Progress {
         })
     }
 
-    pub(in crate::remote) async fn watch_upload<T>(
+    pub async fn watch_upload<T>(
         &self,
         executor: &'static str,
         limits: RemoteIoLimits,
@@ -116,7 +116,7 @@ impl Progress {
         .await
     }
 
-    pub(in crate::remote) async fn watch<T>(
+    pub async fn watch<T>(
         &self,
         executor: &'static str,
         phase: &'static str,

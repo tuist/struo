@@ -226,6 +226,7 @@ impl Compute {
     /// Inputs are restored from `cache`, outputs are stored in it, and the
     /// result refers to them by digest. Each call has its own retry budget.
     pub async fn run(&self, cache: &Cache, action: RemoteAction) -> Result<Run> {
+        struo_sandboxes::install();
         let state_root = self.state_root.clone();
         struo_core::with_operation_supervision(struo_core::with_state_root(
             state_root,

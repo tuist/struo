@@ -1,54 +1,34 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use futures::FutureExt;
 use struo_cas::{ActionResult, CacheProvider};
 
 use crate::{ExecutionPermit, Executor, RemoteExecution, ResourceRequest, Result, WorkspacePath};
 
-pub(crate) mod ahead;
-mod archive;
-mod blaxel;
-mod boat;
-mod cloudflare;
-mod daytona;
-mod docker;
-mod e2b;
-mod http;
+pub mod ahead;
+pub mod archive;
+pub mod http;
 mod infrastructure;
 pub(crate) mod orchestrator;
 pub(crate) use infrastructure::scoped_state_root;
 pub use infrastructure::{with_operation_supervision, with_state_root};
-mod langsmith;
-mod lifecycle;
 mod limits;
 pub use limits::{executor_limits, static_executor_limits, ExecutorLimits, Platform};
-mod microsandbox;
-mod northflank;
-mod opensandbox;
-mod output_install;
+pub mod output_install;
 #[cfg(target_os = "linux")]
-pub(crate) use output_install::import_private_outputs_before;
+pub use output_install::import_private_outputs_before;
 pub(crate) use output_install::restore_output_snapshots;
-pub(crate) use output_install::{import_private_outputs, import_workspace_private_outputs};
-mod path;
-pub(crate) use path::output_roots;
-mod phase;
-mod runloop;
-mod sprites;
-mod tensorlake;
-#[cfg(test)]
-mod test_server;
-mod together;
-pub(crate) mod toolchain;
+pub use output_install::{import_private_outputs, import_workspace_private_outputs};
+pub mod path;
+pub use path::output_roots;
+pub mod phase;
+pub mod toolchain;
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod tuist;
 mod tuist_sandbox;
 pub use tuist_sandbox::orchestrator::{TuistOrchestrator, TuistOrchestratorSpec};
-mod vercel;
-mod worker_pool;
 
-pub(crate) struct PreparedCommand<'a> {
+pub struct PreparedCommand<'a> {
     pub lease: Option<ExecutionPermit>,
     pub argv: &'a [String],
     pub env: &'a BTreeMap<String, String>,
@@ -66,7 +46,7 @@ pub(crate) struct PreparedCommand<'a> {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct PhasePermit {
+pub struct PhasePermit {
     _action: Option<ExecutionPermit>,
     staging: Option<crate::executor::staging::StagingPermit>,
 }
@@ -83,17 +63,14 @@ impl PreparedCommand<'_> {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct CommandFilesystemSetup<'a> {
+pub struct CommandFilesystemSetup<'a> {
     pub clean_paths: &'a [WorkspacePath],
     pub create_dirs: &'a [WorkspacePath],
     pub post_setup_inputs: &'a [WorkspacePath],
     pub inline_files: &'a [(WorkspacePath, Vec<u8>)],
 }
 
-pub(super) async fn phase_permit(
-    lease: Option<&ExecutionPermit>,
-    bytes: u64,
-) -> Result<PhasePermit> {
+pub async fn phase_permit(lease: Option<&ExecutionPermit>, bytes: u64) -> Result<PhasePermit> {
     let staging = match lease {
         Some(lease) => Some(lease.acquire_staging(bytes).await?),
         None => None,
@@ -104,8 +81,45 @@ pub(super) async fn phase_permit(
     })
 }
 
+/// Runs commands on the executors `struo-core` has no transport for.
+///
+/// `struo-sandboxes` implements this. Each side compiles against the trait, so
+/// neither waits for the other's code.
+pub trait Sandboxes: Send + Sync {
+    #[allow(clippy::too_many_arguments)]
+    fn execute<'a>(
+        &'a self,
+        executor: Executor,
+        remote: &'a RemoteExecution,
+        command: PreparedCommand<'a>,
+        workspace_root: &'a Path,
+        cache: &'a CacheProvider,
+        stream_to_parent: bool,
+        setup: CommandFilesystemSetup<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<ActionResult>>;
+
+    /// What the configured Docker daemon admits for one action.
+    fn docker_limits(
+        &self,
+    ) -> futures::future::BoxFuture<'_, Result<(crate::ResourceLimits, Option<Platform>)>>;
+}
+
+static SANDBOXES: std::sync::OnceLock<&'static dyn Sandboxes> = std::sync::OnceLock::new();
+
+/// Provides the sandbox executors for this process. Later calls do nothing.
+pub fn install_sandboxes(sandboxes: &'static dyn Sandboxes) {
+    let _ = SANDBOXES.set(sandboxes);
+}
+
+fn sandboxes(executor: Executor) -> Result<&'static dyn Sandboxes> {
+    SANDBOXES
+        .get()
+        .copied()
+        .ok_or_else(|| executor.unsupported("sandbox execution in this program"))
+}
+
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
-pub(crate) fn execute_command<'a>(
+pub fn execute_command<'a>(
     executor: Executor,
     remote: &'a RemoteExecution,
     command: PreparedCommand<'a>,
@@ -161,160 +175,6 @@ pub(crate) fn execute_command<'a>(
             "dispatching remote command"
         );
         match executor {
-            Executor::Cloudflare => {
-                cloudflare::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                )
-                .boxed()
-                .await
-            }
-            Executor::OpenSandbox => {
-                opensandbox::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                )
-                .boxed()
-                .await
-            }
-            Executor::Docker => {
-                Box::pin(docker::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                    setup,
-                ))
-                .await
-            }
-            Executor::Microsandbox => {
-                microsandbox::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                )
-                .await
-            }
-            Executor::LangSmith => {
-                Box::pin(langsmith::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Boat => {
-                Box::pin(boat::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Tensorlake => {
-                Box::pin(tensorlake::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Sprites => {
-                Box::pin(sprites::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                    setup,
-                ))
-                .await
-            }
-            Executor::Blaxel => {
-                Box::pin(blaxel::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Daytona => {
-                Box::pin(daytona::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Vercel => {
-                Box::pin(vercel::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Together => {
-                Box::pin(together::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Runloop => {
-                Box::pin(runloop::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::E2b => {
-                Box::pin(e2b::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
-            Executor::Northflank => {
-                Box::pin(northflank::execute_command(
-                    remote,
-                    command,
-                    workspace_root,
-                    cache,
-                    stream_to_parent,
-                ))
-                .await
-            }
             #[cfg(any(target_os = "linux", target_vendor = "apple"))]
             Executor::Tuist | Executor::Reapi => {
                 futures::FutureExt::boxed(tuist::execute_command(
@@ -346,6 +206,19 @@ pub(crate) fn execute_command<'a>(
                 .await
             }
             Executor::Local => unreachable!("local execution does not use a remote transport"),
+            _ => {
+                sandboxes(executor)?
+                    .execute(
+                        executor,
+                        remote,
+                        command,
+                        workspace_root,
+                        cache,
+                        stream_to_parent,
+                        setup,
+                    )
+                    .await
+            }
         }
     })
 }
@@ -373,7 +246,7 @@ pub fn bind_execution_image<'a>(
     })
 }
 
-pub(super) fn join_path(root: &str, rel: &str) -> String {
+pub fn join_path(root: &str, rel: &str) -> String {
     if root.ends_with('/') {
         format!("{root}{rel}")
     } else {

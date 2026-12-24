@@ -178,7 +178,7 @@ foreground action has already timed out.
 
 ## Ownership, Cancellation, and Cleanup
 
-The shared [hosted lifecycle](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/lifecycle.rs)
+The shared [hosted lifecycle](https://github.com/tuist/struo/blob/main/crates/struo-sandboxes/src/lifecycle.rs)
 provides the ownership journal, creation ownership, reconciliation, and
 deletion retries. Integrate it instead of relying only on a `finally` block.
 
@@ -239,7 +239,7 @@ hit cannot bypass the executor being tested.
 7. **Lost create response, cancellation, credential rotation, or foreign marker:**
    no duplicate create or foreign deletion; ownership records retained and
    permits held through cleanup. See the
-   [hosted ownership tests](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/lifecycle/tests.rs).
+   [hosted ownership tests](https://github.com/tuist/struo/blob/main/crates/struo-sandboxes/src/lifecycle/tests.rs).
 8. **Unsupported policy or tenant requirement:** refusal before allocation,
    never silent weakening. See the
    [executor selection tests](https://github.com/tuist/struo/blob/main/crates/struo-core/src/executor/selection.rs).

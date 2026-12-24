@@ -8,10 +8,10 @@ use crate::{Error, RemoteIoLimits, Result, WorkspacePath};
 
 mod lock;
 mod private;
-pub(crate) use private::import as import_private_outputs;
+pub use private::import as import_private_outputs;
 #[cfg(target_os = "linux")]
-pub(crate) use private::import_before as import_private_outputs_before;
-pub(crate) use private::import_with_receipts as import_workspace_private_outputs;
+pub use private::import_before as import_private_outputs_before;
+pub use private::import_with_receipts as import_workspace_private_outputs;
 mod publish;
 mod snapshots;
 pub(crate) use snapshots::restore as restore_output_snapshots;
@@ -29,7 +29,7 @@ struct StagingRoot {
     checked: Option<CheckedCleanup>,
 }
 
-pub(super) struct OutputStaging {
+pub struct OutputStaging {
     root: PathBuf,
     files: PathBuf,
     cleanup: StagingRoot,
@@ -44,15 +44,11 @@ pub(super) struct OutputStaging {
 }
 
 impl OutputStaging {
-    #[cfg(any(
-        feature = "remote-microsandbox",
-        all(test, any(target_os = "linux", target_vendor = "apple"))
-    ))]
-    pub(super) fn create(workspace_root: &Path) -> Result<Self> {
+    pub fn create(workspace_root: &Path) -> Result<Self> {
         Self::create_limited(workspace_root, RemoteIoLimits::default())
     }
 
-    pub(super) fn create_limited(workspace_root: &Path, limits: RemoteIoLimits) -> Result<Self> {
+    pub fn create_limited(workspace_root: &Path, limits: RemoteIoLimits) -> Result<Self> {
         Self::create_with_cleanup(workspace_root, limits, None)
     }
 
@@ -153,32 +149,24 @@ impl OutputStaging {
         ))
     }
 
-    pub(super) fn files(&self) -> &Path {
+    pub fn files(&self) -> &Path {
         &self.files
     }
 
-    pub(super) fn files_directory(&self) -> &Directory {
+    pub fn files_directory(&self) -> &Directory {
         &self.files_dir
     }
 
-    pub(super) fn set_directory_modes(&mut self, modes: BTreeMap<PathBuf, u32>) {
+    pub fn set_directory_modes(&mut self, modes: BTreeMap<PathBuf, u32>) {
         self.directory_modes = modes;
     }
 
-    #[cfg(any(
-        feature = "remote-microsandbox",
-        all(test, any(target_os = "linux", target_vendor = "apple"))
-    ))]
-    pub(super) async fn install(
-        self,
-        outputs: &[WorkspacePath],
-        workspace_root: &Path,
-    ) -> Result<()> {
+    pub async fn install(self, outputs: &[WorkspacePath], workspace_root: &Path) -> Result<()> {
         self.install_admitted(outputs, workspace_root, PhasePermit::default())
             .await
     }
 
-    pub(super) async fn install_admitted(
+    pub async fn install_admitted(
         self,
         outputs: &[WorkspacePath],
         _workspace_root: &Path,
@@ -187,7 +175,7 @@ impl OutputStaging {
         self.install_before(outputs, lease, None).await
     }
 
-    pub(super) async fn install_before(
+    pub async fn install_before(
         self,
         outputs: &[WorkspacePath],
         lease: PhasePermit,

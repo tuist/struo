@@ -3,7 +3,7 @@
 mod admission;
 mod io;
 mod selection;
-pub(crate) mod staging;
+pub mod staging;
 
 pub use admission::{ExecutionPermit, ExecutorResources};
 pub use io::RemoteIoLimits;

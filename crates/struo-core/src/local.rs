@@ -37,7 +37,7 @@ pub(crate) use private_outputs::{validate_redirect, validate_workspace_artifacts
 /// into the CAS. When both point at the same path the two streams share
 /// one file handle, reproducing shell `2>&1`.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Redirect<'a> {
+pub struct Redirect<'a> {
     pub stdout: Option<&'a WorkspacePath>,
     pub stderr: Option<&'a WorkspacePath>,
 }

@@ -204,6 +204,7 @@ def crates_struo_cli():
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
             "crates/struo-engine/struo_engine",
+            "crates/struo-sandboxes/struo_sandboxes",
             "cargo_dependencies",
         ],
         crate_name = "struo_cli",
@@ -241,6 +242,7 @@ def crates_struo_cli():
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
             "crates/struo-engine/struo_engine",
+            "crates/struo-sandboxes/struo_sandboxes",
             "cargo_dependencies",
         ],
         cargo_package = "struo-cli",
@@ -265,6 +267,7 @@ def crates_struo_cli():
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
             "crates/struo-engine/struo_engine",
+            "crates/struo-sandboxes/struo_sandboxes",
             "cargo_dependencies",
         ],
         dependencies = {"bin_deps": ["crates/struo-cli/struo"]},
@@ -291,6 +294,7 @@ def crates_struo_cli():
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
             "crates/struo-engine/struo_engine",
+            "crates/struo-sandboxes/struo_sandboxes",
             "cargo_dependencies",
         ],
         cargo_package = "struo-cli",
@@ -302,6 +306,7 @@ def crates_struo_cli():
             "../struo-engine/src/**/*.rs",
             "../struo-events-client/src/**/*.rs",
             "../struo-frontend/src/**/*.rs",
+            "../struo-sandboxes/src/**/*.rs",
             "../struo-session/src/**/*.rs",
         ],
         edition = "2021",
@@ -329,7 +334,7 @@ def crates_struo_core():
         crate_name = "struo_core",
         crate_root = "src/lib.rs",
         edition = "2021",
-        features = ["default", "remote-microsandbox"],
+        features = ["default"],
         rustc_env = {
             "CARGO_MANIFEST_DIR": "crates/struo-core",
             "CARGO_PKG_NAME": "struo-core",
@@ -351,7 +356,7 @@ def crates_struo_core():
         crate_name = "struo_core",
         crate_root = "src/lib.rs",
         edition = "2021",
-        features = ["default", "remote-microsandbox"],
+        features = ["default"],
         rustc_env = {
             "CARGO_MANIFEST_DIR": "crates/struo-core",
             "CARGO_PKG_NAME": "struo-core",
@@ -390,7 +395,6 @@ def crates_struo_engine():
             "crates/struo-cas/struo_cas",
             "crates/struo-host-tree/struo_host_tree",
             "crates/struo-core/struo_core",
-            "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
             "cargo_dependencies",
@@ -412,7 +416,6 @@ def crates_struo_engine():
             "crates/struo-cas/struo_cas",
             "crates/struo-host-tree/struo_host_tree",
             "crates/struo-core/struo_core",
-            "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
             "cargo_dependencies",
@@ -667,6 +670,49 @@ def crates_struo_presentation():
 
 directory("crates/struo-presentation", crates_struo_presentation)
 
+def crates_struo_sandboxes():
+    # Tests
+    rust_library(
+        name = "struo_sandboxes",
+        srcs = ["src/**/*.rs", "src/**/*.py"],
+        deps = [
+            "crates/struo-cas/struo_cas",
+            "crates/struo-core/struo_core",
+            "cargo_dependencies",
+        ],
+        crate_name = "struo_sandboxes",
+        crate_root = "src/lib.rs",
+        edition = "2021",
+        features = ["default", "remote-microsandbox"],
+        rustc_env = {
+            "CARGO_MANIFEST_DIR": "crates/struo-sandboxes",
+            "CARGO_PKG_NAME": "struo-sandboxes",
+            "CARGO_PKG_VERSION": "0.0.0",
+        },
+    )
+
+    rust_test(
+        name = "struo_sandboxes_unit_tests",
+        srcs = ["src/**/*.rs", "src/**/*.py"],
+        deps = [
+            "crates/struo-cas/struo_cas",
+            "crates/struo-core/struo_core",
+            "cargo_dependencies",
+        ],
+        cargo_package = "struo-sandboxes",
+        crate_name = "struo_sandboxes",
+        crate_root = "src/lib.rs",
+        edition = "2021",
+        features = ["default", "remote-microsandbox"],
+        rustc_env = {
+            "CARGO_MANIFEST_DIR": "crates/struo-sandboxes",
+            "CARGO_PKG_NAME": "struo-sandboxes",
+            "CARGO_PKG_VERSION": "0.0.0",
+        },
+    )
+
+directory("crates/struo-sandboxes", crates_struo_sandboxes)
+
 def crates_struo_session():
     # Tests
     rust_library(
@@ -674,7 +720,6 @@ def crates_struo_session():
         srcs = ["src/**/*.rs"],
         deps = [
             "crates/struo-cas/struo_cas",
-            "crates/struo-host-tree/struo_host_tree",
             "crates/struo-core/struo_core",
             "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
@@ -696,7 +741,6 @@ def crates_struo_session():
         srcs = ["src/**/*.rs"],
         deps = [
             "crates/struo-cas/struo_cas",
-            "crates/struo-host-tree/struo_host_tree",
             "crates/struo-core/struo_core",
             "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
@@ -775,6 +819,7 @@ def crates_struo():
             "crates/struo-cas/struo_cas",
             "crates/struo-host-tree/struo_host_tree",
             "crates/struo-core/struo_core",
+            "crates/struo-sandboxes/struo_sandboxes",
             "crates/struo-frontend/struo_frontend",
             "cargo_dependencies",
         ],
@@ -796,6 +841,7 @@ def crates_struo():
             "crates/struo-cas/struo_cas",
             "crates/struo-host-tree/struo_host_tree",
             "crates/struo-core/struo_core",
+            "crates/struo-sandboxes/struo_sandboxes",
             "crates/struo-frontend/struo_frontend",
             "cargo_dependencies",
         ],

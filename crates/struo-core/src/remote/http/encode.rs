@@ -2,11 +2,7 @@ use crate::{Error, Result};
 use serde::Serialize;
 use std::io::{self, Write};
 
-pub(in crate::remote) fn encode(
-    value: &impl Serialize,
-    executor: &'static str,
-    limit: u64,
-) -> Result<Vec<u8>> {
+pub fn encode(value: &impl Serialize, executor: &'static str, limit: u64) -> Result<Vec<u8>> {
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let mut writer = Bounded {
         bytes: Vec::new(),

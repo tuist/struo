@@ -193,7 +193,7 @@ pub async fn executor_limits(
             }
         }
         Executor::Docker => {
-            let (host, platform) = super::docker::daemon_limits().await?;
+            let (host, platform) = super::sandboxes(Executor::Docker)?.docker_limits().await?;
             ExecutorLimits {
                 max_cpu_slots: Some(host.cpu_slots),
                 max_memory_bytes: Some(host.memory_bytes),
