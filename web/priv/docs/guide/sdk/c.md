@@ -1,11 +1,8 @@
 # C SDK
 
-Use `libstruo` and `struo.h` to store blobs and action results in a Struo cache
-from C or any language with a C foreign-function interface, using JSON requests.
-
-If you use Rust, Swift, Ruby, or JavaScript, choose that SDK instead. To run scripts
-or build targets, use the [command line](/reference/cli/). See the
-[SDK overview](/guide/sdk/) to compare languages.
+Use `libstruo` and `struo.h` to store files and results in a Struo cache, build graphs, and run
+commands on an execution provider from C, or from any language that can call C. Functions take and
+return JSON. If you use Rust, Elixir, Swift, Ruby, or JavaScript, choose that SDK instead.
 
 ## Installation
 
@@ -38,7 +35,7 @@ The response contains the blob's digest in `value`. Pass it as `digest` to
 ### Open a cache
 
 Omit cache-selection fields to use the
-[default local cache](/guide/sdk/#choose-a-cache). Add at most one of these
+[default local cache](/reference/sdk#choose-a-cache). Add at most one of these
 optional fields to any cache request:
 
 | Field | Use |
@@ -62,7 +59,7 @@ Responses have one of these shapes:
 ```
 
 ```json
-{ "status": "error", "message": "..." }
+{ "status": "error", "kind": "not_found", "message": "..." }
 ```
 
 ## Blobs
@@ -78,6 +75,8 @@ a fingerprint of the content, which you use to read it back.
 | `struo_cache_get_blob_json` | Returns the blob for `digest` as a `bytes` array. |
 | `struo_cache_get_blob_to_file_json` | Writes the blob for `digest` to `path` and returns its byte count. |
 | `struo_cache_has_blob_json` | Returns whether `digest` exists. |
+| `struo_cache_put_tree_json` | Stores the file or directory at `path` and returns the digest a command's input takes. |
+| `struo_cache_get_tree_json` | Restores the file or directory for `digest` at `path`, such as a command's output. |
 
 Use the file functions for payloads whose size is not tightly bounded.
 
@@ -105,57 +104,129 @@ Pass the returned digest as `action_digest` to the action-result functions:
 | `struo_cache_get_action_result_json` | Returns action metadata, or `null` when none exists. |
 | `struo_cache_forget_action_json` | Removes action metadata without deleting referenced blobs and returns whether it existed. |
 | `struo_cache_stats_json` | Reports statistics for the local cache tier. |
+| `struo_cache_collect_garbage_json` | Removes the least recently used local entries until the cache fits in `max_bytes`. Entries used within the last hour stay. |
 
-## Run actions remotely
+## Build a graph
 
-You can run a command on an execution provider and cache its result. The
-[Rust SDK](/guide/sdk/rust#run-actions-remotely) explains how Struo chooses a
-provider. Store inputs with
-`struo_cache_put_tree_json`, submit the action, then wait for it:
+Describe a [graph](/reference/sdk#graphs-in-a-program) with the kinds and arguments you would write in
+`struo.star`, and build it with
+`struo_build_submit_json`:
+
+```json
+{
+  "build": {
+    "root": "/srv/jobs/42",
+    "targets": [
+      { "kind": "genrule", "name": "words", "srcs": ["words.txt"], "outs": ["sorted.txt"], "cmd": "sort $< > $@" },
+      { "kind": "genrule", "name": "count", "srcs": ["./words"], "outs": ["count.txt"], "cmd": "wc -l < $< > $@" }
+    ]
+  }
+}
+```
+
+The function returns an `operation` number at once. [Wait for it](#wait-for-an-operation) to get
+progress and the outcome. `build` takes these fields:
+
+| Field | Use |
+| --- | --- |
+| `root` | The directory targets read their files below. |
+| `targets` | The targets of the graph. Leave it out to use the graph the command line loads in `root`. |
+| `select` | Names what to build, with its dependencies. By default, everything in `targets`. A workspace needs at least one name. |
+| `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |
+| `config` | Sets build settings, such as `{ "os": "linux" }`, as `--config` does. |
+| `memory_limit` | Reserves this many bytes of [memory](/reference/sdk#memory-for-builds) for the build. |
+
+Put `local_cache_root` or `workspace_root` next to `build` to use a cache other than the one `root`
+configures.
+
+### Follow progress
+
+While a build runs, each wait returns as soon as there is something to report, in an `events` array:
+
+| `event` | Other fields |
+| --- | --- |
+| `planned` | `count` more targets are going to be built. |
+| `target_started` | `target` |
+| `action_finished` | `target`, `name`, `succeeded`, `cached`, `exit_code`, `duration_ms` |
+| `target_finished` | `target`, `succeeded`, `cached`, `duration_ms` |
+| `log` | `stream`, which is `stdout` or `stderr`, and `text`. Commands that run at the same time share one log. |
+| `dropped` | `count` events were lost because they came faster than you read them. |
+
+The last `state` is `built` or `failed`. A build that is `built` has `targets`: each with its `target`
+name, its `kind`, whether it was `cached`, its `action_digest`, and its `outputs`, which are paths
+relative to `root` with the digest `struo_cache_get_tree_json` restores each from. One that `failed` has
+a [`failure`](#handle-errors).
+
+## Run a command
+
+`struo_compute_submit_json` runs one command on an execution provider and caches its result. The command
+receives only the inputs you pass by digest and returns only the outputs you declare:
+
+```json
+{
+  "workspace_root": ".",
+  "action": {
+    "argv": ["make", "-j8", "app"],
+    "env": { "PATH": "/usr/local/bin:/usr/bin:/bin" },
+    "inputs": { "src": "<digest from struo_cache_put_tree_json>" },
+    "outputs": ["out/app"],
+    "timeout_ms": 600000
+  }
+}
+```
+
+It uses the execution provider of `workspace_root`. Set `provider` to use another infrastructure from
+it, or `pool` to an array of providers in order of preference. `state_root` keeps cleanup records for
+remote sandboxes in a directory of your choice.
+
+| Field of `action` | Use |
+| --- | --- |
+| `env`, `cwd` | Environment variables, and the directory to run in. |
+| `inputs` | An object of paths to digests. |
+| `outputs` | Files and directories the command produces. |
+| `timeout_ms` | Milliseconds after which the command is stopped. |
+| `cpus`, `memory_bytes`, `platform` | What the command needs. See [how a command is placed](/reference/sdk#how-a-single-command-is-placed). |
+| `accept_undeclared_size` | Also uses providers that don't say how large their machines are. |
+| `cache_policy` | `read_write` by default, `write_only`, or `off`. |
+
+The function returns an `operation` number. The last `state` is `done`, with `action_digest`,
+`placement`, `cached`, and `result`.
+
+## Wait for an operation
+
+Graphs and commands run in the background. Wait for one with the number its function returned:
 
 ```c
-char *submitted = struo_compute_submit_json(
-    "{\"workspace_root\":\".\",\"action\":{"
-    "\"argv\":[\"make\",\"kernel\"],"
-    "\"inputs\":{\"src\":\"<digest from struo_cache_put_tree_json>\"},"
-    "\"outputs\":[\"out/vmlinux\"],\"timeout_ms\":600000}}");
+char *submitted = struo_build_submit_json(request);
 /* {"status":"ok","value":{"operation":1}} */
 struo_string_free(submitted);
 
 char *state = struo_operation_wait_json("{\"operation\":1,\"timeout_ms\":250}");
-/* "state" is "running", "done", or "cancelled" */
+/* {"status":"ok","value":{"state":"running","events":[...]}} */
 struo_string_free(state);
 ```
 
 | Function | Use |
 | --- | --- |
-| `struo_cache_put_tree_json` | Stores the file or directory at `path` and returns the digest an input takes. |
-| `struo_cache_get_tree_json` | Restores the file or directory stored under `digest` at `path`, such as an action output. |
-| `struo_compute_submit_json` | Starts an action and returns its `operation` number. |
-| `struo_operation_wait_json` | Waits up to `timeout_ms` and returns `running`, `done` with `action_digest`, `placement`, `cached`, and `result`, or `cancelled`. A failed action returns an error response. |
-| `struo_operation_cancel_json` | Stops an operation. |
+| `struo_operation_wait_json` | Waits up to `timeout_ms` and returns the `state`. Call it until the state is no longer `running`. |
+| `struo_operation_cancel_json` | [Stops](/reference/sdk#stop-a-build) an operation. |
 
-The `action` object takes `argv`, `env`, `cwd`, `inputs` (paths to digests),
-`outputs`, `cpus`, `memory_bytes`, `timeout_ms`, `platform` (such as
-`linux/aarch64`), `cache_policy` (`read_write`, `write_only`, or `off`), and
-`accept_undeclared_size`. Without a `pool` array of providers, the request
-uses the execution provider of `workspace_root`, or the infrastructure named
-by `provider`. `state_root` keeps cleanup records for remote sandboxes under
-a directory of your choice.
+Waiting doesn't block other calls, so an event loop can poll with a `timeout_ms` of zero. Struo forgets
+an operation once a wait returns its outcome or you cancel it. Only one wait per operation may run at a
+time.
 
-Waiting does not block other calls, so an event loop can poll with a short
-timeout. An operation is forgotten once a wait returns its outcome or it is
-cancelled, and only one wait per operation may run at a time.
+## Handle errors
 
-## Errors and types
+An error response has a [`kind`](/reference/sdk#error-kinds) to react to and a `message` for people. A
+missing action result is a `value` of `null`, not an error.
 
-Failures, including invalid JSON, invalid digests, and cache errors, return the
-error response shape with a `message`. A missing action result returns `null`
-as the `value`; a remote service that cannot answer returns an error instead.
-See [misses, failures, and integrity](/guide/sdk/#misses-failures-and-integrity).
+A graph that can't be built ends in the state `failed`. Its `failure` has the same `kind` and `message`,
+and the `target` at fault, when Struo knows it. For a mistake in the graph, its `code`, `attribute`, and
+`repairs` say what to change.
 
-An action result uses snake case. `stdout`, `stderr`, and `outputs` are
-optional:
+## Action results and statistics
+
+An action result has an exit code and digests. `stdout`, `stderr`, and `outputs` are optional:
 
 ```json
 {
@@ -165,14 +236,10 @@ optional:
 }
 ```
 
-`struo_cache_stats_json` returns `blob_count`, `blob_bytes`, `action_count`,
-and `action_bytes`.
+`struo_cache_stats_json` returns `blob_count`, `blob_bytes`, `action_count`, and `action_bytes`.
 
 ## Next steps
 
-- [SDK overview](/guide/sdk/): understand cache selection, retries, and
-  transfer budgets shared by every SDK.
-- [Swift SDK](/guide/sdk/swift): use a typed async wrapper over this library
-  on Apple platforms.
-- [Infrastructure](/guide/infrastructure/): configure the remote cache that
-  `workspace_root` resolves.
+- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [Graph](/guide/graph/): learn what targets are and which kinds exist.
+- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.

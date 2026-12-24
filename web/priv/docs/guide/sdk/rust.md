@@ -1,12 +1,7 @@
 # Rust SDK
 
-Use the `struo` crate to store blobs and action results in a local or shared
-Struo cache from Rust applications and tools, with async APIs.
-
-The crate also [runs actions remotely](#run-actions-remotely) on a configured
-execution provider and caches their results. Script execution and graph
-builds belong to the command line. See the [SDK overview](/guide/sdk/) to
-compare languages.
+Use the `struo` crate to store files and results in a Struo cache, build graphs, and run commands on an
+execution provider from Rust. Methods are `async`.
 
 ## Installation
 
@@ -45,7 +40,7 @@ for every operation. Choose a constructor by which cache you want to use:
 
 | API | Use |
 | --- | --- |
-| `Cache::new()` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
+| `Cache::new()` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `Cache::local(root)` | Opens an isolated local cache at a caller-owned root. |
 | `Cache::from_workspace(root)` | Resolves the same effective provider as the command line for this workspace, including Tuist, object storage, and HTTP cache providers. Returns a `Result`. When the machine has no credential for the provider, it returns a cache that uses only the local tier, as the command line does; `cache.provider().missing_credential()` returns the reason. |
 | `Cache::with_provider(cache)` | Wraps an existing `CacheProvider`. |
@@ -67,6 +62,8 @@ a fingerprint of the content, which you use to read it back.
 | `get_blob(digest)` | Reads bytes for a digest. |
 | `get_blob_to_file(digest, path)` | Writes a blob to a file, creating parent directories, and returns its byte count. |
 | `has_blob(digest)` | Returns whether a blob exists. |
+| `put_tree(path)` | Stores a file or directory and returns the digest a command's input takes. |
+| `get_tree(digest, path)` | Restores a stored file or directory, such as a command's output. |
 
 Prefer the file and stream methods for logs, archives, compiler outputs, and
 other payloads whose size is not tightly bounded.
@@ -133,6 +130,135 @@ the action key, and decides which blob digests belong in the result.
 | `get_action_result(action)` | Returns a cached result when one exists. |
 | `forget_action(action)` | Removes one cached action result and returns whether one existed. Referenced blobs are left intact. |
 | `stats()` | Returns local cache statistics. |
+| `collect_garbage(max_bytes)` | Removes the least recently used local entries until the cache fits in `max_bytes`. Entries used within the last hour stay. |
+
+## Build a graph
+
+Describe a [graph](/reference/sdk#graphs-in-a-program) with the kinds and arguments you would write in
+`struo.star`, and build it on this machine:
+
+```rust
+use struo::{Graph, Target};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let report = Graph::new("/srv/jobs/42")
+        .target(
+            Target::new("genrule", "words")
+                .set("srcs", vec!["words.txt"])
+                .set("outs", vec!["sorted.txt"])
+                .set("cmd", "sort $< > $@"),
+        )
+        .target(
+            Target::new("genrule", "count")
+                .set("srcs", vec!["./words"])
+                .set("outs", vec!["count.txt"])
+                .set("cmd", "wc -l < $< > $@"),
+        )
+        .build()
+        .targets(["count"])
+        .run(|_event| {})
+        .await?;
+
+    for path in report.targets[0].outputs.keys() {
+        print!("{}", std::fs::read_to_string(format!("/srv/jobs/42/{path}"))?);
+    }
+    Ok(())
+}
+```
+
+`Graph::from_workspace(root)` uses the graph the command line loads in a directory instead. `build()`
+returns a `Build` with these options:
+
+| Option | Use |
+| --- | --- |
+| `targets(names)` | Names what to build, with its dependencies. By default, every target you added. A workspace needs at least one name. |
+| `remote(provider)` | `Remote::Workspace` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and a `RemoteExecution` describes a provider. By default, commands run on this machine. |
+| `cache(cache)` | Uses this `Cache` instead of the one the directory configures. |
+| `config(name, value)` | Sets a build setting, such as `config("os", "linux")`, as `--config` does. |
+| `memory_limit(bytes)` | Reserves this much [memory](/reference/sdk#memory-for-builds) for the build. |
+
+`run` returns a `BuildReport` with the requested targets in order. Each has its `target` name, its
+`kind`, whether it was `cached`, its `action_digest`, and its `outputs`: paths relative to the graph's
+directory, with the digest `cache.get_tree` restores each from.
+
+### Follow progress
+
+`run` calls your function with each `BuildEvent`:
+
+```rust
+use struo::{BuildEvent, Remote};
+
+let report = graph
+    .build()
+    .remote(Remote::Workspace)
+    .run(|event| match event {
+        BuildEvent::TargetFinished { target, cached, .. } => println!("{target} (cached: {cached})"),
+        BuildEvent::Log { text, .. } => print!("{text}"),
+        _ => {}
+    })
+    .await?;
+```
+
+| Event | Fields |
+| --- | --- |
+| `Planned` | `count` more targets are going to be built. |
+| `TargetStarted` | `target` |
+| `ActionFinished` | `target`, `name`, `succeeded`, `cached`, `exit_code`, `duration` |
+| `TargetFinished` | `target`, `succeeded`, `cached`, `duration` |
+| `Log` | `stream`, which is `Stdout` or `Stderr`, and `text`. Commands that run at the same time share one log. |
+| `Dropped` | `count` events were lost because they came faster than you read them. |
+
+To [stop](/reference/sdk#stop-a-build) a build, drop its future.
+
+## Run a command
+
+`Compute` runs one command on an execution provider and caches its result. The command receives only
+the inputs you pass by digest and returns only the outputs you declare:
+
+```rust
+use std::time::Duration;
+use struo::{Cache, Compute, RemoteAction};
+
+#[tokio::main]
+async fn main() -> struo::Result<()> {
+    let cache = Cache::from_workspace(".")?;
+    let compute = Compute::from_workspace(".", None)?;
+
+    let action = RemoteAction::new(["make", "-j8", "app"])
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .input("src", cache.put_tree("src").await?)
+        .output("out/app")
+        .timeout(Duration::from_secs(10 * 60));
+
+    let run = compute.run(&cache, action).await?;
+    println!("exit {} on {} (cached: {})", run.result.exit_code, run.placement, run.cached);
+    if let Some(app) = run.result.outputs.get("out/app") {
+        cache.get_tree(*app, "app").await?;
+    }
+    Ok(())
+}
+```
+
+| API | Use |
+| --- | --- |
+| `Compute::from_workspace(root, None)` | Uses the execution provider the command line uses for a workspace, or the infrastructure you name instead of `None`. |
+| `Compute::new(pool)` | Uses these `RemoteExecution` providers, in order of preference. |
+| `Compute::with_state_root(path)` | Keeps cleanup records for remote sandboxes in this directory instead of the user's data directory. |
+| `Compute::with_memory_limit(bytes)` | Limits the memory of actions that run on this machine, instead of sharing the [budget for builds](/reference/sdk#memory-for-builds). |
+
+| Option of `RemoteAction` | Use |
+| --- | --- |
+| `env(name, value)`, `cwd(path)` | Sets an environment variable, and the directory to run in. |
+| `input(path, digest)` | Places stored content at a path. |
+| `output(path)` | Declares a file or directory the command produces. |
+| `timeout(duration)` | Stops the command after this long. |
+| `cpus(count)`, `memory_bytes(bytes)`, `platform(platform)` | What the command needs. See [how a command is placed](/reference/sdk#how-a-single-command-is-placed). |
+| `accept_undeclared_size()` | Also uses providers that don't say how large their machines are. |
+| `cache_policy(policy)` | `CachePolicy::ReadWrite` by default, `WriteOnly`, or `Off`. |
+
+To stop a command, drop its future. Its output arrives when it ends. To follow output while a command
+runs, build a [graph](#build-a-graph) with it.
 
 ## Stage blobs for read-only access
 
@@ -162,7 +288,7 @@ Prefetch does not pin content, so later reads and staging still verify it and
 recover from eviction or corruption. `prefetch_blobs_guarded(&digests, guard)`
 keeps a `Send + 'static` guard alive through active downloads if the caller is
 cancelled. Prefetch uses the provider's existing
-[transfer budgets](/guide/sdk/#transfer-budgets).
+[transfer budgets](/reference/sdk#transfer-budgets).
 
 ## Write blobs from a producer
 
@@ -195,141 +321,39 @@ If your integration already owns capacity for two workers, use
 encoding. Its guard must cover both workers. When that extra capacity is not
 available, use `put_produced` instead.
 
-## Run actions remotely
 
-`Compute` runs one command on an execution provider, such as a
-[Bazel Remote APIs](/guide/infrastructure/reapi) service or
-[Tuist](/guide/infrastructure/tuist), and stores the result in the cache. The
-command receives only the inputs you pass by digest and returns only the
-outputs you declare:
+## Handle errors
 
-```rust
-use std::time::Duration;
-use struo::{Cache, Compute, RemoteAction};
+Every method returns `struo::Error`. Match on it, and on the [kind](/reference/sdk#error-kinds) inside:
 
-#[tokio::main]
-async fn main() -> struo::Result<()> {
-    let cache = Cache::from_workspace(".")?;
-    let compute = Compute::from_workspace(".", None)?;
-
-    let action = RemoteAction::new(["make", "-j8", "kernel"])
-        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-        .input("src", cache.put_tree("src").await?)
-        .output("out/vmlinux")
-        .cpus(8)
-        .memory_bytes(16 << 30)
-        .timeout(Duration::from_secs(10 * 60));
-
-    let run = compute.run(&cache, action).await?;
-    println!("exit {} on {} (cached: {})", run.result.exit_code, run.placement, run.cached);
-    if let Some(kernel) = run.result.outputs.get("out/vmlinux") {
-        cache.get_tree(*kernel, "vmlinux").await?;
-    }
-    Ok(())
-}
-```
-
-`Compute::from_workspace(workspace, provider)` selects the execution provider
-the command line would use for that workspace, or the infrastructure named
-`provider`. It does not support a `worker_pool` setting, which only the
-command line reads. `Compute::new(pool)` takes an ordered list of `RemoteExecution`
-bindings instead. Results are cached per provider, so two providers never
-share a result.
-
-`run()` returns a cached result without starting a machine when one exists
-and every output it names is still stored. Otherwise it sends the action to
-the first provider in the pool whose declared CPU, memory, timeout, and
-platform limits fit the request. When no provider fits, it returns
-`Error::Unplaceable` with each provider's reason. A provider whose
-configuration is incomplete, or whose service cannot report its limits, is
-skipped with its error as the reason.
-
-Tuist and Docker report the largest machine they run, and providers that run
-on this machine are bounded by its memory budget. Other providers, including
-Bazel Remote APIs services and hosted sandboxes, do not declare a machine
-size, so they may run an action with fewer CPUs or less memory than it asked
-for. An action that asks for more than one CPU, or for a set amount of
-memory, skips those providers unless it calls
-`RemoteAction::accept_undeclared_size()`.
-
-| API | Use |
+| Error | Meaning |
 | --- | --- |
-| `cache.put_tree(path)` | Stores a file or directory, with executable modes and safe symbolic links, and returns the digest an input takes. |
-| `cache.get_tree(digest, path)` | Restores a stored file or directory, such as an action output, at a path. |
-| `RemoteAction::input(path, digest)` | Places stored content at a path relative to the action root. |
-| `RemoteAction::output(path)` | Declares a file or directory the command produces. |
-| `RemoteAction::platform(platform)` | Runs only on providers that declare this operating system and architecture, such as `Platform::new("linux", "aarch64")`. |
-| `RemoteAction::accept_undeclared_size()` | Also places a sized action on providers that do not declare their machine size. |
-| `RemoteAction::cache_policy(policy)` | `ReadWrite` by default; `WriteOnly` always runs and stores the result; `Off` always runs and stores no result, for commands that are not reproducible. Output files are still stored so you can restore them. |
-| `Compute::with_state_root(path)` | Keeps cleanup records for remote sandboxes under `path` instead of the user data directory. |
-| `Compute::with_memory_limit(bytes)` | Admits actions that run on this machine against `bytes` of memory instead of two thirds of the host's memory. |
+| `Error::Cache(error)` | The cache failed. `error.kind()` is an `ErrorKind`, such as `NotFound` or `Unavailable`. |
+| `Error::Build(failure)` | A graph couldn't be built. `failure.kind` is `InvalidGraph`, `TargetFailed`, or `Service` with the `ErrorKind` of a cache or provider that failed. |
+| `Error::Unplaceable { rejections }` | No provider can run the command. Each entry names a provider and its reason. |
+| `Error::Execution(error)` | Struo couldn't start, run, or capture the command. |
+| `Error::Configuration(error)` | The workspace or an option needs fixing. |
+| `Error::InvalidDigest(_)`, `Error::InvalidPath { .. }` | The call needs fixing. |
 
-Platforms use one spelling for every provider: `linux/aarch64`,
-`linux/x86_64`, `macos/aarch64`. `arm64`, `amd64`, and `darwin` are accepted as
-aliases. A Bazel Remote APIs infrastructure declares its platform through the
-`OSFamily` and `Arch` entries of its `platform` table, Tuist workers run
-`linux/x86_64`, and Docker reports the platform of its daemon. An action that
-names a platform is never placed on a provider that declares none, and its
-result is cached separately from the same action without one.
-
-Only successful results are stored. Every `Compute` without its own memory
-limit shares one local memory budget, and each `run()` call has its own retry budget for
-infrastructure failures. Output is returned when the action finishes; it is
-not streamed while the command runs.
-
-## Errors and types
-
-The crate root re-exports the types an embedder needs:
-
-| Type | Use |
-| --- | --- |
-| `Digest` | Identifies blobs and action cache entries. |
-| `ActionResult` | Stores an action exit code, stdout digest, stderr digest, and output digests. |
-| `Stats` | Reports local cache size and entry counts. |
-| `StagedBlob` | Owns temporary storage for read-only blob access. |
-| `StagedBlobReader` | Reads and seeks within a staged blob while keeping its storage lease. |
-| `CacheProvider` | Lower-level cache access for integrations that already own a provider. |
-| `TuistCacheConfig` | Configures a manually constructed Tuist cache provider. |
-| `ActionKeyBuilder` | Builds a versioned action digest from ordered, labeled inputs. |
-| `Result<T>` | Result alias for every fallible SDK operation. |
-| `Compute`, `RemoteAction`, `Run`, `CachePolicy` | Run an action remotely and read its outcome. |
-| `RemoteExecution` | Names an execution provider for `Compute::new`. |
-| `Platform` | Names an operating system and architecture an action runs on. |
-| `Error` | Reports invalid digests and paths, cache and execution failures, and actions no provider can run. |
-
-Use `digest_from_hex(hex)` when a digest crosses a string boundary, such as
-structured data, configuration, or another process. It accepts 64-character
-lowercase BLAKE3 hexadecimal strings and returns `Error::InvalidDigest` for
-anything else.
-
-`Error::Cache` wraps a cache failure that can classify itself. Call
-`is_not_found()` for confirmed absence, `is_unavailable()` for a remote
-service that could not answer, and `is_corrupt()` for content that failed its
-integrity check. `kind()` returns the full classification, which also
-distinguishes refused credentials, malformed remote answers, configuration
-problems, transfers larger than their budget, and local filesystem failures.
-Only confirmed absence means the content is not cached; see
-[misses, failures, and integrity](/guide/sdk/#misses-failures-and-integrity).
-
-React to cache errors through `kind()` or the `is_*` methods rather than by
-matching on the wrapped error's variants, which can change between releases.
-Keep a wildcard arm when matching on `kind()`, because new kinds can be added
-without a breaking release:
+`Error::is_unavailable()` is true whenever a cache or provider didn't answer, whichever of these it is:
 
 ```rust
 match cache.get_action_result(action).await {
     Ok(Some(result)) => replay(result),
     Ok(None) => run_and_store().await?,
-    Err(struo::Error::Cache(error)) if error.is_unavailable() => run_without_cache().await?,
+    Err(error) if error.is_unavailable() => run_without_cache().await?,
     Err(error) => return Err(error.into()),
 }
 ```
 
+A `BuildFailure` also has the `target` at fault, when Struo knows it. For a mistake in the graph, its
+`code`, `attribute`, and `repairs` say what to change. Keep a wildcard arm when you match on a kind,
+because later versions can add some.
+
+Use `digest_from_hex(hex)` to read a digest from text. It accepts 64 lowercase hexadecimal characters.
+
 ## Next steps
 
-- [SDK overview](/guide/sdk/): understand cache selection, retries, and
-  transfer budgets shared by every SDK.
-- [Swift SDK](/guide/sdk/swift): use the same cache from Apple platforms
-  through the C library.
-- [Infrastructure](/guide/infrastructure/): configure the remote cache that
-  `Cache::from_workspace` resolves.
+- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [Graph](/guide/graph/): learn what targets are and which kinds exist.
+- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.

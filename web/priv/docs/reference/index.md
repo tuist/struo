@@ -12,6 +12,7 @@ start with the [guide](/guide/).
 | [Model Context Protocol](/reference/mcp/) | The tools coding agents get, and their results. |
 | [Memory](/reference/memory/) | What Struo records about past work, and where. |
 | [Progress File](/reference/progress) | The file other programs read to follow a run. |
+| [SDKs](/reference/sdk) | What every SDK shares: caches, memory limits, and error kinds. |
 
 These pages are for people who connect their own service to Struo:
 
