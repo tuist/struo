@@ -56,7 +56,7 @@ fn unpack(
     let file = File::open(archive).map_err(|error| file_error(archive, error))?;
     let mut reader = NarReader {
         input: HashingReader {
-            input: decompress(BufReader::new(file), limits.max_metadata_bytes)
+            input: decompress(BufReader::new(file), limits)
                 .map_err(|error| invalid(format!("opening NAR: {error}")))?,
             hasher: integrity.map(|pin| IntegrityHasher::new(pin.algorithm)),
         },
@@ -88,8 +88,13 @@ fn unpack(
 }
 
 /// Decode by the stream's own signature, because a mirror can recompress an
-/// archive without changing its content. Decoder memory stays within `memory`.
-pub(super) fn decompress(mut input: BufReader<File>, memory: u64) -> io::Result<Box<dyn io::Read>> {
+/// archive without changing its content. The decoder gets half of the memory the
+/// action reserved, twice the share for metadata, because `xz -9` needs 65 MiB.
+pub(super) fn decompress(
+    mut input: BufReader<File>,
+    limits: RemoteIoLimits,
+) -> io::Result<Box<dyn io::Read>> {
+    let memory = limits.max_metadata_bytes.saturating_mul(2);
     let head = input.fill_buf()?;
     if head.starts_with(b"\xfd7zXZ\0") {
         let stream =

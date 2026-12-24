@@ -1018,10 +1018,8 @@ fn open_tar(
     let file = std::io::BufReader::new(file);
     Ok(match format {
         ExtractFormat::TarGz => Box::new(flate2::read::MultiGzDecoder::new(file)),
-        ExtractFormat::TarXz | ExtractFormat::TarZst => {
-            nar::decompress(file, limits.max_metadata_bytes)
-                .map_err(|source| invalid(format!("opening tar archive: {source}")))?
-        }
+        ExtractFormat::TarXz | ExtractFormat::TarZst => nar::decompress(file, limits)
+            .map_err(|source| invalid(format!("opening tar archive: {source}")))?,
         _ => Box::new(file),
     })
 }

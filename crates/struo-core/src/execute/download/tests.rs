@@ -963,7 +963,7 @@ async fn executables_are_marked_in_every_format_and_must_exist() {
     flate2::read::GzDecoder::new(gz.as_slice())
         .read_to_end(&mut plain)
         .unwrap();
-    let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 1);
+    let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 9);
     xz.write_all(&plain).unwrap();
     let zst = zstd::encode_all(plain.as_slice(), 3).unwrap();
     for (body, extract, strip_components, name, missing) in [
