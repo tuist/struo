@@ -792,7 +792,7 @@ impl CacheProvider {
     /// Wait until the remote writes a
     /// [`deferring_publication`](Self::deferring_publication) provider queued
     /// have finished or failed.
-    pub fn flush_publications<'a>(&'a self) -> futures::future::BoxFuture<'a, ()> {
+    pub fn flush_publications(&self) -> futures::future::BoxFuture<'_, ()> {
         Box::pin(async move {
             if let Self::Tuist(cache) = self {
                 cache.flush_publications().await;
@@ -801,7 +801,7 @@ impl CacheProvider {
     }
 
     /// Flush any remote action-result hits queued for background local mirroring.
-    pub fn flush_pending_mirrors<'a>(&'a self) -> futures::future::BoxFuture<'a, ()> {
+    pub fn flush_pending_mirrors(&self) -> futures::future::BoxFuture<'_, ()> {
         Box::pin(async move {
             if let Self::Remote(cache) = self {
                 cache.flush_pending_mirrors().await;
@@ -840,7 +840,7 @@ impl CacheProvider {
     }
 
     /// Count what the local tier currently holds.
-    pub fn stats<'a>(&'a self) -> futures::future::BoxFuture<'a, Result<Stats>> {
+    pub fn stats(&self) -> futures::future::BoxFuture<'_, Result<Stats>> {
         Box::pin(async move {
             match self {
                 Self::Local(cas) => cas.stats().await,
@@ -854,12 +854,12 @@ impl CacheProvider {
     ///
     /// Only the local tier is collected: the Tuist remote tier is shared
     /// and managed server-side, so `gc` never deletes from it.
-    pub fn gc<'a>(
-        &'a self,
+    pub fn gc(
+        &self,
         max_bytes: u64,
         grace: Duration,
         dry_run: bool,
-    ) -> futures::future::BoxFuture<'a, Result<GcReport>> {
+    ) -> futures::future::BoxFuture<'_, Result<GcReport>> {
         Box::pin(async move { self.local().gc(max_bytes, grace, dry_run).await })
     }
 
@@ -884,11 +884,11 @@ impl CacheProvider {
     /// is already within budget.
     ///
     /// Nothing used within `grace` is evicted; see [`Cas::gc`].
-    pub fn maybe_evict_over_cap<'a>(
-        &'a self,
+    pub fn maybe_evict_over_cap(
+        &self,
         cap_bytes: u64,
         grace: Duration,
-    ) -> futures::future::BoxFuture<'a, Result<Option<GcReport>>> {
+    ) -> futures::future::BoxFuture<'_, Result<Option<GcReport>>> {
         Box::pin(async move {
             if cap_bytes == 0 {
                 return Ok(None);
