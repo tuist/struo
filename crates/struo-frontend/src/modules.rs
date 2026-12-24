@@ -225,6 +225,11 @@ pub(crate) fn combined_analysis_module_source_for_workspace_recorded(
             &module_file.display_path,
             &module_file.source,
         )?);
+        required.extend(
+            builtin_exports::strings(&module_file.display_path, &module_file.source)?
+                .into_iter()
+                .filter(|name| PRELUDE_INDEX.source_by_target_kind.contains_key(name)),
+        );
     }
     let (mut source, selected) = built_in_analysis_module_source_with_files(&required);
     source.reserve_exact(module_source_suffix_len(&module_files));
@@ -1088,6 +1093,42 @@ demo_kind = target_kind(docs = "Demo")
                 .collect::<Vec<_>>(),
             ["custom_kind"]
         );
+    }
+
+    #[test]
+    fn workspace_resolvers_create_and_promise_builtin_kinds() {
+        for created in [
+            "\"targets\": [{\"name\": \"made\", \"kind\": \"genrule\", \"attrs\": {\"outs\": [\"o.txt\"], \"cmd\": \"echo hi > $@\"}}]",
+            "\"deferred\": [defer_graph(key = \"later\", after = [], implementation = \"discover\", promises = {\"made\": \"genrule\"})]",
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            std::fs::write(
+                temp.path().join(STARLARK_BUILD_FILE_NAME),
+                "load(\"defs.star\", \"project\")\nproject(name = \"app\")\n",
+            )
+            .unwrap();
+            std::fs::write(
+                temp.path().join("defs.star"),
+                format!("def _seed(ctx):\n    return {{{created}}}\nproject = target_kind(resolver = _seed)\n"),
+            )
+            .unwrap();
+            let engine = crate::analysis::AnalysisEngine::for_target_kinds(
+                temp.path(),
+                crate::analysis::AnalysisOptions::default(),
+                &BTreeSet::from(["project".into()]),
+            )
+            .unwrap();
+            let graph = engine.load_graph_workspace(temp.path()).unwrap();
+            let made = graph
+                .iter()
+                .find(|target| target.label.id == "made")
+                .unwrap();
+            assert!(made.diagnostics.is_empty(), "{:?}", made.diagnostics);
+            assert!(engine.target_kind_has_impl("genrule"));
+            assert!(!engine
+                .module_source()
+                .contains("rust_library = target_kind("));
+        }
     }
 
     #[test]
