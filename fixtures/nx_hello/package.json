@@ -4,6 +4,6 @@
   "private": true,
   "workspaces": ["apps/*", "libs/*"],
   "devDependencies": {
-    "nx": "24.1.1"
+    "nx": "24.2.1"
   }
 }
