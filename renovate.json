@@ -4,6 +4,9 @@
     "config:recommended"
   ],
   "timezone": "Europe/Berlin",
+  "constraints": {
+    "erlang": ">=29 <30"
+  },
   "packageRules": [
     {
       "description": "Keep the historical Bazel coverage fixture pinned to its native toolchain contract.",
@@ -35,6 +38,28 @@
     {
       "description": "Preserve captured native graph reproduction manifests instead of updating their historical dependencies.",
       "matchFileNames": ["fixtures/native_graphs/**"],
+      "enabled": false
+    },
+    {
+      "description": "These manifests are test data. Their pins and placeholder coordinates are what the tests assert, not dependencies to keep current.",
+      "matchFileNames": ["fixtures/gradle_owned/**", "fixtures/javascript_lockfiles/**"],
+      "enabled": false
+    },
+    {
+      "description": "Struo targets this Bazel version, so it changes together with the Bazel engine rather than with each Bazel release.",
+      "matchFileNames": ["fixtures/bazel_parity/.bazelversion"],
+      "enabled": false
+    },
+    {
+      "description": "The microsandbox crate is pinned to a commit that Renovate cannot map to a release, and the failed lookup stops the whole Rust crates group.",
+      "matchManagers": ["cargo"],
+      "matchDepNames": ["microsandbox"],
+      "enabled": false
+    },
+    {
+      "description": "Renovate looks the 1Password CLI up as GitHub tags of 1password/cli, which do not exist.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["1password-cli"],
       "enabled": false
     }
   ]
