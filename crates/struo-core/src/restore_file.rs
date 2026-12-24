@@ -32,17 +32,7 @@ impl PreparedFile {
             Err(error) => {
                 #[cfg(windows)]
                 if error.error.kind() == std::io::ErrorKind::PermissionDenied {
-                    let metadata = std::fs::symlink_metadata(path)?;
-                    if metadata.is_file() && metadata.permissions().readonly() {
-                        let mut permissions = metadata.permissions();
-                        permissions.set_readonly(false);
-                        std::fs::set_permissions(path, permissions)?;
-                        return error
-                            .file
-                            .persist(path)
-                            .map(|_| ())
-                            .map_err(|error| error.error);
-                    }
+                    return replace_denied(error, path);
                 }
                 Err(error.error)
             }
@@ -113,21 +103,41 @@ pub(crate) fn publish_prepared(
         Err(error) => {
             #[cfg(windows)]
             if error.error.kind() == std::io::ErrorKind::PermissionDenied {
-                let metadata = std::fs::symlink_metadata(path)?;
-                if metadata.is_file() && metadata.permissions().readonly() {
-                    let mut permissions = metadata.permissions();
-                    permissions.set_readonly(false);
-                    std::fs::set_permissions(path, permissions)?;
-                    return error
-                        .file
-                        .persist(path)
-                        .map(|_| ())
-                        .map_err(|error| error.error);
-                }
+                return replace_denied(error, path);
             }
             Err(error.error)
         }
     }
+}
+
+/// Windows refuses to overwrite a read-only file, or one that a running
+/// process has mapped, such as a library a compiler is reading. A mapped file
+/// can still be renamed, so it moves aside and its readers keep the old bytes.
+#[cfg(windows)]
+fn replace_denied(denied: tempfile::PersistError, path: &Path) -> std::io::Result<()> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if !metadata.is_file() {
+        return Err(denied.error);
+    }
+    let mut permissions = metadata.permissions();
+    if permissions.readonly() {
+        permissions.set_readonly(false);
+        std::fs::set_permissions(path, permissions)?;
+    }
+    let denied = match denied.file.persist(path) {
+        Ok(_) => return Ok(()),
+        Err(denied) => denied,
+    };
+    // Dropping this leaves the old file behind while a process still maps it.
+    let aside = tempfile::Builder::new()
+        .prefix(".struo-replaced-")
+        .tempdir_in(path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let previous = aside.path().join("file");
+    std::fs::rename(path, &previous)?;
+    denied.file.persist(path).map(|_| ()).map_err(|error| {
+        let _ = std::fs::rename(&previous, path);
+        error.error
+    })
 }
 
 pub(crate) fn write_content(
@@ -233,6 +243,27 @@ mod tests {
             assert_eq!(std::fs::read(&original).unwrap(), b"original");
             assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_a_running_process_has_mapped_is_replaced() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("output.exe");
+        let system = std::env::var_os("SystemRoot").unwrap();
+        std::fs::copy(Path::new(&system).join("System32/PING.EXE"), &path).unwrap();
+        let mut running = std::process::Command::new(&path)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let restored = restore(&path, Cursor::new(b"content"), 0o644, Some(7));
+        let still_running = running.try_wait().unwrap().is_none();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        restored.unwrap();
+        assert!(still_running);
+        assert_eq!(std::fs::read(path).unwrap(), b"content");
     }
 
     #[test]

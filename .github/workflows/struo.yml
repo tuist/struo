@@ -962,4 +962,4 @@ jobs:
           cache-on-failure: true
           cache-bin: false
       - run: cargo test -p struo-cas -p struo-host-tree
-      - run: cargo test -p struo-core --lib -- action::tests directory_blob execute::fetch_response execute::git
+      - run: cargo test -p struo-core --lib -- action::tests directory_blob restore_file execute::fetch_response execute::git
