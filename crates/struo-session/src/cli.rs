@@ -18,9 +18,9 @@ mod toolchain;
 
 pub use artifact::ArtifactCmd;
 pub use auth::AuthCmd;
-pub(crate) use cache::OutputDigest;
+pub use cache::OutputDigest;
 pub use cache::{CacheActionCmd, CacheBlobCmd, CacheCmd};
-pub(crate) use cache::{CacheSize, DEFAULT_CACHE_SIZE_CAP_BYTES};
+pub use cache::{CacheSize, DEFAULT_CACHE_SIZE_CAP_BYTES};
 pub use edit::EditCmd;
 pub use evidence::EvidenceCmd;
 pub use loops::LoopCmd;
@@ -128,7 +128,7 @@ impl Output {
 
     /// Print a progress note on stderr, where it stays apart from a wrapped
     /// command's stdout.
-    pub(crate) fn note(self, message: &str) {
+    pub fn note(self, message: &str) {
         if self.show_human_trailers() {
             eprintln!("struo: {message}");
         }
@@ -157,10 +157,10 @@ pub fn exit_from(code: i32) -> ExitCode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct MemoryLimit(u64);
+pub struct MemoryLimit(u64);
 
 impl MemoryLimit {
-    pub(crate) const fn bytes(self) -> u64 {
+    pub const fn bytes(self) -> u64 {
         self.0
     }
 }
@@ -174,10 +174,10 @@ impl FromStr for MemoryLimit {
 }
 
 #[derive(Debug)]
-pub(crate) struct EnvironmentAssignment(String, String);
+pub struct EnvironmentAssignment(String, String);
 
 impl EnvironmentAssignment {
-    pub(crate) fn into_inner(self) -> (String, String) {
+    pub fn into_inner(self) -> (String, String) {
         (self.0, self.1)
     }
 }
@@ -252,12 +252,12 @@ pub struct Cli {
     /// Maximum memory scheduling budget for local actions.
     /// Defaults to two thirds of the memory visible to the host or container.
     #[usage(long, global = true, value_name = "SIZE")]
-    pub(crate) memory_limit: Option<MemoryLimit>,
+    pub memory_limit: Option<MemoryLimit>,
 
     /// Maximum CPU scheduling slots for local actions, including nested test batches.
     /// Defaults to the CPU capacity visible to the host or container.
     #[usage(long, global = true, value_name = "COUNT")]
-    pub(crate) cpu_limit: Option<std::num::NonZeroUsize>,
+    pub cpu_limit: Option<std::num::NonZeroUsize>,
 
     #[usage(subcommand)]
     pub command: Option<Cmd>,
@@ -1018,7 +1018,7 @@ pub enum Cmd {
 
 /// A compatibility invocation that preserves an established build-tool
 /// command while routing equivalent requests through Struo.
-pub(crate) enum CompatibilityInvocation {
+pub enum CompatibilityInvocation {
     Xcodebuild(Vec<String>),
     Swift(Vec<String>),
     Bazel(Vec<String>),
@@ -1032,7 +1032,7 @@ impl Cli {
             .map_or_else(Vec::new, Cmd::surface_path)
     }
 
-    pub(crate) fn incomplete_command_help_path(&self) -> Option<&'static [&'static str]> {
+    pub fn incomplete_command_help_path(&self) -> Option<&'static [&'static str]> {
         if self.list {
             return None;
         }
@@ -1071,7 +1071,7 @@ impl Cli {
 }
 
 impl Cmd {
-    pub(crate) fn compatibility(&self) -> Option<CompatibilityInvocation> {
+    pub fn compatibility(&self) -> Option<CompatibilityInvocation> {
         match self {
             Self::Compatibility { argv } => Some(CompatibilityInvocation::Xcodebuild(argv.clone())),
             Self::PackageCompatibility { argv } => {

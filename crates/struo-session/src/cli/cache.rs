@@ -8,13 +8,13 @@ use usage_rs::Subcommands;
 /// large enough that a healthy dev loop does not hit it, small enough
 /// that a runaway build cannot fill a 256 GB SSD before the user
 /// notices.
-pub(crate) const DEFAULT_CACHE_SIZE_CAP_BYTES: u64 = 20 * 1_000_000_000;
+pub const DEFAULT_CACHE_SIZE_CAP_BYTES: u64 = 20 * 1_000_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CacheSize(u64);
+pub struct CacheSize(u64);
 
 impl CacheSize {
-    pub(crate) const fn bytes(self) -> u64 {
+    pub const fn bytes(self) -> u64 {
         self.0
     }
 }
@@ -28,10 +28,10 @@ impl FromStr for CacheSize {
 }
 
 #[derive(Debug)]
-pub(crate) struct OutputDigest(String, Digest);
+pub struct OutputDigest(String, Digest);
 
 impl OutputDigest {
-    pub(crate) fn into_inner(self) -> (String, Digest) {
+    pub fn into_inner(self) -> (String, Digest) {
         (self.0, self.1)
     }
 }

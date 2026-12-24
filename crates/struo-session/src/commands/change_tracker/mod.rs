@@ -145,12 +145,12 @@ pub async fn serve(_workspace: &Path, _xdg: &Xdg) -> Result<ExitCode> {
 /// running one, so upgrading or rebuilding `struo` in place does not fail
 /// while the helper runs. Shares the change tracker's copy.
 #[cfg(unix)]
-pub(crate) fn helper_launcher(xdg: &Xdg) -> std::io::Result<PathBuf> {
+pub fn helper_launcher(xdg: &Xdg) -> std::io::Result<PathBuf> {
     client::private_launcher(&xdg.struo_runtime().join(TRACKER_DIRECTORY))
 }
 
 #[cfg(not(unix))]
-pub(crate) fn helper_launcher(_xdg: &Xdg) -> std::io::Result<PathBuf> {
+pub fn helper_launcher(_xdg: &Xdg) -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 

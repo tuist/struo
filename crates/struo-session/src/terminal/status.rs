@@ -43,10 +43,10 @@ impl<W: Write> Status<W> {
     }
 }
 
-pub(crate) struct StatusGuard(Option<Arc<Status<StderrWriter>>>);
+pub struct StatusGuard(Option<Arc<Status<StderrWriter>>>);
 
 impl StatusGuard {
-    pub(crate) fn start(policy: Policy, label: &str) -> Self {
+    pub fn start(policy: Policy, label: &str) -> Self {
         if !policy.controls {
             return Self(None);
         }
@@ -64,7 +64,7 @@ impl StatusGuard {
         Self(Some(status))
     }
 
-    pub(crate) fn finish(&self, success: bool) {
+    pub fn finish(&self, success: bool) {
         if let Some(status) = &self.0 {
             status.report(if success { "done" } else { "error" }, true);
         }
@@ -81,7 +81,7 @@ impl Drop for StatusGuard {
     }
 }
 
-pub(crate) fn cancel_active() {
+pub fn cancel_active() {
     let status = ACTIVE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -91,7 +91,7 @@ pub(crate) fn cancel_active() {
     }
 }
 
-pub(crate) fn install_panic_hook() {
+pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if let Ok(active) = ACTIVE.try_lock() {

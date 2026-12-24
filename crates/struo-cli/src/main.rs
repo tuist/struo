@@ -2,28 +2,21 @@
 //! to the verb modules under [`commands`], and propagates the
 //! resulting exit code.
 
-mod argv_normalize;
-mod bus_events;
-mod cache_provider;
-mod cli;
 mod commands;
-mod discovery;
 mod dispatch;
 mod errors;
-mod live_run_reporter;
 mod logging;
 mod native_invocation;
-mod progress_file;
 mod provision;
 mod reference;
-mod render;
-mod reporter;
-mod sound;
 mod startup;
-mod terminal;
-mod termination;
 
 use std::process::ExitCode;
+
+use struo_session::{
+    bus_events, cache_provider, cli, live_run_reporter, progress_file, render, reporter, sound,
+    terminal, termination,
+};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[global_allocator]
