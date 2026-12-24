@@ -1,0 +1,206 @@
+# SDK Reference
+
+These rules apply to every [Struo SDK](/guide/sdk/). To install one and see its functions, read the
+guide for your language.
+
+## Choose a cache
+
+Each SDK outside the browser can open three caches:
+
+- **Default local cache:** the one the `struo` command uses on this computer. It is in
+  `$XDG_CACHE_HOME/struo/cas`, or `$HOME/.cache/struo/cas` when that variable isn't set.
+- **Local cache in a directory you choose:** useful in tests, or when your program should
+  delete the cache itself.
+- **Workspace cache:** the same cache the command line uses in a project, including its
+  [shared cache](/guide/infrastructure/). The `STRUO_CACHE_PROVIDER` variable comes first, then
+  the project's configuration, then your user configuration.
+
+A browser has its own cache and can't read a project's configuration. See
+[Browser cache](/guide/sdk/javascript#browser-cache).
+
+With a shared cache, Struo always writes locally first. If the upload fails, the local result
+stays usable. Data you store as a stream stays on this computer when it is larger than 8 MiB.
+Statistics cover the local cache only.
+
+## Graphs in a program
+
+A [graph](/guide/graph/) is a set of targets and what each depends on. An SDK can build two kinds:
+
+- **A graph you describe in your program.** Each target takes the kind and arguments you would write
+  in `struo.star`, such as [`genrule`](/reference/prelude/genrule).
+- **The graph of a workspace.** Struo loads it from a directory as the command line does. Name what to
+  build, because a workspace can hold thousands of targets.
+
+Both have a root directory. Targets read their files below it, and outputs go to `.struo/out` in it.
+The part of a target's name before its last `/` is the directory its files are relative to. Refer to
+a target of the same directory as `./name`, and to one elsewhere as `directory/name`.
+
+If the root directory of a graph you describe holds a `struo.star`, its infrastructure, settings, and
+target kinds apply, but its targets don't.
+
+A target has the same cache key wherever you declare it. A service reuses what the command line built,
+and the other way around, when both use the same cache.
+
+### Stop a build
+
+Every SDK can stop a build. Commands on your machine are killed. A provider starts no further commands
+for the build, but may finish the ones it is already running.
+
+### Memory for builds
+
+Builds in one process share a memory budget of two thirds of the machine's memory. Each reserves its
+part before it starts, and waits until that part is free:
+
+- **On this machine,** a build reserves the whole budget, so builds run one after another.
+- **On a provider,** it reserves a quarter of the budget, and at least 1 GiB, so several can run side
+  by side.
+
+Set the build's memory limit to change this, to 512 MiB or more. A lower limit lets more builds run at
+once, and each then runs fewer commands at the same time. A limit above the budget reserves all of it.
+
+### Pinned toolchains
+
+An action that [requires a recorded toolchain](/reference/modules/#declare-a-toolchain-family) runs
+under `struo-toolchain-guard`, a program that checks the installation. The command line includes it,
+and the SDK packages don't. Without it, such an action fails with `toolchain_guard_unavailable`.
+
+Take the program from the archive of the same
+[Struo release](https://github.com/tuist/struo/releases), and set these variables to absolute paths
+before your program starts:
+
+- `STRUO_TOOLCHAIN_GUARD` names the guard for the machine your program runs on.
+- `STRUO_WORKER_TOOLCHAIN_GUARD` names the Apple silicon guard. Actions that run in a macOS sandbox
+  need it.
+
+## Where commands run
+
+A graph builds on the machine your program runs on unless you ask for an execution provider. A single
+command always runs on a provider.
+
+Declare the provider in the `struo.star` of the graph's or the cache's directory. This one uses a
+[Remote Execution API service](/guide/infrastructure/reapi) for commands and for the cache:
+
+```starlark
+infrastructure(
+    name = "farm",
+    kind = "reapi",
+    url = "grpcs://build.example.com",
+    platform = {"OSFamily": "linux"},
+)
+
+use_infrastructure(
+    cache = {"provider": "farm"},
+    execution = {"provider": "farm"},
+)
+```
+
+You can use the provider the workspace chooses, name another one it declares, or describe a sandbox
+provider in your program. A Remote Execution API service has to be declared, for both commands and the
+cache, because Struo reads its address and credentials from there. Your user configuration applies when the workspace chooses none. Struo doesn't pick one for
+you: without any of these, it fails and says what to add.
+
+### How a single command is placed
+
+For a single command you can also pass a list of providers, called a pool, in order of preference.
+Struo returns a cached result when there is one whose files are all still stored. Otherwise it sends
+the command to the first provider that fits the CPUs, memory, timeout, and platform you ask for. When
+none fits, the error gives each provider's reason.
+
+Some providers don't say how large their machines are. A command that asks for more than one CPU, or
+for a set amount of memory, skips those unless you accept undeclared sizes.
+
+Write platforms as `linux/aarch64`, `linux/x86_64`, or `macos/aarch64`. A command that names a platform
+runs only on providers that declare it, and its result is cached apart from the same command without
+one. Results are also cached per provider. Infrastructure that sets `worker_pool` runs graphs, not
+single commands.
+
+The command sees only the inputs and environment variables you pass, and returns only the outputs you
+declare. Its cache policy decides whether it runs again:
+
+| Policy | Use |
+| --- | --- |
+| Read and write | Returns a cached result, or runs the command and stores a successful one. This is the default. |
+| Write only | Always runs, and stores a successful result. |
+| Off | Always runs and stores no result, for commands that aren't reproducible. |
+
+A command that exits with a nonzero status isn't an error here, so check its exit code. In a graph, it
+fails the build.
+
+## Design action keys
+
+An action key must include everything that can change the result: input files, options, and the
+version of the tool. If you forget one, Struo can return a wrong result, and the SDK can't
+notice.
+
+Start the key with a namespace of your own, such as `example.compile`, so tools don't collide.
+Add the inputs in the same order every time.
+
+If you aren't sure what affects a result, store only blobs at first and add action results
+later.
+
+## Misses, failures, and integrity
+
+A miss means the cache is sure that it doesn't have the result. Do the work and save it.
+
+An error means Struo couldn't find out, for example because the shared cache is down, the
+credentials are wrong, or an entry is damaged. To keep working during an outage, catch the error
+and do the work without the cache. Don't treat an error as a miss, because it can hide a wrong
+setup.
+
+Struo retries short outages itself, up to a time limit. It never retries wrong credentials or
+invalid requests.
+
+Struo checks blobs against their digest before you get them. It removes a damaged local copy and
+downloads it once more when there is a shared cache. Otherwise the read fails and reports the
+blob as corrupt.
+
+Reading a blob returns all of it in memory. Copy large ones to a file instead. Error messages leave
+out what a server sent back, because it can contain credentials.
+
+### Error kinds
+
+An error has a kind for your program to react to, and a message for people. The names are the same in
+every language, in its own spelling, such as `:not_found` in Ruby and `"notFound"` in JavaScript:
+
+| Kind | Meaning | What to do |
+| --- | --- | --- |
+| `not_found` | The content isn't in the cache. | Do the work and save it. |
+| `unavailable` | The cache or the provider didn't answer. | Try again later, or work without it. |
+| `refused`, `unauthenticated` | Credentials were rejected or are missing. | Sign in again, or fix the token. |
+| `misconfigured` | The workspace or the choice of provider is wrong. | Fix `struo.star` or your options. |
+| `invalid_graph` | The graph, or the choice of what to build, is wrong. | Fix what the error's code, target, attribute, and repairs say. |
+| `build_failed` | A target of a valid graph didn't build. | Read the message, which holds the command's output. |
+| `unplaceable` | No provider in the pool can run the command. | Ask for less, or add a provider. |
+| `execution` | Struo couldn't start, run, or capture the command. | Read the message. |
+
+Mistakes in a call are `invalid_argument`, `invalid_digest`, or `invalid_path`. The rest are rare:
+`corrupt`, `protocol`, `exhausted`, `io`, `internal`, and `other`. Later versions can add kinds, so
+handle the ones you don't know. Rust has types instead of names, and Swift has kinds only for graphs.
+Each [guide](/guide/sdk/) shows how to read them.
+
+## Transfer budgets
+
+Uploads and downloads use at most 256 MiB of memory and 32 GiB of temporary disk space by default.
+Each open cache has its own budget, and copies of one Rust client share theirs.
+
+A download needs a little more than twice its size in temporary disk space. Uploading data that is
+already in memory needs about twice its size again. Work that doesn't fit fails with an error
+before anything is sent. Use the file methods for large data to avoid this.
+
+If you set a lower memory budget in Rust, allow at least 32 MiB and 64 KiB, and more for uploads
+from memory above roughly 15 MiB. The budget doesn't cover everything the process uses, such as
+connections and compression.
+
+## What to do on the command line
+
+Some work belongs to a person or a CI job, so the SDKs leave it to the
+[command line](/reference/cli/):
+
+| Task | Why |
+| --- | --- |
+| Run tests and start apps | Their reports, test selection, and terminal output are made for people and CI. |
+| Run annotated scripts | The script already says how to run itself. From a program, run its command directly. |
+| Pin dependencies with `struo lock` | It changes files that you review and commit. |
+| Sign in and connect a project | Signing in needs a person. The SDKs use the credentials the command line saved, and the environment variables that CI sets. |
+| Install and inspect toolchains | They belong to setting up a machine. |
+| Build a Cargo workspace that declares a `toolchain` | Struo mounts that toolchain for its whole process, which it can't do inside your program. |

@@ -1,10 +1,7 @@
 # Ruby SDK
 
-Use the `struo` gem to store blobs and action results in a local or shared
-Struo cache from Ruby applications and tools, with synchronous methods.
-
-The gem stores and reads results. It doesn't run commands or scripts; use the
-[command line](/reference/cli/) for that. See the [SDK overview](/guide/sdk/) to compare languages.
+Use the `struo` gem to store files and results in a Struo cache, build graphs, and run commands on an
+execution provider from Ruby. Methods wait for their result and let other threads run.
 
 ## Installation
 
@@ -36,7 +33,7 @@ raise unless bytes == "hello"
 
 | API | Use |
 | --- | --- |
-| `Struo::Cache.new` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
+| `Struo::Cache.new` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `Struo::Cache.new(local_cache_root:)` | Opens an isolated local cache at a caller-owned root. |
 | `Struo::Cache.new(workspace_root:)` | Opens the cache the command line uses for this workspace. |
 | `version` | Returns the linked Struo version. |
@@ -55,6 +52,8 @@ the gem stores its bytes.
 | `get_blob(digest)` | Reads bytes for a digest as a binary string. |
 | `get_blob_to_file(digest, path)` | Writes a blob to a file and returns its byte count. |
 | `has_blob?(digest)` | Returns whether a blob exists. |
+| `put_tree(path)` | Stores a file or directory and returns the digest a command's input takes. |
+| `get_tree(digest, path)` | Restores a stored file or directory, such as a command's output. |
 
 Prefer `put_file` and `get_blob_to_file` for logs, archives, compiler outputs,
 and other payloads whose size is not tightly bounded.
@@ -73,8 +72,7 @@ action_digest = Struo::ActionKey.new("example.compile")
                                .digest
 ```
 
-Store and read the result of an action you ran yourself. The gem does not run
-commands:
+Store and read the result of an action you ran yourself:
 
 ```ruby
 stdout_digest = cache.put_blob("compiled")
@@ -89,32 +87,119 @@ cached = cache.get_action_result(action_digest)
 | `get_action_result(action_digest)` | Returns a cached `Struo::ActionResult`, or `nil` when none exists. |
 | `forget_action(action_digest)` | Removes one cached action result and returns whether one existed. Referenced blobs are left intact. |
 | `stats` | Returns local cache statistics. |
+| `collect_garbage(max_bytes:)` | Removes the least recently used local entries until the cache fits in `max_bytes`. Entries used within the last hour stay. |
 
-## Errors and types
+## Build a graph
 
-Failures raise `Struo::Error`. Passing both `local_cache_root:` and
-`workspace_root:` raises `ArgumentError`. A missing action result returns
-`nil`; a remote service that cannot answer raises instead of reporting a miss.
-See [misses, failures, and integrity](/guide/sdk/#misses-failures-and-integrity).
-
-`Struo::ActionResult` holds cached action metadata:
+Describe a [graph](/reference/sdk#graphs-in-a-program) with the kinds and arguments you would write in
+`struo.star`, and build it on this machine:
 
 ```ruby
-Struo::ActionResult.new(
-  exit_code: 0,
-  stdout: stdout_digest,
-  stderr: nil,
-  outputs: {},
-)
+graph = Struo::Graph.new("/srv/jobs/42")
+                    .target(:genrule, "words", srcs: ["words.txt"], outs: ["sorted.txt"], cmd: "sort $< > $@")
+                    .target(:genrule, "count", srcs: ["./words"], outs: ["count.txt"], cmd: "wc -l < $< > $@")
+
+targets = graph.build
+targets.fetch("count").outputs.each_key { |path| puts File.read(File.join("/srv/jobs/42", path)) }
 ```
 
-`stats` returns `Struo::CacheStats` with `blob_count`, `blob_bytes`,
-`action_count`, and `action_bytes`.
+`Struo::Graph.from_workspace(root)` uses the graph the command line loads in a directory instead.
+`build` takes these options:
+
+| Option | Use |
+| --- | --- |
+| `targets:` | Names what to build, with its dependencies. By default, every target you added. A workspace needs at least one name. |
+| `remote:` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and a hash describes a provider. By default, commands run on this machine. |
+| `cache:` | Uses this `Struo::Cache` instead of the one the directory configures. |
+| `config:` | Sets build settings, such as `{ os: "linux" }`, as `--config` does. |
+| `memory_limit:` | Reserves this many bytes of [memory](/reference/sdk#memory-for-builds) for the build. |
+
+`build` returns a hash of the requested targets by name. Each has its `kind`, whether it was `cached?`,
+its `action_digest`, and its `outputs`: paths relative to the graph's directory, with the digest
+`get_tree` restores each from.
+
+### Follow progress
+
+Pass a block to receive events as hashes:
+
+```ruby
+graph.build(remote: true) do |event|
+  case event
+  in { event: :target_finished, target:, cached: } then puts "#{target} (cached: #{cached})"
+  in { event: :log, text: } then print text
+  else nil
+  end
+end
+```
+
+| `:event` | Other keys |
+| --- | --- |
+| `:planned` | `:count` more targets are going to be built. |
+| `:target_started` | `:target` |
+| `:action_finished` | `:target`, `:name`, `:succeeded`, `:cached`, `:exit_code`, `:duration_ms` |
+| `:target_finished` | `:target`, `:succeeded`, `:cached`, `:duration_ms` |
+| `:log` | `:stream`, which is `:stdout` or `:stderr`, and `:text`. Commands that run at the same time share one log. |
+| `:dropped` | `:count` events were lost because they came faster than you read them. |
+
+The build [stops](/reference/sdk#stop-a-build) when the block raises, or when the calling thread is
+interrupted, for example by `Timeout` or `Thread#kill`.
+
+## Run a command
+
+`Struo::Compute` runs one command on an execution provider and caches its result. The command receives
+only the inputs you pass by digest and returns only the outputs you declare:
+
+```ruby
+cache = Struo::Cache.new(workspace_root: ".")
+
+run = Struo::Compute.new.run(
+  cache,
+  ["make", "-j8", "app"],
+  env: { "PATH" => "/usr/local/bin:/usr/bin:/bin" },
+  inputs: { "src" => cache.put_tree("src") },
+  outputs: ["out/app"],
+  timeout: 600,
+)
+cache.get_tree(run.result.outputs.fetch("out/app"), "app") if run.success?
+```
+
+Without options, `Compute` uses the execution provider of the cache's workspace.
+`Struo::Compute.new(provider: "farm")` uses another infrastructure from it, and
+`Struo::Compute.new(pool: [...])` takes providers in order of preference.
+
+| Option of `run` | Use |
+| --- | --- |
+| `env:`, `cwd:` | Environment variables, and the directory to run in. |
+| `inputs:` | A hash of paths to digests from `put_tree`. |
+| `outputs:` | Files and directories the command produces. |
+| `timeout:` | Seconds after which the command is stopped. |
+| `cpus:`, `memory_bytes:`, `platform:` | What the command needs. See [how a command is placed](/reference/sdk#how-a-single-command-is-placed). |
+| `accept_undeclared_size:` | Also uses providers that don't say how large their machines are. |
+| `cache_policy:` | `:read_write` by default, `:write_only`, or `:off`. |
+
+## Handle errors
+
+Failures raise `Struo::Error`. React to its [`kind`](/reference/sdk#error-kinds):
+
+```ruby
+begin
+  cache.get_blob(digest)
+rescue Struo::Error => error
+  raise unless error.kind == :unavailable
+
+  build_without_cache
+end
+```
+
+A graph that can't be built raises `Struo::BuildError`, a kind of `Struo::Error`. It also has the
+`target` at fault, when Struo knows it. For a mistake in the graph, its `code`, `attribute`, and
+`repairs` say what to change.
+
+A missing action result is `nil`, not an error. A wrong argument, such as an unknown option, raises
+`ArgumentError`.
 
 ## Next steps
 
-- [SDK overview](/guide/sdk/): understand cache selection, retries, and
-  transfer budgets shared by every SDK.
-- [Infrastructure](/guide/infrastructure/): configure the remote cache that a
-  workspace-bound client resolves.
-- [C SDK](/guide/sdk/c): use Struo from another language that can call C.
+- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [Graph](/guide/graph/): learn what targets are and which kinds exist.
+- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
