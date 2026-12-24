@@ -17,16 +17,7 @@ pub(super) fn current() -> Option<String> {
     )))]
     let linked = None;
 
-    resolve(linked, || {
-        #[cfg(target_os = "linux")]
-        {
-            File::open("/proc/self/exe")
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            File::open(std::env::current_exe()?)
-        }
-    })
+    resolve(linked, struo_host_tree::program::open_code)
 }
 
 fn resolve(linked: Option<&[u8]>, open: impl FnOnce() -> io::Result<File>) -> Option<String> {

@@ -24,7 +24,7 @@ pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Comma
             "cache layers need bubblewrap 0.10 or later for overlay mounts; Struo doesn't fall back to copying the cache".into(),
         ));
     }
-    let helper = std::env::current_exe()?;
+    let helper = struo_host_tree::program::helper()?;
     let mut command = Command::new(executable);
     command.args([
         "--die-with-parent",

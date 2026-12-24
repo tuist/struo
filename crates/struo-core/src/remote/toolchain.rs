@@ -367,7 +367,7 @@ pub(super) fn worker_binary(target: &str) -> Result<PathBuf> {
             )))
         };
     }
-    let exe = std::env::current_exe()
+    let exe = struo_host_tree::program::code()
         .map_err(|error| unavailable(format!("cannot find the running executable: {error}")))?;
     exe.parent()
         .and_then(|dir| installed_worker_binary(dir, target))
