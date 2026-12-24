@@ -89,6 +89,7 @@ zig_dependencies(
             acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(
@@ -99,7 +100,6 @@ zig_dependencies(
             &reachable,
             &session.uncached_work,
         );
-        scheduler.resolve_only = true;
         scheduler.max_in_flight = 1;
         let mut running = RunningTasks::new();
         for (index, snapshot) in [
@@ -111,6 +111,9 @@ zig_dependencies(
             let current = state.targets.values().filter(|target| target.deferred.is_some())
                 .min_by_key(|target| &target.label.id).unwrap().clone();
             let current_args = current.deferred.as_ref().unwrap().request.args.to_value();
+            // Each round is a new run over the promises the last one left.
+            scheduler.resolving = Some(vec![current.label.id.clone()]);
+            state.demanded = None;
             for (pin, manifest) in snapshot {
                 let producer = current_args["pending"]
                     .as_object().unwrap().iter().find(|(_, value)| value.as_str() == Some(pin)).unwrap().0;

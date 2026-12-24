@@ -8,12 +8,12 @@ impl BuildSession {
         scope: super::super::definitions::DefinitionScope<'_>,
     ) -> Result<Vec<GraphTarget>> {
         use super::super::definitions::DefinitionScope;
-        let mut pending = std::collections::VecDeque::new();
+        let mut pending = Vec::new();
         match scope {
             DefinitionScope::All => return self.resolve_all_definitions().await,
             DefinitionScope::Explicit(id) => {
                 self.select_target(id).await?;
-                pending.push_back((id.to_owned(), false));
+                pending.push((id.to_owned(), false));
             }
             DefinitionScope::Default => {
                 let kinds = struo_frontend::target_kind_schemas_for_workspace(&self.workspace)?
@@ -25,7 +25,7 @@ impl BuildSession {
                     if kinds.contains(&target.kind)
                         && crate::commands::query::test_plan::catalog_roots(target)?.is_some()
                     {
-                        pending.push_back((target.label.id.clone(), true));
+                        pending.push((target.label.id.clone(), true));
                     }
                 }
                 if pending.is_empty() {
@@ -34,27 +34,29 @@ impl BuildSession {
             }
         }
         let mut visited = BTreeSet::new();
-        while let Some((id, catalog)) = pending.pop_front() {
-            if !visited.insert((id.clone(), catalog)) {
-                continue;
-            }
+        while !pending.is_empty() {
+            let selected = std::mem::take(&mut pending)
+                .into_iter()
+                .filter(|entry| visited.insert(entry.clone()))
+                .collect::<Vec<_>>();
+            self.settle_promises(selected.iter().map(|(id, _)| id.as_str()))
+                .await?;
             let targets = self.graph_targets();
-            let target = targets.get(&id).ok_or_else(|| {
-                crate::commands::suggest::unknown_target(&id, targets.keys().map(AsRef::as_ref))
-            })?;
-            let target = self.resolve_definition(target).await?;
-            if catalog {
-                if let Some(roots) = crate::commands::query::test_plan::catalog_roots(&target)? {
-                    pending.extend(roots.into_iter().map(|id| (id, true)));
-                    if self.analyzer.target_kind_expands_graph(&target.kind) {
-                        pending.extend(target.definition_ids().cloned().map(|id| (id, false)));
-                    } else {
-                        pending.extend(target.dependency_ids().cloned().map(|id| (id, false)));
+            for (id, catalog) in selected {
+                let target = &targets[&id];
+                if catalog {
+                    if let Some(roots) = crate::commands::query::test_plan::catalog_roots(target)? {
+                        pending.extend(roots.into_iter().map(|id| (id, true)));
+                        if self.analyzer.target_kind_expands_graph(&target.kind) {
+                            pending.extend(target.definition_ids().cloned().map(|id| (id, false)));
+                        } else {
+                            pending.extend(target.dependency_ids().cloned().map(|id| (id, false)));
+                        }
+                        continue;
                     }
-                    continue;
                 }
+                pending.extend(target.dependency_ids().cloned().map(|id| (id, false)));
             }
-            pending.extend(target.dependency_ids().cloned().map(|id| (id, false)));
         }
         Ok(self.sorted_graph())
     }
@@ -110,14 +112,15 @@ impl BuildSession {
     async fn resolve_all_definitions(&self) -> Result<Vec<GraphTarget>> {
         loop {
             let targets = self.graph_targets();
-            let next = targets
+            let promises = targets
                 .values()
                 .filter(|target| target.deferred.is_some())
-                .min_by(|a, b| a.label.id.cmp(&b.label.id));
-            let Some(target) = next else {
+                .map(|target| target.label.id.as_str())
+                .collect::<Vec<_>>();
+            if promises.is_empty() {
                 return Ok(self.sorted_graph());
-            };
-            self.resolve_definition(target).await?;
+            }
+            self.settle_promises(promises).await?;
         }
     }
 
@@ -154,18 +157,33 @@ impl BuildSession {
         &self,
         target: &GraphTarget,
     ) -> Result<Arc<GraphTarget>> {
-        let mut targets = self.graph_targets();
-        let current = targets
-            .get(&target.label.id)
-            .cloned()
-            .context("missing target definition")?;
-        if current.deferred.is_none() {
-            return Ok(current);
+        self.settle_promises([target.label.id.as_str()]).await?;
+        self.graph_targets()
+            .remove(&target.label.id)
+            .context("missing resolved definition")
+    }
+
+    /// Settles the deferred targets among `ids` through one scheduler run, so
+    /// they expand side by side and the resolved graph is checked and stored
+    /// once instead of once per target.
+    async fn settle_promises<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        let targets = self.graph_targets();
+        let mut promises = BTreeSet::new();
+        for id in ids {
+            let target = targets.get(id).ok_or_else(|| {
+                crate::commands::suggest::unknown_target(id, targets.keys().map(AsRef::as_ref))
+            })?;
+            if target.deferred.is_some() {
+                promises.insert(id.to_owned());
+            }
         }
-        let reachable = self.reachable_analysis_targets(&current)?;
-        let retained = HashSet::from([target.label.id.clone()]);
+        let Some(root_id) = promises.first().cloned() else {
+            return Ok(());
+        };
+        let reachable = self.reachable_in(promises.iter().cloned(), &targets)?;
+        let retained = promises.iter().cloned().collect::<HashSet<_>>();
         let scheduler = BuildScheduler::new(
-            &target.label.id,
+            &root_id,
             self.build_context(),
             &targets,
             &reachable,
@@ -178,26 +196,21 @@ impl BuildSession {
                 .lock()
                 .expect("discovery outcomes lock"),
         )
-        .resolve_only();
+        .resolving(promises.iter().cloned().collect());
         let outcomes = scheduler.run().await?;
         self.discovery_outcomes
             .lock()
             .expect("discovery outcomes lock")
             .extend(outcomes);
-        targets.extend(
-            self.resolved_targets
-                .lock()
-                .expect("resolved graph lock")
-                .clone(),
-        );
-        let resolved = targets
-            .remove(&target.label.id)
-            .context("missing resolved definition")?;
-        anyhow::ensure!(
-            resolved.deferred.is_none(),
-            "unfulfilled promise `{}`",
-            target.label.id
-        );
-        Ok(resolved)
+        let targets = self.graph_targets();
+        for id in &promises {
+            anyhow::ensure!(
+                targets
+                    .get(id)
+                    .is_some_and(|target| target.deferred.is_none()),
+                "unfulfilled promise `{id}`"
+            );
+        }
+        Ok(())
     }
 }
