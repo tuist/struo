@@ -175,7 +175,32 @@ sarif_lint(
 ```
 
 You can also run a linter that is installed on your computer, by leaving out `tools`.
-Struo can't tell when that program changes, so it runs every time.
+Struo can't tell when that program changes, so it runs every time. For example, RuboCop
+1.91 or later:
+
+```starlark
+sarif_lint(
+    name = "lint",
+    srcs = ["**/*.rb"],
+    command = ["rubocop", "--format", "sarif", "$(SRCS)"],
+    data = [".rubocop.yml"],
+)
+```
+
+Credo's exit code changes with the kinds of problems it finds. Pass
+`--mute-exit-status`, so that Struo reads them from the report instead:
+
+```starlark
+sarif_lint(
+    name = "lint",
+    srcs = ["lib/**/*.ex"],
+    command = ["mix", "credo", "--mute-exit-status", "--format", "sarif"],
+    data = [".credo.exs", "mix.exs", "mix.lock"],
+)
+```
+
+Install and compile your Mix dependencies first. Otherwise Mix prints its progress into
+the report.
 
 [`sarif_lint`](/reference/prelude/sarif_lint) describes every option, and
 [`github_release`](/reference/prelude/github_release) how to choose a version or a file.
@@ -217,14 +242,17 @@ the same data from the `struo_lint_target` [tool](/guide/harness).
 
 ## Lint the whole workspace
 
-Without a target, `struo lint` runs every lint target of your project, and
-continues after one reports problems. Add `--all` to include code from
-dependencies:
+Pass `--all` to run every lint target, including those of your dependencies.
+Struo continues after one reports problems:
 
 ```sh
-struo lint
+struo lint --all
 struo lint --all --fail-on error
 ```
+
+Without a name or `--all`, `struo lint` checks what Struo finds in your own projects.
+It can leave out targets that only your `struo.star` declares, such as the ones on this
+page.
 
 ## Convert another report format
 

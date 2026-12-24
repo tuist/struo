@@ -126,6 +126,6 @@ sarif_lint = target_kind(
     providers = ["struo_lint_info"],
     verbs = [verb("lint", ["default", "lint_results"])],
     source_references = [source_reference("OASIS", "sarif-v2.1.0", "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html", "Confirm the report format a linter must write.")],
-    examples = [example("sarif-lint-minimal", name = "Lint with a declared tool", use_when = "You want cached findings from a linter that can write SARIF, such as Ruff, golangci-lint, SwiftLint or detekt.")],
+    examples = [example("sarif-lint-minimal", name = "Lint with a declared tool", use_when = "You want cached findings from a linter that can write SARIF, such as Ruff, ESLint, golangci-lint, SwiftLint, detekt, RuboCop or Credo.")],
     impl = _sarif_lint_impl,
 )

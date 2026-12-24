@@ -351,11 +351,12 @@ pub enum Cmd {
     ///
     /// Executes the target's `lint` verb, normalizes its report,
     /// and returns a failing status when a finding meets `--fail-on`.
-    /// With no target and no `--all`, Struo lints every workspace-owned
-    /// target that exposes `lint`, runs each one to completion, and
-    /// returns a failing status when any finding meets `--fail-on`.
-    /// Pass `--all` to include every lint-capable target in the loaded
-    /// graph, including targets reached through vendored dependencies.
+    /// With no target and no `--all`, Struo lints the targets it found in
+    /// your own projects. A target that only `struo.star` declares can be
+    /// left out, so name it or pass `--all`, which lints every target that
+    /// exposes `lint`, including those of your dependencies. Struo runs each
+    /// target to completion, and returns a failing status when any finding
+    /// meets `--fail-on`.
     Lint {
         /// Local filesystem sandbox policy for command actions.
         #[usage(long, default = "off")]
@@ -369,14 +370,13 @@ pub enum Cmd {
         #[usage(long, default = "warning")]
         fail_on: LintSeverity,
 
-        /// Lint every lint-capable target in the loaded graph, including
-        /// targets reached through vendored dependencies. Without it the
-        /// targetless default lints only workspace-owned targets.
+        /// Lint every target that exposes `lint`, including those that only
+        /// `struo.star` declares and those of your dependencies.
         #[usage(long, conflicts = "target")]
         all: bool,
 
         /// Target id, such as `quality/python` or `./python`. Omit it to
-        /// lint every workspace-owned lint target discovered in the graph.
+        /// lint the targets Struo found in your own projects.
         target: Option<String>,
     },
 
