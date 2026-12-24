@@ -2317,14 +2317,12 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     metadata = None
     ready_outputs = []
     diagnostic_flags = [flag for flag in _rust_user_flags(ctx) if flag.startswith("--error-format") or flag.startswith("--json") or flag.startswith("--color")]
-    if crate_type == "rlib" and not materialized_sources and not test and host_os() != "windows" and not diagnostic_flags:
+    if crate_type == "rlib" and not test and host_os() != "windows" and not diagnostic_flags:
         metadata = declare_output(_rust_declared_output(ctx, "metadata/" + _basename(output)[:-5] + ".rmeta"))
         rustc_args.extend(["--error-format=json", "--json=artifacts"])
-        ready_outputs = [{"path": metadata, "stream": "stderr", "event": {"$message_type": "artifact", "emit": "metadata", "artifact": metadata}, "rendered_field": "rendered"}]
-    if not materialized_sources or host_os() == "windows":
-        rustc_args.append("--emit=link,dep-info=" + output + ".d" + (",metadata=" + metadata if metadata else ""))
-    else:
-        rustc_args.append("--emit=link,dep-info=" + execution_path(output + ".d"))
+        ready_outputs = [{"path": metadata, "stream": "stderr", "event": {"$message_type": "artifact", "emit": "metadata"}, "rendered_field": "rendered"}]
+    emit_path = execution_path if materialized_sources and host_os() != "windows" else lambda path: path
+    rustc_args.append("--emit=link,dep-info=" + emit_path(output + ".d") + (",metadata=" + emit_path(metadata) if metadata else ""))
     rustc_args.extend(_rust_compile_target_args(target, host_triple))
     rustc_args.extend(_rust_proc_macro_codegen_args(crate_type))
     rustc_args.extend(feature_flags)
@@ -4424,32 +4422,33 @@ def _cargo_copy_attrs(attrs):
         out[key] = value
     return out
 
-def _rust_strip_panic_flags(flags):
+def _rust_strip_codegen_flags(flags, names):
     out = []
     index = 0
     for _ in range(len(flags) + 1):
         if index >= len(flags):
             break
         flag = flags[index]
-        if flag in ("-C", "--codegen") and index + 1 < len(flags) and flags[index + 1].startswith("panic="):
-            index += 2
-            continue
-        if flag.startswith("-Cpanic=") or flag.startswith("--codegen=panic="):
-            index += 1
-            continue
-        out.append(flag)
-        index += 1
+        taken = flags[index:index + 2] if flag in ("-C", "--codegen") else [flag]
+        index += len(taken)
+        if not any([_rust_codegen_flag(taken, name) for name in names]):
+            out.extend(taken)
     return out
+
+def _rust_strip_panic_flags(flags):
+    return _rust_strip_codegen_flags(flags, ["panic"])
 
 def _cargo_spec_rustc_flags(ctx, spec):
     # Match the panic strategy of the final binary for target crates; proc-macro
     # and host-tool crates are loaded by the compiler itself and must keep the
-    # default unwind strategy, so the panic flag is stripped for them.
+    # default unwind strategy, so the panic flag is stripped for them. They only
+    # run during the build, and every crate that uses one waits for it, so like
+    # Cargo's `build-override` they take no optimization settings either.
     flags = _rust_attr(ctx, "dep_rustc_flags", [])
     if not flags:
         return []
     if spec.get("kind") == "rust_proc_macro" or spec.get("host_tool"):
-        return _rust_strip_panic_flags(flags)
+        return _rust_strip_codegen_flags(flags, ["panic", "opt-level", "codegen-units", "lto"])
     return flags
 
 def _cargo_provider_target_name(provider):
@@ -6193,7 +6192,11 @@ _CARGO_DEPENDENCY_SET_ATTRS = [
     attr("_cargo_workspace_package_env", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned package-level Cargo compile environment, such as CARGO_PKG_NAME, CARGO_PKG_VERSION, and a workspace-relative CARGO_MANIFEST_DIR, for each workspace package. Crates that set cargo_package inherit it below their own rustc_env.", configurable = False),
 ]
 
+# Both sets only regroup their packages' providers. Passing early outputs through
+# lets a crate start at the metadata of the packages, instead of after the
+# slowest one in the workspace finishes generating code.
 cargo_dependencies = target_kind(
+    accepts_ready_dependencies = True,
     docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages resolve through graph actions, from the pins `struo lock` writes when there are any. Native Cargo selection is never invoked.",
     attrs = [
         _RUST_CODEGEN_ATTR,
@@ -6210,7 +6213,7 @@ cargo_dependencies = target_kind(
         attr("all_features", "bool", default = "false", docs = "Enable all Cargo workspace features; imported metadata must bind the same selection.", configurable = True),
         attr("no_default_features", "bool", default = "false", docs = "Disable default Cargo workspace features; imported metadata must bind the same selection.", configurable = True),
         attr("target", "string", docs = "Rust compilation target triple used for dependency and feature selection. Defaults to the host target.", configurable = False),
-        attr("dep_rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags applied to each resolved crate build. The panic strategy is stripped for proc-macro and host-tool crates so they keep the compiler's unwind strategy.", configurable = False),
+        attr("dep_rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags applied to each resolved crate build. Proc-macro and host-tool crates do not take the panic strategy, optimization level, codegen units or link-time optimization from them, so they keep the compiler's unwind strategy and compile quickly.", configurable = False),
         attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to package build scripts that depend on `cc`, `cmake`, or `autotools`, and reserved as CPU slots for their runs. Lower it when execution hosts have fewer CPUs.", configurable = False),
         attr("build_script_tools", "list<string>", default = str(_CARGO_BUILD_SCRIPT_TOOLS), docs = "Host tool names that package build scripts may invoke. Each name is resolved on PATH during graph loading, a version-manager shim such as one from mise to the binary it would run, and its directory joins the build script's search path; names that resolve to nothing are ignored. Set an empty list to give build scripts nothing beyond the Rust and C toolchains.", configurable = False),
     ] + _CARGO_DEPENDENCY_SET_ATTRS,
@@ -6236,6 +6239,7 @@ cargo_dependencies = target_kind(
 )
 
 cargo_dependency_set = target_kind(
+    accepts_ready_dependencies = True,
     docs = "The external packages a `cargo_dependencies` target resolved to. Its resolver emits one, and consumers depend on the `cargo_dependencies` target instead.",
     attrs = _CARGO_DEPENDENCY_SET_ATTRS,
     deps = [dep("deps", ["rust_crate", "rust_proc_macro"], "Every selected external package.")],
