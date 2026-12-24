@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 #MISE description="Materialize Cargo-resolved Rust dependencies for Struo graph builds"
 #USAGE flag "--target <target>" help="Optional Rust target triple for metadata resolution"
+#USAGE flag "--nif" help="Include the dependencies of the Erlang library, which only compile without panic=abort"
 set -euo pipefail
 
 target=""
+members=()
 while (($# > 0)); do
   case "$1" in
     --target)
       target="${2}"
       shift 2
+      ;;
+    --nif)
+      members=(--workspace)
+      shift
       ;;
     *)
       echo "unknown argument: $1" >&2
@@ -85,7 +91,7 @@ snapshot_digest() {
 
 fingerprint="$(
   {
-    printf '%s\n' "${target}" "${compiler}" "${snapshot_context}"
+    printf '%s\n' "${target}" "${members[*]-}" "${compiler}" "${snapshot_context}"
     "${sha256[@]}" Cargo.lock Cargo.toml crates/*/Cargo.toml "${BASH_SOURCE[0]}"
     find third_party/libsqlite3-sys -type f -exec "${sha256[@]}" {} + | LC_ALL=C sort
   } | "${sha256[@]}" | awk '{print $1}'
@@ -143,7 +149,7 @@ fi
 cargo_metadata() {
   local raw_metadata tree
   raw_metadata="$(mise exec -- cargo "${metadata_args[@]}")" || return 1
-  tree="$(mise exec -- cargo tree --color never --workspace --edges normal,build,dev \
+  tree="$(mise exec -- cargo tree --color never "${members[@]+"${members[@]}"}" --edges normal,build,dev \
     --prefix indent --charset ascii --format '{p}|{f}' --locked \
     --target "${metadata_args[5]}" "${metadata_args[@]:6}")" || return 1
   printf '%s' "${raw_metadata}" > "${temporary_dir}/metadata.json"
