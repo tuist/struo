@@ -193,8 +193,8 @@ directory("crates/struo-cas", crates_struo_cas)
 
 def crates_struo_cli():
     # Tests
-    rust_binary(
-        name = "struo",
+    rust_library(
+        name = "struo_cli",
         srcs = ["src/**/*.rs"],
         deps = [
             "crates/struo-cas/struo_cas",
@@ -203,8 +203,23 @@ def crates_struo_cli():
             "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
+            "crates/struo-engine/struo_engine",
             "cargo_dependencies",
         ],
+        crate_name = "struo_cli",
+        crate_root = "src/lib.rs",
+        edition = "2021",
+        rustc_env = {
+            "CARGO_MANIFEST_DIR": "crates/struo-cli",
+            "CARGO_PKG_NAME": "struo-cli",
+            "CARGO_PKG_VERSION": "0.0.0",
+        },
+    )
+
+    rust_binary(
+        name = "struo",
+        srcs = ["src/main.rs"],
+        deps = ["crates/struo-cli/struo_cli", "cargo_dependencies"],
         crate_name = "struo",
         crate_root = "src/main.rs",
         edition = "2021",
@@ -225,11 +240,12 @@ def crates_struo_cli():
             "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
+            "crates/struo-engine/struo_engine",
             "cargo_dependencies",
         ],
         cargo_package = "struo-cli",
-        crate_name = "struo",
-        crate_root = "src/main.rs",
+        crate_name = "struo_cli",
+        crate_root = "src/lib.rs",
         edition = "2021",
         rustc_env = {
             "CARGO_MANIFEST_DIR": "crates/struo-cli",
@@ -248,6 +264,7 @@ def crates_struo_cli():
             "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
+            "crates/struo-engine/struo_engine",
             "cargo_dependencies",
         ],
         dependencies = {"bin_deps": ["crates/struo-cli/struo"]},
@@ -273,6 +290,7 @@ def crates_struo_cli():
             "crates/struo-events-client/struo_events_client",
             "crates/struo-frontend/struo_frontend",
             "crates/struo-session/struo_session",
+            "crates/struo-engine/struo_engine",
             "cargo_dependencies",
         ],
         cargo_package = "struo-cli",
@@ -281,6 +299,7 @@ def crates_struo_cli():
         data = [
             "src/**/*.rs",
             "../struo-core/src/**/*.rs",
+            "../struo-engine/src/**/*.rs",
             "../struo-events-client/src/**/*.rs",
             "../struo-frontend/src/**/*.rs",
             "../struo-session/src/**/*.rs",
@@ -361,6 +380,55 @@ def crates_struo_core():
     )
 
 directory("crates/struo-core", crates_struo_core)
+
+def crates_struo_engine():
+    # Tests
+    rust_library(
+        name = "struo_engine",
+        srcs = ["src/**/*.rs"],
+        deps = [
+            "crates/struo-cas/struo_cas",
+            "crates/struo-host-tree/struo_host_tree",
+            "crates/struo-core/struo_core",
+            "crates/struo-events-client/struo_events_client",
+            "crates/struo-frontend/struo_frontend",
+            "crates/struo-session/struo_session",
+            "cargo_dependencies",
+        ],
+        crate_name = "struo_engine",
+        crate_root = "src/lib.rs",
+        edition = "2021",
+        rustc_env = {
+            "CARGO_MANIFEST_DIR": "crates/struo-engine",
+            "CARGO_PKG_NAME": "struo-engine",
+            "CARGO_PKG_VERSION": "0.0.0",
+        },
+    )
+
+    rust_test(
+        name = "struo_engine_unit_tests",
+        srcs = ["src/**/*.rs"],
+        deps = [
+            "crates/struo-cas/struo_cas",
+            "crates/struo-host-tree/struo_host_tree",
+            "crates/struo-core/struo_core",
+            "crates/struo-events-client/struo_events_client",
+            "crates/struo-frontend/struo_frontend",
+            "crates/struo-session/struo_session",
+            "cargo_dependencies",
+        ],
+        cargo_package = "struo-engine",
+        crate_name = "struo_engine",
+        crate_root = "src/lib.rs",
+        edition = "2021",
+        rustc_env = {
+            "CARGO_MANIFEST_DIR": "crates/struo-engine",
+            "CARGO_PKG_NAME": "struo-engine",
+            "CARGO_PKG_VERSION": "0.0.0",
+        },
+    )
+
+directory("crates/struo-engine", crates_struo_engine)
 
 def crates_struo_events_client():
     # Tests

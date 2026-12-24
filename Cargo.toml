@@ -7,6 +7,7 @@ members = [
     "crates/struo-cli",
     "crates/struo-core",
     "crates/struo-cas",
+    "crates/struo-engine",
     "crates/struo-events-client",
     "crates/struo-frontend",
     "crates/struo-host-tree",
@@ -26,6 +27,7 @@ repository = "https://github.com/tuist/struo"
 struo-cache-core = { version = "0.0.0", path = "crates/struo-cache-core" }
 struo-core = { version = "0.0.0", path = "crates/struo-core", default-features = false }
 struo-cas = { version = "0.0.0", path = "crates/struo-cas" }
+struo-engine = { version = "0.0.0", path = "crates/struo-engine" }
 struo-frontend = { version = "0.0.0", path = "crates/struo-frontend" }
 struo-host-tree = { version = "0.0.0", path = "crates/struo-host-tree" }
 struo-presentation = { version = "0.0.0", path = "crates/struo-presentation" }

@@ -5,28 +5,27 @@
 //! declared by target kinds or generic fallback actions, and rendering the result. The legacy
 //! verb fallback lives in [`action`].
 
-mod action;
-mod analysis;
 pub(crate) mod artifacts;
-mod build_receipt;
-mod configuration;
 mod contract;
-mod definitions;
 mod discovery;
 mod lint;
 pub(crate) mod lock;
 mod roots;
 mod trigger;
-mod verb;
 mod verification;
 
-pub(crate) use analysis::prepare_graph_tools;
 pub use contract::{validate_action_contracts, ActionContractValidation};
-pub(crate) use definitions::{resolve_definitions, validate_test_child_admission, DefinitionScope};
 pub(crate) use discovery::test_inventories;
 pub(crate) use roots::build_roots;
 pub(crate) use trigger::{trigger_configuration, TriggerBatch};
 pub use verification::verify_build;
+
+pub(crate) use struo_engine::analysis::prepare_graph_tools;
+pub(crate) use struo_engine::{
+    analysis, build_receipt, configuration, resolve_definitions, resolve_invocation_configuration,
+    validate_test_child_admission, verb, DefinitionScope, InventoryProjection,
+    ResolvedConfiguration,
+};
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -54,11 +53,6 @@ use crate::reporter::{ColorMode, ReporterOptions, TerminalReporter, Verbosity};
 /// phase and log events cannot make a slow subscriber drop its own
 /// snapshot updates.
 const EVENT_BUS_CAPACITY: usize = 1024;
-
-pub(crate) struct InventoryProjection {
-    pub srcs: bool,
-    pub attrs: Vec<String>,
-}
 
 /// The run's local subscribers: the terminal renderer and, when
 /// `STRUO_PROGRESS` names a file, the machine-readable progress sink.
@@ -106,19 +100,6 @@ fn spawn_terminal_reporter(
         terminal: crate::terminal::Policy::new(output),
     };
     Some(TerminalReporter::spawn(bus, options))
-}
-
-pub(crate) use configuration::ResolvedConfiguration;
-
-/// Parse `--config` override strings and merge them over the
-/// workspace-declared configuration into the invocation-scoped
-/// configuration that build, lint, run, and test consume.
-pub(crate) fn resolve_invocation_configuration(
-    workspace: &Path,
-    overrides: &[String],
-) -> Result<ResolvedConfiguration> {
-    let parsed = configuration::parse_overrides(overrides)?;
-    configuration::resolve(workspace, &parsed)
 }
 
 pub(crate) async fn build_bootstrap_archives(

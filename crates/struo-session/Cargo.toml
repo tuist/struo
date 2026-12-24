@@ -43,8 +43,6 @@ toon-rust.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tonic.workspace = true
-tree-sitter.workspace = true
-tree-sitter-cypher.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
@@ -54,9 +52,6 @@ walkdir.workspace = true
 libc.workspace = true
 nix = "0.30"
 signal-hook = "0.4"
-
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-tikv-jemallocator = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 anstyle-query = "1.1"
