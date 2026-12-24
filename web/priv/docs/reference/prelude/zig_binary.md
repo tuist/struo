@@ -60,6 +60,14 @@ unknown keys fail validation.
 | `output_name` | string | no | target name | Output file name without platform extension |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for `struo run` |
 | `args` | list&lt;string&gt; | no | `[]` | Arguments for `struo run` |
+| `llvm_ir_mode` | string | no | empty | Optional LLVM IR orchestration mode: `thin_lto` partitions Zig raw bitcode into content-stable shards for parallel cached pre-link and distributed ThinLTO; `partitioned` compiles shards to native objects; `cc_codegen` delegates monolithic raw bitcode to Clang |
+| `llvm_ir_partitions` | int | no | `16` | Deterministic LLVM IR shards when `llvm_ir_mode` is `thin_lto` or `partitioned` |
+| `llvm_bin_dir` | string | no | empty | Optional directory containing matching `clang`, `clang++`, `ld.lld`, and `llvm-ar` executables for `llvm_ir_mode` |
+| `clang` | string | no | `clang` on PATH | Override `clang` path for `llvm_ir_mode` |
+| `clangxx` | string | no | `clang++` on PATH | Override `clang++` path for `llvm_ir_mode` |
+| `lld` | string | no | `ld.lld` on PATH | Override `ld.lld` path for `llvm_ir_mode` |
+| `archiver` | string | no | `llvm-ar` or `ar` on PATH | Archiver path for `llvm_ir_mode` |
+| `python` | string | no | `python3` on PATH | Path to Python 3 used by the IR partitioner when `llvm_ir_partitions > 1` |
 
 ## Dependency Edges
 

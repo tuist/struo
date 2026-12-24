@@ -51,6 +51,13 @@ and the action cache should distinguish different archiver builds.
 | `data` | list&lt;string&gt; | no | `[]` | Runtime data globs propagated to dependents |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables passed to compile and archive actions |
 | `output_name` | string | no | target name | Static library output name without prefix or extension |
+| `llvm_ir_mode` | string | no | empty | Optional LLVM IR orchestration mode: `thin_lto` emits ThinLTO bitcode for [`llvm_binary`](/reference/prelude/llvm_binary); `partitioned` shards raw IR for parallel optimization before archiving |
+| `llvm_ir_partitions` | int | no | `0` | Deterministic LLVM IR shards per translation unit when `llvm_ir_mode` is set |
+| `llvm_opt_level` | string | no | `3` | LLVM optimization level (`0`, `1`, `2`, `3`, `s`, `z`, `fast`, or `g`) when `llvm_ir_mode` is enabled |
+| `llvm_bin_dir` | string | no | empty | Optional directory containing matching `clang`, `clang++`, and `llvm-ar` executables for `llvm_ir_mode` |
+| `clang` | string | no | `clang` on PATH | Override `clang` path for `llvm_ir_mode` |
+| `clangxx` | string | no | `clang++` on PATH | Override `clang++` path for `llvm_ir_mode` |
+| `python` | string | no | `python3` on PATH | Path to Python 3 used by the IR partitioner when `llvm_ir_partitions > 1` |
 
 ## Dependency Edges
 

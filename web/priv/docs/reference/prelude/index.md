@@ -301,6 +301,12 @@ you already have.
 - [`c_library`](/reference/prelude/c_library): C and C++ static
   library provider consumed by native target kinds
 
+## LLVM target kinds
+
+- [`llvm_binary`](/reference/prelude/llvm_binary): polyglot native executable
+  linked through content-addressed LLVM IR partitioning and distributed ThinLTO
+  across C, C++, Zig, and Rust dependencies
+
 ## CMake target kinds
 
 - [`cmake_native_workspace`](/reference/prelude/cmake_native_workspace):

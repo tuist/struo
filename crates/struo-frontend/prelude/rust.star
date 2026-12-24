@@ -2440,7 +2440,143 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         ))
     return provider
 
+def _rust_library_llvm_ir_compile(ctx, llvm_ir_mode):
+    target = _rust_effective_target(ctx, "lib")
+    rustc, rust_identity, host_triple = _rustc_toolchain(target)
+    crate_name = _rust_crate_name(ctx)
+    edition = _rust_attr(ctx, "edition", "2021")
+    crate_root = _rust_crate_root(ctx, "src/lib.rs")
+    source_inputs = _rust_source_inputs(ctx, None)
+    srcs = _rust_sources(ctx, crate_root, None)
+    aliases = _rust_aliases(ctx)
+    deps = _rust_resolved_deps(ctx, include_dev = False)
+    dep_args = _rust_dep_args(deps, aliases)
+    dep_search_args, dep_inputs = _rust_search_paths_and_inputs(deps, aliases)
+    feature_flags = _rust_feature_flags(ctx)
+    compile_env = _rust_compile_action_env(ctx, target, host_triple)
+    _rust_add_rustc_runtime_env(compile_env, rustc, host_triple)
+
+    opt_level = _rust_attr(ctx, "llvm_opt_level", "3")
+    req_partitions = _rust_attr(ctx, "llvm_ir_partitions", 1)
+    partitions = req_partitions if req_partitions > 0 else 1
+    tc = _llvm_ir_toolchain(
+        ctx,
+        needs_cxx = False,
+        needs_lld = False,
+        needs_python = partitions > 1,
+        needs_ar = True,
+    )
+
+    raw_bc = declare_output("llvm_ir/" + _llvm_ir_safe_name(crate_name) + ".raw.bc")
+    rustc_args = [
+        rustc,
+        "--crate-name",
+        crate_name,
+        "--crate-type",
+        "lib",
+        "--edition",
+        edition,
+        "-C",
+        "opt-level=" + opt_level,
+        "-C",
+        "no-prepopulate-passes",
+        "-C",
+        "codegen-units=1",
+        "-C",
+        "relocation-model=pic",
+        "--emit=llvm-bc=" + raw_bc,
+    ]
+    if target:
+        rustc_args.extend(["--target", target])
+    rustc_args.extend(feature_flags)
+    rustc_args.extend(dep_args)
+    rustc_args.extend(dep_search_args)
+    rustc_args.extend(_rust_attr(ctx, "rustc_flags", []))
+    rustc_args.append(crate_root)
+
+    all_inputs = _unique(srcs + source_inputs + dep_inputs)
+    run_action(
+        display_name = "Emit Rust raw LLVM bitcode · " + crate_name,
+        resources = {"memory_bytes": 1024 * 1024 * 1024},
+        presentation = _action_metadata(context = [_action_context("llvm.stage", "emit-ir")]),
+        source_files = _action_source_files(srcs),
+        argv = rustc_args,
+        inputs = all_inputs,
+        outputs = [raw_bc],
+        depends_on_prior_actions = False,
+        env = compile_env,
+        toolchain_identity = rust_identity,
+        identifier = ctx["label"]["id"] + ":rust-emit-raw-bc",
+    )
+
+    unit_prefix = _llvm_ir_safe_name(ctx["label"]["id"])
+    shards = _llvm_ir_partition_module(ctx, raw_bc, True, partitions, unit_prefix, tc, compile_env, source_files = srcs)
+    own_units, shard_objs = _llvm_ir_prelink_shards(
+        ctx,
+        shards,
+        opt_level,
+        llvm_ir_mode,
+        tc,
+        compile_env,
+        gc_sections = True,
+        source_files = srcs,
+    )
+    archive = declare_output("lib" + crate_name + ".a")
+    run_action(
+        display_name = "Archive Rust LLVM library · " + crate_name,
+        resources = {"memory_bytes": 512 * 1024 * 1024},
+        source_files = _action_source_files(shard_objs),
+        argv = [tc["ar"], "crs", archive] + shard_objs,
+        inputs = shard_objs,
+        outputs = [archive],
+        clean_paths = [archive],
+        depends_on_prior_actions = False,
+        env = compile_env,
+        toolchain_identity = tc["identity"],
+        identifier = ctx["label"]["id"] + ":rust-llvm-archive",
+    )
+
+    dep_units, dep_replaced_map = _llvm_ir_collect_deps(deps, own_units)
+    replaced_archives = list(dep_replaced_map.keys())
+    replaces_archive = archive if llvm_ir_mode == "thin_lto" else ""
+    if replaces_archive and replaces_archive not in replaced_archives:
+        replaced_archives.append(replaces_archive)
+
+    return {
+        "rust_crate": True,
+        "c_provider": True,
+        "llvm_ir_provider": len(dep_units) > 0,
+        "llvm_ir_units": own_units,
+        "transitive_llvm_ir_units": dep_units,
+        "llvm_ir_replaces_archive": replaces_archive,
+        "transitive_llvm_ir_replaced_archives": replaced_archives,
+        "llvm_ir_uses_cxx": False,
+        "label_id": ctx["label"]["id"],
+        "target_kind": "rust_library",
+        "crate_name": crate_name,
+        "archive": archive,
+        "static_library": archive,
+        "static_libraries": [archive],
+        "dynamic_libraries": [],
+        "transitive_static_libraries": transitive_set(direct = [archive]),
+        "transitive_dynamic_libraries": transitive_set(direct = []),
+        "transitive_linkopts": [],
+        "transitive_headers": transitive_set(direct = []),
+        "transitive_include_dirs": transitive_set(direct = []),
+        "transitive_quote_include_dirs": transitive_set(direct = []),
+        "transitive_system_include_dirs": transitive_set(direct = []),
+        "transitive_framework_include_dirs": transitive_set(direct = []),
+        "transitive_defines": transitive_set(direct = []),
+        "transitive_data": transitive_set(direct = []),
+        "affected_inputs": all_inputs,
+        "default_output": archive,
+        "test_crate": _rust_test_crate_record(ctx),
+    }
+
 def _rust_library_impl(ctx):
+    llvm_ir_mode = _rust_attr(ctx, "llvm_ir_mode", "")
+    if llvm_ir_mode in ("thin_lto", "partitioned"):
+        return _rust_library_llvm_ir_compile(ctx, llvm_ir_mode)
     crate_type = _rust_attr(ctx, "crate_type", "rlib")
     provider = _rust_compile(ctx, crate_type, "src/lib.rs", _rust_output_name(ctx, crate_type))
     provider["test_crate"] = _rust_test_crate_record(ctx)
@@ -6121,9 +6257,16 @@ rust_library = target_kind(
     docs = "Rust library compiled with rustc. Rlibs feed Rust deps, staticlibs feed Apple linkers, and Android cdylibs are packaged as native shared libraries.",
     attrs = _RUST_COMMON_ATTRS + [
         attr("crate_type", "string", default = "rlib", docs = "Rust crate type for the library output. Defaults to `rlib`; final artifacts may use `staticlib`, `cdylib`, or `dylib`.", configurable = False),
+        attr("llvm_ir_mode", "string", default = "", allowed_values = ["", "thin_lto", "partitioned"], docs = "Optional LLVM IR orchestration mode: `thin_lto` emits raw Rust bitcode, optionally partitions it into content-stable shards, and pre-links ThinLTO bitcode for `llvm_binary`; `partitioned` compiles shards directly to native objects.", configurable = False),
+        attr("llvm_ir_partitions", "int", default = "1", docs = "Number of deterministic LLVM IR shards when `llvm_ir_mode` is set. Values <= 1 optimize the crate as one unit.", configurable = False),
+        attr("llvm_opt_level", "string", default = "3", allowed_values = ["0", "1", "2", "3", "s", "z"], docs = "LLVM optimization level used when `llvm_ir_mode` is enabled. Defaults to `3`."),
+        attr("llvm_bin_dir", "string", docs = "Optional directory containing matching `clang` and `llvm-ar` executables for `llvm_ir_mode`.", configurable = False),
+        attr("clang", "string", docs = "Path to `clang` when `llvm_ir_mode` is enabled.", configurable = False),
+        attr("archiver", "string", docs = "Path to `llvm-ar` or `ar` when `llvm_ir_mode` is enabled.", configurable = False),
+        attr("python", "string", docs = "Path to `python3` used by the LLVM IR partitioner when `llvm_ir_partitions > 1`.", configurable = False),
     ],
     deps = [dep("deps", _RUST_DEP_PROVIDERS, "Rust crate dependencies consumed through --extern and C providers linked into final artifacts.")] + _RUST_CARGO_DEP_ROLES,
-    providers = ["rust_crate", "native_linkable", "apple_linkable", "android_native_library"],
+    providers = ["rust_crate", "llvm_ir_provider", "native_linkable", "apple_linkable", "android_native_library"],
     verbs = [verb("build", ["library"])],
     tools = [_RUST_TOOL],
     examples = [

@@ -745,6 +745,169 @@ def _zig_docs_action(ctx, command, root, c_module_context, cinfo, inputs, zig, i
     )
     return docs_output
 
+def _zig_llvm_ir_opt_level(ctx):
+    optimize = _zig_attr(ctx, "optimize", "")
+    if optimize == "Debug":
+        return "0"
+    if optimize == "ReleaseSmall":
+        return "z"
+    if optimize in ("ReleaseFast", "ReleaseSafe"):
+        return "3"
+    mode = _zig_effective_string_setting(ctx, "mode", "host_mode")
+    if mode == "debug":
+        return "0"
+    if mode == "release_small":
+        return "z"
+    return "3"
+
+def _zig_llvm_ir_compile(ctx, kind, root, c_module_context, cinfo, primary_output, zig, zig_identity, inputs, llvm_ir_mode):
+    opt_level = _zig_llvm_ir_opt_level(ctx)
+    req_partitions = _zig_attr(ctx, "llvm_ir_partitions", 16)
+    partitions = 1 if llvm_ir_mode == "cc_codegen" else (req_partitions if req_partitions > 0 else 16)
+    uses_cxx = False
+    for dep in ctx["deps"]:
+        if dep.get("llvm_ir_uses_cxx"):
+            uses_cxx = True
+            break
+    needs_link = kind in ("binary", "shared")
+    needs_ar = kind == "static"
+    tc = _llvm_ir_toolchain(
+        ctx,
+        needs_cxx = uses_cxx,
+        needs_lld = needs_link,
+        needs_python = partitions > 1,
+        needs_ar = needs_ar,
+    )
+    env = _zig_build_env(ctx)
+
+    raw_bc = declare_output("llvm_ir/" + _zig_safe_name(ctx["label"]["name"]) + ".raw.bc")
+    zig_cmd = "build-exe" if kind == "binary" else "build-obj"
+    emit_args = [zig, zig_cmd]
+    emit_args.extend(_zig_common_args(ctx))
+    if not _zig_attr(ctx, "cpu", "") and not _zig_attr(ctx, "target", ""):
+        emit_args.append("-mcpu=baseline")
+    emit_args.extend(["-fllvm", "-fPIC", "-fno-emit-bin", "--verbose-llvm-bc=" + raw_bc])
+    if kind == "binary":
+        emit_args.append("-lc")
+    emit_args.extend(_zig_c_compile_args(cinfo))
+    emit_args.extend(_zig_module_args(root["root_context"], root["dep_contexts"], c_module_context))
+    emit_args.extend(_zig_csrc_args(ctx))
+
+    run_action(
+        display_name = "Emit Zig raw LLVM bitcode · " + ctx["label"]["name"],
+        history = _action_history(ctx, "zig", "emit-raw-bc", [zig_cmd] + _zig_history_platform(ctx)),
+        presentation = _zig_action_metadata(ctx),
+        source_files = _action_source_files(inputs),
+        argv = emit_args,
+        inputs = inputs,
+        outputs = [raw_bc],
+        env = env,
+        toolchain_identity = zig_identity,
+        cacheable = _zig_compile_cacheable(emit_args),
+        identifier = ctx["label"]["id"] + ":zig-emit-raw-bc",
+    )
+
+    unit_prefix = _llvm_ir_safe_name(ctx["label"]["id"])
+    shards = _llvm_ir_partition_module(ctx, raw_bc, True, partitions, unit_prefix, tc, env, source_files = inputs)
+    zig_extra_flags = []
+    if opt_level != "0":
+        zig_extra_flags.extend(["-Xclang", "-fmerge-functions", "-fdebug-info-for-profiling"])
+    if _zig_target_architecture(ctx) in ("riscv32", "riscv32be", "riscv64", "riscv64be"):
+        zig_extra_flags.extend(["-mllvm", "-enable-machine-outliner=never"])
+
+    prelink_mode = "thin_lto" if llvm_ir_mode == "thin_lto" else "partitioned"
+    own_units, shard_objs = _llvm_ir_prelink_shards(
+        ctx,
+        shards,
+        opt_level,
+        prelink_mode,
+        tc,
+        env,
+        extra_flags = zig_extra_flags,
+        backend_flags = zig_extra_flags,
+        gc_sections = True,
+        source_files = inputs,
+    )
+
+    dep_units, replaced_map = _llvm_ir_collect_deps(ctx["deps"], own_units)
+    replaced_archives = list(replaced_map.keys())
+    replaces_archive = ""
+
+    if kind == "static":
+        if primary_output:
+            run_action(
+                display_name = "Archive Zig library · " + ctx["label"]["name"],
+                resources = {"memory_bytes": 512 * 1024 * 1024},
+                source_files = _action_source_files(shard_objs),
+                argv = [tc["ar"], "crs", primary_output] + shard_objs,
+                inputs = shard_objs,
+                outputs = [primary_output],
+                clean_paths = [primary_output],
+                depends_on_prior_actions = False,
+                env = env,
+                toolchain_identity = tc["identity"],
+                identifier = ctx["label"]["id"] + ":zig-llvm-archive",
+            )
+            if llvm_ir_mode == "thin_lto":
+                replaces_archive = primary_output
+                if replaces_archive not in replaced_archives:
+                    replaced_archives.append(replaces_archive)
+    else:
+        raw_static = cinfo["static_libraries"]
+        non_lto_static = [lib for lib in raw_static if lib and lib not in replaced_map]
+        dynamic_libs = cinfo["dynamic_libraries"]
+        linkopts = list(_zig_attr(ctx, "linkopts", [])) + list(cinfo["linkopts"])
+        if kind == "shared":
+            linkopts = ["-shared"] + linkopts
+            if host_os() != "macos" and host_os() != "windows" and primary_output:
+                linkopts.append("-Wl,-soname," + _basename(primary_output))
+        if host_os() == "linux":
+            for sys_flag in ("-lpthread", "-ldl", "-lm"):
+                if sys_flag not in linkopts:
+                    linkopts.append(sys_flag)
+
+        if llvm_ir_mode == "thin_lto":
+            _llvm_ir_thinlto_link(
+                ctx,
+                dep_units,
+                non_lto_static,
+                dynamic_libs,
+                linkopts,
+                primary_output,
+                opt_level,
+                True,
+                "safe",
+                tc,
+                env,
+                uses_cxx,
+            )
+        else:
+            driver = tc["clangxx"] if (uses_cxx and tc.get("clangxx")) else tc["clang"]
+            linker_flags = _llvm_ir_linker_flags(tc, True, "safe")
+            link_inputs = _unique(shard_objs + non_lto_static + dynamic_libs)
+            run_action(
+                display_name = "Link Zig target · " + ctx["label"]["name"],
+                resources = {"memory_bytes": 1024 * 1024 * 1024},
+                presentation = _action_metadata(context = [_action_context("llvm.stage", "link")]),
+                source_files = _action_source_files(shard_objs),
+                argv = [driver] + linker_flags + shard_objs + non_lto_static + dynamic_libs + linkopts + ["-o", primary_output],
+                inputs = link_inputs,
+                outputs = [primary_output],
+                depends_on_prior_actions = False,
+                env = env,
+                toolchain_identity = tc["identity"],
+                identifier = ctx["label"]["id"] + ":zig-llvm-link",
+            )
+
+    return {
+        "llvm_ir_provider": len(dep_units) > 0,
+        "llvm_ir_units": own_units,
+        "transitive_llvm_ir_units": dep_units,
+        "llvm_ir_replaces_archive": replaces_archive,
+        "transitive_llvm_ir_replaced_archives": replaced_archives,
+        "llvm_ir_uses_cxx": uses_cxx,
+    }
+
 def _zig_compile(ctx, kind, default_main, command, provider_kind):
     if kind == "static":
         _zig_validate_static_emit(ctx)
@@ -760,28 +923,35 @@ def _zig_compile(ctx, kind, default_main, command, provider_kind):
     aux_outputs, aux_args = _zig_aux_outputs(ctx)
     zig, identity = _zig_toolchain(ctx)
     inputs = _zig_compile_inputs(ctx, root, c_module_context, cinfo)
-    compile_command = command
-    command_prefix = []
-    if command == "build-lib-dynamic":
-        compile_command = "build-lib"
-        command_prefix = ["-dynamic"]
-    argv = [zig] + [compile_command] + command_prefix + _zig_compile_args(ctx, compile_command, primary_output, root, c_module_context, cinfo, emit_bin, aux_args)
-    if kind == "shared" and primary_output:
-        argv.append("-fsoname=" + _basename(primary_output))
-    run_action(
-        display_name = "Compile Zig target · " + ctx["label"]["name"],
-        history = _action_history(ctx, "zig", "compile", [command] + _zig_history_platform(ctx)),
-        presentation = _zig_action_metadata(ctx),
-        source_files = _action_source_files(inputs),
-        argv = argv,
-        inputs = inputs,
-        outputs = ([primary_output] if primary_output else []) + aux_outputs,
-        env = _zig_build_env(ctx),
-        toolchain_identity = identity,
-        cacheable = _zig_compile_cacheable(argv),
-        identifier = ctx["label"]["id"] + ":zig-" + command,
-    )
+    llvm_ir_mode = _zig_attr(ctx, "llvm_ir_mode", "")
+    llvm_fields = {}
+    if llvm_ir_mode in ("thin_lto", "partitioned", "cc_codegen") and kind in ("binary", "static", "shared"):
+        llvm_fields = _zig_llvm_ir_compile(ctx, kind, root, c_module_context, cinfo, primary_output, zig, identity, inputs, llvm_ir_mode)
+    else:
+        compile_command = command
+        command_prefix = []
+        if command == "build-lib-dynamic":
+            compile_command = "build-lib"
+            command_prefix = ["-dynamic"]
+        argv = [zig] + [compile_command] + command_prefix + _zig_compile_args(ctx, compile_command, primary_output, root, c_module_context, cinfo, emit_bin, aux_args)
+        if kind == "shared" and primary_output:
+            argv.append("-fsoname=" + _basename(primary_output))
+        run_action(
+            display_name = "Compile Zig target · " + ctx["label"]["name"],
+            history = _action_history(ctx, "zig", "compile", [command] + _zig_history_platform(ctx)),
+            presentation = _zig_action_metadata(ctx),
+            source_files = _action_source_files(inputs),
+            argv = argv,
+            inputs = inputs,
+            outputs = ([primary_output] if primary_output else []) + aux_outputs,
+            env = _zig_build_env(ctx),
+            toolchain_identity = identity,
+            cacheable = _zig_compile_cacheable(argv),
+            identifier = ctx["label"]["id"] + ":zig-" + command,
+        )
     provider = _zig_provider(ctx, provider_kind, root, primary_output, cinfo, kind)
+    if llvm_fields:
+        provider.update(llvm_fields)
     if command != "test" and _zig_attr(ctx, "emit_docs", True):
         provider["zig_docs"] = _zig_docs_action(ctx, command, root, c_module_context, cinfo, inputs, zig, identity)
     if kind == "binary":
@@ -1296,9 +1466,17 @@ _ZIG_BUILD_ATTRS = [
     attr("emit_llvm_bc", "bool", default = "false", docs = "Emit compiler bitcode output.", configurable = False),
     attr("emit_docs", "bool", default = "true", docs = "Generate documentation alongside non-test compilation. Disable to build only the requested binary or library without a documentation action.", configurable = False),
     attr("output_name", "string", docs = "Output file name without platform extension. Defaults to the target name.", configurable = False),
+    attr("llvm_ir_mode", "string", default = "", allowed_values = ["", "thin_lto", "partitioned", "cc_codegen"], docs = "Optional LLVM IR orchestration mode: `thin_lto` partitions Zig raw bitcode into content-stable shards for parallel cached `-O3` pre-link and distributed ThinLTO; `partitioned` compiles shards directly to native objects; `cc_codegen` delegates monolithic raw bitcode to Clang.", configurable = False),
+    attr("llvm_ir_partitions", "int", default = "16", docs = "Number of deterministic LLVM IR shards when `llvm_ir_mode` is `thin_lto` or `partitioned`. Set to 1 to disable sharding.", configurable = False),
+    attr("llvm_bin_dir", "string", docs = "Optional directory containing matching `clang`, `clang++`, `ld.lld`, and `llvm-ar` executables for `llvm_ir_mode`.", configurable = False),
+    attr("clang", "string", docs = "Path to `clang` when `llvm_ir_mode` is enabled.", configurable = False),
+    attr("clangxx", "string", docs = "Path to `clang++` when `llvm_ir_mode` is enabled.", configurable = False),
+    attr("lld", "string", docs = "Path to `ld.lld` when `llvm_ir_mode` is enabled.", configurable = False),
+    attr("archiver", "string", docs = "Path to `llvm-ar` or `ar` when `llvm_ir_mode` is enabled on a static library.", configurable = False),
+    attr("python", "string", docs = "Path to `python3` used by the LLVM IR partitioner when `llvm_ir_partitions > 1`.", configurable = False),
 ]
 
-_ZIG_DEP_EDGE = [dep("deps", ["zig_module", "zig_dependency_set", "c_provider"], "Zig modules, imported Zig dependency sets, and C provider dependencies consumed by this target.")]
+_ZIG_DEP_EDGE = [dep("deps", ["zig_module", "zig_dependency_set", "c_provider", "llvm_ir_provider"], "Zig modules, imported Zig dependency sets, C providers, and LLVM IR providers consumed by this target.")]
 
 zig_library = target_kind(
     docs = "Zig module provider compiled at the use site by downstream Zig build targets.",
@@ -1419,7 +1597,7 @@ zig_static_library = target_kind(
         attr("emit_bin", "bool", default = "true", docs = "Emit the static library. Disable only when another emitted output is enabled.", configurable = False),
     ],
     deps = _ZIG_DEP_EDGE,
-    providers = ["zig_static_library", "c_provider", "native_linkable", "apple_linkable"],
+    providers = ["zig_static_library", "c_provider", "llvm_ir_provider", "native_linkable", "apple_linkable"],
     verbs = [verb("build", ["static_library", "asm", "llvm_ir", "llvm_bc", "zig_docs"])],
     examples = [
         example(

@@ -231,44 +231,156 @@ def _c_library_impl(ctx):
     include_dirs = _c_include_dirs(ctx, headers, virtual_root, prefixed)
     public_headers = _unique(headers + virtual_headers)
     compile_context = _c_compile_context(ctx, public_headers, include_dirs)
+    llvm_ir_mode = _c_attr(ctx, "llvm_ir_mode", "")
+    llvm_ir_partitions = _c_attr(ctx, "llvm_ir_partitions", 0)
+    llvm_opt_level = _c_attr(ctx, "llvm_opt_level", "3")
     objects = []
+    own_llvm_units = []
     archive = ""
+    uses_cxx = False
+    for src in sources:
+        if _c_source_uses_cxx(src):
+            uses_cxx = True
+            break
+    if not uses_cxx:
+        for dep in ctx["deps"]:
+            if dep.get("llvm_ir_uses_cxx"):
+                uses_cxx = True
+                break
+
     if len(sources) > 0:
-        cc, cxx, ar, identity = _c_toolchain(ctx, sources)
-        for src in sources:
-            obj = _c_object_output(src)
-            compiler = cxx if _c_source_uses_cxx(src) else cc
+        if llvm_ir_mode in ("thin_lto", "partitioned"):
+            opt_flag = _llvm_ir_opt_flag(llvm_opt_level)
+            partitions = llvm_ir_partitions if llvm_ir_partitions > 1 else (1 if llvm_ir_mode == "thin_lto" else 4)
+            tc = _llvm_ir_toolchain(
+                ctx,
+                needs_cxx = uses_cxx,
+                needs_lld = False,
+                needs_python = partitions > 1,
+                needs_ar = True,
+            )
+            env = _c_attr(ctx, "env", {})
+            for src in sources:
+                compiler = tc["clangxx"] if _c_source_uses_cxx(src) else tc["clang"]
+                safe_src = _llvm_ir_safe_name(src)
+                compile_inputs = transitive_set(direct = [src] + private_headers, transitive = [compile_context["headers"]])
+                base_args = [
+                    opt_flag,
+                    "-fPIC",
+                    cmd_args(compile_context["defines"], format = "-D{}"),
+                    cmd_args(private_include_dirs, before_each = "-I"),
+                    cmd_args(compile_context["include_dirs"], before_each = "-I"),
+                    cmd_args(compile_context["quote_include_dirs"], before_each = "-I"),
+                    cmd_args(compile_context["system_include_dirs"], before_each = "-isystem"),
+                    cmd_args(compile_context["framework_include_dirs"], before_each = "-F"),
+                ] + (attrs.get("copts") or [])
+                if llvm_ir_mode == "thin_lto" and partitions <= 1:
+                    prelink_o = declare_output("llvm_ir/prelink/" + safe_src + ".o")
+                    indexing_o = declare_output("llvm_ir/prelink/" + safe_src + ".indexing.o")
+                    run_action(
+                        display_name = "Compile ThinLTO " + opt_flag + " · " + src,
+                        resources = {"memory_bytes": 1024 * 1024 * 1024},
+                        presentation = _action_metadata(context = [_action_context("c.language", "C++" if _c_source_uses_cxx(src) else "C"), _action_context("llvm.stage", "thinlto-prelink")]),
+                        source_files = _action_source_files([src]),
+                        argv = [compiler] + base_args + ["-ffunction-sections", "-fdata-sections", "-flto=thin", "-fthin-link-bitcode=" + indexing_o, "-c", src, "-o", prelink_o],
+                        inputs = compile_inputs,
+                        outputs = [prelink_o, indexing_o],
+                        depends_on_prior_actions = False,
+                        env = env,
+                        toolchain_identity = tc["identity"],
+                        identifier = ctx["label"]["id"] + ":c-thinlto:" + safe_src,
+                    )
+                    own_llvm_units.append({
+                        "id": _llvm_ir_safe_name(ctx["label"]["id"] + "_" + safe_src),
+                        "bitcode": prelink_o,
+                        "indexing_bitcode": indexing_o,
+                        "flags": [],
+                    })
+                    objects.append(prelink_o)
+                else:
+                    raw_ll = declare_output("llvm_ir/raw/" + safe_src + ".raw.ll")
+                    run_action(
+                        display_name = "Emit raw LLVM IR · " + src,
+                        resources = {"memory_bytes": 1024 * 1024 * 1024},
+                        presentation = _action_metadata(context = [_action_context("c.language", "C++" if _c_source_uses_cxx(src) else "C"), _action_context("llvm.stage", "emit-ir")]),
+                        source_files = _action_source_files([src]),
+                        argv = [compiler] + base_args + ["-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm", src, "-o", raw_ll],
+                        inputs = compile_inputs,
+                        outputs = [raw_ll],
+                        depends_on_prior_actions = False,
+                        env = env,
+                        toolchain_identity = tc["identity"],
+                        identifier = ctx["label"]["id"] + ":c-emit-ir:" + safe_src,
+                    )
+                    shards = _llvm_ir_partition_module(ctx, raw_ll, False, partitions, safe_src, tc, env, source_files = [src])
+                    shard_units, shard_objs = _llvm_ir_prelink_shards(
+                        ctx,
+                        shards,
+                        llvm_opt_level,
+                        llvm_ir_mode,
+                        tc,
+                        env,
+                        gc_sections = True,
+                        source_files = [src],
+                    )
+                    own_llvm_units.extend(shard_units)
+                    objects.extend(shard_objs)
+
+            archive = declare_output(_c_library_name(ctx))
             run_action(
-                display_name = "Compile " + src,
-                resources = {"memory_bytes": 1024 * 1024 * 1024},
-                presentation = _action_metadata(context = [_action_context("c.language", "C++" if _c_source_uses_cxx(src) else "C")]),
-                source_files = _action_source_files([src]),
-                argv = [compiler] + _c_compile_args(src, obj, attrs, compile_context, private_include_dirs),
-                inputs = transitive_set(direct = [src] + private_headers, transitive = [compile_context["headers"]]),
-                outputs = [obj],
+                display_name = "Archive C library · " + ctx["label"]["name"],
+                resources = {"memory_bytes": 512 * 1024 * 1024},
+                source_files = _action_source_files(objects),
+                argv = [tc["ar"], "crs", archive] + objects,
+                inputs = objects,
+                outputs = [archive],
+                clean_paths = [archive],
                 depends_on_prior_actions = False,
+                env = env,
+                toolchain_identity = tc["identity"],
+                identifier = ctx["label"]["id"] + ":c-archive",
+            )
+        else:
+            cc, cxx, ar, identity = _c_toolchain(ctx, sources)
+            for src in sources:
+                obj = _c_object_output(src)
+                compiler = cxx if _c_source_uses_cxx(src) else cc
+                run_action(
+                    display_name = "Compile " + src,
+                    resources = {"memory_bytes": 1024 * 1024 * 1024},
+                    presentation = _action_metadata(context = [_action_context("c.language", "C++" if _c_source_uses_cxx(src) else "C")]),
+                    source_files = _action_source_files([src]),
+                    argv = [compiler] + _c_compile_args(src, obj, attrs, compile_context, private_include_dirs),
+                    inputs = transitive_set(direct = [src] + private_headers, transitive = [compile_context["headers"]]),
+                    outputs = [obj],
+                    depends_on_prior_actions = False,
+                    env = _c_attr(ctx, "env", {}),
+                    toolchain_identity = identity,
+                    identifier = ctx["label"]["id"] + ":c-compile:" + src,
+                )
+                objects.append(obj)
+
+            archive = declare_output(_c_library_name(ctx))
+            run_action(
+                display_name = "Archive C library · " + ctx["label"]["name"],
+                resources = {"memory_bytes": 512 * 1024 * 1024},
+                source_files = _action_source_files(objects),
+                argv = [ar, "crs", archive] + objects,
+                inputs = objects,
+                outputs = [archive],
+                clean_paths = [archive],
+                depends_on_prior_actions = not _c_attr(ctx, "deterministic_archive", False),
                 env = _c_attr(ctx, "env", {}),
                 toolchain_identity = identity,
-                identifier = ctx["label"]["id"] + ":c-compile:" + src,
+                identifier = ctx["label"]["id"] + ":c-archive",
             )
-            objects.append(obj)
-
-        archive = declare_output(_c_library_name(ctx))
-        run_action(
-            display_name = "Archive C library · " + ctx["label"]["name"],
-            resources = {"memory_bytes": 512 * 1024 * 1024},
-            source_files = _action_source_files(objects),
-            argv = [ar, "crs", archive] + objects,
-            inputs = objects,
-            outputs = [archive],
-            clean_paths = [archive],
-            depends_on_prior_actions = not _c_attr(ctx, "deterministic_archive", False),
-            env = _c_attr(ctx, "env", {}),
-            toolchain_identity = identity,
-            identifier = ctx["label"]["id"] + ":c-archive",
-        )
 
     link_context = _c_link_context(ctx, archive)
+    dep_llvm_units, dep_replaced_map = _llvm_ir_collect_deps(ctx["deps"], own_llvm_units)
+    replaced_archives = list(dep_replaced_map.keys())
+    replaces_archive = archive if (llvm_ir_mode == "thin_lto" and archive) else ""
+    if replaces_archive and replaces_archive not in replaced_archives:
+        replaced_archives.append(replaces_archive)
     data = _c_globs(_c_attr(ctx, "data", []))
     transitive_data = _collect_transitive_set(ctx["deps"], "transitive_data", data)
     android_abi = _c_attr(ctx, "android_abi", "")
@@ -276,6 +388,12 @@ def _c_library_impl(ctx):
     transitive_android_native_libraries = _c_collect_android_native_libraries(ctx["deps"], android_native_libraries)
     return {
         "c_provider": True,
+        "llvm_ir_provider": len(dep_llvm_units) > 0,
+        "llvm_ir_units": own_llvm_units,
+        "transitive_llvm_ir_units": dep_llvm_units,
+        "llvm_ir_replaces_archive": replaces_archive,
+        "transitive_llvm_ir_replaced_archives": replaced_archives,
+        "llvm_ir_uses_cxx": uses_cxx,
         "label_id": ctx["label"]["id"],
         "target_kind": "c_library",
         "archive": archive,
@@ -332,6 +450,13 @@ _C_LIBRARY_ATTRS = [
     attr("data", "list<string>", default = "[]", docs = "Runtime data globs propagated to dependents."),
     attr("env", "map<string, string>", default = "{}", docs = "Environment variables passed to compile and archive actions."),
     attr("output_name", "string", docs = "Static library output name without prefix or extension. Defaults to the target name.", configurable = False),
+    attr("llvm_ir_mode", "string", default = "", allowed_values = ["", "thin_lto", "partitioned"], docs = "Optional LLVM IR orchestration mode: `thin_lto` emits ThinLTO pre-link and minimized indexing bitcode for `llvm_binary`; `partitioned` splits raw IR into content-stable shards optimized in parallel before archiving.", configurable = False),
+    attr("llvm_ir_partitions", "int", default = "0", docs = "Number of deterministic LLVM IR shards per translation unit when `llvm_ir_mode` is set. Values <= 1 compile each translation unit directly.", configurable = False),
+    attr("llvm_opt_level", "string", default = "3", allowed_values = ["0", "1", "2", "3", "s", "z", "fast", "g"], docs = "LLVM optimization level used when `llvm_ir_mode` is enabled. Defaults to `3`."),
+    attr("llvm_bin_dir", "string", docs = "Optional directory containing matching `clang`, `clang++`, and `llvm-ar` executables for `llvm_ir_mode`.", configurable = False),
+    attr("clang", "string", docs = "Path to `clang` when `llvm_ir_mode` is enabled.", configurable = False),
+    attr("clangxx", "string", docs = "Path to `clang++` when `llvm_ir_mode` is enabled.", configurable = False),
+    attr("python", "string", docs = "Path to `python3` used by the LLVM IR partitioner when `llvm_ir_partitions > 1`.", configurable = False),
 ]
 
 c_library = target_kind(
@@ -341,7 +466,7 @@ c_library = target_kind(
         dep("deps", ["c_provider"], "C provider dependencies whose headers and link inputs are propagated."),
         dep("srcs", ["files"], "Targets named in `srcs`, such as a `genrule`, whose files are compiled as sources or read as private headers."),
     ],
-    providers = ["c_provider", "native_linkable", "apple_linkable", "android_native_library"],
+    providers = ["c_provider", "llvm_ir_provider", "native_linkable", "apple_linkable", "android_native_library"],
     verbs = [verb("build", ["library"])],
     examples = [
         example(

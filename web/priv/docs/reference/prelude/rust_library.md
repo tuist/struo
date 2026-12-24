@@ -55,6 +55,13 @@ tests through Struo.
 | `build_script_tools` | list&lt;string&gt; | no | `[]` | Host tool names the build script invokes; each is resolved on the search path during graph loading |
 | `cargo_config_env` | map&lt;string, string&gt; | no | `{}` | Environment declared by Cargo configuration, applied below `env` and `rustc_env` |
 | `crate_type` | string | no | `rlib` | Rust crate type for the output |
+| `llvm_ir_mode` | string | no | empty | Optional LLVM IR orchestration mode: `thin_lto` emits raw Rust bitcode, optionally shards it, and pre-links ThinLTO bitcode for [`llvm_binary`](/reference/prelude/llvm_binary); `partitioned` compiles shards directly to native objects |
+| `llvm_ir_partitions` | int | no | `1` | Deterministic LLVM IR shards when `llvm_ir_mode` is set |
+| `llvm_opt_level` | string | no | `3` | LLVM optimization level (`0`, `1`, `2`, `3`, `s`, or `z`) when `llvm_ir_mode` is enabled |
+| `llvm_bin_dir` | string | no | empty | Optional directory containing matching `clang` and `llvm-ar` executables for `llvm_ir_mode` |
+| `clang` | string | no | `clang` on PATH | Override `clang` path for `llvm_ir_mode` |
+| `archiver` | string | no | `llvm-ar` or `ar` on PATH | Archiver path when `llvm_ir_mode` is enabled |
+| `python` | string | no | `python3` on PATH | Path to Python 3 used by the IR partitioner when `llvm_ir_partitions > 1` |
 
 Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
 `doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,

@@ -144,6 +144,9 @@ mod rust_test_crate;
 #[path = "prelude/c_headers.rs"]
 mod c_headers;
 
+#[path = "prelude/llvm_ir.rs"]
+mod llvm_ir;
+
 #[path = "prelude/test_result_adapters.rs"]
 mod test_result_adapters;
 
