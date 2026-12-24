@@ -126,6 +126,10 @@ struct DeferredState {
     /// Deferred targets skipped while another promise of the same expansion was
     /// already running, re-checked once an expansion settles.
     waiting_on_expansion: Vec<String>,
+    /// In a run that only settles promises, what the unsettled ones still
+    /// depend on. Other targets wait, so discovery never builds a target just
+    /// because its definition settled. `None` admits every reachable target.
+    demanded: Option<HashSet<String>>,
     /// Targets that may start once their dependencies' ready outputs exist.
     /// Deferred promises never qualify: their expansions read completed
     /// producer outcomes.
@@ -161,7 +165,7 @@ impl BuildScheduler<'_> {
             &mut reachable,
             self.reachable.iter().cloned().collect(),
             &self.context.analyzer,
-            !self.resolve_only,
+            self.resolving.is_none(),
         )?;
         let builds = BuildState::new(
             &targets,
@@ -197,6 +201,7 @@ impl BuildScheduler<'_> {
             expanding: HashSet::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             eligible,
             validated: false,
             reverse_deps: None,
@@ -227,13 +232,18 @@ impl BuildScheduler<'_> {
         loop {
             while remembering.try_join_next().is_some() {}
             while publishing.try_join_next().is_some() {}
-            if self.resolve_only
-                && state
-                    .targets
-                    .get(self.root_id)
-                    .is_some_and(|target| target.deferred.is_none())
-            {
-                return Ok(self.finish(state, remembering, publishing).await);
+            if let Some(promises) = &mut self.resolving {
+                while promises.last().is_some_and(|id| {
+                    state
+                        .targets
+                        .get(id)
+                        .is_some_and(|target| target.deferred.is_none())
+                }) {
+                    promises.pop();
+                }
+                if promises.is_empty() {
+                    return Ok(self.finish(state, remembering, publishing).await);
+                }
             }
             state.schedule_ready(&self, &mut running)?;
             if state.builds.completed == state.reachable.len() {
@@ -396,6 +406,7 @@ impl DeferredState {
         Ok(())
     }
 
+    #[allow(clippy::too_many_lines)]
     fn schedule_ready(
         &mut self,
         scheduler: &BuildScheduler<'_>,
@@ -455,6 +466,14 @@ impl DeferredState {
                 break;
             };
             if self.active.contains(&target_id) || self.builds.outcomes.contains_key(&target_id) {
+                continue;
+            }
+            if self
+                .demanded
+                .as_ref()
+                .is_some_and(|demanded| !demanded.contains(&target_id))
+            {
+                self.waiting_on_expansion.push(target_id);
                 continue;
             }
             let target = Arc::clone(
@@ -664,7 +683,7 @@ impl DeferredState {
                 .cloned()
                 .collect(),
             &scheduler.context.analyzer,
-            !scheduler.resolve_only,
+            scheduler.resolving.is_none(),
         )
         .and_then(|()| self.validate_expansion(scheduler, &additions, &newly_reachable))
         .and_then(|()| {
@@ -692,6 +711,10 @@ impl DeferredState {
             .filter_map(|id| previous_targets.get(id.as_str()).cloned())
             .collect::<Vec<_>>();
         self.reachable.extend(newly_reachable.iter().cloned());
+        self.demanded = scheduler
+            .resolving
+            .as_ref()
+            .map(|promises| unsettled_dependencies(&self.targets, promises));
         for (_, Reverse(target_id)) in self.pending_expansions.drain() {
             self.builds.ready.push((true, 0, Reverse(target_id)));
         }
@@ -747,8 +770,11 @@ impl DeferredState {
                 .is_some_and(|deferred| deferred.request.after_any)
         });
         if !self.partial_requests.is_empty() || has_partial_changes {
-            self.partial_requests =
-                PartialReadiness::new(&self.targets, &self.reachable, &self.builds.outcomes);
+            self.partial_requests = PartialReadiness::new(
+                &self.targets,
+                self.demanded.as_ref().unwrap_or(&self.reachable),
+                &self.builds.outcomes,
+            );
         }
         if let Some(reverse_deps) = &mut self.reverse_deps {
             let mut new_deps = Vec::new();
@@ -1094,6 +1120,41 @@ fn restore_targets(
     }
 }
 
+/// The still deferred targets among `promises` and everything they depend on.
+fn unsettled_dependencies(
+    targets: &HashMap<String, Arc<GraphTarget>>,
+    promises: &[String],
+) -> HashSet<String> {
+    let mut demanded = HashSet::new();
+    let mut seen_def_deps = FxHashSet::default();
+    let mut pending = promises
+        .iter()
+        .filter(|id| {
+            targets
+                .get(*id)
+                .is_some_and(|target| target.deferred.is_some())
+        })
+        .collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        if !demanded.insert(id.clone()) {
+            continue;
+        }
+        let Some(target) = targets.get(id) else {
+            continue;
+        };
+        pending.extend(
+            target
+                .deps
+                .iter()
+                .chain(target.dependency_edges.values().flatten()),
+        );
+        if seen_def_deps.insert(Arc::as_ptr(&target.definition_deps) as usize) {
+            pending.extend(target.definition_ids());
+        }
+    }
+    demanded
+}
+
 /// Add to `reachable` every target reachable from `pending` that has work.
 fn extend_reachable<S: std::hash::BuildHasher>(
     targets: &HashMap<String, Arc<GraphTarget>>,
@@ -1234,6 +1295,7 @@ project(
             acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(
@@ -1555,6 +1617,7 @@ project(
             acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             scan_cache: Arc::default(),
         };
         let scheduler = BuildScheduler::new(
@@ -1715,6 +1778,7 @@ project(
             acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             scan_cache: Arc::default(),
         };
         let scheduler = BuildScheduler::new(
@@ -1769,6 +1833,7 @@ project(
             acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             scan_cache: Arc::default(),
         }
     }
@@ -1941,6 +2006,7 @@ project(
             acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             scan_cache: Arc::default(),
         };
         let scheduler = BuildScheduler::new(
