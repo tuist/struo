@@ -81,7 +81,7 @@ the `struo mcp` server, and every MCP tool has a matching `struo query` or
 ## Learn more
 
 - [Documentation](https://struo.run/docs): guides for every ecosystem and the full reference.
-- [SDKs](https://struo.run/docs/guide/sdk/): cache access from Rust, Swift, JavaScript, and Ruby.
+- [SDKs](https://struo.run/docs/guide/sdk/): cache work and build graphs from Rust, Elixir, Swift, Ruby, JavaScript, and C.
 - [RFCs](rfcs/): design documents for the build graph and runtime.
 
 Struo was previously called Once.

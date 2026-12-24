@@ -1,11 +1,7 @@
 # Swift SDK
 
-Use the Struo Swift SDK to store blobs and action results in a local or shared
-Struo cache from apps and tools on Apple platforms, with async APIs.
-
-The SDK stores and reads results. It doesn't run commands or scripts; use the
-[command line](/reference/cli/) for that. See the [SDK overview](/guide/sdk/) to
-compare languages.
+Use the Struo Swift SDK to store files and results in a Struo cache, build graphs, and run commands on
+an execution provider from apps and tools on Apple platforms. Methods are `async`.
 
 ## Installation
 
@@ -29,15 +25,15 @@ let package = Package(
         ),
         .binaryTarget(
             name: "Struo",
-            url: "https://github.com/tuist/struo/releases/download/0.1.0/Struo.xcframework.zip",
+            url: "https://github.com/tuist/struo/releases/download/<version>/Struo.xcframework.zip",
             checksum: "<checksum>"
         ),
     ]
 )
 ```
 
-Replace the version in the download address with the Struo release you want to
-use. The checksum is published next to the release asset and can also be
+Replace `<version>` with the [Struo release](https://github.com/tuist/struo/releases) you want
+to use. The checksum is published next to the release asset and can also be
 computed locally with `swift package compute-checksum Struo.xcframework.zip`.
 
 Vendor the `Struo.swift` wrapper that ships with the matching release tag into
@@ -68,7 +64,7 @@ cache you want to use. All operations that touch storage are `async throws`.
 
 | API | Use |
 | --- | --- |
-| `init()` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
+| `init()` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `init(localCacheRoot:)` | Opens an isolated local cache at a caller-owned file URL. |
 | `init(workspaceRoot:)` | Opens the cache the command line uses for the workspace at this file URL. |
 | `version` | Returns the linked Struo version. |
@@ -87,6 +83,8 @@ hexadecimal strings.
 | `getBlob(_:)` | Reads bytes for a digest. |
 | `getBlob(_:writeTo:)` | Writes a blob to a file URL and returns its byte count. |
 | `hasBlob(_:)` | Returns whether a blob exists. |
+| `putTree(at:)` | Stores a file or directory and returns the digest a command's input takes. |
+| `getTree(_:writeTo:)` | Restores a stored file or directory, such as a command's output. |
 
 Prefer the file methods for logs, archives, compiler outputs, and other
 payloads whose size is not tightly bounded.
@@ -122,24 +120,130 @@ let cached = try await cache.getActionResult(actionDigest)
 | `getActionResult(_:)` | Returns a cached result, or `nil` when none exists. |
 | `forgetAction(_:)` | Removes one cached action result and returns whether one existed. Referenced blobs are left intact. |
 | `stats()` | Returns local cache statistics. |
+| `collectGarbage(maxBytes:)` | Removes the least recently used local entries until the cache fits in `maxBytes`. Entries used within the last hour stay. |
 
-## Errors and types
+## Build a graph
 
-| Type | Use |
+Describe a [graph](/reference/sdk#graphs-in-a-program) with the kinds and arguments you would write in
+`struo.star`, and build it on this machine:
+
+```swift
+let root = URL(fileURLWithPath: "/srv/jobs/42")
+var graph = StruoGraph(root: root)
+graph.add("genrule", "words", ["srcs": ["words.txt"], "outs": ["sorted.txt"], "cmd": "sort $< > $@"])
+graph.add("genrule", "count", ["srcs": ["./words"], "outs": ["count.txt"], "cmd": "wc -l < $< > $@"])
+
+let targets = try await graph.build()
+for path in targets["count"]!.outputs.keys {
+    print(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8))
+}
+```
+
+`StruoGraph(workspaceRoot:)` uses the graph the command line loads in a directory instead. Building on
+the device itself works on macOS only, because iOS apps can't start other programs. `build` takes these
+parameters:
+
+| Parameter | Use |
 | --- | --- |
-| `StruoActionResult` | Stores `exitCode`, optional `stdout` and `stderr` digests, and an `outputs` map of digests. |
-| `StruoActionKey` | Builds a versioned action digest from ordered, labeled inputs. |
-| `StruoCacheStats` | Reports `blobCount`, `blobBytes`, `actionCount`, and `actionBytes` for the local tier. |
-| `StruoError` | Reports failures: `.api(message)` for an error returned by Struo, and `.invalidUTF8` when a request or response cannot be encoded. |
+| first, unlabeled | Names what to build, with its dependencies. By default, every target you added. A workspace needs at least one name. |
+| `on` | `.workspaceProvider` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, `.infrastructure(name)` uses the infrastructure of that name, and `.provider(_:)` describes a provider. By default, commands run on this machine. |
+| `cache` | Uses this `StruoCache` instead of the one the directory configures. |
+| `config` | Sets build settings, such as `["os": "linux"]`, as `--config` does. |
+| `memoryLimit` | Reserves this many bytes of [memory](/reference/sdk#memory-for-builds) for the build. |
+| `onEvent` | Receives [progress](#follow-progress). |
 
-A missing action result returns `nil`. A remote service that cannot answer
-throws instead of reporting a miss; see
-[misses, failures, and integrity](/guide/sdk/#misses-failures-and-integrity).
+`build` returns a dictionary of the requested targets by name. Each `StruoBuiltTarget` has its `kind`,
+whether it was `cached`, its `actionDigest`, and its `outputs`: paths relative to the graph's
+directory, with the digest `getTree` restores each from.
+
+### Follow progress
+
+Pass a closure to receive each `StruoBuildEvent`:
+
+```swift
+try await graph.build(on: .workspaceProvider) { event in
+    switch event {
+    case let .targetFinished(target, _, cached, _): print("\(target) (cached: \(cached))")
+    case let .log(_, text): print(text, terminator: "")
+    default: break
+    }
+}
+```
+
+| Case | Associated values |
+| --- | --- |
+| `.planned` | `count` more targets are going to be built. |
+| `.targetStarted` | `target` |
+| `.actionFinished` | `target`, `name`, `succeeded`, `cached`, `exitCode`, `duration` |
+| `.targetFinished` | `target`, `succeeded`, `cached`, `duration` |
+| `.log` | `stream`, which is `.stdout` or `.stderr`, and `text`. Commands that run at the same time share one log. |
+| `.dropped` | `count` events were lost because they came faster than you read them. |
+
+Durations are in seconds. The build [stops](/reference/sdk#stop-a-build) when the closure throws, or when
+you cancel the task that runs it.
+
+## Run a command
+
+`StruoCompute` runs one command on an execution provider and caches its result. The command receives
+only the inputs you pass by digest and returns only the outputs you declare:
+
+```swift
+let cache = StruoCache(workspaceRoot: workspaceURL)
+let source = try await cache.putTree(at: workspaceURL.appendingPathComponent("src"))
+
+let run = try await StruoCompute().run(
+    StruoAction(
+        ["make", "-j8", "app"],
+        env: ["PATH": "/usr/local/bin:/usr/bin:/bin"],
+        inputs: ["src": source],
+        outputs: ["out/app"],
+        timeout: 600
+    ),
+    cache: cache
+)
+if run.result.exitCode == 0, let app = run.result.outputs["out/app"] {
+    try await cache.getTree(app, writeTo: outputURL)
+}
+```
+
+Without arguments, `StruoCompute` uses the execution provider of the cache's workspace.
+`StruoCompute(provider: "farm")` uses another infrastructure from it, and `StruoCompute(pool:)` takes
+providers in order of preference.
+
+| Parameter of `StruoAction` | Use |
+| --- | --- |
+| `env`, `cwd` | Environment variables, and the directory to run in. |
+| `inputs` | A dictionary of paths to digests from `putTree(at:)`. |
+| `outputs` | Files and directories the command produces. |
+| `timeout` | Seconds after which the command is stopped. |
+| `cpus`, `memoryBytes`, `platform` | What the command needs. See [how a command is placed](/reference/sdk#how-a-single-command-is-placed). |
+| `acceptUndeclaredSize` | Also uses providers that don't say how large their machines are. |
+| `cachePolicy` | `.readWrite` by default, `.writeOnly`, or `.off`. |
+
+Cancel the task that runs a command to stop it.
+
+## Handle errors
+
+A graph that can't be built throws `StruoBuildFailure`. React to its
+[`kind`](/reference/sdk#error-kinds):
+
+```swift
+do {
+    try await graph.build(on: .workspaceProvider)
+} catch let failure as StruoBuildFailure where failure.kind == .unavailable {
+    try await graph.build()
+}
+```
+
+It also has the `target` at fault, when Struo knows it. For a mistake in the graph, its `code`,
+`attribute`, and `repairs` say what to change.
+
+Everything else throws `StruoError`: `.api(message)` for an error Struo returned, and `.invalidUTF8`
+when text can't be encoded. Cancelling a task throws `CancellationError`. A missing action result is
+`nil`, not an error.
 
 ## Next steps
 
-- [SDK overview](/guide/sdk/): understand cache selection, retries, and
-  transfer budgets shared by every SDK.
-- [C SDK](/guide/sdk/c): use Struo from another language that can call C.
-- [Infrastructure](/guide/infrastructure/): configure the remote cache that a
-  workspace-bound client resolves.
+- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [Graph](/guide/graph/): learn what targets are and which kinds exist.
+- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
