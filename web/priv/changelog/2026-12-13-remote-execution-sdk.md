@@ -60,7 +60,7 @@ own in between. The executor can even run in the page: the
 runs commands in a Web Worker and answers repeats from its cache in a few
 milliseconds. The C library exposes the same calls for other languages.
 
-See [run actions remotely](/docs/guide/sdk/rust#run-actions-remotely) in the
+See [run a command](/docs/guide/sdk/rust#run-a-command) in the
 Rust guide and
 [remote execution in the browser](/docs/guide/sdk/javascript#remote-execution-in-the-browser)
 in the JavaScript guide.

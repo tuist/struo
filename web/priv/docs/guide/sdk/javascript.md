@@ -1,13 +1,12 @@
 # JavaScript SDK
 
-Use the `@tuist/struo` npm package to store blobs and action results in a
-Struo cache from Node.js or the browser, run actions remotely, and dispatch
-work to tabs or GitLab.
+Use the `@tuist/struo` package to store files and results in a Struo cache, build graphs, and run
+commands on an execution provider from Node.js. Methods return promises.
 
-Most tools need only the Node.js cache, which comes first on this page. The browser
-sections are for web applications. To run scripts or build targets, use the
-[command line](/reference/cli/). See the
-[SDK overview](/guide/sdk/) to compare languages.
+In a browser, start from the [browser cache](#browser-cache). The browser can also run commands on a
+[remote service](#remote-execution-in-the-browser), in [other tabs](#across-tabs), or in
+[GitLab pipelines](#gitlab-pipelines). It can't build a graph, because it can't start programs or read a
+project's files.
 
 ## Installation
 
@@ -19,31 +18,28 @@ npm install @tuist/struo
 
 The package requires Node.js 18 or later and includes prebuilt native Struo
 libraries for supported platforms. Set `STRUO_LIBRARY_PATH` when you need to
-load a custom `libstruo` build.
+load a custom `libstruo` build. The examples use ES modules, so save them in a `.mjs` file. In a
+CommonJS file, write `const { Cache } = require("@tuist/struo")`.
 
 ## Quick start
 
 Store a first blob in the default local cache and read it back:
 
 ```js
-const { Cache } = require("@tuist/struo");
+import { Cache } from "@tuist/struo";
 
-async function main() {
-  const cache = new Cache();
-  const digest = await cache.putBlob(Buffer.from("hello"));
-  const bytes = await cache.getBlob(digest);
+const cache = new Cache();
+const digest = await cache.putBlob("hello");
+const bytes = await cache.getBlob(digest);
 
-  console.assert(bytes.equals(Buffer.from("hello")));
-}
+console.log(bytes.toString());
 ```
-
-In a browser, start from the [browser cache](#browser-cache) instead.
 
 ### Open a cache
 
 | API | Use |
 | --- | --- |
-| `new Cache()` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
+| `new Cache()` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `new Cache({ localCacheRoot })` | Opens an isolated local cache at a caller-owned root. |
 | `new Cache({ workspaceRoot })` | Opens the cache the command line uses for this workspace. |
 | `version()` | Synchronously returns the linked Struo version. |
@@ -63,6 +59,8 @@ storage methods return promises.
 | `getBlob(digest)` | Resolves to the bytes for a digest as a `Buffer`. |
 | `getBlobToFile(digest, path)` | Writes a blob to a file and resolves to its byte count. |
 | `hasBlob(digest)` | Resolves to whether a blob exists. |
+| `putTree(path)` | Stores a file or directory and resolves to the digest a command's input takes. |
+| `getTree(digest, path)` | Restores a stored file or directory, such as a command's output. |
 
 Prefer `putFile` and `getBlobToFile` for logs, archives, compiler outputs, and
 other payloads whose size is not tightly bounded.
@@ -74,7 +72,7 @@ An action key identifies one piece of work by everything that affects its result
 time, because the order is part of the key:
 
 ```js
-const { ActionKey } = require("@tuist/struo");
+import { ActionKey } from "@tuist/struo";
 
 const source = await cache.putFile("inputs/source");
 const actionDigest = new ActionKey("example.compile")
@@ -83,8 +81,7 @@ const actionDigest = new ActionKey("example.compile")
   .digest();
 ```
 
-Store and read the result of an action you ran yourself. The SDK does not run
-commands:
+Store and read the result of an action you ran yourself:
 
 ```js
 const stdout = await cache.putBlob("compiled");
@@ -98,43 +95,134 @@ const cached = await cache.getActionResult(actionDigest);
 | `getActionResult(actionDigest)` | Resolves to a cached result, or `null` when none exists. |
 | `forgetAction(actionDigest)` | Removes one cached action result and resolves to whether one existed. Referenced blobs are left intact. |
 | `stats()` | Resolves to local cache statistics. |
+| `collectGarbage({ maxBytes })` | Removes the least recently used local entries until the cache fits in `maxBytes`. Entries used within the last hour stay. |
 
-## Run actions remotely
+## Build a graph
 
-`Compute` runs a command on an execution provider and caches the result, with
-the same placement as the [Rust SDK](/guide/sdk/rust#run-actions-remotely):
+Describe a [graph](/reference/sdk#graphs-in-a-program) with the kinds and arguments you would write in
+`struo.star`, and build it on this machine:
 
 ```js
-const { Cache, Compute } = require("@tuist/struo");
+import { readFile } from "node:fs/promises";
+import { Graph } from "@tuist/struo";
 
-const cache = new Cache({ workspaceRoot: "." });
-const compute = new Compute();
+const graph = new Graph("/srv/jobs/42")
+  .target("genrule", "words", {
+    srcs: ["words.txt"],
+    outs: ["sorted.txt"],
+    cmd: "sort $< > $@",
+  })
+  .target("genrule", "count", {
+    srcs: ["./words"],
+    outs: ["count.txt"],
+    cmd: "wc -l < $< > $@",
+  });
 
-const run = await compute.run(cache, {
-  argv: ["make", "-j8", "kernel"],
-  env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
-  inputs: { src: await cache.putTree("src") },
-  outputs: ["out/vmlinux"],
-  cpus: 8,
-  memoryBytes: 16 * 1024 ** 3,
-  timeoutMs: 10 * 60 * 1000,
-});
-console.log(run.result.exitCode, run.placement, run.cached);
-await cache.getTree(run.result.outputs["out/vmlinux"], "vmlinux");
+const { targets } = await graph.build();
+for (const path of Object.keys(targets.count.outputs)) {
+  console.log(await readFile(`/srv/jobs/42/${path}`, "utf8"));
+}
 ```
 
-Without options, `Compute` uses the execution provider of the cache's
-workspace. `new Compute({ provider })` picks another infrastructure from it,
-and `new Compute({ pool })` takes provider bindings in order of preference.
-Waiting doesn't block the event loop. Pass
-`{ signal }` to `run()` to cancel the action with an `AbortSignal`.
+`Graph.fromWorkspace(root)` uses the graph the command line loads in a directory instead. `build` takes
+these options:
 
 | Option | Use |
 | --- | --- |
-| `cpus`, `memoryBytes`, `timeoutMs` | What the action needs. Providers that declare less are skipped. |
-| `platform` | Runs only on providers that declare this platform, such as `linux/aarch64`. |
-| `cachePolicy` | `readWrite` by default, `writeOnly` to always run and store, or `off` to always run and store no result. |
-| `acceptUndeclaredSize` | Also places a sized action on providers that do not declare their machine size. |
+| `targets` | Names what to build, with its dependencies. By default, every target you added. A workspace needs at least one name. |
+| `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |
+| `cache` | Uses this `Cache` instead of the one the directory configures. |
+| `config` | Sets build settings, such as `{ os: "linux" }`, as `--config` does. |
+| `memoryLimit` | Reserves this many bytes of [memory](/reference/sdk#memory-for-builds) for the build. |
+| `onEvent` | Calls a function with [progress](#follow-progress). |
+| `signal` | Stops the build when this `AbortSignal` aborts. |
+
+The result has the requested `targets` by name. Each has its `kind`, whether it was `cached`, its
+`actionDigest`, and its `outputs`: paths relative to the graph's directory, with the digest `getTree`
+restores each from.
+
+### Follow progress
+
+Pass `onEvent` to receive events as objects:
+
+```js
+await graph.build({
+  remote: true,
+  onEvent: (event) => {
+    if (event.type === "targetFinished") console.log(event.target, event.cached);
+    if (event.type === "log") process.stdout.write(event.text);
+  },
+});
+```
+
+| `type` | Other properties |
+| --- | --- |
+| `planned` | `count` more targets are going to be built. |
+| `targetStarted` | `target` |
+| `actionFinished` | `target`, `name`, `succeeded`, `cached`, `exitCode`, `durationMs` |
+| `targetFinished` | `target`, `succeeded`, `cached`, `durationMs` |
+| `log` | `stream`, which is `stdout` or `stderr`, and `text`. Commands that run at the same time share one log. |
+| `dropped` | `count` events were lost because they came faster than you read them. |
+
+The build [stops](/reference/sdk#stop-a-build) when the function throws, or when `signal` aborts.
+
+## Run a command
+
+`Compute` runs one command on an execution provider and caches its result. The command receives only the
+inputs you pass by digest and returns only the outputs you declare:
+
+```js
+import { Cache, Compute } from "@tuist/struo";
+
+const cache = new Cache({ workspaceRoot: "." });
+
+const run = await new Compute().run(cache, {
+  argv: ["make", "-j8", "app"],
+  env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+  inputs: { src: await cache.putTree("src") },
+  outputs: ["out/app"],
+  timeoutMs: 10 * 60 * 1000,
+});
+if (run.result.exitCode === 0) {
+  await cache.getTree(run.result.outputs["out/app"], "app");
+}
+```
+
+Without options, `Compute` uses the execution provider of the cache's workspace.
+`new Compute({ provider: "farm" })` uses another infrastructure from it, and `new Compute({ pool })` takes
+providers in order of preference.
+
+| Property of the command | Use |
+| --- | --- |
+| `env`, `cwd` | Environment variables, and the directory to run in. |
+| `inputs` | An object of paths to digests from `putTree`. |
+| `outputs` | Files and directories the command produces. |
+| `timeoutMs` | Milliseconds after which the command is stopped. |
+| `cpus`, `memoryBytes`, `platform` | What the command needs. See [how a command is placed](/reference/sdk#how-a-single-command-is-placed). |
+| `acceptUndeclaredSize` | Also uses providers that don't say how large their machines are. |
+| `cachePolicy` | `readWrite` by default, `writeOnly`, or `off`. |
+
+Pass `{ signal }` as the last argument of `run` to stop the command with an `AbortSignal`.
+
+## Handle errors
+
+Failures reject with `StruoError`. In Node.js, react to its [`kind`](/reference/sdk#error-kinds):
+
+```js
+try {
+  await graph.build({ remote: true });
+} catch (error) {
+  if (error.kind !== "unavailable") throw error;
+  await graph.build();
+}
+```
+
+A graph that can't be built rejects with a `BuildError`, a kind of `StruoError`. It also has the `target`
+at fault, when Struo knows it. For a mistake in the graph, its `code`, `attribute`, and `repairs` say what
+to change.
+
+A missing action result is `null`, not an error. A wrong argument, such as a path that isn't a string,
+throws `TypeError`. TypeScript declarations ship with the package.
 
 ## Browser cache
 
@@ -421,33 +509,8 @@ same code at a remote fleet by changing the `url`. The
 [browser compute example](https://github.com/tuist/struo/tree/main/packages/js/examples/browser-compute)
 shows a full page, with cancellation and cache hits.
 
-## Errors and types
-
-Failures reject with `StruoError`, exported from both entry points. Invalid
-arguments, such as a non-string path or conflicting cache options, throw
-`TypeError`. A missing action result resolves to `null`; a remote service that
-cannot answer rejects instead of reporting a miss. See
-[misses, failures, and integrity](/guide/sdk/#misses-failures-and-integrity).
-
-Action results use camel case:
-
-```js
-{
-  exitCode: 0,
-  stdout: "<stdout digest>",
-  stderr: null,
-  outputs: {}
-}
-```
-
-`stats()` resolves to `blobCount`, `blobBytes`, `actionCount`, and
-`actionBytes`. TypeScript declarations ship with the package.
-
 ## Next steps
 
-- [SDK overview](/guide/sdk/): understand cache selection, retries, and
-  transfer budgets shared by every SDK.
-- [Infrastructure](/guide/infrastructure/): configure the remote cache that a
-  workspace-bound Node.js client resolves.
-- [Rust SDK](/guide/sdk/rust#run-actions-remotely): see how Struo chooses a
-  provider for a remote action.
+- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [Graph](/guide/graph/): learn what targets are and which kinds exist.
+- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.

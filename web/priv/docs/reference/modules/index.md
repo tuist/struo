@@ -1764,7 +1764,7 @@ cached:
 | `toolchain_guard_unavailable` | The action would run on an infrastructure provider, does not require an instance it names, or the helper program is missing |
 
 The helper program is installed beside `struo`. Set `STRUO_TOOLCHAIN_GUARD` if it is
-somewhere else.
+somewhere else, or if you [build from an SDK](/reference/sdk#pinned-toolchains).
 
 #### Declare a toolchain family
 
