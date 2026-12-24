@@ -54,6 +54,7 @@ PY
     test "$(catalog_digest Table000)" != "$edited" || return
     test "$(catalog_digest Table001)" = "$unchanged" || {
       echo 'Editing one catalog changed another catalog’s action key' >&2
+      jq -c '.[] | select(.kind == "action_result" and (.outputs | has(".struo/out/Kit000/Kit000.framework/fr.lproj/Table001.strings"))) | {id, action_digest, input_digest, cache, created_at_unix_ms, outputs: (.outputs | keys), input_fingerprint}' "$SPEC_ROOT/catalog-evidence.json" >&2
       return 1
     }
   }
