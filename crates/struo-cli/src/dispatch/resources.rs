@@ -4,10 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use struo_core::{ResourceLimits, ResourcePool};
-
-tokio::task_local! {
-    static COMMAND: (ResourceLimits, Arc<ResourcePool>);
-}
+pub(crate) use struo_session::resources::{pool, with_command_resources};
 
 pub(super) async fn scope<T>(
     resources: Arc<ResourcePool>,
@@ -23,26 +20,6 @@ pub(super) async fn scope<T>(
         )?)
     };
     Ok(with_command_resources(resources, action_limits, operation).await)
-}
-
-pub(crate) async fn with_command_resources<T>(
-    resources: Arc<ResourcePool>,
-    action_limits: ResourceLimits,
-    operation: impl Future<Output = T>,
-) -> T {
-    COMMAND
-        .scope(
-            (action_limits, resources.clone()),
-            struo_frontend::analysis::with_analysis_resources(resources, operation),
-        )
-        .await
-}
-
-pub(crate) fn pool(limits: &ResourceLimits) -> Option<Arc<ResourcePool>> {
-    COMMAND
-        .try_with(|(configured, resources)| (configured == limits).then(|| resources.clone()))
-        .ok()
-        .flatten()
 }
 
 pub(crate) async fn test_child_scope<T, F, Fut>(

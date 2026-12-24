@@ -1,38 +1,14 @@
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use struo_core::RemoteExecution;
+use struo_session::discovery_handoff::{BoundedWriter, MAX_SNAPSHOT_BYTES};
+pub(crate) use struo_session::discovery_handoff::{DiscoveryAdmission, DiscoveryHandoff};
 
-mod discovery;
 mod schedule;
-pub(crate) use discovery::{DiscoveryAdmission, DiscoveryHandoff};
 pub(super) use schedule::ScheduleAdmission;
-
-const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
-
-struct BoundedWriter<W> {
-    inner: W,
-    remaining: u64,
-}
-
-impl<W: Write> Write for BoundedWriter<W> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if bytes.len() as u64 > self.remaining {
-            return Err(std::io::Error::other(
-                "internal test snapshot exceeds size limit",
-            ));
-        }
-        let written = self.inner.write(bytes)?;
-        self.remaining -= written as u64;
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.inner.flush()
-    }
-}
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
@@ -6,18 +7,40 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use struo_core::{ResourcePermit, ResourcePool};
 
-use super::{BoundedWriter, MAX_SNAPSHOT_BYTES};
-
 mod admission;
-pub(super) use admission::usable_memory;
-pub(crate) use admission::DiscoveryAdmission;
+pub use admission::usable_memory;
+pub use admission::DiscoveryAdmission;
+
+pub const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
+
+pub struct BoundedWriter<W> {
+    pub inner: W,
+    pub remaining: u64,
+}
+
+impl<W: Write> Write for BoundedWriter<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() as u64 > self.remaining {
+            return Err(std::io::Error::other(
+                "internal test snapshot exceeds size limit",
+            ));
+        }
+        let written = self.inner.write(bytes)?;
+        self.remaining -= written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
 
 // Reserved before the size is known, so every test worker pays it. The writer
 // streams into a buffer whose doubling capacity stays below twice the limit.
 const CAPTURE_MEMORY_BYTES: u64 = MAX_SNAPSHOT_BYTES * 2;
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct DiscoveryHandoff(Arc<Option<Retained>>);
+pub struct DiscoveryHandoff(Arc<Option<Retained>>);
 
 #[derive(Debug)]
 struct Retained {
@@ -57,11 +80,11 @@ impl Retained {
 
 impl DiscoveryHandoff {
     #[cfg(test)]
-    pub(crate) fn capture<T: Serialize>(value: impl FnOnce() -> Result<T>) -> Result<Self> {
+    pub fn capture<T: Serialize>(value: impl FnOnce() -> Result<T>) -> Result<Self> {
         Self::capture_with(|writer| Ok(serde_json::to_writer(writer, &value()?)?))
     }
 
-    pub(crate) fn capture_with(
+    pub fn capture_with(
         value: impl FnOnce(&mut dyn std::io::Write) -> Result<()>,
     ) -> Result<Self> {
         let _memory = reserve(CAPTURE_MEMORY_BYTES)?;
@@ -75,7 +98,7 @@ impl DiscoveryHandoff {
         Ok(Self(Arc::new(Some(Retained::new(raw)?))))
     }
 
-    pub(crate) fn restore<T: DeserializeOwned>(&self) -> Result<Option<T>> {
+    pub fn restore<T: DeserializeOwned>(&self) -> Result<Option<T>> {
         let Some(retained) = self.0.as_ref() else {
             return Ok(None);
         };
@@ -94,7 +117,7 @@ impl DiscoveryHandoff {
         Ok(Some(value))
     }
 
-    pub(crate) fn is_present(&self) -> bool {
+    pub fn is_present(&self) -> bool {
         self.0.is_some()
     }
 }
