@@ -11,7 +11,9 @@ use super::super::{
 use super::{Binding, Service};
 use crate::{http, phase_permit};
 use crate::{ExecutionPermit, Result};
-use struo_core::sandbox_support::CapturePermit;
+use struo_core::sandbox_support::{helper_program, CapturePermit};
+
+const WANTED: &str = "set STRUO_WORKER_BINARY to a Linux x86_64 Struo executable";
 
 pub(in crate::sprites) struct Binary {
     pub path: PathBuf,
@@ -23,11 +25,11 @@ pub(in crate::sprites) async fn binary() -> Result<&'static Binary> {
     BINARY
         .get_or_try_init(|| async {
             let path = std::env::var_os("STRUO_WORKER_BINARY")
-                .map_or_else(std::env::current_exe, |path| Ok(PathBuf::from(path)))
+                .map_or_else(helper_program, |path| Ok(PathBuf::from(path)))
                 .map_err(|source| crate::Error::FileAction {
                     action: "locate_worker_binary",
                     path: "worker executable".into(),
-                    source,
+                    source: std::io::Error::new(source.kind(), format!("{source}; {WANTED}")),
                 })?;
             let source = path.clone();
             let digest = tokio::task::spawn_blocking(move || {
@@ -36,9 +38,7 @@ pub(in crate::sprites) async fn binary() -> Result<&'static Binary> {
                 let mut header = [0; 20];
                 file.read_exact(&mut header)?;
                 if &header[..6] != b"\x7fELF\x02\x01" || header[18..20] != [62, 0] {
-                    return Err(std::io::Error::other(
-                        "set STRUO_WORKER_BINARY to a Linux x86_64 Struo executable",
-                    ));
+                    return Err(std::io::Error::other(WANTED));
                 }
                 file.rewind()?;
                 Digest::of_reader(std::io::BufReader::new(file))

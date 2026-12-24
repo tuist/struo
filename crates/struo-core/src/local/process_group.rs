@@ -212,6 +212,34 @@ fn start(
     command.spawn()
 }
 
+/// Prepare to start processes from inside a program that is not Struo. Call it
+/// on a Tokio runtime, before the first of them.
+///
+/// A program may ignore `SIGCHLD`, as the Erlang VM does. The system then
+/// discards the status of a child that exits, and waiting for it fails. Tokio's
+/// handler ends that, but Tokio installs it only when something first waits. It
+/// also leaves out the flag that keeps a handler off the stacks such a program
+/// manages itself, which Erlang's schedulers need.
+///
+/// # Errors
+///
+/// Fails without a Tokio runtime that handles signals.
+pub fn prepare_embedding() -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        static PREPARED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        if PREPARED.get().is_none() {
+            // The handler stays once the stream is gone.
+            drop(tokio::signal::unix::signal(
+                tokio::signal::unix::SignalKind::child(),
+            )?);
+            sys::handle_child_exits_on_alternate_stack()?;
+            let _ = PREPARED.set(());
+        }
+    }
+    Ok(())
+}
+
 /// Send `signal` to every live action process group, then refuse to spawn
 /// further local actions.
 ///

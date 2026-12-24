@@ -599,7 +599,7 @@ fn executable_fingerprint() -> Option<PathFingerprint> {
     if !cfg!(unix) {
         return None;
     }
-    let executable = std::env::current_exe().ok()?;
+    let executable = struo_host_tree::program::code().ok()?;
     path_fingerprint::fingerprint(&executable)
 }
 

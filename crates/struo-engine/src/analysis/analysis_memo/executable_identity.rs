@@ -7,7 +7,7 @@ pub(in crate::analysis) fn current() -> Option<String> {
     IDENTITY
         .get_or_init(|| {
             identity(
-                &std::env::current_exe().ok()?,
+                &struo_host_tree::program::code().ok()?,
                 &struo_core::Xdg::from_env()
                     .struo_toolchains()
                     .join("executable-identity"),

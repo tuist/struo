@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Poll, Waker};
 use std::time::Instant;
@@ -19,6 +19,8 @@ pub(crate) use jobserver::JobserverClient;
 struct PoolState {
     queue: Queue,
     jobserver: jobserver::JobserverSlot,
+    /// Whether the backing reservation shrinks to what admitted work uses.
+    retired: bool,
 }
 
 impl PoolState {
@@ -38,6 +40,8 @@ pub struct ResourcePool {
     limits: ResourceLimits,
     state: Mutex<PoolState>,
     caches: Mutex<Vec<Weak<dyn EvictableCache>>>,
+    /// What this pool's budget is reserved from.
+    backing: Option<ResourcePermit>,
 }
 
 impl ResourcePool {
@@ -51,7 +55,28 @@ impl ResourcePool {
             limits,
             state: Mutex::new(PoolState::default()),
             caches: Mutex::new(Vec::new()),
+            backing: None,
         }
+    }
+
+    /// Build a pool whose budget `backing` reserves from another pool. The
+    /// reservation lasts as long as this pool, which every permit it admits
+    /// keeps alive, so work that outlives its caller stays accounted for.
+    #[must_use]
+    pub fn backed_by(limits: ResourceLimits, backing: ResourcePermit) -> Self {
+        Self {
+            backing: Some(backing),
+            ..Self::new(limits)
+        }
+    }
+
+    /// Return the backing memory that no admitted work uses, now and as that
+    /// work ends. Call it once the work this pool was made for has stopped, so
+    /// cleanup that is still running holds only its own memory.
+    pub fn retire(&self) {
+        let mut state = self.lock_state();
+        state.retired = true;
+        self.redistribute(state);
     }
 
     /// See [`ResourceLimits::max_parallel_actions`].
@@ -137,6 +162,7 @@ impl ResourcePool {
                     slots: BTreeMap::new(),
                 },
                 cpu_slots_released: AtomicBool::new(false),
+                memory_released: AtomicU64::new(0),
             }),
             owners: Vec::new(),
         };
@@ -160,6 +186,7 @@ impl ResourcePool {
                 pool: Arc::clone(self),
                 request,
                 cpu_slots_released: AtomicBool::new(false),
+                memory_released: AtomicU64::new(0),
             }),
             owners: Vec::new(),
         }))
@@ -243,6 +270,7 @@ impl ResourcePool {
                 pool: Arc::clone(self),
                 request,
                 cpu_slots_released: AtomicBool::new(false),
+                memory_released: AtomicU64::new(0),
             }),
             owners: Vec::new(),
         }
@@ -274,14 +302,22 @@ impl ResourcePool {
     }
 
     fn release(&self, request: &ResourceRequest) {
-        let wakers = {
-            let mut state = self.lock_state();
-            state.queue.release(request);
-            let wakers = state.queue.dispatch(&self.limits);
-            state.sync_jobserver();
-            wakers
-        };
+        let mut state = self.lock_state();
+        state.queue.release(request);
+        self.redistribute(state);
+    }
+
+    /// Hand capacity that became free to waiters, or back to the pool it came
+    /// from.
+    fn redistribute(&self, mut state: MutexGuard<'_, PoolState>) {
+        let wakers = state.queue.dispatch(&self.limits);
+        state.sync_jobserver();
+        let kept = state.retired.then(|| state.queue.used_memory_bytes());
+        drop(state);
         wake(wakers);
+        if let (Some(kept), Some(backing)) = (kept, &self.backing) {
+            backing.shrink_memory(kept);
+        }
     }
 
     #[cfg(test)]
@@ -326,20 +362,15 @@ impl Drop for Ticket<'_> {
         let Some(id) = self.id else {
             return;
         };
-        let wakers = {
-            let mut state = self.pool.lock_state();
-            if !state.queue.cancel(id) {
-                return;
-            }
-            let wakers = state.queue.dispatch(&self.pool.limits);
-            state.sync_jobserver();
-            wakers
-        };
+        let mut state = self.pool.lock_state();
+        if !state.queue.cancel(id) {
+            return;
+        }
+        self.pool.redistribute(state);
         debug!(
             waited_ms = u64::try_from(self.queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
             "resource request withdrawn"
         );
-        wake(wakers);
     }
 }
 
@@ -385,6 +416,22 @@ impl ResourcePermit {
             .pool
             .release(&ResourceRequest::new(cpu_slots, 0));
         debug!(request_cpu_slots = cpu_slots, "resource cpu slots released");
+    }
+
+    /// Release all but `bytes` of the memory held by this permit.
+    fn shrink_memory(&self, bytes: u64) {
+        let unused = self.reservation.request.memory_bytes.saturating_sub(bytes);
+        let released = self
+            .reservation
+            .memory_released
+            .fetch_max(unused, Ordering::AcqRel);
+        if unused > released {
+            self.reservation.pool.release(&ResourceRequest {
+                cpu_slots: 0,
+                memory_bytes: unused - released,
+                slots: BTreeMap::new(),
+            });
+        }
     }
 
     pub fn request(&self) -> &ResourceRequest {
@@ -442,6 +489,7 @@ struct Reservation {
     pool: Arc<ResourcePool>,
     request: ResourceRequest,
     cpu_slots_released: AtomicBool,
+    memory_released: AtomicU64,
 }
 
 impl Drop for Reservation {
@@ -450,6 +498,7 @@ impl Drop for Reservation {
         if self.cpu_slots_released.load(Ordering::Acquire) {
             remaining.cpu_slots = 0;
         }
+        remaining.memory_bytes -= self.memory_released.load(Ordering::Acquire);
         self.pool.release(&remaining);
         if remaining.schedules_work() {
             debug!(request_cpu_slots = remaining.cpu_slots, request_memory_bytes = remaining.memory_bytes,
