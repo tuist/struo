@@ -1,0 +1,8 @@
+/_build/
+/deps/
+/doc/
+/priv/native/
+/checksum-*.exs
+/*.tar
+/tmp/
+/erl_crash.dump

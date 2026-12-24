@@ -65,7 +65,8 @@ elif args[2:4] == ['cargo', 'tree']:
     if os.environ.get('FIXTURE_TREE_FAIL'):
         raise SystemExit('fixture native tree failed')
     platform = args[args.index('--target') + 1]
-    expected = ['--color', 'never', '--workspace', '--edges', 'normal,build,dev',
+    members = ['--workspace'] if os.environ.get('FIXTURE_NIF') else []
+    expected = ['--color', 'never', *members, '--edges', 'normal,build,dev',
                 '--prefix', 'indent', '--charset', 'ascii', '--format', '{p}|{f}',
                 '--locked', '--target', platform]
     assert args[4:4 + len(expected)] == expected, args
@@ -164,6 +165,10 @@ else:
     (root / snapshots[1].replace('.json', '-' + target + '.json')).unlink()
     prepare('--target', target)
     check(target)
+    env['FIXTURE_NIF'] = '1'
+    assert 'reusing prepared dependencies' not in prepare('--target', target, '--nif')
+    del env['FIXTURE_NIF']
+    assert 'reusing prepared dependencies' not in prepare('--target', target)
     prepare()
     check()
     versions = {'app': '0.1.0', 'getrandom': '0.2.17', 'js-sys': '0.3.107',
