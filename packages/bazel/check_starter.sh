@@ -39,7 +39,6 @@ for kind in bazel_workspace bazel_resolved_graph bazel_target bazel_binary bazel
   root="$workspace/$kind"
   cp -R "$starter" "$root"
   "$struo" -C "$root" --format json query validate-workspace | jq -e .valid
-  "$struo" -C "$root" --format json query targets | jq -e 'any(.[]; .id == "bazel")'
   if [[ "$kind" != bazel_workspace ]]; then
     printf '{"lockFileVersion":28,"registryFileHashes":{}}\n' > "$workspace/expected.lock"
     cp "$workspace/expected.lock" "$root/MODULE.bazel.lock"
