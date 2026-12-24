@@ -251,10 +251,10 @@ Use this with the sandbox off. The setting applies to the whole workspace.
 Struo keeps [stateful results and their dependents](/reference/manifest#local-execution-state)
 out of the remote cache.
 
-Struo uses incremental compilation for Swift-only libraries and frameworks
-when it compiles objects separately from the module, with batch mode and
-`-Onone`. Swift decides which files need recompiling. Explicit modules, bridging headers,
-compiler plugins, coverage and unrecognized Swift flags keep the ordinary build.
+Swift-only libraries and frameworks qualify when Struo emits objects and the
+module in separate steps using batch mode and `-Onone`. Swift decides which
+files need recompiling. Explicit modules, bridging headers, compiler plugins,
+coverage and unrecognized Swift flags keep the ordinary build.
 
 For frameworks targeting macOS, Struo can also skip module emission when
 you edit only function bodies. For example, you can replace an expression
