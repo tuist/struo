@@ -67,7 +67,20 @@ pub(super) use self::worker_lease::WorkerLease;
 const FAILURE_OUTPUT_LIMIT: usize = 16 * 1024;
 const EVIDENCE_FLUSH_BATCH_SIZE: usize = 128;
 
+/// Which part of resolving an action a call does. A batch with inputs waiting
+/// to be put on disk is looked up first, so only its misses restore theirs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResolvePhase {
+    /// Look the action up, and run it on a miss.
+    Whole,
+    /// Only look it up. A miss has no outcome.
+    Lookup,
+    /// Run it: a lookup just missed.
+    AfterMiss,
+}
+
 struct DeclaredActionRun<'a> {
+    phase: ResolvePhase,
     workspace: &'a Path,
     cache: &'a CacheProvider,
     module_source_digest: Digest,
@@ -315,6 +328,7 @@ impl DeclaredActionsState {
 
 #[derive(Clone)]
 struct DeclaredActionContext<'a> {
+    phase: ResolvePhase,
     workspace: &'a Path,
     cache: &'a CacheProvider,
     input_cache: &'a CacheProvider,
@@ -959,9 +973,12 @@ fn aggregate_declared_action_cache_state(
     }
 }
 
+/// Resolve one declared action. Only [`ResolvePhase::Lookup`] returns no
+/// outcome, for an action without a reusable result.
 #[allow(clippy::too_many_lines)]
-async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActionOutcome> {
+async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<DeclaredActionOutcome>> {
     let DeclaredActionRun {
+        phase,
         workspace,
         cache,
         module_source_digest,
@@ -986,10 +1003,6 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         .identifier
         .clone()
         .unwrap_or_else(|| "<anonymous>".to_string());
-    if let Some(observer) = output_observer {
-        let message = format!("\n$ {target_id} ({identifier_for_error})\n");
-        observer.observe(struo_core::ActionOutputStream::Stdout, message.as_bytes());
-    }
     let cacheable = declared.cacheable;
     if let Some(state) = &declared.local_state {
         producers.register_state_owner(&state.path, target_id, index)?;
@@ -1151,6 +1164,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         );
     }
     let context = DeclaredActionContext {
+        phase,
         workspace,
         cache,
         input_cache,
@@ -1181,7 +1195,11 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
     let mut rejected = Vec::new();
     let mut outcome = None;
     for placed in struo_core::toolchain_placements(&action)? {
-        let context = context.clone();
+        let mut context = context.clone();
+        // Only the first placement was looked up before the miss.
+        if phase == ResolvePhase::AfterMiss && !rejected.is_empty() {
+            context.phase = ResolvePhase::Whole;
+        }
         let attempt = if cacheable {
             Box::pin(run_cacheable_declared_action(
                 context,
@@ -1195,7 +1213,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
                 .await
                 .map(|mut outcome| {
                     outcome.restored_outputs = restored_outputs;
-                    outcome
+                    Some(outcome)
                 })
         };
         match attempt {
@@ -1225,10 +1243,12 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         execute_ms,
         "finished declared action phases"
     );
-    outcome.map(|mut o| {
-        o.prepare_ms = prepare_ms;
-        o.execute_ms = execute_ms;
-        o
+    outcome.map(|outcome| {
+        outcome.map(|mut o| {
+            o.prepare_ms = prepare_ms;
+            o.execute_ms = execute_ms;
+            o
+        })
     })
 }
 
@@ -1365,11 +1385,14 @@ async fn run_cacheable_declared_action(
     context: DeclaredActionContext<'_>,
     action: Action,
     declared: &DeclaredAction,
-) -> Result<DeclaredActionOutcome> {
-    let (outcome, restored_outputs) = Box::pin(resolve_cacheable_declared_action(
+) -> Result<Option<DeclaredActionOutcome>> {
+    let Some((outcome, restored_outputs)) = Box::pin(resolve_cacheable_declared_action(
         &context, &action, declared,
     ))
-    .await?;
+    .await?
+    else {
+        return Ok(None);
+    };
     let exit_code = outcome.result.exit_code;
     if exit_code != 0 {
         record_declared_action_evidence(
@@ -1432,7 +1455,7 @@ async fn run_cacheable_declared_action(
             )
         })
         .flatten();
-    Ok(DeclaredActionOutcome {
+    Ok(Some(DeclaredActionOutcome {
         digest: outcome.action,
         input_digest: action.input_digest(),
         input_fingerprint: context.input_fingerprint,
@@ -1446,7 +1469,7 @@ async fn run_cacheable_declared_action(
         // observing prepare + execute spans from the outside.
         prepare_ms: 0,
         execute_ms: 0,
-    })
+    }))
 }
 
 /// Remember how this action produced its outputs, so a later restore that
@@ -1590,9 +1613,14 @@ async fn resolve_cacheable_declared_action(
     context: &DeclaredActionContext<'_>,
     action: &Action,
     declared: &DeclaredAction,
-) -> Result<(struo_core::Outcome, pending_outputs::Restoration)> {
+) -> Result<Option<(struo_core::Outcome, pending_outputs::Restoration)>> {
     if matches!(action, Action::FetchResponse { .. }) {
-        return resolve_fetch_response_action(context, action).await;
+        if context.phase == ResolvePhase::Lookup {
+            return Ok(None);
+        }
+        return resolve_fetch_response_action(context, action)
+            .await
+            .map(Some);
     }
     // clean_paths and create_dirs model the command's own filesystem
     // setup, so they must only run when the command actually executes.
@@ -1615,13 +1643,19 @@ async fn resolve_cacheable_declared_action(
             ..context.clone()
         });
     let local = local.as_ref();
-    let overlaps = reusable && local.is_some() && remote_lookup::overlaps(context, declared);
-    if reusable {
+    let overlaps = reusable
+        && context.phase == ResolvePhase::Whole
+        && local.is_some()
+        && remote_lookup::overlaps(context, declared);
+    if reusable && context.phase != ResolvePhase::AfterMiss {
         let probed = local.filter(|_| overlaps).unwrap_or(context);
         if let Some(outcome) = probe_cached_action(probed, action).await? {
             context.claim_worker().await;
-            return Ok((outcome, pending_outputs::Restoration::default()));
+            return Ok(Some((outcome, pending_outputs::Restoration::default())));
         }
+    }
+    if context.phase == ResolvePhase::Lookup {
+        return Ok(None);
     }
     action.validate_execution_policy()?;
     // Inputs go on disk before admission: restoring one can mean running its
@@ -1731,7 +1765,7 @@ async fn resolve_cacheable_declared_action(
             cache.record_outputs(&outcome.result, context.workspace);
         }
     }
-    Ok((outcome, restored_outputs))
+    Ok(Some((outcome, restored_outputs)))
 }
 
 /// Reuse only a fully available result. An unavailable cache skips reuse;
