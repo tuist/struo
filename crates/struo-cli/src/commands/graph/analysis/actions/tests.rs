@@ -2967,7 +2967,7 @@ async fn uncached_action_errors_when_declared_output_is_missing() {
         .to_string();
 
     assert!(
-        err.contains("declared action completed without producing output `.struo/out/missing.txt`"),
+        err.contains("declared output `.struo/out/missing.txt` was not produced"),
         "{err}"
     );
 }

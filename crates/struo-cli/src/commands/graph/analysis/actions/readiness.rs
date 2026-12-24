@@ -402,8 +402,8 @@ pub(super) async fn execute(
                     }
                 }
             }
-            let digest = if let Some(digest) =
-                struo_core::capture_output_file_uncompressed_with_workers(
+            let capture = async {
+                if let Some(digest) = struo_core::capture_output_file_uncompressed_with_workers(
                     path,
                     context.workspace,
                     context.cache,
@@ -411,9 +411,9 @@ pub(super) async fn execute(
                     2,
                 )
                 .await?
-            {
-                digest
-            } else {
+                {
+                    return Ok(digest);
+                }
                 let captured = struo_core::capture_outputs_admitted(
                     std::slice::from_ref(path),
                     context.workspace,
@@ -422,7 +422,15 @@ pub(super) async fn execute(
                     Some(&lease),
                 )
                 .await?;
-                captured[path.as_str()]
+                Ok::<_, struo_core::Error>(captured[path.as_str()])
+            };
+            let digest = match capture.await {
+                Ok(digest) => digest,
+                Err(error) => {
+                    let error =
+                        super::explain_missing_output(error.into(), result.stderr, context.cache);
+                    return Err(error.await);
+                }
             };
             result.outputs.insert(path.as_str().to_owned(), digest);
         }

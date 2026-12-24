@@ -130,7 +130,11 @@ pub enum Error {
         actual: String,
     },
     #[error("declared output `{path}` was not produced")]
-    MissingOutput { path: String },
+    MissingOutput {
+        path: String,
+        /// What the command printed, when one ran.
+        stderr: Option<struo_cas::Digest>,
+    },
     #[error("file action `{action}` failed for `{path}`: {source}")]
     FileAction {
         action: &'static str,

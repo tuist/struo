@@ -727,6 +727,7 @@ fn copy_outputs_blocking(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(Error::MissingOutput {
                     path: output.as_str().to_string(),
+                    stderr: None,
                 });
             }
             Err(source) => {

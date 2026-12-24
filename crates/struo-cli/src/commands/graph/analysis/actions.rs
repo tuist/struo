@@ -1977,7 +1977,11 @@ async fn execute_declared_cache_miss(
         })?;
     }
     if let (0, Some(expected)) = (result.exit_code, validation) {
-        local_reuse::complete(context, action, declared, &mut result, &lease, expected).await?;
+        if let Err(error) =
+            local_reuse::complete(context, action, declared, &mut result, &lease, expected).await
+        {
+            return Err(explain_missing_output(error, result.stderr, context.cache).await);
+        }
     }
     if result.exit_code == 0 {
         if let Some(state) = state {
@@ -2576,8 +2580,10 @@ async fn append_captured_output(
 }
 
 async fn render_execution_error(error: struo_core::Error, cache: &CacheProvider) -> anyhow::Error {
-    let struo_core::Error::RejectedZeroExitCode { stdout, stderr, .. } = &error else {
-        return error.into();
+    let (stdout, stderr) = match &error {
+        struo_core::Error::RejectedZeroExitCode { stdout, stderr, .. } => (stdout, stderr),
+        struo_core::Error::MissingOutput { stderr, .. } => (&None, stderr),
+        _ => return error.into(),
     };
     let mut message = String::new();
     append_captured_output(cache, &mut message, "stdout", stdout.as_ref(), None).await;
@@ -2588,6 +2594,20 @@ async fn render_execution_error(error: struo_core::Error, cache: &CacheProvider)
     } else {
         error.context(message.trim_start().to_owned())
     }
+}
+
+/// A command that exits with an accepted code but writes no output usually
+/// says why on stderr.
+async fn explain_missing_output(
+    error: anyhow::Error,
+    stderr: Option<Digest>,
+    cache: &CacheProvider,
+) -> anyhow::Error {
+    let Some(struo_core::Error::MissingOutput { path, .. }) = error.downcast_ref() else {
+        return error;
+    };
+    let path = path.clone();
+    render_execution_error(struo_core::Error::MissingOutput { path, stderr }, cache).await
 }
 
 fn compose_target_action_digest(target_id: &str, action_digests: &[Digest]) -> Digest {

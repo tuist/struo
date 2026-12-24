@@ -216,7 +216,7 @@ async fn a_missing_sandbox_output_cannot_reuse_a_stale_workspace_output() {
         let result = run_uncached(&action, workspace.path(), &cache, false).await;
 
         assert!(
-            matches!(&result, Err(Error::MissingOutput { path }) if path == "out.txt"),
+            matches!(&result, Err(Error::MissingOutput { path, .. }) if path == "out.txt"),
             "{mode:?}: {result:?}"
         );
         assert_eq!(

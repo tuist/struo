@@ -829,6 +829,7 @@ async fn output_entries(
         {
             return Err(Error::MissingOutput {
                 path: missing.as_str().to_string(),
+                stderr: None,
             });
         }
     }

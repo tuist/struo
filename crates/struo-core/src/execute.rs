@@ -216,7 +216,14 @@ async fn run_scoped(
                 *output_symlink_mode,
                 lease.as_ref(),
             )
-            .await?;
+            .await
+            .map_err(|error| match error {
+                Error::MissingOutput { path, .. } => Error::MissingOutput {
+                    path,
+                    stderr: result.stderr,
+                },
+                error => error,
+            })?;
         }
         return Ok(result);
     }

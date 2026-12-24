@@ -1010,7 +1010,7 @@ async fn capture_scoped(
 fn output_metadata_error(path: &WorkspacePath, source: std::io::Error) -> Error {
     let path = path.as_str().to_string();
     if source.kind() == std::io::ErrorKind::NotFound {
-        Error::MissingOutput { path }
+        Error::MissingOutput { path, stderr: None }
     } else {
         Error::ReadOutput { path, source }
     }

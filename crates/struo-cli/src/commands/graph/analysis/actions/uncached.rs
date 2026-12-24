@@ -11,7 +11,10 @@ use struo_core::{
 };
 use tokio::process::Command;
 
-use super::{capture_step, legacy_outputs, render_execution_error, uncached_process, Producers};
+use super::{
+    capture_step, explain_missing_output, legacy_outputs, render_execution_error, uncached_process,
+    Producers,
+};
 
 #[allow(clippy::too_many_lines)]
 pub(super) async fn execute_declared(
@@ -339,7 +342,7 @@ async fn run_uncached_action_admitted(
                 return Err(render_execution_error(error, cache).await);
             }
             if result.exit_code == 0 {
-                result.outputs = capture_outputs(
+                let captured = capture_outputs(
                     outputs,
                     workspace,
                     cache,
@@ -348,7 +351,13 @@ async fn run_uncached_action_admitted(
                     requested,
                     artifacts,
                 )
-                .await?;
+                .await;
+                result.outputs = match captured {
+                    Ok(outputs) => outputs,
+                    Err(error) => {
+                        return Err(explain_missing_output(error, result.stderr, cache).await)
+                    }
+                };
             }
             Ok(result)
         }
@@ -586,10 +595,11 @@ async fn capture_outputs(
         {
             Ok(metadata) => metadata,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                anyhow::bail!(
-                    "declared action completed without producing output `{}`",
-                    output.as_str()
-                );
+                return Err(struo_core::Error::MissingOutput {
+                    path: output.as_str().to_string(),
+                    stderr: None,
+                }
+                .into());
             }
             Err(err) => {
                 return Err(err).with_context(|| {
