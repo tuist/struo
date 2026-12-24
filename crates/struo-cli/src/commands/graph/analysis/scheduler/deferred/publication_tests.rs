@@ -94,6 +94,7 @@ project(
             acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
+            demanded: None,
             scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(
