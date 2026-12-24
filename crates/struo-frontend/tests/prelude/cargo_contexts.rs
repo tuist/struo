@@ -717,17 +717,18 @@ result = _json_encode({{"status": answer["status"], "features": sorted(_unique([
 }
 
 // Workspace crates demand each selected registry crate through a
-// `cargo_compile_unit` boundary. If the boundary waited for the crate's full
-// output, every workspace crate would start only after its dependencies'
-// codegen, where Cargo starts it at their `.rmeta`.
+// `cargo_compile_unit` boundary, and hand-written ones through a dependency set.
+// If either waited for the crates' full output, every workspace crate would
+// start only after its dependencies' codegen, where Cargo starts it at their
+// `.rmeta`.
 #[test]
-fn cargo_compile_unit_boundaries_release_at_early_outputs() {
+fn cargo_dependency_boundaries_release_at_early_outputs() {
     let answer = eval_prelude_source_to_repr(format!(
-        "{prelude}\nresult = _json_encode(cargo_compile_unit[\"accepts_ready_dependencies\"])\n",
+        "{prelude}\nresult = _json_encode([kind[\"accepts_ready_dependencies\"] for kind in [cargo_compile_unit, cargo_dependencies, cargo_dependency_set]])\n",
         prelude = all_prelude_source()
     ))
     .unwrap();
-    assert_eq!(answer, "true");
+    assert_eq!(answer, "[true,true,true]");
 }
 
 // Each Cargo lowering solves the whole graph again, so consumers that wait on
