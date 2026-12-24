@@ -4,29 +4,29 @@ use tempfile::TempPath;
 
 use crate::{Error, Result};
 
-pub(super) mod input;
+pub mod input;
 mod limits;
 mod output;
 
-pub(super) use input::create_input_archive_limited;
-pub(super) use output::install_output_archive_limited;
+pub use input::create_input_archive_limited;
+pub use output::install_output_archive_limited;
 
-pub(super) struct TempArchive {
+pub struct TempArchive {
     path: TempPath,
     len: u64,
 }
 
 impl TempArchive {
-    pub(super) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.path
     }
 
-    pub(super) fn len(&self) -> u64 {
+    pub fn len(&self) -> u64 {
         self.len
     }
 }
 
-pub(super) fn output_archive_file(workspace_root: &Path) -> Result<tempfile::NamedTempFile> {
+pub fn output_archive_file(workspace_root: &Path) -> Result<tempfile::NamedTempFile> {
     let parent = workspace_root.join(".struo/tmp");
     std::fs::create_dir_all(&parent).map_err(|source| Error::FileAction {
         action: "create_remote_archive_directory",

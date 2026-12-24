@@ -16,7 +16,7 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Pull {
+pub struct Pull {
     pub cache: SharedCache,
     pub digests: Vec<Digest>,
 }
