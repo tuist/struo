@@ -874,6 +874,11 @@ pub fn load_infrastructure_toml_str(
         .execution
         .map(|raw| raw.into_config(path, "infrastructure.execution"))
         .transpose()?;
+    let orchestrator = manifest
+        .infrastructure
+        .orchestrator
+        .map(|raw| raw.into_config(path, "infrastructure.orchestrator"))
+        .transpose()?;
     let artifacts = manifest
         .infrastructure
         .artifacts
@@ -891,6 +896,7 @@ pub fn load_infrastructure_toml_str(
     Ok(crate::cache_provider::InfrastructureConfig {
         cache,
         execution,
+        orchestrator,
         artifacts,
         publish_on_build: manifest.infrastructure.publish_on_build,
         providers,

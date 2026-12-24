@@ -25,17 +25,7 @@ impl WorkspaceStore {
 
     pub async fn connect(&self) -> Result<DatabaseConnection> {
         if let Some(parent) = self.path.parent() {
-            tokio::fs::create_dir_all(parent).await.with_context(|| {
-                format!("creating Struo state directory `{}`", parent.display())
-            })?;
-            // The state directory is local cache, so keep it out of version
-            // control in projects that never mention Struo in their ignores.
-            let ignore = parent.join(".gitignore");
-            if !ignore.exists() {
-                tokio::fs::write(&ignore, "*\n").await.with_context(|| {
-                    format!("writing Struo state ignore file `{}`", ignore.display())
-                })?;
-            }
+            create_state_directory(parent)?;
         }
         let mut options = ConnectOptions::new(sqlite_url(&self.path)?);
         // A build appends evidence as each target finishes, so a commit that
@@ -55,6 +45,24 @@ impl WorkspaceStore {
             .with_context(|| format!("migrating Struo database `{}`", self.path.display()))?;
         Ok(db)
     }
+}
+
+/// Create the `.struo` directory of `workspace`, ignored by Git.
+pub fn ignore_state_directory(workspace: &Path) -> Result<()> {
+    create_state_directory(&workspace.join(".struo"))
+}
+
+fn create_state_directory(directory: &Path) -> Result<()> {
+    std::fs::create_dir_all(directory)
+        .with_context(|| format!("creating Struo state directory `{}`", directory.display()))?;
+    // The state directory is local cache, so keep it out of version
+    // control in projects that never mention Struo in their ignores.
+    let ignore = directory.join(".gitignore");
+    if !ignore.exists() {
+        std::fs::write(&ignore, "*\n")
+            .with_context(|| format!("writing Struo state ignore file `{}`", ignore.display()))?;
+    }
+    Ok(())
 }
 
 fn sqlite_url(path: &Path) -> Result<String> {

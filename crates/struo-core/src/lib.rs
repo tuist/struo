@@ -68,12 +68,15 @@ pub use attribution::{AccessSubject, Attribution};
 mod proxy;
 mod remote;
 pub use remote::ahead::{execute_ahead, with_remote_outputs, ExecutedAhead, RemoteOutputs};
+pub use remote::orchestrator::{
+    Orchestrator, OrchestratorCommand, OrchestratorExit, OrchestratorOutput,
+};
 pub use remote::toolchain::{
     exclude_toolchain_placement, start_invocation, toolchain_placements, GuardSession,
 };
 pub use remote::{
     bind_execution_image, executor_limits, static_executor_limits, with_operation_supervision,
-    with_state_root, ExecutorLimits, Platform,
+    with_state_root, ExecutorLimits, Platform, TuistOrchestrator, TuistOrchestratorSpec,
 };
 mod reproducibility;
 mod resource_scope;
@@ -192,7 +195,7 @@ pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,
     SourceTransaction, SourceTransactionError, SourceTransactionResult, SourceUpdate,
 };
-pub use store::WorkspaceStore;
+pub use store::{ignore_state_directory, WorkspaceStore};
 pub use stream::{ActionOutputObserver, ActionOutputStream, SecretGrant};
 /// Describe a directory tree by the metadata of everything in it, so a caller
 /// can tell whether the tree is still the one it hashed without reading it

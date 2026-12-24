@@ -65,7 +65,11 @@ impl Client {
         Self { tuist, limits }
     }
 
-    async fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder> {
+    pub(super) async fn request(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder> {
         let CacheProvider::Tuist(tuist) = &self.tuist else {
             unreachable!("the client is built only from a Tuist cache")
         };
@@ -79,7 +83,7 @@ impl Client {
     /// failure or a gateway error. Only idempotent requests go through here.
     /// A `budgeted` request resends only while the invocation's retry budget
     /// lasts.
-    async fn send(
+    pub(super) async fn send(
         &self,
         budgeted: bool,
         build: impl Fn() -> futures::future::BoxFuture<'static, Result<reqwest::RequestBuilder>>,
@@ -109,7 +113,7 @@ impl Client {
         }
     }
 
-    async fn decode<T: serde::de::DeserializeOwned>(
+    pub(super) async fn decode<T: serde::de::DeserializeOwned>(
         &self,
         response: reqwest::Response,
     ) -> Result<T> {
@@ -127,7 +131,7 @@ impl Client {
 
     /// The service's stable error code and message, without the body's
     /// other contents.
-    async fn api_error(&self, response: reqwest::Response) -> Error {
+    pub(super) async fn api_error(&self, response: reqwest::Response) -> Error {
         #[derive(Deserialize)]
         struct Body {
             #[serde(default)]
@@ -185,11 +189,16 @@ impl Client {
         if let Some(memory_gb) = spec.memory_gb {
             body["memory_mb"] = (memory_gb * 1024).into();
         }
+        self.create_from(&body).await
+    }
+
+    /// Boot the sandbox `body` describes.
+    pub(super) async fn create_from(&self, body: &serde_json::Value) -> Result<Sandbox> {
         let response = self
             .request(Method::POST, "")
             .await?
             .timeout(Duration::from_secs(120))
-            .json(&body)
+            .json(body)
             .send()
             .await
             .map_err(|source| http::http_error(PROVIDER, source))?;

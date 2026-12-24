@@ -61,7 +61,7 @@ These functions configure the workspace. Call them outside `directory(...)`:
 | `reporting` | Controls whether workspace names may appear in live run argument telemetry. |
 | `modules` | Loads target-kind modules from `paths`. A kind you `load` doesn't need it. |
 | `infrastructure` | Declares a named infrastructure provider. |
-| `use_infrastructure` | Chooses the provider for the shared `cache`, for remote `execution`, and for publishing `artifacts`. |
+| `use_infrastructure` | Chooses the provider for the shared `cache`, for remote `execution`, for the `orchestrator` that remote builds and tests are run from, and for publishing `artifacts`. |
 | `local_cache` | Caps the local cache on this machine with `max_size`. |
 | `local_execution_state` | Opts into managed workspace-local compiler state with an explicit disk budget. |
 | `toolchain` | Selects one installation of a toolchain family and names its committed facts file. |
@@ -408,6 +408,15 @@ selects macOS sandboxes instead of Linux workers:
 | `memory_gb` | Sandbox memory: 8, 16 or 24. |
 | `lifetime_minutes` | Longest a sandbox may live, from 5 to 1440 minutes. Defaults to 60. |
 
+Fields of `use_infrastructure(orchestrator = {"properties": {...}})`, which sizes the
+Linux sandbox used as the
+[orchestrator](/guide/infrastructure/remote-execution#run-struo-next-to-the-workers):
+
+| Field | Meaning |
+| --- | --- |
+| `memory_gb` | Sandbox memory: 4, 8 or 16. Defaults to 4. |
+| `lifetime_minutes` | Longest a sandbox may live, from 5 to 1440 minutes. Defaults to 120. |
+
 Environment variables:
 
 | Variable | Meaning |
@@ -417,6 +426,7 @@ Environment variables:
 | `TUIST_OIDC_ACCOUNT` | The Tuist account to use when the identity is connected to several. |
 | `TUIST_CACHE_ENDPOINT` | Replaces the shared cache address, for a machine that reaches Tuist through another one. Remote workers must read from the same cache. |
 | `TUIST_EXECUTION_ENDPOINT` | Replaces the remote execution address. |
+| `STRUO_ORCHESTRATOR_BINARY` | The `linux/x86_64` Struo that is sent to the orchestrator. Needed when your computer runs another platform. |
 | `STRUO_WORKER_TOOLCHAIN_GUARD` | Only for a Struo you built from source: an Apple silicon build of its toolchain guard, which macOS sandboxes need. |
 
 Rules for remote actions:

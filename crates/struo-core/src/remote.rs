@@ -16,6 +16,7 @@ mod docker;
 mod e2b;
 mod http;
 mod infrastructure;
+pub(crate) mod orchestrator;
 pub(crate) use infrastructure::scoped_state_root;
 pub use infrastructure::{with_operation_supervision, with_state_root};
 mod langsmith;
@@ -43,6 +44,7 @@ pub(crate) mod toolchain;
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod tuist;
 mod tuist_sandbox;
+pub use tuist_sandbox::orchestrator::{TuistOrchestrator, TuistOrchestratorSpec};
 mod vercel;
 mod worker_pool;
 

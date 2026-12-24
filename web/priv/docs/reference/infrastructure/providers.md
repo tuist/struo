@@ -69,6 +69,30 @@ Document how users configure a named provider with `infrastructure(...)`
 and select it with `use_infrastructure(cache = ...)`. Use the existing manifest
 structure rather than introducing another configuration file.
 
+## Supply an orchestrator
+
+A provider can also supply the
+[orchestrator](/guide/infrastructure/remote-execution#run-struo-next-to-the-workers),
+the machine that remote builds and tests are run from. Struo decides which files to
+send, keeps the copy up to date, and remembers the machine. The adapter only has to:
+
+- **Create and find a machine.** Creating returns an identifier that reaches the
+  same machine in a later run. Give machines a lifetime, so a forgotten one ends.
+- **Start a command** from an argument list, without a shell. A request resent
+  after a lost response must not start the command twice. Don't store the
+  command's environment variables.
+- **Stream output** in order, keeping stdout and stderr apart. After a dropped
+  connection, continue without losing or repeating bytes. Report the exit code.
+- **Cancel a command** as an interrupt would, so it can clean up.
+- **Copy a file** to and from an absolute path.
+- **Say whether a machine is gone.** Struo replaces a machine only when the
+  provider confirms this. A paused or unreachable machine is not gone.
+- **Delete a machine.** Deleting one that is gone succeeds.
+
+Machines run `linux/x86_64` and need `sh`, `tar`, and `zstd`. Give each command its
+own short-lived credentials for the cache and the workers, limited to what the
+person who started it may do. Struo sends no credentials of its own.
+
 ## Make onboarding optional and explicit
 
 Start with a manually provisioned account and project, documented credentials,

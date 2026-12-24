@@ -12,6 +12,9 @@ const MAX_TREE_ENTRIES: usize = 200_000;
 const GIT_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) async fn revision(workspace: &Path) -> String {
+    if let Ok(revision) = std::env::var(crate::commands::orchestrated::REVISION) {
+        return revision;
+    }
     git_output(workspace, &["rev-parse", "--verify", "HEAD"], 128)
         .await
         .and_then(|bytes| String::from_utf8(bytes).ok())
@@ -28,6 +31,9 @@ pub(super) async fn branch(workspace: &Path) -> String {
 }
 
 async fn checked_out_branch(workspace: &Path) -> String {
+    if let Ok(branch) = std::env::var(crate::commands::orchestrated::BRANCH) {
+        return branch;
+    }
     git_output(
         workspace,
         &["symbolic-ref", "--quiet", "--short", "HEAD"],

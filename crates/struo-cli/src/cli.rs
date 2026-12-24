@@ -125,6 +125,14 @@ impl Output {
     pub fn show_human_trailers(self) -> bool {
         self.format == Format::Human && !self.quiet
     }
+
+    /// Print a progress note on stderr, where it stays apart from a wrapped
+    /// command's stdout.
+    pub(crate) fn note(self, message: &str) {
+        if self.show_human_trailers() {
+            eprintln!("struo: {message}");
+        }
+    }
 }
 
 /// Release pipeline sets `STRUO_VERSION` at build time so the binary
@@ -284,6 +292,11 @@ pub enum Cmd {
         /// Compute provider used with --remote.
         #[usage(long, value_name = "PROVIDER", requires = "remote")]
         compute: Option<String>,
+
+        /// With --remote, plan the build on this computer even when `struo.star`
+        /// names an orchestrator.
+        #[usage(long, requires = "remote")]
+        no_orchestrator: bool,
 
         /// Run two private workspace trials with fresh local Struo caches,
         /// compare artifacts and logs, and retain an inspectable report.
@@ -465,6 +478,11 @@ pub enum Cmd {
         /// Compute provider used with --remote.
         #[usage(long, value_name = "PROVIDER", requires = "remote")]
         compute: Option<String>,
+
+        /// With --remote, plan the build on this computer even when `struo.star`
+        /// names an orchestrator.
+        #[usage(long, requires = "remote")]
+        no_orchestrator: bool,
 
         #[usage(long, hide = true, conflicts("remote", "compute", "config"))]
         internal_test_configuration: Option<PathBuf>,
@@ -672,6 +690,27 @@ pub enum Cmd {
         /// Compute provider used with --remote. Defaults to the configured execution provider.
         #[usage(long, value_name = "PROVIDER")]
         compute: Option<String>,
+
+        /// Run the command on the orchestrator, a small machine next to the
+        /// remote workers, against a mirror of this Git worktree. Uncommitted
+        /// and untracked files are sent, ignored files are not. The machine is
+        /// kept for the next run, which sends only what changed.
+        #[usage(long, conflicts("remote", "script", "verify_reproducible"))]
+        orchestrator: bool,
+
+        /// With --orchestrator, bring a file or directory back after the command,
+        /// relative to the project root. Repeatable.
+        #[usage(long, value_name = "PATH", requires = "orchestrator")]
+        copy_back: Vec<String>,
+
+        /// With --orchestrator, send an untracked file that looks like a credential.
+        /// Repeatable.
+        #[usage(long, value_name = "PATH", requires = "orchestrator")]
+        send: Vec<String>,
+
+        /// With --orchestrator, delete the machine when the command ends.
+        #[usage(long, requires = "orchestrator")]
+        delete_orchestrator: bool,
 
         /// Command and arguments. Use `--` to separate from struo flags.
         #[usage(trailing_var_arg = true)]
@@ -955,6 +994,26 @@ pub enum Cmd {
 
     #[usage(name = "__cache-gc", hide = true)]
     CacheRetention,
+
+    #[usage(name = "__orchestrator-collect", hide = true)]
+    OrchestratorCollect {
+        #[usage(long)]
+        root: PathBuf,
+        #[usage(long)]
+        have: Option<String>,
+    },
+
+    #[usage(name = "__orchestrator-receive", hide = true)]
+    OrchestratorReceive {
+        #[usage(long)]
+        archive: Option<PathBuf>,
+        #[usage(long)]
+        root: PathBuf,
+        #[usage(long)]
+        nonce: String,
+        #[usage(trailing_var_arg = true)]
+        argv: Vec<String>,
+    },
 }
 
 /// A compatibility invocation that preserves an established build-tool
@@ -1104,6 +1163,8 @@ impl Cmd {
             Self::Reference { .. } => vec!["reference"],
             Self::ChangeTracker => vec!["__change-tracker"],
             Self::CacheRetention => vec!["__cache-gc"],
+            Self::OrchestratorReceive { .. } => vec!["__orchestrator-receive"],
+            Self::OrchestratorCollect { .. } => vec!["__orchestrator-collect"],
         }
     }
 }

@@ -150,7 +150,75 @@ runs that one instead, and the early run costs an extra execution.
 
 Run Struo in the same region or network as the service when builds have long
 chains of short actions or large intermediate outputs. The distance matters
-little when each action runs for much longer than a few round trips.
+little when each action runs for much longer than a few round trips. The next
+section does this from your own computer.
+
+## Run Struo next to the workers
+
+An orchestrator is a small machine close to the workers that runs Struo for you.
+Struo copies your Git worktree there, plans the build there, and shows the output
+as if it ran on your computer. The build's round trips then stay inside the
+provider's network.
+
+Choose the provider of the orchestrator in `struo.star`.
+[Tuist](/guide/infrastructure/tuist#run-struo-on-an-orchestrator) can supply one:
+
+```starlark
+use_infrastructure(orchestrator = {"provider": "tuist"})
+```
+
+Remote builds and tests now run from the orchestrator, with the same commands as
+before:
+
+```sh
+struo build --remote your_target
+struo test --remote your_tests
+```
+
+The outputs that changed come back to `.struo/out`, after a failed build too. The
+exit code is the command's own, and Ctrl-C stops the command on the orchestrator.
+
+Struo keeps the orchestrator for the next run, which sends only the files that
+changed. Runs in the same worktree take turns.
+
+To run one build from your computer instead, add `--no-orchestrator`:
+
+```sh
+struo build --remote --no-orchestrator your_target
+```
+
+Do the same in CI jobs that already run close to the workers. A new CI machine
+would otherwise start a new orchestrator for each job.
+
+Test runs that use `--plan`, `--shard-plan`, `--coverage-report`, or
+`--coverage-selection` always run from your computer.
+
+### What is sent
+
+The orchestrator gets the files as they are on your disk, including uncommitted
+and untracked ones. Files that Git ignores stay on your computer.
+
+Struo also holds back untracked files whose names suggest a credential, such as
+`.env` or `*.pem`, and tells you which. Files you committed are always sent,
+whatever their name.
+
+### Run any command there
+
+`struo exec --orchestrator` runs a command of your choice on the same machine. The
+command can't read from your terminal.
+
+```sh
+struo exec --orchestrator -- ./integration-test.sh
+```
+
+Files it creates stay on the orchestrator. Name the ones you want back, relative to
+the project root. To send a file that Struo held back, name it too:
+
+```sh
+struo exec --orchestrator --send .env --copy-back reports -- ./integration-test.sh
+```
+
+Add `--delete-orchestrator` to delete the machine when the command ends.
 
 ## Next steps
 

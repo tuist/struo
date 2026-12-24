@@ -17,6 +17,7 @@ pub mod fingerprint;
 pub mod graph;
 pub(crate) mod loops;
 pub mod mcp;
+pub(crate) mod orchestrated;
 pub mod query;
 pub mod run;
 pub mod runtime;

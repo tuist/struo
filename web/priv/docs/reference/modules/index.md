@@ -2847,7 +2847,7 @@ If the launcher or sandbox is unavailable, Struo fails the action.
 Struo resolves a bare entry command such as `sh` in `/bin`, `/usr/bin`, then
 `/usr/local/bin`, never through the caller's `PATH`. For Tuist and Docker,
 the selected worker image identifies the system shell and entry command.
-Other placements use the coordinator's executable digests. Explicit helper
+Other placements use the orchestrator's executable digests. Explicit helper
 digests always have to match on the executing machine. A mismatch fails the
 action instead of caching a result from a different executable.
 

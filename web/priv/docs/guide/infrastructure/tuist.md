@@ -11,6 +11,7 @@ follow builds in the browser.
 | --- | --- |
 | Shared cache | Yes |
 | Remote execution | On [Linux](#run-actions-on-tuist-workers) and [macOS](#run-actions-on-macos-sandboxes), on request |
+| Orchestrator for remote builds | [Linux](#run-struo-on-an-orchestrator) |
 | Artifact publication | Yes, with [application previews](#publish-application-previews) |
 | Live runs | [Yes](#follow-runs-live) |
 | Tests | [Selection by coverage](/guide/graph/test-selection#coverage-assisted-selection) and [sharding](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) |
@@ -147,6 +148,34 @@ struo build --remote MyFramework
 Each action that isn't cached gets its own sandbox, which adds a few seconds. If
 the build stops with `toolchain_unavailable`, the sandbox has a different Xcode, so
 run the first command again.
+
+### Run Struo on an orchestrator
+
+An [orchestrator](/guide/infrastructure/remote-execution#run-struo-next-to-the-workers)
+runs Struo on a Tuist Linux sandbox, close to the cache and the workers:
+
+```starlark
+use_infrastructure(
+    cache = {"provider": "tuist"},
+    execution = {"provider": "tuist"},
+    orchestrator = {"provider": "tuist"},
+)
+```
+
+```sh
+struo build --remote app
+```
+
+Struo creates the sandbox with your Tuist session, which stays on your computer.
+Tuist gives each command on the sandbox its own short-lived identity for the cache
+and the workers.
+
+The default sandbox has 4 GB of memory and lives for two hours. The
+[settings reference](/reference/manifest#tuist-settings) lists what you can change.
+Tuist pauses a sandbox soon after its last command, and the next run wakes it.
+
+Sandboxes run `linux/x86_64`. On another platform, set `STRUO_ORCHESTRATOR_BINARY`
+to the `linux/x86_64` build of the Struo release you use.
 
 ### Publish application previews
 

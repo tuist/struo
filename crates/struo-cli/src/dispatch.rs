@@ -71,6 +71,12 @@ pub(crate) async fn dispatch(cli: Cli) -> Result<ExitCode> {
         None
     };
     let run = async {
+        if commands::orchestrated::wanted(workspace, &command, output) {
+            return Box::pin(commands::orchestrated::forward(
+                &directory, workspace, &xdg, &command, output,
+            ))
+            .await;
+        }
         let total_memory_bytes = resource_limits.memory_bytes;
         let uses_remote_cache = matches!(
             crate::cache_provider::resolve_config(workspace, &xdg),
@@ -256,6 +262,7 @@ async fn run_command(
             graph_inventory_attrs,
             remote,
             compute,
+            no_orchestrator: _,
         } => {
             anyhow::ensure!(
                 !graph_inventory || output.format == crate::cli::Format::Json,
@@ -446,7 +453,33 @@ async fn run_command(
             network,
             argv,
             verify_reproducible,
+            orchestrator,
+            copy_back,
+            send,
+            delete_orchestrator,
         } => {
+            if orchestrator {
+                let orchestrators = commands::orchestrated::provider(workspace, xdg)?;
+                let args = commands::orchestrated::OrchestratedArgs {
+                    argv,
+                    env: env
+                        .into_iter()
+                        .map(cli::EnvironmentAssignment::into_inner)
+                        .collect(),
+                    send,
+                    copy_back,
+                    outputs: false,
+                    delete: delete_orchestrator,
+                };
+                return Box::pin(commands::orchestrated::run(
+                    workspace,
+                    xdg,
+                    &*orchestrators,
+                    args,
+                    output,
+                ))
+                .await;
+            }
             dispatch_exec(
                 workspace,
                 xdg,
@@ -477,6 +510,7 @@ async fn run_command(
             config,
             remote,
             compute,
+            no_orchestrator: _,
             internal_test_configuration,
             jobs,
             coverage_report,
@@ -627,6 +661,20 @@ async fn run_command(
         }
         Cmd::Reference { out } => crate::reference::generate(&out),
         Cmd::ChangeTracker => commands::change_tracker::serve(workspace, xdg).await,
+        Cmd::OrchestratorCollect { root, have } => {
+            commands::orchestrated::collect(&root, have.as_deref())
+        }
+        Cmd::OrchestratorReceive {
+            archive,
+            root,
+            nonce,
+            argv,
+        } => commands::orchestrated::receive(&commands::orchestrated::ReceiveArgs {
+            archive,
+            root,
+            nonce,
+            argv,
+        }),
         Cmd::CacheRetention => {
             cache_retention::collect(xdg, workspace).await;
             Ok(ExitCode::SUCCESS)

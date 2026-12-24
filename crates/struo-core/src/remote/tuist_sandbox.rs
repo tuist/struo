@@ -29,6 +29,7 @@ use crate::{
 };
 
 mod client;
+pub(super) mod orchestrator;
 
 use client::{shell_word, Client};
 

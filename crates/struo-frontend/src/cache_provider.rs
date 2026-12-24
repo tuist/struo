@@ -21,6 +21,8 @@ pub enum CacheProviderConfig {
 pub struct InfrastructureConfig {
     pub cache: Option<CacheProviderConfig>,
     pub execution: Option<ExecutionProviderConfig>,
+    /// Supplies the machine that remote builds and tests are run from.
+    pub orchestrator: Option<ExecutionProviderConfig>,
     pub artifacts: Option<NamedCacheProviderConfig>,
     pub publish_on_build: Vec<String>,
     pub providers: BTreeMap<String, InfrastructureProviderConfig>,
@@ -292,6 +294,7 @@ pub enum InfrastructureProviderConfig {
 pub(crate) struct InfrastructureToml {
     pub cache: Option<CacheProviderToml>,
     pub execution: Option<ExecutionProviderToml>,
+    pub orchestrator: Option<ExecutionProviderToml>,
     pub artifacts: Option<NamedCacheProviderToml>,
     pub publish_on_build: Vec<String>,
 }

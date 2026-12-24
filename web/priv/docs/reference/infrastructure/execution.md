@@ -39,13 +39,13 @@ Graph callers can also pass explicit `clean_paths` and `create_dirs` through
 the admitted command runner. An adapter that supports this applies the setup
 inside its worker after staging ordinary inputs, then restores explicitly
 selected post-setup inputs, such as response files inside reset scratch
-directories. This does not import coordinator scratch contents implicitly.
+directories. This does not import orchestrator scratch contents implicitly.
 Adapters that cannot apply setup reject it. Setup must participate in the graph caller's command/cache
 identity; passing it separately does not key it
-automatically. Portable graph filesystem operations still run on the coordinator.
+automatically. Portable graph filesystem operations still run on the orchestrator.
 
-Race-safe archive transfer currently supports Linux and Apple coordinators.
-Other coordinator platforms return an unsupported-platform error rather than
+Race-safe archive transfer currently supports Linux and Apple orchestrators.
+Other orchestrator platforms return an unsupported-platform error rather than
 falling back to unsafe path traversal. This applies to all archive-backed
 remote adapters.
 
