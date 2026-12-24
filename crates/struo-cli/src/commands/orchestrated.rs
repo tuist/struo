@@ -28,7 +28,7 @@ mod provider;
 mod receive;
 mod worktree;
 
-pub(crate) use forward::{forward, wanted, BRANCH, REVISION};
+pub(crate) use forward::{forward, wanted};
 pub(crate) use provider::provider;
 pub(crate) use receive::{collect, receive, ReceiveArgs};
 use worktree::Snapshot;

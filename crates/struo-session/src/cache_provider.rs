@@ -11,7 +11,7 @@ use struo_frontend::{InfrastructureProviderConfig, NamedCacheProviderConfig, DEF
 mod worker_pool;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ResolvedCacheProviderConfig {
+pub enum ResolvedCacheProviderConfig {
     Local,
     Tuist(TuistCacheConfig),
     ObjectStore(struo_frontend::ResolvedObjectStoreCacheProviderConfig),
@@ -26,7 +26,7 @@ const DEFAULT_REAPI_CONCURRENCY: usize = 64;
 const STRUO_CACHE_PROVIDER_ENV: &str = "STRUO_CACHE_PROVIDER";
 static TRANSFER_BUDGET: std::sync::OnceLock<struo_cas::TransferBudget> = std::sync::OnceLock::new();
 
-pub(crate) fn configure_transfer_budget(budget: struo_cas::TransferBudget) {
+pub fn configure_transfer_budget(budget: struo_cas::TransferBudget) {
     let _ = TRANSFER_BUDGET.set(budget);
 }
 
@@ -49,7 +49,7 @@ pub fn resolve(workspace: &Path, xdg: &Xdg) -> Result<CacheProvider> {
     })
 }
 
-pub(crate) fn resolve_execution(
+pub fn resolve_execution(
     workspace: &Path,
     xdg: &Xdg,
     explicit_provider: Option<&str>,
@@ -62,7 +62,7 @@ pub(crate) fn resolve_execution(
 
 /// Bind Tuist execution to the image its service runs now when the workspace
 /// does not pin `execution_image`, so a worker image roll does not break it.
-pub(crate) async fn resolve_execution_image(
+pub async fn resolve_execution_image(
     workspace: &Path,
     xdg: &Xdg,
     binding: RemoteExecution,
@@ -86,7 +86,7 @@ fn resolve_execution_unresolved(
         .context("resolving the execution provider")
 }
 
-pub(crate) fn resolve_auth_provider(
+pub fn resolve_auth_provider(
     workspace: &Path,
     xdg: &Xdg,
     provider_name: &str,
@@ -141,11 +141,11 @@ pub(crate) fn resolve_auth_provider(
     )
 }
 
-pub(crate) fn credentials_root(xdg: &Xdg) -> PathBuf {
+pub fn credentials_root(xdg: &Xdg) -> PathBuf {
     xdg.config_home.join("struo").join("credentials")
 }
 
-pub(crate) fn resolve_config(workspace: &Path, xdg: &Xdg) -> Result<ResolvedCacheProviderConfig> {
+pub fn resolve_config(workspace: &Path, xdg: &Xdg) -> Result<ResolvedCacheProviderConfig> {
     resolve_config_with_env(workspace, xdg, std::env::var(STRUO_CACHE_PROVIDER_ENV).ok())
 }
 
