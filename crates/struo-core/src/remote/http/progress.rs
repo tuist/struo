@@ -20,6 +20,12 @@ struct State {
     finished: Option<Instant>,
 }
 
+impl Default for Progress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Progress {
     pub fn new() -> Self {
         Self(Arc::new(Inner {

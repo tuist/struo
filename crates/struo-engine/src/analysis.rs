@@ -272,6 +272,10 @@ fn has_uncached_actions(cache_state: EvidenceCacheState, actions: &[PerActionOut
             .any(|action| action.cache_state == EvidenceCacheState::Bypass)
 }
 
+/// Each selected root with what building it produced, or `None` for a kind
+/// without an implementation.
+pub type BuiltRoots = Vec<(Arc<GraphTarget>, Option<BuildOutcome>)>;
+
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 pub struct AvailableInput {
     pub blob_digest: Digest,
@@ -1175,6 +1179,7 @@ impl BuildSession {
         }
     }
 
+    #[must_use]
     pub fn with_resource_limits(self, limits: ResourceLimits) -> Self {
         if let Some(resources) = struo_session::resources::pool(&limits) {
             return self.with_resource_pool(resources);
@@ -1192,6 +1197,7 @@ impl BuildSession {
         self.producers.log_paths()
     }
 
+    #[must_use]
     pub fn with_resource_pool(mut self, resources: Arc<ResourcePool>) -> Self {
         self.analyzer = self.analyzer.with_resource_pool(Arc::clone(&resources));
         self.resources = resources;
@@ -1249,6 +1255,7 @@ impl BuildSession {
         self.analyzer.target_kind_has_impl(&target.kind)
     }
 
+    #[must_use]
     pub fn with_output_observer(mut self, output_observer: Arc<dyn ActionOutputObserver>) -> Self {
         self.output_observer = Some(output_observer);
         self
@@ -1258,16 +1265,19 @@ impl BuildSession {
     /// the given bus while it schedules dependencies. Without this the
     /// scheduler is silent per-target and only the outer run's own
     /// events fire.
+    #[must_use]
     pub fn with_event_bus(mut self, bus: struo_core::RunEventBus) -> Self {
         self.event_bus = Some(bus);
         self
     }
 
+    #[must_use]
     pub fn with_dependency_reporting(mut self, enabled: bool) -> Self {
         self.report_dependencies = enabled;
         self
     }
 
+    #[must_use]
     pub fn suppress_target_lifecycle(mut self, target_id: &str) -> Self {
         Arc::make_mut(&mut self.suppressed_target_lifecycle).insert(target_id.to_string());
         self
@@ -1744,7 +1754,7 @@ impl BuildSession {
         &'a self,
         run_id: &'a str,
         selected: &'a [String],
-    ) -> futures::future::BoxFuture<'a, Result<Vec<(Arc<GraphTarget>, Option<BuildOutcome>)>>> {
+    ) -> futures::future::BoxFuture<'a, Result<BuiltRoots>> {
         Box::pin(async move {
             let mut targets = self.graph_targets();
             let plans = self

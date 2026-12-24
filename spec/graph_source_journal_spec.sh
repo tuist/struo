@@ -18,7 +18,7 @@ Describe 'derived graph reuse after output journal eviction'
     trap 'rm -rf "$runtime"' EXIT
     export TMPDIR="$runtime" XDG_RUNTIME_DIR="$runtime"
     export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1 STRUO_RESOLUTION_CACHE=1
-    export RUST_LOG=struo::commands::graph::analysis::resolution_cache=debug
+    export RUST_LOG=struo_engine=debug,struo_session=debug
     struo build summary --quiet >/dev/null 2> "$SPEC_ROOT/cold.log" || {
       cat "$SPEC_ROOT/cold.log" >&2
       return 1
