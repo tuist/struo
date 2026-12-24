@@ -1,4 +1,4 @@
-pub(crate) fn captured_text(bytes: &[u8]) -> String {
+pub fn captured_text(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     console::strip_ansi_codes(&text)
         .chars()

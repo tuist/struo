@@ -7,7 +7,7 @@ use struo_frontend::{edit_distance, GraphTarget, TargetKindSchema};
 const MAX_SUGGESTIONS: usize = 5;
 
 /// The error for a target id that `ids` does not contain.
-pub(crate) fn unknown_target<'a>(
+pub fn unknown_target<'a>(
     wanted: &str,
     ids: impl IntoIterator<Item = &'a str>,
 ) -> anyhow::Error {
@@ -24,7 +24,7 @@ pub(crate) fn unknown_target<'a>(
 }
 
 /// Finds `id` in a loaded graph, or explains what is there instead.
-pub(crate) fn find_graph_target<'a>(
+pub fn find_graph_target<'a>(
     graph: &'a [GraphTarget],
     id: &str,
 ) -> anyhow::Result<&'a GraphTarget> {
@@ -36,7 +36,7 @@ pub(crate) fn find_graph_target<'a>(
 
 /// Finds the schema of `kind` in the workspace, or explains what is there
 /// instead.
-pub(crate) fn find_target_kind(workspace: &Path, kind: &str) -> anyhow::Result<TargetKindSchema> {
+pub fn find_target_kind(workspace: &Path, kind: &str) -> anyhow::Result<TargetKindSchema> {
     let mut schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
     if let Some(index) = schemas.iter().position(|schema| schema.kind == kind) {
         return Ok(schemas.swap_remove(index));
@@ -52,7 +52,7 @@ pub(crate) fn find_target_kind(workspace: &Path, kind: &str) -> anyhow::Result<T
 }
 
 /// What to do in a directory where Struo found nothing to work on.
-pub(crate) const NO_TARGETS_HELP: &str =
+pub const NO_TARGETS_HELP: &str =
     "`struo.star` declares none, and Struo recognizes no project in this directory. \
      Run it from your project's root or pass `-C <dir>`. \
      To build projects in subdirectories, name them in a `struo.star` at the root, \
@@ -70,7 +70,7 @@ fn hint(wanted: &str, names: &[&str], otherwise: &str) -> String {
     format!("did you mean {}?", quoted(&close))
 }
 
-pub(crate) fn quoted(names: &[&str]) -> String {
+pub fn quoted(names: &[&str]) -> String {
     names
         .iter()
         .map(|name| format!("`{name}`"))
