@@ -1,6 +1,6 @@
 # struo
 
-Libraries for embedding Struo cache access.
+Libraries for using Struo from your own program.
 
 ## Rust
 
@@ -37,6 +37,8 @@ The high-level programming interface is:
 - Action-cache operations: `put_action_result`, `get_action_result`, and `forget_action`.
 - Action identity: `ActionKeyBuilder` builds a versioned digest from ordered,
   labeled inputs.
+- Work: `Graph` builds targets and what they depend on, and `Compute` runs one
+  command, on this machine or on a remote execution provider.
 - Cache primitives: `Digest`, `ActionResult`, `Stats`, `CacheProvider`,
   `TuistCacheConfig`, and `digest_from_hex`.
 
@@ -93,18 +95,33 @@ npm install @tuist/struo
 Use it from Node.js:
 
 ```js
-const { Cache } = require("@tuist/struo");
+import { Cache } from "@tuist/struo";
 
-async function main() {
-  const cache = new Cache();
-  const digest = await cache.putBlob("hello");
-  const bytes = await cache.getBlob(digest);
+const cache = new Cache();
+const digest = await cache.putBlob("hello");
+const bytes = await cache.getBlob(digest);
 
-  console.log(bytes.toString());
-}
+console.log(bytes.toString());
 ```
 
-### Foreign Function Responses
+## Elixir
+
+Add the package to `mix.exs`. It downloads a prebuilt library, so you don't need
+Rust:
+
+```elixir
+{:struo, "~> 4.5"}
+```
+
+Use it to read and write blobs through the default local cache:
+
+```elixir
+{:ok, cache} = Struo.Cache.open()
+{:ok, digest} = Struo.Cache.put_blob(cache, "hello")
+{:ok, "hello"} = Struo.Cache.get_blob(cache, digest)
+```
+
+## C responses
 
 Foreign functions return
 [Unicode Transformation Format, 8-bit (UTF-8)](https://www.unicode.org/faq/utf_bom.html#UTF8)
@@ -117,7 +134,7 @@ Foreign functions return
 or:
 
 ```json
-{ "status": "error", "message": "..." }
+{ "status": "error", "kind": "not_found", "message": "..." }
 ```
 
 `struo_cache_get_blob_json` returns this value on success:
@@ -128,7 +145,7 @@ or:
 }
 ```
 
-### Building Locally
+## Building locally
 
 On macOS with Xcode installed:
 

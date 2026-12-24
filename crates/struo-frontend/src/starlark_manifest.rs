@@ -33,8 +33,8 @@ pub(crate) use declaring::write_declaring;
 pub use edit::EditableManifest;
 pub use loop_function::{Call, CallKind, CallOutcome, LoopFunction, Progress, RecordedCall};
 
-pub(crate) use environment::invalid_declaration;
 use environment::{declarers, freeze, Record, Recorder, BUILT_INS, GLOBALS};
+pub(crate) use environment::{invalid_declaration, json_to_toml, target_table};
 
 /// Starlark for `struo.star` and the files it loads. People and agents write
 /// loops and conditions at the top level first, and reach for f-strings.

@@ -80,7 +80,10 @@ bazel-remote-apis.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["process"] }
 
+# Not on Windows, where the PDB files of the `struo` library and of this
+# crate's `struo` program collide.
 [target.'cfg(unix)'.dev-dependencies]
+struo = { version = "0.0.0", path = "../struo" }
 nix = { version = "0.30", features = ["term", "signal"] }
 rustix = { version = "1", features = ["process"] }
 

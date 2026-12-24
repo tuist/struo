@@ -8,15 +8,13 @@ The separate `@tuist/struo/browser/execution` entry point dispatches work to
 same-origin tabs or GitLab pipelines authenticated through OAuth2 PKCE.
 
 ```js
-const { Cache } = require("@tuist/struo");
+import { Cache } from "@tuist/struo";
 
-async function example() {
-  const cache = new Cache();
-  const digest = await cache.putBlob(Buffer.from("hello"));
-  const bytes = await cache.getBlob(digest);
+const cache = new Cache();
+const digest = await cache.putBlob("hello");
+const bytes = await cache.getBlob(digest);
 
-  console.assert(bytes.equals(Buffer.from("hello")));
-}
+console.log(bytes.toString());
 ```
 
 The package looks for a bundled native library under `prebuilds/`. Set
@@ -28,7 +26,9 @@ for a repository, or `new Cache({ localCacheRoot })` for isolation. Use
 hold their complete contents in JavaScript memory. `ActionKey` builds a stable
 digest from ordered, labeled inputs. `Compute` runs an action on the
 workspace's execution provider, or a pool you pass, and caches its result;
-store inputs with `putTree` and restore outputs with `getTree`.
+store inputs with `putTree` and restore outputs with `getTree`. `Graph` builds
+targets and what they depend on, on this machine or on a provider, and reports
+progress through `onEvent`.
 
 ## Browsers
 
