@@ -15,6 +15,10 @@ extern "C" {
 // Returned char pointers are owned by Struo and must be released with
 // struo_string_free.
 //
+// Functions whose name ends in _json return {"status":"ok","value":...} or
+// {"status":"error","kind":...,"message":...}. React to "kind", such as
+// "not_found" or "unavailable"; the message is written for people.
+//
 // struo_digest_bytes accepts a null data pointer only when len is zero. That
 // combination is treated as an empty byte buffer.
 
@@ -44,6 +48,11 @@ char *struo_cache_forget_action_json(const char *request_json);
 
 char *struo_cache_stats_json(const char *request_json);
 
+// Takes {"max_bytes":N}, removes the least recently used local entries until
+// the cache fits, and keeps entries used within the last hour.
+
+char *struo_cache_collect_garbage_json(const char *request_json);
+
 // struo_cache_put_tree_json takes {"path":...} and stores a file or
 // directory as an action input; struo_cache_get_tree_json takes
 // {"digest":...,"path":...} and restores one, such as an action output.
@@ -63,6 +72,20 @@ char *struo_cache_get_tree_json(const char *request_json);
 // operation may run at a time.
 
 char *struo_compute_submit_json(const char *request_json);
+
+// Builds. struo_build_submit_json takes {"build":{"root":...,"targets":[...],
+// "select":[...],"remote":...,"config":{...},"memory_limit":...}} and starts
+// building a graph. Each entry of "targets" has a "kind", a "name", and the
+// arguments the kind takes in struo.star; leave "targets" out to build the
+// workspace in "root". "select" names what to build, "remote" is true for the
+// workspace's provider, the name of one, or a provider object, and
+// "local_cache_root" or "workspace_root" beside "build" picks a cache other
+// than the one "root" configures. A wait returns early with "events" when the
+// build has something to report. It ends with state "built" and "targets", or
+// state "failed" and "failure" (kind, message, code, target, attribute,
+// repairs).
+
+char *struo_build_submit_json(const char *request_json);
 
 char *struo_operation_wait_json(const char *request_json);
 

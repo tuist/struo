@@ -20,14 +20,23 @@
 
 pub use cache::{digest_from_hex, Cache, Error, Result};
 pub use compute::{CachePolicy, Compute, RemoteAction, Run};
+pub use graph::{
+    Build, BuildEvent, BuildFailure, BuildFailureKind, BuildReport, BuiltTarget, Graph, Remote,
+    Stream, Target,
+};
 pub use struo_cache_core::ActionKeyBuilder;
 pub use struo_cas::{
-    ActionResult, CacheProvider, Digest, StagedBlob, StagedBlobReader, Stats, TuistCacheConfig,
+    ActionResult, CacheProvider, Digest, ErrorKind, GcReport, StagedBlob, StagedBlobReader, Stats,
+    TuistCacheConfig,
 };
 pub use struo_core::{Platform, RemoteExecution};
 
+#[doc(hidden)]
+pub use graph::BuildRequest;
+
 mod cache;
 mod compute;
+mod graph;
 
 // The C ABI entry points are the workspace's only sanctioned use of
 // `unsafe`: they dereference caller-supplied pointers and hand back

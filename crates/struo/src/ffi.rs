@@ -23,15 +23,19 @@ mod protocol;
 
 use protocol::{
     ActionDigestRequest, ActionKeyInputRequest, ActionKeyRequest, ActionResultPutRequest,
-    BlobFileRequest, BlobPutRequest, BlobResponse, CacheRequest, CacheSelection, DigestRequest,
-    FfiResponse, FilePutRequest, StatsResponse,
+    BlobFileRequest, BlobPutRequest, BlobResponse, CacheRequest, CacheSelection,
+    CollectGarbageRequest, CollectGarbageResponse, DigestRequest, FfiResponse, FilePutRequest,
+    StatsResponse,
 };
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static RUNTIME_INIT: Mutex<()> = Mutex::new(());
 const RESPONSE_SERIALIZATION_ERROR: &str =
-    r#"{"status":"error","message":"response serialization failed"}"#;
-const DEFAULT_WORKER_THREADS: usize = 2;
+    r#"{"status":"error","kind":"internal","message":"response serialization failed"}"#;
+/// Enough to load and schedule a graph without taking every core of the host.
+const MAX_WORKER_THREADS: usize = 8;
+/// As much as an operating system usually gives a program's first thread.
+const CALL_STACK_BYTES: usize = 8 << 20;
 
 /// Return the linked Struo version.
 #[no_mangle]
@@ -57,7 +61,7 @@ pub extern "C" fn struo_digest_bytes(data: *const c_uchar, len: usize) -> *mut c
         return response_ok(Digest::of_bytes(&[]).to_hex());
     }
     if data.is_null() {
-        return response_error("data cannot be null when len is non-zero");
+        return string_to_raw(invalid_argument("data cannot be null when len is non-zero"));
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     response_ok(Digest::of_bytes(bytes).to_hex())
@@ -66,7 +70,7 @@ pub extern "C" fn struo_digest_bytes(data: *const c_uchar, len: usize) -> *mut c
 /// Build a versioned action key from labeled bytes and digests.
 #[no_mangle]
 pub extern "C" fn struo_action_key_json(request_json: *const c_char) -> *mut c_char {
-    run_json::<ActionKeyRequest, _>(request_json, |request| {
+    run_json_here::<ActionKeyRequest, _>(request_json, |request| {
         let mut builder = ActionKeyBuilder::new(request.namespace);
         for input in request.inputs {
             match input {
@@ -196,6 +200,24 @@ pub extern "C" fn struo_cache_stats_json(request_json: *const c_char) -> *mut c_
     })
 }
 
+/// Remove the least recently used local entries down to a size.
+#[no_mangle]
+pub extern "C" fn struo_cache_collect_garbage_json(request_json: *const c_char) -> *mut c_char {
+    run_json::<CollectGarbageRequest, _>(request_json, |request| {
+        let cache = cache_from_selection(request.cache)?;
+        block_on(async {
+            cache
+                .collect_garbage(request.max_bytes)
+                .await
+                .map(|report| CollectGarbageResponse {
+                    bytes_before: report.bytes_before,
+                    bytes_after: report.bytes_after,
+                    removed: report.removed,
+                })
+        })
+    })
+}
+
 /// Store a file or directory as an action input and return its digest.
 #[no_mangle]
 pub extern "C" fn struo_cache_put_tree_json(request_json: *const c_char) -> *mut c_char {
@@ -226,17 +248,24 @@ pub extern "C" fn struo_compute_submit_json(request_json: *const c_char) -> *mut
     run_json::<compute::SubmitRequest, _>(request_json, compute::submit)
 }
 
+/// Start building a graph and return its operation number.
+#[no_mangle]
+pub extern "C" fn struo_build_submit_json(request_json: *const c_char) -> *mut c_char {
+    run_json::<compute::SubmitBuildRequest, _>(request_json, compute::submit_build)
+}
+
 /// Wait up to `timeout_ms` for an operation, returning `running`, its
-/// outcome, or its error. Zero checks without waiting.
+/// outcome, or its error. Zero checks without waiting. A build also returns
+/// as soon as it has events to report.
 #[no_mangle]
 pub extern "C" fn struo_operation_wait_json(request_json: *const c_char) -> *mut c_char {
-    run_json::<compute::OperationRequest, _>(request_json, |request| compute::wait(&request))
+    run_json_here::<compute::OperationRequest, _>(request_json, |request| compute::wait(&request))
 }
 
 /// Stop an operation. Sandboxes it created are still deleted.
 #[no_mangle]
 pub extern "C" fn struo_operation_cancel_json(request_json: *const c_char) -> *mut c_char {
-    run_json::<compute::OperationRequest, _>(request_json, |request| compute::cancel(&request))
+    run_json_here::<compute::OperationRequest, _>(request_json, |request| compute::cancel(&request))
 }
 
 fn cache_from_selection(selection: CacheSelection) -> crate::Result<Cache> {
@@ -244,17 +273,18 @@ fn cache_from_selection(selection: CacheSelection) -> crate::Result<Cache> {
         (None, None) => Ok(Cache::new()),
         (Some(root), None) => Ok(Cache::local(root)),
         (None, Some(workspace)) => Cache::from_workspace(workspace),
-        (Some(_), Some(_)) => Err(struo_cas::Error::InvalidConfig {
-            provider: "sdk",
-            message: "local_cache_root and workspace_root cannot be used together".to_string(),
-        }
-        .into()),
+        (Some(_), Some(_)) => Err(crate::Error::InvalidArgument(
+            "local_cache_root and workspace_root cannot be used together".into(),
+        )),
     }
 }
 
+/// Run an operation on a thread of its own. Loading a workspace needs more
+/// stack than some hosts give the thread that calls, such as the 128 KiB of an
+/// asynchronous call from Node.js.
 fn run_json<Request, Value>(
     request_json: *const c_char,
-    operation: impl FnOnce(Request) -> crate::Result<Value>,
+    operation: impl FnOnce(Request) -> crate::Result<Value> + Send,
 ) -> *mut c_char
 where
     Request: for<'de> Deserialize<'de>,
@@ -262,15 +292,54 @@ where
 {
     let request_json = match str_from_raw(request_json, "request_json") {
         Ok(value) => value,
-        Err(message) => return response_error(message),
+        Err(message) => return string_to_raw(invalid_argument(message)),
     };
-    let request = match serde_json::from_str::<Request>(&request_json) {
+    let response = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("struo-call".into())
+            .stack_size(CALL_STACK_BYTES)
+            .spawn_scoped(scope, || respond(&request_json, operation))
+            .map_or_else(
+                |error| response_error("exhausted", format!("cannot start a thread: {error}")),
+                |call| {
+                    call.join()
+                        .unwrap_or_else(|_| response_error("internal", "Struo failed internally"))
+                },
+            )
+    });
+    string_to_raw(response)
+}
+
+/// Run an operation that needs little stack on the calling thread.
+fn run_json_here<Request, Value>(
+    request_json: *const c_char,
+    operation: impl FnOnce(Request) -> crate::Result<Value>,
+) -> *mut c_char
+where
+    Request: for<'de> Deserialize<'de>,
+    Value: Serialize,
+{
+    string_to_raw(match str_from_raw(request_json, "request_json") {
+        Ok(request_json) => respond(&request_json, operation),
+        Err(message) => invalid_argument(message),
+    })
+}
+
+fn respond<Request, Value>(
+    request_json: &str,
+    operation: impl FnOnce(Request) -> crate::Result<Value>,
+) -> String
+where
+    Request: for<'de> Deserialize<'de>,
+    Value: Serialize,
+{
+    let request = match serde_json::from_str::<Request>(request_json) {
         Ok(request) => request,
-        Err(error) => return response_error(error.to_string()),
+        Err(error) => return invalid_argument(error.to_string()),
     };
     match operation(request) {
-        Ok(value) => response_ok(value),
-        Err(error) => response_error(error.to_string()),
+        Ok(value) => response(&FfiResponse::Ok { value }),
+        Err(error) => response_error(error.kind_name(), error.to_string()),
     }
 }
 
@@ -293,7 +362,10 @@ fn runtime() -> crate::Result<&'static Runtime> {
             runtime
         } else {
             let runtime = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(DEFAULT_WORKER_THREADS)
+                .worker_threads(
+                    std::thread::available_parallelism()
+                        .map_or(2, |cores| cores.get().clamp(2, MAX_WORKER_THREADS)),
+                )
                 .enable_all()
                 .build()
                 .map_err(|source| struo_cas::Error::Remote {
@@ -312,19 +384,22 @@ fn runtime() -> crate::Result<&'static Runtime> {
 }
 
 fn response_ok<T: Serialize>(value: T) -> *mut c_char {
-    response(&FfiResponse::Ok { value })
+    string_to_raw(response(&FfiResponse::Ok { value }))
 }
 
-fn response_error(message: impl Into<String>) -> *mut c_char {
+fn invalid_argument(message: impl Into<String>) -> String {
+    response_error("invalid_argument", message)
+}
+
+fn response_error(kind: &'static str, message: impl Into<String>) -> String {
     response(&FfiResponse::<()>::Error {
+        kind,
         message: message.into(),
     })
 }
 
-fn response<T: Serialize>(value: &FfiResponse<T>) -> *mut c_char {
-    let json =
-        serde_json::to_string(&value).unwrap_or_else(|_| RESPONSE_SERIALIZATION_ERROR.to_string());
-    string_to_raw(json)
+fn response<T: Serialize>(value: &FfiResponse<T>) -> String {
+    serde_json::to_string(&value).unwrap_or_else(|_| RESPONSE_SERIALIZATION_ERROR.to_string())
 }
 
 fn string_to_raw(value: impl Into<String>) -> *mut c_char {

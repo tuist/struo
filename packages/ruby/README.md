@@ -1,8 +1,8 @@
 # Struo Ruby Software Development Kit
 
-`struo` exposes Struo primitives to Ruby. It loads the same
-native Struo library used by the other language libraries and does not expose script
-execution.
+`struo` stores files and results in a Struo cache, builds graphs, and runs commands
+on remote execution providers. It loads the same native Struo library used by the
+other language libraries.
 
 ```ruby
 require "struo"
@@ -21,3 +21,14 @@ Use `Struo::Cache.new(workspace_root:)` to share the effective provider
 configured for a repository, or `local_cache_root:` for isolation. Use
 `put_file` and `get_blob_to_file` for large payloads. `Struo::ActionKey` builds
 a stable digest from ordered, labeled inputs.
+
+`Struo::Graph` builds targets and what they depend on. `Struo::Compute` runs one
+command:
+
+```ruby
+targets = Struo::Graph.new("/srv/jobs/42")
+                      .target(:genrule, "sorted", srcs: ["words.txt"], outs: ["sorted.txt"], cmd: "sort $< > $@")
+                      .build(remote: true) { |event| p event }
+```
+
+See the [Ruby SDK guide](https://struo.run/docs/guide/sdk/ruby).
