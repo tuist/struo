@@ -83,7 +83,7 @@ impl<W: Write> FrameWriter<W> {
     }
 }
 
-pub(crate) struct SyncFrames {
+pub struct SyncFrames {
     frame: Mutex<FrameWriter<StderrWriter>>,
     term: console::Term,
 }
@@ -95,7 +95,7 @@ impl fmt::Debug for SyncFrames {
 }
 
 impl SyncFrames {
-    pub(crate) fn stderr() -> Self {
+    pub fn stderr() -> Self {
         Self {
             frame: Mutex::new(FrameWriter::new(StderrWriter)),
             term: console::Term::stderr(),

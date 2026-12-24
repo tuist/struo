@@ -27,7 +27,7 @@ impl Drop for WriteScope {
     }
 }
 
-pub(crate) struct ConsoleOut {
+pub struct ConsoleOut {
     panel: Mutex<Option<Arc<MultiProgress>>>,
     writer: Mutex<Box<dyn Write + Send>>,
 }
@@ -41,13 +41,13 @@ impl Default for ConsoleOut {
     }
 }
 
-pub(crate) fn output() -> &'static ConsoleOut {
+pub fn output() -> &'static ConsoleOut {
     static OUTPUT: OnceLock<ConsoleOut> = OnceLock::new();
     OUTPUT.get_or_init(ConsoleOut::default)
 }
 
 impl ConsoleOut {
-    pub(crate) fn line(&self, text: &str) {
+    pub fn line(&self, text: &str) {
         let _ = self.bytes(text.as_bytes());
     }
 
@@ -77,7 +77,7 @@ impl ConsoleOut {
         }
     }
 
-    pub(crate) fn register(&'static self, multi: Arc<MultiProgress>) -> PanelGuard {
+    pub fn register(&'static self, multi: Arc<MultiProgress>) -> PanelGuard {
         *self
             .panel
             .lock()
@@ -89,7 +89,7 @@ impl ConsoleOut {
     }
 }
 
-pub(crate) struct PanelGuard {
+pub struct PanelGuard {
     console: &'static ConsoleOut,
     multi: Arc<MultiProgress>,
 }
@@ -116,10 +116,10 @@ impl Drop for PanelGuard {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ConsoleWriter(&'static ConsoleOut);
+pub struct ConsoleWriter(&'static ConsoleOut);
 
 impl ConsoleWriter {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self(output())
     }
 }
@@ -135,7 +135,7 @@ impl<'a> MakeWriter<'a> for ConsoleWriter {
     }
 }
 
-pub(crate) struct EventWriter {
+pub struct EventWriter {
     console: &'static ConsoleOut,
     suppressed: bool,
 }

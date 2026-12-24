@@ -4,15 +4,15 @@ mod policy;
 mod status;
 mod text;
 
-pub(crate) use console::{output, ConsoleOut, ConsoleWriter, PanelGuard};
-pub(crate) use frames::SyncFrames;
-pub(crate) use policy::Policy;
-pub(crate) use status::{install_panic_hook, StatusGuard};
-pub(crate) use text::captured_text;
+pub use console::{output, ConsoleOut, ConsoleWriter, PanelGuard};
+pub use frames::SyncFrames;
+pub use policy::Policy;
+pub use status::{install_panic_hook, StatusGuard};
+pub use text::captured_text;
 
 use std::io::{self, Write};
 
-pub(crate) async fn report_cancellation(report: impl FnOnce() + Send + 'static) {
+pub async fn report_cancellation(report: impl FnOnce() + Send + 'static) {
     let (finished, receiver) = tokio::sync::oneshot::channel();
     std::thread::spawn(move || {
         status::cancel_active();
@@ -23,7 +23,7 @@ pub(crate) async fn report_cancellation(report: impl FnOnce() + Send + 'static) 
 }
 
 #[derive(Debug)]
-pub(crate) struct StderrWriter;
+pub struct StderrWriter;
 
 impl Write for StderrWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

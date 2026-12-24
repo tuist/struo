@@ -60,7 +60,7 @@ pub use fallback::{forward, SignalWatcher};
 /// End the process as `signal` would have: restore its default disposition and
 /// deliver it to the process, so the parent observes a death by signal. Falls
 /// back to the conventional `128 + n` exit status.
-pub(crate) fn install_forwarding() {
+pub fn install_forwarding() {
     #[cfg(unix)]
     unix::installed();
 }
