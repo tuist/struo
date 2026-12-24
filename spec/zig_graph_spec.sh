@@ -495,7 +495,7 @@ STAR
     struo --format json query schema zig_configure_binary > "$WORKSPACE/zig_configure_binary.json"
     struo --format json query schema zig_configure_test > "$WORKSPACE/zig_configure_test.json"
 
-    The contents of file "$WORKSPACE/c_library.json" should include '"providers":["c_provider","native_linkable","apple_linkable","android_native_library"]'
+    The contents of file "$WORKSPACE/c_library.json" should include '"providers":["c_provider","llvm_ir_provider","native_linkable","apple_linkable","android_native_library"]'
     The contents of file "$WORKSPACE/c_library.json" should include '"name":"archiver_identity"'
     The contents of file "$WORKSPACE/zig_library.json" should include '"providers":["zig_module"]'
     The contents of file "$WORKSPACE/zig_c_library.json" should include '"name":"translate_c_identity"'
