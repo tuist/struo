@@ -6257,7 +6257,7 @@ rust_library = target_kind(
     docs = "Rust library compiled with rustc. Rlibs feed Rust deps, staticlibs feed Apple linkers, and Android cdylibs are packaged as native shared libraries.",
     attrs = _RUST_COMMON_ATTRS + [
         attr("crate_type", "string", default = "rlib", docs = "Rust crate type for the library output. Defaults to `rlib`; final artifacts may use `staticlib`, `cdylib`, or `dylib`.", configurable = False),
-        attr("llvm_ir_mode", "string", default = "", allowed_values = ["", "thin_lto", "partitioned"], docs = "Optional LLVM IR orchestration mode: `thin_lto` emits raw Rust bitcode, optionally partitions it into content-stable shards, and pre-links ThinLTO bitcode for `llvm_binary`; `partitioned` compiles shards directly to native objects.", configurable = False),
+        attr("llvm_ir_mode", "string", default = "", allowed_values = ["", "thin_lto", "partitioned"], enables_provider = "llvm_ir_provider", docs = "Optional LLVM IR orchestration mode: `thin_lto` emits raw Rust bitcode, optionally partitions it into content-stable shards, and pre-links ThinLTO bitcode for `llvm_binary`; `partitioned` compiles shards directly to native objects.", configurable = False),
         attr("llvm_ir_partitions", "int", default = "1", docs = "Number of deterministic LLVM IR shards when `llvm_ir_mode` is set. Values <= 1 optimize the crate as one unit.", configurable = False),
         attr("llvm_opt_level", "string", default = "3", allowed_values = ["0", "1", "2", "3", "s", "z"], docs = "LLVM optimization level used when `llvm_ir_mode` is enabled. Defaults to `3`."),
         attr("llvm_bin_dir", "string", docs = "Optional directory containing matching `clang` and `llvm-ar` executables for `llvm_ir_mode`.", configurable = False),

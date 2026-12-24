@@ -346,11 +346,16 @@ pub(super) fn attr_schema_from_value(
         enables_verb: optional_present_string(value, path, "enables_verb")?,
         enables_provider: optional_present_string(value, path, "enables_provider")?,
     };
-    if (schema.enables_verb.is_some() || schema.enables_provider.is_some())
-        && (schema.ty != "bool" || schema.configurable)
+    if schema.enables_verb.is_some() && (schema.ty != "bool" || schema.configurable) {
+        return Err(format!(
+            "{path}: enabling a verb requires a non-configurable bool"
+        ));
+    }
+    if schema.enables_provider.is_some()
+        && (!matches!(schema.ty.as_str(), "bool" | "string") || schema.configurable)
     {
         return Err(format!(
-            "{path}: enabling a verb or provider requires a non-configurable bool"
+            "{path}: enabling a provider requires a non-configurable bool or string"
         ));
     }
     if !schema.allowed_values.is_empty() && schema.ty != "string" && schema.ty != "target" {

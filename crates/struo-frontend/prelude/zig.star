@@ -58,6 +58,14 @@ def _zig_csrcs(ctx):
 def _zig_collect_dep_sources(deps):
     inputs = []
     for dep in deps:
+        # Builds reach here without the provider check workspace validation does.
+        if dep.get("crate_type") and not dep.get("c_provider"):
+            _diagnostic_fail(
+                "incompatible_dependency_provider",
+                "deps",
+                "Zig targets cannot link the Rust crate `" + dep["label_id"] + "` because it does not provide a native archive.",
+                "Set `llvm_ir_mode` to `partitioned` or `thin_lto` on `" + dep["label_id"] + "`, or remove it from `deps`",
+            )
         for path in dep.get("transitive_sources") or []:
             inputs.append(path)
     return _unique(inputs)

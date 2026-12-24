@@ -84,7 +84,8 @@ Use the roles with the same names in `dependencies`.
 The target emits `rust_crate`, `native_linkable`, `apple_linkable`, and
 `android_native_library`. Native provider fields are populated only when
 the selected `crate_type` produces a native artifact that the consumer can
-use.
+use. With `llvm_ir_mode` set, the target also emits `llvm_ir_provider`, which
+Zig targets accept as a dependency.
 
 ## Provider Record
 

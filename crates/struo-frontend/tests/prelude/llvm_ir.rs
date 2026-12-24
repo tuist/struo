@@ -12,7 +12,7 @@ def host_arch():
 def host_which(name):
     return "/tools/" + name
 
-def host_command(argv, env = None, merge_stderr = None):
+def host_command(argv, env = None, merge_stderr = None, check = None):
     return "clang version 23.1.8\n"
 
 {body}
@@ -447,4 +447,86 @@ fn llvm_ir_partitioner_is_deterministic_content_stable_and_handles_edge_cases() 
     }
     let unchanged_count = (0..4).filter(|&i| shards_a[i] == shards_v2[i]).count();
     assert_eq!(unchanged_count, 3);
+}
+
+#[test]
+fn zig_targets_accept_rust_libraries_only_in_an_llvm_ir_mode() {
+    let workspace = TempDir::new().unwrap();
+    for source in ["lib.rs", "user.rs", "main.zig"] {
+        std::fs::write(workspace.path().join(source), "").unwrap();
+    }
+    for (mode, accepted) in [
+        ("", false),
+        ("llvm_ir_mode = \"\",", false),
+        ("llvm_ir_mode = \"thin_lto\",", true),
+        ("llvm_ir_mode = \"partitioned\",", true),
+    ] {
+        std::fs::write(
+            workspace.path().join("struo.star"),
+            format!(
+                r#"rust_library(name = "core", srcs = ["lib.rs"], {mode})
+zig_binary(name = "app", srcs = ["main.zig"], main = "main.zig", deps = ["core"])
+rust_library(name = "user", srcs = ["user.rs"], deps = ["core"])
+"#
+            ),
+        )
+        .unwrap();
+
+        let diagnostics = struo_frontend::validate_workspace(workspace.path()).unwrap();
+
+        let rejected = diagnostics
+            .iter()
+            .map(|diagnostic| (diagnostic.code.as_str(), diagnostic.target.as_deref()))
+            .collect::<Vec<_>>();
+        let expected = if accepted {
+            vec![]
+        } else {
+            vec![("incompatible_dependency_provider", Some("app"))]
+        };
+        assert_eq!(rejected, expected, "{mode}");
+    }
+}
+
+#[test]
+fn building_a_zig_target_with_a_plain_rust_library_names_the_library() {
+    let workspace = TempDir::new().unwrap();
+    for source in ["lib.rs", "main.zig"] {
+        std::fs::write(workspace.path().join(source), "").unwrap();
+    }
+    let source = llvm_eval_prelude(
+        r#"
+core = _rust_library_impl({
+    "label": {"package": "", "name": "core", "id": "core"},
+    "attr": {"rustc": "/tools/rustc", "crate_root": "lib.rs"},
+    "deps": [],
+    "srcs": ["lib.rs"],
+    "build_dir": ".struo/out/core",
+    "scratch_dir": ".struo/tmp/analysis/core",
+    "verb": "build",
+})
+result = repr(_zig_binary_impl({
+    "label": {"package": "", "name": "app", "id": "app"},
+    "attr": {"zig": "/tools/zig", "main": "main.zig"},
+    "deps": [core],
+    "srcs": ["main.zig"],
+    "build_dir": ".struo/out/app",
+    "scratch_dir": ".struo/tmp/analysis/app",
+    "verb": "build",
+}))
+"#,
+    );
+    let store = AnalysisStore::new(
+        workspace.path().to_path_buf(),
+        String::new(),
+        ".struo/out/app".to_string(),
+    );
+
+    let (_, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
+
+    let error = result.unwrap_err();
+    assert!(
+        error.contains("incompatible_dependency_provider"),
+        "{error}"
+    );
+    assert!(error.contains("`core`"), "{error}");
 }

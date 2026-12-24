@@ -153,7 +153,7 @@ Modules written before `verb` existed keep working: `capabilities`,
 | `disallowed_values` | `[]` | Rejected values, compared without surrounding whitespace |
 | `required_unless` | `None` | Another attribute that can be set instead. At least one of the two is required, and both may be set |
 | `enables_verb` | `None` | A verb that exists only on targets where this `bool` attribute is true |
-| `enables_provider` | `None` | A provider that exists only on targets where this `bool` attribute is true |
+| `enables_provider` | `None` | A provider that exists only on targets where this `bool` attribute is true or this `string` attribute is not empty |
 
 | Type | Accepts |
 | --- | --- |
@@ -171,9 +171,10 @@ A configurable attribute arrives in `ctx["attr"]` unresolved, as
 `{"select": {...}}` or as `{"concat": [...]}`, whose parts are lists and selects
 of lists to join. Read it with `_configured_attr(ctx, name, default)`.
 
-`enables_verb` and `enables_provider` need a `bool` attribute with
-`configurable = False`. The kind still declares the verb and provider. An omitted
-attribute uses its default, or false:
+`enables_verb` needs a `bool` attribute, and `enables_provider` a `bool` or
+`string` attribute, both with `configurable = False`. The kind still declares the
+verb and provider. An omitted attribute uses its default, or false for a `bool`
+and empty for a `string`:
 
 ```starlark
 genrule_like = target_kind(

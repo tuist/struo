@@ -417,7 +417,8 @@ pub struct AttrSchema {
         skip_serializing_if = "Option::is_none"
     )]
     pub enables_verb: Option<String>,
-    /// Provider exposed only when this boolean attribute is true.
+    /// Provider exposed only when this attribute is a true boolean or a
+    /// non-empty string.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enables_provider: Option<String>,
 }
@@ -1179,10 +1180,13 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
 
 impl AttrSchema {
     pub(crate) fn enabled(&self, attrs: &BTreeMap<String, AttrValue>) -> bool {
-        attrs.get(&self.name).map_or_else(
-            || self.default.as_deref() == Some("true"),
-            |value| matches!(value, AttrValue::Bool(true)),
-        )
+        match attrs.get(&self.name) {
+            Some(AttrValue::Bool(value)) => *value,
+            Some(AttrValue::String(value)) => self.ty == "string" && !value.is_empty(),
+            Some(_) => false,
+            None if self.ty == "string" => self.default.as_ref().is_some_and(|v| !v.is_empty()),
+            None => self.default.as_deref() == Some("true"),
+        }
     }
 }
 
