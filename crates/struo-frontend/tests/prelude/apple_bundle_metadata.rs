@@ -571,6 +571,86 @@ fn native_swift_framework_splits_small_batch_without_linking_during_compile() {
 }
 
 #[test]
+fn dependents_link_against_a_frameworks_stub_instead_of_its_binary() {
+    let workspace = TempDir::new().unwrap();
+    for name in ["Core", "Kit", "Mixed", "App"] {
+        std::fs::create_dir(workspace.path().join(name)).unwrap();
+        for i in 0..8 {
+            std::fs::write(workspace.path().join(format!("{name}/Part{i}.swift")), "").unwrap();
+        }
+    }
+    std::fs::write(workspace.path().join("Mixed/Notice.txt"), "").unwrap();
+    std::fs::write(workspace.path().join("App/Badge.m"), "").unwrap();
+    // A stub cannot describe what a re-exporting framework forwards.
+    for (linkopts, stubbed) in [
+        ("[]", true),
+        (
+            r#"["-Xlinker", "-reexport_framework", "-Xlinker", "Other"]"#,
+            false,
+        ),
+    ] {
+        let source = format!(
+            r#"{}
+{XCODE_HOST}
+_HOST_FILES["/toolchain/tapi"] = ""
+
+def _target(name, deps, attrs):
+    return {{
+        "label": {{"package": "", "name": name, "id": name}},
+        "attr": dict({{
+            "platform": "ios", "_xcode_batch_swift_framework": True, "swift_flags": ["-enable-batch-mode"],
+        }}, **attrs),
+        "deps": deps,
+        "srcs": [name + "/*.swift", name + "/*.m"],
+        "build_dir": ".struo/out/",
+        "verb": "build",
+    }}
+
+core = _apple_framework_impl(_target("Core", [], {{"linkopts": {linkopts}}}))
+kit = _apple_framework_impl(_target("Kit", [core], {{}}))
+mixed = _apple_mixed_framework_impl(_target("Mixed", [kit], {{"resources": ["Mixed/Notice.txt"]}}))
+_apple_application_impl(_target("App", [kit, mixed], {{
+    "bundle_id": "dev.struo.App", "minimum_os": "17.0", "families": ["iphone"],
+}}))
+result = repr([bundle["files"] for bundle in core["transitive_framework_bundles"]])
+"#,
+            macos_prelude_source(),
+        );
+        let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+            eval_prelude_source_to_repr(source)
+        });
+        assert!(!result.unwrap().contains("LinkStubs"));
+        let binary = ".struo/out//Core.framework/Core";
+        let stub = ".struo/out//LinkStubs/Core.framework/Core.tbd";
+        let reads =
+            |action: &DeclaredAction, path: &str| action.inputs.iter().any(|input| input == path);
+
+        if stubbed {
+            let action = action_by_identifier(&store, "apple_framework_link_stub_Core");
+            assert!(reads(action, binary));
+            assert_eq!(action.outputs, [stub]);
+        }
+        for identifier in [
+            "apple_framework_link_Kit",
+            "apple_framework_link_Mixed",
+            "apple_application_link_App",
+        ] {
+            let link = action_by_identifier(&store, identifier);
+            assert_eq!(reads(link, stub), stubbed, "{identifier}");
+            assert_eq!(reads(link, binary), !stubbed, "{identifier}");
+            let searches = |dir: &str| link.argv.windows(2).any(|args| args == ["-F", dir]);
+            assert_eq!(searches(".struo/out//LinkStubs"), stubbed, "{identifier}");
+            assert_eq!(searches(".struo/out/"), !stubbed, "{identifier}");
+        }
+        for identifier in ["apple_framework_compile_Kit", "swift_module_compile_Mixed"] {
+            let compile = action_by_identifier(&store, identifier);
+            assert!(!reads(compile, stub), "{identifier}");
+            assert!(!reads(compile, binary), "{identifier}");
+        }
+    }
+}
+
+#[test]
 fn ios_application_does_not_consume_watch_application_compile_inputs() {
     for (extension, explicit, dependency_check) in [
         ("False", "False", "off"),
