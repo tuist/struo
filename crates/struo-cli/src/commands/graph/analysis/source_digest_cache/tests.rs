@@ -218,6 +218,85 @@ async fn restoring_a_tree_preserves_a_matching_newer_child() {
     );
 }
 
+#[tokio::test]
+async fn a_restored_snapshot_stays_in_place_while_its_contents_match() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = struo_cas::CacheProvider::open_local(workspace.path().join("cache"));
+    std::fs::write(workspace.path().join("served"), "original").unwrap();
+    let fetch = struo_core::Action::FetchResponse {
+        url: reqwest::Url::from_file_path(workspace.path().join("served"))
+            .unwrap()
+            .to_string(),
+        git_revision: None,
+        git_object_prefix: false,
+        destination: "out/response".try_into().unwrap(),
+        trust_identity: "public".into(),
+        refresh_identity: "first".into(),
+        max_bytes: 1024,
+        record_sha256: false,
+        request_headers: std::collections::BTreeMap::new(),
+        response_headers: Vec::new(),
+        allow_not_found: false,
+        capture_errors: false,
+        follow_redirects: false,
+        cache_only: false,
+        integrity: None,
+        authorization_env: None,
+        input_digest: None,
+        resources: struo_core::ResourceRequest::network(0),
+    };
+    let options = struo_core::RunOpts::default();
+    let result = struo_core::run_with_cache(&fetch, workspace.path(), &cache, options)
+        .await
+        .unwrap()
+        .result;
+    std::fs::remove_dir_all(workspace.path().join("out")).unwrap();
+    let digests = SourceDigestCache::open(workspace.path());
+    let restore = || digests.materialize_outputs(&result, workspace.path(), &cache, None);
+    let file = workspace.path().join("out/response/body");
+    let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();
+
+    restore().await.unwrap();
+    let restored = modified();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    restore().await.unwrap();
+    assert_eq!(modified(), restored, "a matching snapshot was rewritten");
+
+    std::fs::write(&file, "modified").unwrap();
+    restore().await.unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "original");
+}
+
+// `CopyFile` keeps the destination's file ID and copies the source's change
+// time, so sources written in one clock tick leave identical metadata.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_output_overwritten_by_a_copy_with_identical_metadata_does_not_match() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = |name: &str| workspace.path().join(name);
+    let modified = |name: &str| std::fs::metadata(path(name)).unwrap().modified().unwrap();
+    loop {
+        std::fs::write(path("debug"), "debug!!").unwrap();
+        std::fs::write(path("release"), "release").unwrap();
+        if modified("debug") == modified("release") {
+            break;
+        }
+    }
+    std::fs::copy(path("debug"), path("output")).unwrap();
+    let expected = struo_core::digest_output_file(&path("output"))
+        .unwrap()
+        .unwrap();
+    std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+    let cache = SourceDigestCache::open(workspace.path());
+    cache.record_output(workspace.path(), "output", expected);
+    assert!(cache.output_matches(workspace.path(), "output", expected));
+
+    std::fs::copy(path("release"), path("output")).unwrap();
+
+    assert_eq!(modified("output"), modified("debug"));
+    assert!(!cache.output_matches(workspace.path(), "output", expected));
+}
+
 #[test]
 fn unchanged_files_reuse_the_persisted_digest() {
     let workspace = tempfile::tempdir().unwrap();

@@ -598,6 +598,12 @@ impl SourceDigestCache {
         expected: Digest,
         verify_changed: bool,
     ) -> bool {
+        // Windows metadata cannot vouch for an output: a write through a
+        // memory mapping leaves every timestamp alone, and `CopyFile` keeps
+        // the file ID and copies the source's change time.
+        if !Fingerprint::can_reuse() {
+            return content_matches(&workspace.join(relative), expected);
+        }
         let Some(described) = describe_output(workspace, relative) else {
             return false;
         };
@@ -618,14 +624,9 @@ impl SourceDigestCache {
         if matches || (!verify_changed && !unsettled) {
             return matches;
         }
-        let path = workspace.join(relative);
         // A separately declared child invalidates the parent's description
         // even when the directory's captured contents are unchanged.
-        let verified = if described.tree.is_some() {
-            struo_core::existing_directory_output_matches_digest(&path, expected)
-        } else {
-            struo_core::existing_output_matches_digest(&path, expected)
-        };
+        let verified = content_matches(&workspace.join(relative), expected);
         if verified {
             self.record_output(workspace, relative, expected);
         }
@@ -699,6 +700,19 @@ impl SourceDigestCache {
             .write()
             .expect("source digest observation lock poisoned")
             .insert(relative.to_string(), digest);
+    }
+}
+
+/// Whether the bytes on disk are the output `expected` names. A symlink never
+/// matches, and links inside a directory are not followed.
+fn content_matches(path: &Path, expected: Digest) -> bool {
+    if path
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
+        struo_core::existing_directory_output_matches_digest(path, expected)
+    } else {
+        struo_core::existing_output_matches_digest(path, expected)
     }
 }
 
