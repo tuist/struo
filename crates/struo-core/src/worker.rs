@@ -93,17 +93,19 @@ pub struct ServeOptions {
 /// Run until the listener fails or the future is dropped. All endpoints require
 /// the bearer token. Only one connection is admitted at a time, including body
 /// transfer and action cleanup; disconnected POSTs are never replayed.
-pub async fn serve(
+pub fn serve(
     listener: tokio::net::TcpListener,
     root: PathBuf,
     token: String,
     options: ServeOptions,
-) -> crate::Result<()> {
-    http::serve(listener, root, token, options)
-        .await
-        .map_err(|source| crate::Error::FileAction {
-            action: "worker_service",
-            path: "worker".into(),
-            source,
-        })
+) -> futures::future::BoxFuture<'static, crate::Result<()>> {
+    Box::pin(async move {
+        http::serve(listener, root, token, options)
+            .await
+            .map_err(|source| crate::Error::FileAction {
+                action: "worker_service",
+                path: "worker".into(),
+                source,
+            })
+    })
 }

@@ -48,25 +48,27 @@ mod atomic_tests;
 /// Materialize every cached output blob to its declared workspace path.
 /// On cache hit this is what makes a downstream action see a file the
 /// upstream action did not actually run on this machine.
-pub(crate) async fn restore(
-    result: &ActionResult,
-    workspace_root: &Path,
-    cache: &CacheProvider,
-) -> Result<()> {
-    restore_admitted(result, workspace_root, cache, None).await
+pub(crate) fn restore<'a>(
+    result: &'a ActionResult,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+) -> futures::future::BoxFuture<'a, Result<()>> {
+    Box::pin(async move { restore_admitted(result, workspace_root, cache, None).await })
 }
 
-pub(crate) async fn restore_admitted(
-    result: &ActionResult,
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub(crate) fn restore_admitted<'a>(
+    result: &'a ActionResult,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     lease: Option<crate::ExecutionPermit>,
-) -> Result<()> {
-    let work = Box::pin(restore_scoped(result, workspace_root, cache, lease.clone()));
-    match lease {
-        Some(lease) => crate::with_execution_permit(lease, work).await,
-        None => work.await,
-    }
+) -> futures::future::BoxFuture<'a, Result<()>> {
+    Box::pin(async move {
+        let work = Box::pin(restore_scoped(result, workspace_root, cache, lease.clone()));
+        match lease {
+            Some(lease) => crate::with_execution_permit(lease, work).await,
+            None => work.await,
+        }
+    })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -508,73 +510,77 @@ fn existing_output_matches_digest_owned(
 /// path (raw for small files, multi-threaded fast zstd for large files >= 2 MiB),
 /// returning `None` for anything else. The digest matches
 /// [`digest_output_file`] and ordinary capture.
-pub async fn capture_output_file_uncompressed(
-    output: &WorkspacePath,
-    workspace_root: &Path,
-    cache: &CacheProvider,
-    lease: &crate::ExecutionPermit,
-) -> Result<Option<Digest>> {
-    capture_output_file_uncompressed_with_workers(output, workspace_root, cache, lease, 8).await
+pub fn capture_output_file_uncompressed<'a>(
+    output: &'a WorkspacePath,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+    lease: &'a crate::ExecutionPermit,
+) -> futures::future::BoxFuture<'a, Result<Option<Digest>>> {
+    Box::pin(async move {
+        capture_output_file_uncompressed_with_workers(output, workspace_root, cache, lease, 8).await
+    })
 }
 
 /// Like [`capture_output_file_uncompressed`], capping compression threads to
 /// `max_workers` so background captures overlapped with active downstream
 /// compilation do not starve compiler threads. Extra workers borrow available
 /// CPU and memory reservations without waiting or evicting cache entries.
-pub async fn capture_output_file_uncompressed_with_workers(
-    output: &WorkspacePath,
-    workspace_root: &Path,
-    cache: &CacheProvider,
-    lease: &crate::ExecutionPermit,
+pub fn capture_output_file_uncompressed_with_workers<'a>(
+    output: &'a WorkspacePath,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+    lease: &'a crate::ExecutionPermit,
     max_workers: usize,
-) -> Result<Option<Digest>> {
-    let abs = output.resolve(workspace_root);
-    let cap = max_workers.max(1);
-    let work = async move {
-        let metadata = tokio::fs::symlink_metadata(&abs)
-            .await
-            .map_err(|source| output_metadata_error(output, source))?;
-        if !metadata.is_file() {
-            return Ok(None);
-        }
-        let guard = crate::resource_scope::current();
-        let mut extra_workers = Vec::new();
-        let mut slots = lease.host_request().cpu_slots;
-        if cap > 1 && metadata.len() >= 2 * 1024 * 1024 {
-            if let Some(base) = &guard {
-                // Keep one slot for the reader/hash pipeline alongside the codec.
-                while slots < cap.saturating_add(1) {
-                    let Some(extra) = base
-                        .try_additional_default_without_eviction()
-                        .filter(|extra| extra.request().memory_bytes >= 32 * 1024 * 1024)
-                    else {
-                        break;
-                    };
-                    slots += extra.request().cpu_slots;
-                    extra_workers.push(extra);
+) -> futures::future::BoxFuture<'a, Result<Option<Digest>>> {
+    Box::pin(async move {
+        let abs = output.resolve(workspace_root);
+        let cap = max_workers.max(1);
+        let work = async move {
+            let metadata = tokio::fs::symlink_metadata(&abs)
+                .await
+                .map_err(|source| output_metadata_error(output, source))?;
+            if !metadata.is_file() {
+                return Ok(None);
+            }
+            let guard = crate::resource_scope::current();
+            let mut extra_workers = Vec::new();
+            let mut slots = lease.host_request().cpu_slots;
+            if cap > 1 && metadata.len() >= 2 * 1024 * 1024 {
+                if let Some(base) = &guard {
+                    // Keep one slot for the reader/hash pipeline alongside the codec.
+                    while slots < cap.saturating_add(1) {
+                        let Some(extra) = base
+                            .try_additional_default_without_eviction()
+                            .filter(|extra| extra.request().memory_bytes >= 32 * 1024 * 1024)
+                        else {
+                            break;
+                        };
+                        slots += extra.request().cpu_slots;
+                        extra_workers.push(extra);
+                    }
                 }
             }
-        }
-        let workers = u32::try_from(slots.saturating_sub(1).clamp(1, cap)).unwrap_or(1);
-        tracing::debug!(
-            output_bytes = metadata.len(),
-            workers,
-            additional_reservations = extra_workers.len(),
-            "capturing local output with budgeted compression"
-        );
-        let digest = cache
-            .local_tier()
-            .put_prefixed_file_fast_sized(
-                (guard, extra_workers),
-                abs,
-                file_blob_header(&metadata).to_vec(),
-                metadata.len(),
+            let workers = u32::try_from(slots.saturating_sub(1).clamp(1, cap)).unwrap_or(1);
+            tracing::debug!(
+                output_bytes = metadata.len(),
                 workers,
-            )
-            .await?;
-        Ok(Some(digest))
-    };
-    crate::with_execution_permit(lease.clone(), work).await
+                additional_reservations = extra_workers.len(),
+                "capturing local output with budgeted compression"
+            );
+            let digest = cache
+                .local_tier()
+                .put_prefixed_file_fast_sized(
+                    (guard, extra_workers),
+                    abs,
+                    file_blob_header(&metadata).to_vec(),
+                    metadata.len(),
+                    workers,
+                )
+                .await?;
+            Ok(Some(digest))
+        };
+        crate::with_execution_permit(lease.clone(), work).await
+    })
 }
 
 /// Digest a regular file using the local output encoding, without storing it.
@@ -734,68 +740,76 @@ fn restore_legacy_file(rel: &str, abs: &Path, blob: impl Read) -> Result<()> {
 /// Hash and store every declared output in the CAS, returning the
 /// (path -> digest) map that goes into the cached `ActionResult`.
 #[cfg(test)]
-pub(crate) async fn capture(
-    outputs: &[WorkspacePath],
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub(crate) fn capture<'a>(
+    outputs: &'a [WorkspacePath],
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     symlink_mode: OutputSymlinkMode,
-) -> Result<BTreeMap<String, Digest>> {
-    capture_admitted(outputs, workspace_root, cache, symlink_mode, None).await
+) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, Digest>>> {
+    Box::pin(
+        async move { capture_admitted(outputs, workspace_root, cache, symlink_mode, None).await },
+    )
 }
 
-pub async fn capture_admitted(
-    outputs: &[WorkspacePath],
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub fn capture_admitted<'a>(
+    outputs: &'a [WorkspacePath],
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     symlink_mode: OutputSymlinkMode,
-    lease: Option<&crate::ExecutionPermit>,
-) -> Result<BTreeMap<String, Digest>> {
-    let work = Box::pin(capture_scoped(
-        outputs,
-        workspace_root,
-        cache,
-        symlink_mode,
-        false,
-        false,
-        &[],
-        None,
-    ));
-    match lease {
-        Some(lease) => crate::with_execution_permit(lease.clone(), work).await,
-        None => work.await,
-    }
+    lease: Option<&'a crate::ExecutionPermit>,
+) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, Digest>>> {
+    Box::pin(async move {
+        let work = Box::pin(capture_scoped(
+            outputs,
+            workspace_root,
+            cache,
+            symlink_mode,
+            false,
+            false,
+            &[],
+            None,
+        ));
+        match lease {
+            Some(lease) => crate::with_execution_permit(lease.clone(), work).await,
+            None => work.await,
+        }
+    })
 }
 
-pub(crate) async fn capture_atomic_directories_admitted(
-    outputs: &[WorkspacePath],
-    workspace_root: &Path,
-    cache: &CacheProvider,
-    lease: Option<&crate::ExecutionPermit>,
-) -> Result<BTreeMap<String, Digest>> {
-    capture_prefixed_directories_admitted(outputs, workspace_root, cache, lease, &[]).await
+pub(crate) fn capture_atomic_directories_admitted<'a>(
+    outputs: &'a [WorkspacePath],
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+    lease: Option<&'a crate::ExecutionPermit>,
+) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, Digest>>> {
+    Box::pin(async move {
+        capture_prefixed_directories_admitted(outputs, workspace_root, cache, lease, &[]).await
+    })
 }
 
-pub(crate) async fn capture_prefixed_directories_admitted(
-    outputs: &[WorkspacePath],
-    workspace_root: &Path,
-    cache: &CacheProvider,
-    lease: Option<&crate::ExecutionPermit>,
-    prefix: &[u8],
-) -> Result<BTreeMap<String, Digest>> {
-    let work = capture_scoped(
-        outputs,
-        workspace_root,
-        cache,
-        OutputSymlinkMode::Preserve,
-        false,
-        true,
-        prefix,
-        None,
-    );
-    match lease {
-        Some(lease) => crate::with_execution_permit(lease.clone(), work).await,
-        None => work.await,
-    }
+pub(crate) fn capture_prefixed_directories_admitted<'a>(
+    outputs: &'a [WorkspacePath],
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+    lease: Option<&'a crate::ExecutionPermit>,
+    prefix: &'a [u8],
+) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, Digest>>> {
+    Box::pin(async move {
+        let work = capture_scoped(
+            outputs,
+            workspace_root,
+            cache,
+            OutputSymlinkMode::Preserve,
+            false,
+            true,
+            prefix,
+            None,
+        );
+        match lease {
+            Some(lease) => crate::with_execution_permit(lease.clone(), work).await,
+            None => work.await,
+        }
+    })
 }
 
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
@@ -1016,41 +1030,45 @@ fn output_metadata_error(path: &WorkspacePath, source: std::io::Error) -> Error 
     }
 }
 
-pub(crate) async fn capture_remote(
-    outputs: &[WorkspacePath],
-    workspace_root: &Path,
-    cache: &CacheProvider,
-) -> Result<BTreeMap<String, Digest>> {
-    capture_scoped(
-        outputs,
-        workspace_root,
-        cache,
-        OutputSymlinkMode::Preserve,
-        true,
-        false,
-        &[],
-        None,
-    )
-    .await
+pub(crate) fn capture_remote<'a>(
+    outputs: &'a [WorkspacePath],
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, Digest>>> {
+    Box::pin(async move {
+        capture_scoped(
+            outputs,
+            workspace_root,
+            cache,
+            OutputSymlinkMode::Preserve,
+            true,
+            false,
+            &[],
+            None,
+        )
+        .await
+    })
 }
 
-pub(crate) async fn capture_remote_owned(
-    outputs: &[WorkspacePath],
-    workspace_root: &Path,
-    cache: &CacheProvider,
+pub(crate) fn capture_remote_owned<'a>(
+    outputs: &'a [WorkspacePath],
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     owner: std::sync::Arc<dyn Send + Sync>,
-) -> Result<BTreeMap<String, Digest>> {
-    capture_scoped(
-        outputs,
-        workspace_root,
-        cache,
-        OutputSymlinkMode::Preserve,
-        true,
-        false,
-        &[],
-        Some(owner),
-    )
-    .await
+) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, Digest>>> {
+    Box::pin(async move {
+        capture_scoped(
+            outputs,
+            workspace_root,
+            cache,
+            OutputSymlinkMode::Preserve,
+            true,
+            false,
+            &[],
+            Some(owner),
+        )
+        .await
+    })
 }
 
 #[cfg(test)]

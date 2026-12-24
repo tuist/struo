@@ -47,108 +47,122 @@ impl EvidenceStore {
         self.store.path()
     }
 
-    pub async fn append(&self, record: &EvidenceRecord) -> Result<()> {
-        self.append_many(std::slice::from_ref(record)).await
+    pub fn append<'a>(
+        &'a self,
+        record: &'a EvidenceRecord,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move { self.append_many(std::slice::from_ref(record)).await })
     }
 
-    pub async fn append_many(&self, records: &[EvidenceRecord]) -> Result<()> {
-        if records.is_empty() {
-            return Ok(());
-        }
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        let db = self.database().await?;
-        let transaction = db.begin().await.context("starting evidence transaction")?;
-        for batch in records.chunks(EVIDENCE_INSERT_BATCH_SIZE) {
-            let models = batch
-                .iter()
-                .map(|record| record_to_active_model(&self.fingerprints, record))
-                .collect::<Result<Vec<_>>>()?;
-            entity::Entity::insert_many(models)
-                .exec(&transaction)
+    pub fn append_many<'a>(
+        &'a self,
+        records: &'a [EvidenceRecord],
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            if records.is_empty() {
+                return Ok(());
+            }
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            let db = self.database().await?;
+            let transaction = db.begin().await.context("starting evidence transaction")?;
+            for batch in records.chunks(EVIDENCE_INSERT_BATCH_SIZE) {
+                let models = batch
+                    .iter()
+                    .map(|record| record_to_active_model(&self.fingerprints, record))
+                    .collect::<Result<Vec<_>>>()?;
+                entity::Entity::insert_many(models)
+                    .exec(&transaction)
+                    .await
+                    .with_context(|| format!("writing {} evidence records", batch.len()))?;
+            }
+            transaction
+                .commit()
                 .await
-                .with_context(|| format!("writing {} evidence records", batch.len()))?;
-        }
-        transaction
-            .commit()
-            .await
-            .context("committing evidence transaction")?;
-        Ok(())
+                .context("committing evidence transaction")?;
+            Ok(())
+        })
     }
 
-    pub async fn load(&self) -> Result<Vec<EvidenceRecord>> {
-        self.load_matching(None, None, None).await
+    pub fn load<'a>(&'a self) -> futures::future::BoxFuture<'a, Result<Vec<EvidenceRecord>>> {
+        Box::pin(async move { self.load_matching(None, None, None).await })
     }
 
     /// Select history before expanding fingerprint components, in oldest-first order.
-    pub async fn load_matching(
-        &self,
-        subject: Option<&str>,
-        status: Option<&str>,
+    pub fn load_matching<'a>(
+        &'a self,
+        subject: Option<&'a str>,
+        status: Option<&'a str>,
         limit: Option<usize>,
-    ) -> Result<Vec<EvidenceRecord>> {
-        anyhow::ensure!(limit != Some(0), "evidence limit must be greater than zero");
-        if !self.path().exists() {
-            return Ok(Vec::new());
-        }
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        let db = self.database().await?;
-        let mut query = entity::Entity::find();
-        if let Some(subject) = subject {
-            query = query.filter(
-                Condition::any()
-                    .add(entity::Column::SubjectId.eq(subject))
-                    .add(Expr::cust_with_values(
-                        "subject_id || ':' || subject_capability = ?",
-                        [subject],
-                    )),
-            );
-        }
-        if let Some(status) = status {
-            query = query.filter(entity::Column::Status.eq(status));
-        }
-        let mut models = query
-            .order_by_desc(entity::Column::CreatedAtUnixMs)
-            .order_by_desc(Expr::cust("rowid"))
-            .limit(limit.map(|limit| limit as u64))
-            .all(db)
-            .await
-            .with_context(|| {
-                format!("reading evidence records from `{}`", self.path().display())
-            })?;
-        models.reverse();
-        models
-            .into_iter()
-            .map(|model| record_from_model(&self.fingerprints, model))
-            .collect()
+    ) -> futures::future::BoxFuture<'a, Result<Vec<EvidenceRecord>>> {
+        Box::pin(async move {
+            anyhow::ensure!(limit != Some(0), "evidence limit must be greater than zero");
+            if !self.path().exists() {
+                return Ok(Vec::new());
+            }
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            let db = self.database().await?;
+            let mut query = entity::Entity::find();
+            if let Some(subject) = subject {
+                query = query.filter(
+                    Condition::any()
+                        .add(entity::Column::SubjectId.eq(subject))
+                        .add(Expr::cust_with_values(
+                            "subject_id || ':' || subject_capability = ?",
+                            [subject],
+                        )),
+                );
+            }
+            if let Some(status) = status {
+                query = query.filter(entity::Column::Status.eq(status));
+            }
+            let mut models = query
+                .order_by_desc(entity::Column::CreatedAtUnixMs)
+                .order_by_desc(Expr::cust("rowid"))
+                .limit(limit.map(|limit| limit as u64))
+                .all(db)
+                .await
+                .with_context(|| {
+                    format!("reading evidence records from `{}`", self.path().display())
+                })?;
+            models.reverse();
+            models
+                .into_iter()
+                .map(|model| record_from_model(&self.fingerprints, model))
+                .collect()
+        })
     }
 
     /// Close a private workspace store after all its users have finished,
     /// before replacing or removing its workspace.
-    pub async fn close(self) -> Result<()> {
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        if let Some(database) = self.database.get() {
-            database
-                .close_by_ref()
-                .await
-                .context("closing evidence database")?;
-        }
-        let mut databases = EVIDENCE_DATABASES
-            .lock()
-            .expect("evidence database map lock poisoned");
-        if databases
-            .get(self.path())
-            .is_some_and(|database| Arc::ptr_eq(database, &self.database))
-        {
-            databases.remove(self.path());
-        }
-        Ok(())
+    pub fn close(self) -> futures::future::BoxFuture<'static, Result<()>> {
+        Box::pin(async move {
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            if let Some(database) = self.database.get() {
+                database
+                    .close_by_ref()
+                    .await
+                    .context("closing evidence database")?;
+            }
+            let mut databases = EVIDENCE_DATABASES
+                .lock()
+                .expect("evidence database map lock poisoned");
+            if databases
+                .get(self.path())
+                .is_some_and(|database| Arc::ptr_eq(database, &self.database))
+            {
+                databases.remove(self.path());
+            }
+            Ok(())
+        })
     }
 
-    pub(super) async fn database(&self) -> Result<&DatabaseConnection> {
-        self.database.get_or_try_init(|| self.store.connect()).await
+    pub(super) fn database<'a>(
+        &'a self,
+    ) -> futures::future::BoxFuture<'a, Result<&'a DatabaseConnection>> {
+        Box::pin(async move { self.database.get_or_try_init(|| self.store.connect()).await })
     }
 }
 
