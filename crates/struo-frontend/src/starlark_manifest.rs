@@ -6,7 +6,8 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use starlark::environment::{FrozenModule, Module};
 use starlark::eval::{Evaluator, ReturnFileLoader};
@@ -88,9 +89,16 @@ fn read_manifests_with(root: &Path, reader: &mut Reader) -> Result<Option<Manife
     if !reader.exists(&root.join(STARLARK_BUILD_FILE_NAME))? {
         return Ok(None);
     }
+    if let Some(manifests) = evaluated_before(root, reader) {
+        return Ok(Some(manifests));
+    }
     let mut session = Session::new(root, reader);
     session.evaluate(STARLARK_BUILD_FILE_NAME, true)?;
+    let sources = std::mem::take(&mut session.sources);
     let mut record = session.recorder.0.into_inner();
+    // A `glob()` answer depends on the file tree, so only sources that
+    // expand none are reused.
+    let reusable = record.globs.is_empty();
     if let Reader::Recorded(loading) = &mut *reader {
         for glob in record.globs {
             loading.record_resolver_files(
@@ -103,7 +111,7 @@ fn read_manifests_with(root: &Path, reader: &mut Reader) -> Result<Option<Manife
         }
     }
     record.packages.entry(String::new()).or_default();
-    record
+    let manifests = record
         .packages
         .into_iter()
         .map(|(package, manifest)| {
@@ -113,8 +121,28 @@ fn read_manifests_with(root: &Path, reader: &mut Reader) -> Result<Option<Manife
             })?;
             Ok((package, source))
         })
-        .collect::<Result<_>>()
-        .map(Some)
+        .collect::<Result<Manifests>>()?;
+    if reusable {
+        *EVALUATED.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((root.to_path_buf(), sources, manifests.clone()));
+    }
+    Ok(Some(manifests))
+}
+
+/// The last evaluation in this process: the root, every file it read, and
+/// what it declared. One command asks for the manifest many times.
+type Evaluated = Option<(PathBuf, Vec<(String, String)>, Manifests)>;
+static EVALUATED: Mutex<Evaluated> = Mutex::new(None);
+
+/// The last evaluation of `root`, when every file it read is unchanged.
+/// Reading the files again also records them in loading provenance.
+fn evaluated_before(root: &Path, reader: &mut Reader) -> Option<Manifests> {
+    let last = EVALUATED.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_, sources, manifests) = last.as_ref().filter(|(known, ..)| known == root)?;
+    sources
+        .iter()
+        .all(|(file, source)| read(root, file, reader).is_ok_and(|now| now == *source))
+        .then(|| manifests.clone())
 }
 
 /// Rule modules that the root `struo.star` loads, directly or through other
@@ -202,6 +230,8 @@ struct Session<'a, 'r> {
     root: &'a Path,
     reader: &'a mut Reader<'r>,
     evaluated: BTreeMap<String, FrozenModule>,
+    /// Every file read, in order.
+    sources: Vec<(String, String)>,
     /// The `symbol -> kind` pairs each loaded rule module exports.
     rule_kinds: BTreeMap<String, BTreeMap<String, String>>,
     stack: Vec<String>,
@@ -214,6 +244,7 @@ impl<'a, 'r> Session<'a, 'r> {
             root,
             reader,
             evaluated: BTreeMap::new(),
+            sources: Vec::new(),
             rule_kinds: BTreeMap::new(),
             stack: Vec::new(),
             recorder: Recorder(RefCell::new(Record {
@@ -233,7 +264,9 @@ impl<'a, 'r> Session<'a, 'r> {
                 message: format!("load cycle: {} -> {file}", self.stack.join(" -> ")),
             });
         }
-        let ast = parse(file, read(self.root, file, self.reader)?)?;
+        let source = read(self.root, file, self.reader)?;
+        self.sources.push((file.to_owned(), source.clone()));
+        let ast = parse(file, source)?;
         let kinds = exported_kinds(&ast);
         if !is_manifest && !kinds.is_empty() {
             let module = freeze(
@@ -554,6 +587,27 @@ kind = "filegroup"
         )
         .unwrap();
         assert_eq!(manifest(temp.path(), ""), expected);
+    }
+
+    #[test]
+    fn a_reused_evaluation_notices_edits_and_records_what_it_read() {
+        let temp = tempfile::tempdir().unwrap();
+        write(temp.path(), "names.star", "NAME = \"a\"\n");
+        write(
+            temp.path(),
+            "struo.star",
+            "load(\"names.star\", \"NAME\")\nfilegroup(name = NAME)\n",
+        );
+        let name = || manifest(temp.path(), "")["target"][0]["name"].clone();
+        assert_eq!(name(), "a".into());
+
+        let mut loading = LoadingInputs::default();
+        read_manifests(temp.path(), &mut loading).unwrap();
+        loading.validate_current().unwrap();
+
+        write(temp.path(), "names.star", "NAME = \"b\"\n");
+        assert!(loading.validate_current().is_err());
+        assert_eq!(name(), "b".into());
     }
 
     #[test]
