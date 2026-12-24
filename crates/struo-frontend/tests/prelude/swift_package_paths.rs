@@ -192,7 +192,7 @@ result = repr(_xcode_expand_swift_package_infos({{}}, [{{"identity": "packagea",
     assert!(
         error.contains("swift_package_path_outside_workspace")
             && error.contains("/repo/PackageB")
-            && error.contains(r#"workspace(projects = ["PackageA","PackageB"])"#)
+            && error.contains(r#"workspace(projects = [\"PackageA\",\"PackageB\"])"#)
             && error.contains("struo -C /repo"),
         "{error}"
     );
