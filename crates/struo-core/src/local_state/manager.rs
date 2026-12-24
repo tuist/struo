@@ -242,55 +242,63 @@ impl LocalExecutionState {
     /// When `portable` is true and this checkout has no ready compatible state,
     /// Struo seeds the directory from a committed compatible donor checkout on
     /// this host if one is available and idle.
-    pub async fn begin(
-        &self,
-        path: &str,
-        compatibility: &str,
+    pub fn begin<'a>(
+        &'a self,
+        path: &'a str,
+        compatibility: &'a str,
         estimated_growth_bytes: u64,
         portable: bool,
-    ) -> Result<LocalStateTransaction> {
-        let family = family(path)?.to_owned();
-        ensure!(
-            compatibility.len() <= 4096,
-            "state compatibility exceeds 4096 bytes"
-        );
-        loop {
-            let state = self.clone();
-            let family = family.clone();
-            let compatibility = compatibility.to_owned();
-            let released = self.0.released.notified();
-            tokio::pin!(released);
-            released.as_mut().enable();
-            match tokio::task::spawn_blocking(move || {
-                let (transaction, should_seed) = state.begin_sync(
-                    family.clone(),
-                    compatibility.clone(),
-                    estimated_growth_bytes,
-                    portable,
-                )?;
-                if should_seed {
-                    super::donors::seed(&state, &family, &compatibility, estimated_growth_bytes);
-                }
-                Ok::<_, anyhow::Error>(transaction)
-            })
-            .await?
-            {
-                Ok(transaction) => return Ok(transaction),
-                Err(error)
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock) =>
+    ) -> futures::future::BoxFuture<'a, Result<LocalStateTransaction>> {
+        Box::pin(async move {
+            let family = family(path)?.to_owned();
+            ensure!(
+                compatibility.len() <= 4096,
+                "state compatibility exceeds 4096 bytes"
+            );
+            loop {
+                let state = self.clone();
+                let family = family.clone();
+                let compatibility = compatibility.to_owned();
+                let released = self.0.released.notified();
+                tokio::pin!(released);
+                released.as_mut().enable();
+                match tokio::task::spawn_blocking(move || {
+                    let (transaction, should_seed) = state.begin_sync(
+                        family.clone(),
+                        compatibility.clone(),
+                        estimated_growth_bytes,
+                        portable,
+                    )?;
+                    if should_seed {
+                        super::donors::seed(
+                            &state,
+                            &family,
+                            &compatibility,
+                            estimated_growth_bytes,
+                        );
+                    }
+                    Ok::<_, anyhow::Error>(transaction)
+                })
+                .await?
                 {
-                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                    Ok(transaction) => return Ok(transaction),
+                    Err(error)
+                        if error
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock) =>
+                    {
+                        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                    }
+                    // Wait for an active writer to release its reservation.
+                    Err(error) if error.is::<BudgetBusy>() => {
+                        let _ =
+                            tokio::time::timeout(std::time::Duration::from_millis(250), released)
+                                .await;
+                    }
+                    Err(error) => return Err(error),
                 }
-                // Wait for an active writer to release its reservation.
-                Err(error) if error.is::<BudgetBusy>() => {
-                    let _ =
-                        tokio::time::timeout(std::time::Duration::from_millis(250), released).await;
-                }
-                Err(error) => return Err(error),
             }
-        }
+        })
     }
 
     fn begin_sync(

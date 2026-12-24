@@ -42,15 +42,20 @@ pub struct FindingsGroup {
 }
 
 impl EvidenceStore {
-    pub async fn append_findings(&self, record: &FindingsRecord) -> Result<()> {
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        let db = self.database().await?;
-        findings::Entity::insert(active_model(record)?)
-            .exec(db)
-            .await
-            .context("writing findings record")?;
-        Ok(())
+    pub fn append_findings<'a>(
+        &'a self,
+        record: &'a FindingsRecord,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            let db = self.database().await?;
+            findings::Entity::insert(active_model(record)?)
+                .exec(db)
+                .await
+                .context("writing findings record")?;
+            Ok(())
+        })
     }
 
     /// Inserts imported records in one transaction, skipping ids already
@@ -97,146 +102,163 @@ impl EvidenceStore {
     }
 
     /// Findings records matching `filter`, newest first.
-    pub async fn load_findings(&self, filter: &FindingsFilter) -> Result<Vec<FindingsRecord>> {
-        if !self.path().exists() {
-            return Ok(Vec::new());
-        }
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        let db = self.database().await?;
-        let mut query = findings::Entity::find();
-        match &filter.subject {
-            Some(Some(subject)) => query = query.filter(findings::Column::Subject.eq(subject)),
-            Some(None) => query = query.filter(findings::Column::Subject.is_null()),
-            None => {}
-        }
-        if let Some(status) = &filter.status {
-            query = query.filter(findings::Column::Status.eq(status));
-        }
-        if let Some(concluded_by) = &filter.concluded_by {
-            query = match concluded_by.split_once(':') {
-                Some((kind, identity)) => query
-                    .filter(findings::Column::ConcludedByKind.eq(kind))
-                    .filter(findings::Column::ConcludedByIdentity.eq(identity)),
-                None => query.filter(findings::Column::ConcludedByIdentity.eq(concluded_by)),
+    pub fn load_findings<'a>(
+        &'a self,
+        filter: &'a FindingsFilter,
+    ) -> futures::future::BoxFuture<'a, Result<Vec<FindingsRecord>>> {
+        Box::pin(async move {
+            if !self.path().exists() {
+                return Ok(Vec::new());
+            }
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            let db = self.database().await?;
+            let mut query = findings::Entity::find();
+            match &filter.subject {
+                Some(Some(subject)) => query = query.filter(findings::Column::Subject.eq(subject)),
+                Some(None) => query = query.filter(findings::Column::Subject.is_null()),
+                None => {}
+            }
+            if let Some(status) = &filter.status {
+                query = query.filter(findings::Column::Status.eq(status));
+            }
+            if let Some(concluded_by) = &filter.concluded_by {
+                query = match concluded_by.split_once(':') {
+                    Some((kind, identity)) => query
+                        .filter(findings::Column::ConcludedByKind.eq(kind))
+                        .filter(findings::Column::ConcludedByIdentity.eq(identity)),
+                    None => query.filter(findings::Column::ConcludedByIdentity.eq(concluded_by)),
+                };
+            }
+            if let Some(after) = filter.created_after_unix_ms {
+                query = query.filter(findings::Column::CreatedAtUnixMs.gt(after));
+            }
+            if let Some(after) = &filter.after_id {
+                query = query.filter(findings::Column::Id.gt(after.as_str()));
+            }
+            query = if filter.oldest_first {
+                query.order_by_asc(findings::Column::Id)
+            } else {
+                query
+                    .order_by_desc(findings::Column::CreatedAtUnixMs)
+                    .order_by_desc(Expr::cust("rowid"))
             };
-        }
-        if let Some(after) = filter.created_after_unix_ms {
-            query = query.filter(findings::Column::CreatedAtUnixMs.gt(after));
-        }
-        if let Some(after) = &filter.after_id {
-            query = query.filter(findings::Column::Id.gt(after.as_str()));
-        }
-        query = if filter.oldest_first {
-            query.order_by_asc(findings::Column::Id)
-        } else {
-            query
-                .order_by_desc(findings::Column::CreatedAtUnixMs)
-                .order_by_desc(Expr::cust("rowid"))
-        };
-        let models = query
-            .limit(filter.limit)
-            .all(db)
-            .await
-            .with_context(|| format!("reading findings from `{}`", self.path().display()))?;
-        models
-            .into_iter()
-            .map(|model| {
-                serde_json::from_str(&model.body_json)
-                    .with_context(|| format!("decoding findings record `{}`", model.id))
-            })
-            .collect()
+            let models =
+                query.limit(filter.limit).all(db).await.with_context(|| {
+                    format!("reading findings from `{}`", self.path().display())
+                })?;
+            models
+                .into_iter()
+                .map(|model| {
+                    serde_json::from_str(&model.body_json)
+                        .with_context(|| format!("decoding findings record `{}`", model.id))
+                })
+                .collect()
+        })
     }
 
     /// The distinct subject and reviewer pairs among records matching
     /// `filter`, sorted.
-    pub async fn findings_groups(&self, filter: &FindingsFilter) -> Result<Vec<FindingsGroup>> {
-        if !self.path().exists() {
-            return Ok(Vec::new());
-        }
-        let mut unlimited = filter.clone();
-        unlimited.limit = None;
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        let db = self.database().await?;
-        let mut query = findings::Entity::find()
-            .select_only()
-            .column(findings::Column::Subject)
-            .column(findings::Column::ConcludedByKind)
-            .column(findings::Column::ConcludedByIdentity)
-            .distinct();
-        match &unlimited.subject {
-            Some(Some(subject)) => query = query.filter(findings::Column::Subject.eq(subject)),
-            Some(None) => query = query.filter(findings::Column::Subject.is_null()),
-            None => {}
-        }
-        if let Some(concluded_by) = &unlimited.concluded_by {
-            query = match concluded_by.split_once(':') {
-                Some((kind, identity)) => query
-                    .filter(findings::Column::ConcludedByKind.eq(kind))
-                    .filter(findings::Column::ConcludedByIdentity.eq(identity)),
-                None => query.filter(findings::Column::ConcludedByIdentity.eq(concluded_by)),
-            };
-        }
-        let mut groups = query
-            .into_tuple::<(Option<String>, String, String)>()
-            .all(db)
-            .await
-            .context("reading findings groups")?
-            .into_iter()
-            .map(|(subject, kind, identity)| FindingsGroup {
-                subject,
-                kind,
-                identity,
-            })
-            .collect::<Vec<_>>();
-        groups.sort();
-        Ok(groups)
-    }
-
-    pub async fn exclusions_checked(&self, subject: &str, covered: &str) -> Result<bool> {
-        if !self.path().exists() {
-            return Ok(false);
-        }
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        let db = self.database().await?;
-        Ok(
-            exclusion_checks::Entity::find_by_id((subject.to_string(), covered.to_string()))
-                .one(db)
+    pub fn findings_groups<'a>(
+        &'a self,
+        filter: &'a FindingsFilter,
+    ) -> futures::future::BoxFuture<'a, Result<Vec<FindingsGroup>>> {
+        Box::pin(async move {
+            if !self.path().exists() {
+                return Ok(Vec::new());
+            }
+            let mut unlimited = filter.clone();
+            unlimited.limit = None;
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            let db = self.database().await?;
+            let mut query = findings::Entity::find()
+                .select_only()
+                .column(findings::Column::Subject)
+                .column(findings::Column::ConcludedByKind)
+                .column(findings::Column::ConcludedByIdentity)
+                .distinct();
+            match &unlimited.subject {
+                Some(Some(subject)) => query = query.filter(findings::Column::Subject.eq(subject)),
+                Some(None) => query = query.filter(findings::Column::Subject.is_null()),
+                None => {}
+            }
+            if let Some(concluded_by) = &unlimited.concluded_by {
+                query = match concluded_by.split_once(':') {
+                    Some((kind, identity)) => query
+                        .filter(findings::Column::ConcludedByKind.eq(kind))
+                        .filter(findings::Column::ConcludedByIdentity.eq(identity)),
+                    None => query.filter(findings::Column::ConcludedByIdentity.eq(concluded_by)),
+                };
+            }
+            let mut groups = query
+                .into_tuple::<(Option<String>, String, String)>()
+                .all(db)
                 .await
-                .context("reading exclusion checks")?
-                .is_some(),
-        )
+                .context("reading findings groups")?
+                .into_iter()
+                .map(|(subject, kind, identity)| FindingsGroup {
+                    subject,
+                    kind,
+                    identity,
+                })
+                .collect::<Vec<_>>();
+            groups.sort();
+            Ok(groups)
+        })
     }
 
-    pub async fn record_exclusions_checked(
-        &self,
-        subject: &str,
-        covered: &str,
-        checked_at_unix_ms: i64,
-    ) -> Result<()> {
-        let lock = evidence_database_lock(self.path());
-        let _guard = lock.lock().await;
-        let db = self.database().await?;
-        exclusion_checks::Entity::insert(exclusion_checks::ActiveModel {
-            subject: Set(subject.to_string()),
-            covered: Set(covered.to_string()),
-            checked_at_unix_ms: Set(checked_at_unix_ms),
+    pub fn exclusions_checked<'a>(
+        &'a self,
+        subject: &'a str,
+        covered: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if !self.path().exists() {
+                return Ok(false);
+            }
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            let db = self.database().await?;
+            Ok(
+                exclusion_checks::Entity::find_by_id((subject.to_string(), covered.to_string()))
+                    .one(db)
+                    .await
+                    .context("reading exclusion checks")?
+                    .is_some(),
+            )
         })
-        .on_conflict(
-            OnConflict::columns([
-                exclusion_checks::Column::Subject,
-                exclusion_checks::Column::Covered,
-            ])
+    }
+
+    pub fn record_exclusions_checked<'a>(
+        &'a self,
+        subject: &'a str,
+        covered: &'a str,
+        checked_at_unix_ms: i64,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let lock = evidence_database_lock(self.path());
+            let _guard = lock.lock().await;
+            let db = self.database().await?;
+            exclusion_checks::Entity::insert(exclusion_checks::ActiveModel {
+                subject: Set(subject.to_string()),
+                covered: Set(covered.to_string()),
+                checked_at_unix_ms: Set(checked_at_unix_ms),
+            })
+            .on_conflict(
+                OnConflict::columns([
+                    exclusion_checks::Column::Subject,
+                    exclusion_checks::Column::Covered,
+                ])
+                .do_nothing()
+                .to_owned(),
+            )
             .do_nothing()
-            .to_owned(),
-        )
-        .do_nothing()
-        .exec(db)
-        .await
-        .context("writing exclusion check")?;
-        Ok(())
+            .exec(db)
+            .await
+            .context("writing exclusion check")?;
+            Ok(())
+        })
     }
 }
 

@@ -118,7 +118,8 @@ fn reserve_children(
     if limits.memory_bytes == 0 {
         return Ok((limits.clone(), None));
     }
-    let available = struo_session::discovery_handoff::usable_memory(resources).min(limits.memory_bytes);
+    let available =
+        struo_session::discovery_handoff::usable_memory(resources).min(limits.memory_bytes);
     anyhow::ensure!(
         available > 0,
         "test batches cannot fit beside retained loading/discovery state"

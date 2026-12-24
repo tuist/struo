@@ -38,62 +38,65 @@ impl LocalStateTransaction {
     /// commit ready state. Drop command builders before calling this: their
     /// pre-exec hooks also retain leases. Other active commands in this workspace
     /// can conservatively delay commit because they inherit all active pins.
-    pub async fn commit(mut self) -> Result<()> {
-        if let Some(lease) = &self.lease {
-            lease.retire();
-        }
-        self.lease.take();
-        let file = lock_file(&self.state.lock_path(&self.family))?;
-        loop {
-            match try_lock(&file, true) {
-                Ok(()) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(error.into()),
+    pub fn commit(mut self) -> futures::future::BoxFuture<'static, Result<()>> {
+        Box::pin(async move {
+            if let Some(lease) = &self.lease {
+                lease.retire();
             }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        }
-        let (portable, state, family, record) = {
-            // No detached blocking task can publish ready state after this future
-            // is cancelled. There are no cancellation points after obtaining the pin.
-            let mut entries = self.state.0.entries.lock().unwrap();
-            let used = records::usage(&self.state.data_path(&self.family), 0)?;
-            let entry = entries.get_mut(&self.family).unwrap();
-            entry.used = used;
-            entry.growth = 0;
-            if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
-                records::remove_data(&self.state.data_path(&self.family))?;
-                entries.remove(&self.family);
-                return Err(error);
+            self.lease.take();
+            let file = lock_file(&self.state.lock_path(&self.family))?;
+            loop {
+                match try_lock(&file, true) {
+                    Ok(()) => break,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error.into()),
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             }
-            self.record.ready = true;
-            self.record.used = used;
-            self.record.touched = now();
-            if let Err(error) = records::write(&self.state.record_path(&self.family), &self.record)
-            {
-                self.record.ready = false;
-                let _ = records::write(&self.state.record_path(&self.family), &self.record);
-                return Err(error);
+            let (portable, state, family, record) = {
+                // No detached blocking task can publish ready state after this future
+                // is cancelled. There are no cancellation points after obtaining the pin.
+                let mut entries = self.state.0.entries.lock().unwrap();
+                let used = records::usage(&self.state.data_path(&self.family), 0)?;
+                let entry = entries.get_mut(&self.family).unwrap();
+                entry.used = used;
+                entry.growth = 0;
+                if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
+                    records::remove_data(&self.state.data_path(&self.family))?;
+                    entries.remove(&self.family);
+                    return Err(error);
+                }
+                self.record.ready = true;
+                self.record.used = used;
+                self.record.touched = now();
+                if let Err(error) =
+                    records::write(&self.state.record_path(&self.family), &self.record)
+                {
+                    self.record.ready = false;
+                    let _ = records::write(&self.state.record_path(&self.family), &self.record);
+                    return Err(error);
+                }
+                tracing::debug!(
+                    family = self.family,
+                    retained_bytes = used,
+                    "local execution state ready"
+                );
+                (
+                    self.portable,
+                    self.state.clone(),
+                    self.family.clone(),
+                    self.record.clone(),
+                )
+            };
+            drop(file);
+            if portable {
+                let _ = tokio::task::spawn_blocking(move || {
+                    super::super::donors::record(&state, &family, &record);
+                })
+                .await;
             }
-            tracing::debug!(
-                family = self.family,
-                retained_bytes = used,
-                "local execution state ready"
-            );
-            (
-                self.portable,
-                self.state.clone(),
-                self.family.clone(),
-                self.record.clone(),
-            )
-        };
-        drop(file);
-        if portable {
-            let _ = tokio::task::spawn_blocking(move || {
-                super::super::donors::record(&state, &family, &record);
-            })
-            .await;
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }
 

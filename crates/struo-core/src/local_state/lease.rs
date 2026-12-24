@@ -145,50 +145,55 @@ impl WorkspaceExecutionLease {
     }
 
     /// Wait for a shared (stateless) or exclusive (stateful) workspace gate.
-    pub async fn acquire(workspace: &Path, exclusive: bool) -> Result<Arc<Self>> {
-        if !cfg!(unix) {
-            if !exclusive {
-                return Ok(Arc::new(Self { lease: None }));
-            }
-            bail!("local execution leases require a Unix host; disable local execution state");
-        }
-        let workspace = workspace.canonicalize()?;
-        directory(&workspace.join(".struo"))?;
-        directory(&workspace.join(".struo/locks"))?;
-        let path = workspace.join(".struo/locks/workspace-build.lock");
-        let started = std::time::Instant::now();
-        loop {
-            match KernelLease::acquire(&workspace, &path, true, exclusive) {
-                Ok(lease) => {
-                    tracing::debug!(
-                        exclusive,
-                        wait_ms = started.elapsed().as_millis(),
-                        "workspace execution gate acquired"
-                    );
-                    return Ok(Arc::new(Self { lease: Some(lease) }));
-                }
-                Err(error)
-                    if error
-                        .downcast_ref::<io::Error>()
-                        .is_some_and(|e| e.kind() == io::ErrorKind::WouldBlock) => {}
-                // No exclusive holder can exist on a volume that refuses
-                // flock, so stateless builds there run without a gate.
-                Err(error)
-                    if !exclusive
-                        && error
-                            .downcast_ref::<io::Error>()
-                            .and_then(io::Error::raw_os_error)
-                            .is_some_and(|code| {
-                                [libc::ENOTSUP, libc::EOPNOTSUPP].contains(&code)
-                            }) =>
-                {
-                    tracing::debug!(%error, "workspace volume does not support flock");
+    pub fn acquire<'a>(
+        workspace: &'a Path,
+        exclusive: bool,
+    ) -> futures::future::BoxFuture<'a, Result<Arc<Self>>> {
+        Box::pin(async move {
+            if !cfg!(unix) {
+                if !exclusive {
                     return Ok(Arc::new(Self { lease: None }));
                 }
-                Err(error) => return Err(error),
+                bail!("local execution leases require a Unix host; disable local execution state");
             }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        }
+            let workspace = workspace.canonicalize()?;
+            directory(&workspace.join(".struo"))?;
+            directory(&workspace.join(".struo/locks"))?;
+            let path = workspace.join(".struo/locks/workspace-build.lock");
+            let started = std::time::Instant::now();
+            loop {
+                match KernelLease::acquire(&workspace, &path, true, exclusive) {
+                    Ok(lease) => {
+                        tracing::debug!(
+                            exclusive,
+                            wait_ms = started.elapsed().as_millis(),
+                            "workspace execution gate acquired"
+                        );
+                        return Ok(Arc::new(Self { lease: Some(lease) }));
+                    }
+                    Err(error)
+                        if error
+                            .downcast_ref::<io::Error>()
+                            .is_some_and(|e| e.kind() == io::ErrorKind::WouldBlock) => {}
+                    // No exclusive holder can exist on a volume that refuses
+                    // flock, so stateless builds there run without a gate.
+                    Err(error)
+                        if !exclusive
+                            && error
+                                .downcast_ref::<io::Error>()
+                                .and_then(io::Error::raw_os_error)
+                                .is_some_and(|code| {
+                                    [libc::ENOTSUP, libc::EOPNOTSUPP].contains(&code)
+                                }) =>
+                    {
+                        tracing::debug!(%error, "workspace volume does not support flock");
+                        return Ok(Arc::new(Self { lease: None }));
+                    }
+                    Err(error) => return Err(error),
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        })
     }
 }
 
