@@ -4383,6 +4383,16 @@ def _cargo_attach_locked_checksums(metadata, lock):
         if checksum != None:
             package["checksum"] = checksum
 
+_CARGO_MEMBER_SET_MAPS = [
+    "_cargo_workspace_deps",
+    "_cargo_workspace_dev_deps",
+    "_cargo_workspace_build_deps",
+    "_cargo_workspace_dep_aliases",
+    "_cargo_workspace_dev_dep_aliases",
+    "_cargo_workspace_build_dep_aliases",
+    "_cargo_workspace_package_env",
+]
+
 def _cargo_dependency_set_attrs(resolved):
     return {
         "_cargo_resolved": True,
@@ -4394,6 +4404,45 @@ def _cargo_dependency_set_attrs(resolved):
         "_cargo_workspace_build_dep_aliases": resolved["workspace_build_dep_aliases"],
         "_cargo_workspace_package_env": resolved["workspace_package_env"],
     }
+
+# Each workspace package gets sets of its own, so a crate waits only for the
+# packages it links, and building one crate skips the rest of the lockfile.
+# Development dependencies are in a second set that only tests use.
+def _cargo_member_sets(ctx, members, attrs = None):
+    if _rust_attr(ctx, "packages", []):
+        return []
+    owner = ctx["label"]["name"]
+    sets = []
+    for package in sorted(members):
+        for dev in [False, True]:
+            selected = {"_affected_deps": ["./" + owner]}
+            refs = []
+            for name in _CARGO_MEMBER_SET_MAPS if attrs != None else []:
+                values = attrs[name].get(package)
+                if "_dev_" in name and not dev:
+                    values = None
+                selected[name] = {package: values} if values != None else {}
+                if name.endswith("_deps"):
+                    refs.extend(["./" + dep for dep in values or []])
+            if attrs != None:
+                selected["_cargo_workspace_deps"] = {package: attrs["_cargo_workspace_deps"].get(package) or []}
+                selected["_cargo_resolved"] = True
+            sets.append({
+                "name": owner + "-" + package + ("-dev" if dev else ""),
+                "kind": "cargo_dependency_set",
+                "deps": _unique(refs),
+                "attrs": selected,
+            })
+    return sets
+
+def _cargo_member_set_dependents(ctx, members):
+    if _rust_attr(ctx, "packages", []):
+        return []
+    owner = ctx["label"]["name"]
+    return [
+        {"attr": "cargo_package", "kinds": ["rust_test"], "targets": {package: "./" + owner + "-" + package + "-dev" for package in members}},
+        {"attr": "cargo_package", "targets": {package: "./" + owner + "-" + package for package in members}},
+    ]
 
 def _cargo_dependencies_resolver(ctx):
     _cargo_require_resolver_file(ctx, "manifest", "Cargo.toml")
@@ -4408,10 +4457,13 @@ def _cargo_dependencies_resolver(ctx):
         _cargo_resolver_file(ctx, host_metadata_file, "host Cargo metadata snapshot")
     resolved = _cargo_resolved_metadata(ctx)
     targets = _cargo_resolver_target_specs(ctx, resolved["specs"])
+    attrs = _cargo_dependency_set_attrs(resolved)
+    members = _unique([package for name in _CARGO_MEMBER_SET_MAPS for package in attrs[name]])
     return {
-        "targets": _cargo_split_build_scripts(targets),
+        "targets": _cargo_split_build_scripts(targets) + _cargo_member_sets(ctx, members, attrs),
         "roots": [target["name"] for target in targets],
-        "attrs": _cargo_dependency_set_attrs(resolved),
+        "attrs": attrs,
+        "dependents": _cargo_member_set_dependents(ctx, members),
     }
 
 def _cargo_ref_name(ref):
@@ -6244,9 +6296,11 @@ cargo_dependencies = target_kind(
 
 cargo_dependency_set = target_kind(
     accepts_ready_dependencies = True,
-    docs = "The external packages a `cargo_dependencies` target resolved to. Its resolver emits one, and consumers depend on the `cargo_dependencies` target instead.",
-    attrs = _CARGO_DEPENDENCY_SET_ATTRS,
-    deps = [dep("deps", ["rust_crate", "rust_proc_macro"], "Every selected external package.")],
+    docs = "External packages a `cargo_dependencies` target resolved to: all of them, or those of one workspace package. Its resolver emits these, and consumers depend on the `cargo_dependencies` target instead.",
+    attrs = _CARGO_DEPENDENCY_SET_ATTRS + [
+        attr("_affected_deps", "list<string>", default = "[]", docs = "Resolver-owned name of the `cargo_dependencies` target. Its changed inputs select the tests that use this set.", configurable = False),
+    ],
+    deps = [dep("deps", ["rust_crate", "rust_proc_macro"], "The selected external packages.")],
     providers = ["rust_dependency_set"],
     verbs = [verb("build", [])],
     examples = [
