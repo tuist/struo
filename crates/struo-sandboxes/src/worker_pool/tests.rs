@@ -166,7 +166,7 @@ fn process_exit_releases_lock_and_retains_dirty_intent() {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "remote::worker_pool::tests::child_process_lease",
+            "worker_pool::tests::child_process_lease",
             "--nocapture",
         ])
         .env("STRUO_WORKER_POOL_TEST_ROOT", root.path())
