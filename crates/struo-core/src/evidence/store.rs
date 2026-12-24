@@ -84,7 +84,7 @@ impl EvidenceStore {
         })
     }
 
-    pub fn load<'a>(&'a self) -> futures::future::BoxFuture<'a, Result<Vec<EvidenceRecord>>> {
+    pub fn load(&self) -> futures::future::BoxFuture<'_, Result<Vec<EvidenceRecord>>> {
         Box::pin(async move { self.load_matching(None, None, None).await })
     }
 
@@ -159,9 +159,7 @@ impl EvidenceStore {
         })
     }
 
-    pub(super) fn database<'a>(
-        &'a self,
-    ) -> futures::future::BoxFuture<'a, Result<&'a DatabaseConnection>> {
+    pub(super) fn database(&self) -> futures::future::BoxFuture<'_, Result<&DatabaseConnection>> {
         Box::pin(async move { self.database.get_or_try_init(|| self.store.connect()).await })
     }
 }

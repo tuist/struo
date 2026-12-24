@@ -73,6 +73,9 @@ pub fn build_target<'a>(
     })
 }
 
+/// The record, the outputs left in the cache, and the restored dependency outputs.
+pub type DeferringBuild = (VerbRunRecord, BTreeSet<String>, Vec<String>);
+
 /// Build a target, also answering which of its outputs the build left in the
 /// cache rather than on disk, and which dependency outputs a target without
 /// actions of its own restored to disk instead.
@@ -82,7 +85,7 @@ pub fn build_target_deferring<'a>(
     target: &'a GraphTarget,
     session: &'a analysis::BuildSession,
     sandbox: SandboxMode,
-) -> futures::future::BoxFuture<'a, Result<(VerbRunRecord, BTreeSet<String>, Vec<String>)>> {
+) -> futures::future::BoxFuture<'a, Result<DeferringBuild>> {
     Box::pin(async move {
         let verb = ensure_verb(target, "build")?;
         let outcome = match session.build_with_analysis(target).await {
@@ -313,10 +316,10 @@ pub fn unsupported_verb(target: &GraphTarget, verb: &str) -> anyhow::Error {
     )
 }
 
-pub fn write_record<'a>(
+pub fn write_record(
     output: Output,
-    record: &'a VerbRunRecord,
-) -> futures::future::BoxFuture<'a, Result<()>> {
+    record: &VerbRunRecord,
+) -> futures::future::BoxFuture<'_, Result<()>> {
     Box::pin(async move {
         let body = match output.format {
             Format::Human => render_human(record),
