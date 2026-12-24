@@ -8264,6 +8264,11 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
                 response["prefix"] = runpaths + response["prefix"]
     if spec_kind in ["apple_application", "apple_executable"]:
         attrs["_omit_default_runpath"] = True
+    if spec_kind == "apple_framework" and (
+        _xcode_scalar(settings.get("GENERATE_INTERMEDIATE_TEXT_BASED_STUBS")).upper() == "NO" or
+        _xcode_scalar(settings.get("INLINE_PRIVATE_FRAMEWORKS")).upper() == "YES"
+    ):
+        attrs["_xcode_omit_link_stub"] = True
     modulemaps = {}
     header_candidates = {}
     framework_candidates = {}

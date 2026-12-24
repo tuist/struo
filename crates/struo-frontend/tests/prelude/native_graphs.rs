@@ -3362,6 +3362,8 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
     if "-print-resource-dir" in argv:
         return "/tools/resource"
     fail("unexpected tool probe: " + str(argv))
+def host_file_exists(path):
+    return path == "/tools/tapi" or host_path_exists(path)
 def build(spec, deps):
     name = spec["name"]
     ctx = {{"label": {{"package": "", "id": name, "name": name}}, "attr": spec["attrs"],
@@ -3733,6 +3735,27 @@ result = repr(provider["product_name"])
                 "link {product}/{extension}: {settings:?}"
             );
         }
+    }
+}
+
+#[test]
+fn xcode_frameworks_generate_link_stubs_unless_the_project_opts_out() {
+    for (settings, stubbed) in [
+        (vec![], true),
+        (
+            vec![("GENERATE_INTERMEDIATE_TEXT_BASED_STUBS", "NO")],
+            false,
+        ),
+        (vec![("INLINE_PRIVATE_FRAMEWORKS", "YES")], false),
+    ] {
+        let store = build_xcode_swift_debug_actions(&settings, "", None);
+        assert_eq!(
+            store.actions.iter().any(|action| {
+                action.identifier.as_deref() == Some("apple_framework_link_stub_Framework")
+            }),
+            stubbed,
+            "{settings:?}"
+        );
     }
 }
 
