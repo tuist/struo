@@ -6,7 +6,7 @@ use crate::remote::archive::{archive_error, file_error, TempArchive};
 use crate::remote::path::input_link_stays_within;
 use crate::Result;
 
-pub(super) fn archive(
+pub fn archive(
     _workspace_root: &Path,
     plan: InputPlan,
     provider: &'static str,

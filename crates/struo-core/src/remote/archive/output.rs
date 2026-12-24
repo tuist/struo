@@ -37,7 +37,7 @@ async fn install_output_archive(
     .await
 }
 
-pub(in crate::remote) async fn install_output_archive_limited(
+pub async fn install_output_archive_limited(
     archive_path: &Path,
     workspace_root: &Path,
     outputs: &[WorkspacePath],
@@ -291,7 +291,7 @@ fn extract_output_entry(
 mod tests {
     use super::*;
 
-    pub(super) fn write_archive(path: &Path, entries: &[(&str, &[u8])]) {
+    pub fn write_archive(path: &Path, entries: &[(&str, &[u8])]) {
         let file = std::fs::File::create(path).unwrap();
         let mut archive = tar::Builder::new(file);
         for (entry_path, contents) in entries {

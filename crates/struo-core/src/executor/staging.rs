@@ -15,14 +15,14 @@ const UNIT_BYTES: u64 = 64 * 1024;
 /// make a running command's capture fail, and capture never has to grow while
 /// it holds part of the pool.
 #[derive(Debug, Clone)]
-pub(crate) struct StagingPool {
+pub struct StagingPool {
     transfer: Units,
     capture: Units,
     capture_per_action: u64,
 }
 
 impl StagingPool {
-    pub(crate) fn for_limits(limits: &RemoteIoLimits) -> Self {
+    pub fn for_limits(limits: &RemoteIoLimits) -> Self {
         Self {
             transfer: Units::new(limits.max_staging_bytes),
             capture: Units::new(limits.max_capture_staging_bytes),
@@ -30,7 +30,7 @@ impl StagingPool {
         }
     }
 
-    pub(crate) async fn acquire(&self, bytes: u64) -> Result<StagingPermit> {
+    pub async fn acquire(&self, bytes: u64) -> Result<StagingPermit> {
         let permit = self.transfer.acquire(bytes, "staging bytes").await?;
         Ok(StagingPermit {
             _permit: Arc::new(permit),
@@ -39,7 +39,7 @@ impl StagingPool {
 
     /// An unreserved capture allowance. Reserve it with
     /// [`CapturePermit::reserve_upfront`] before any paid work starts.
-    pub(crate) fn capture(&self) -> CapturePermit {
+    pub fn capture(&self) -> CapturePermit {
         CapturePermit {
             pool: self.capture.clone(),
             limit: self.capture_per_action,
@@ -88,7 +88,7 @@ impl Units {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct StagingPermit {
+pub struct StagingPermit {
     _permit: Arc<OwnedSemaphorePermit>,
 }
 
@@ -101,7 +101,7 @@ struct CaptureState {
 /// One action's command-output allowance. Clones share the reservation,
 /// which returns to the pool when the last clone drops.
 #[derive(Debug, Clone)]
-pub(crate) struct CapturePermit {
+pub struct CapturePermit {
     pool: Units,
     limit: u64,
     state: Arc<Mutex<CaptureState>>,
@@ -111,7 +111,7 @@ impl CapturePermit {
     /// Reserve the action's whole allowance, waiting in arrival order. Call
     /// this before creating the sandbox so waiting never costs a paid machine
     /// and capture never has to acquire more while the command runs.
-    pub(crate) async fn reserve_upfront(&self) -> Result<()> {
+    pub async fn reserve_upfront(&self) -> Result<()> {
         if self.lock().grant.is_some() {
             return Ok(());
         }
@@ -128,7 +128,7 @@ impl CapturePermit {
 
     /// Account `bytes` of captured output against the reserved allowance.
     /// Exceeding it is a deterministic per-action limit, never contention.
-    pub(crate) fn reserve(&self, bytes: u64) -> Result<()> {
+    pub fn reserve(&self, bytes: u64) -> Result<()> {
         let mut state = self.lock();
         if state.grant.is_none() {
             return Err(Error::ExecutorResourceLimit {

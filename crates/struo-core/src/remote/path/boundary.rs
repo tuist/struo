@@ -12,15 +12,15 @@ mod parent;
 mod tests;
 
 #[derive(Clone)]
-pub(in crate::remote) struct Directory(Arc<File>);
+pub struct Directory(Arc<File>);
 
 #[derive(Clone)]
-pub(in crate::remote) struct Parent {
+pub struct Parent {
     directory: Directory,
     name: OsString,
 }
 
-pub(in crate::remote) struct Metadata {
+pub struct Metadata {
     pub kind: FileType,
     pub len: u64,
 }

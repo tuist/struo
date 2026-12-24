@@ -4,10 +4,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
-pub(in crate::remote) struct Directory;
+pub struct Directory;
 #[derive(Clone)]
-pub(in crate::remote) struct Parent;
-pub(in crate::remote) struct Metadata {
+pub struct Parent;
+pub struct Metadata {
     pub len: u64,
 }
 

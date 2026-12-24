@@ -17,6 +17,7 @@ struo-cache-core.workspace = true
 struo-cas.workspace = true
 struo-core.workspace = true
 struo-frontend.workspace = true
+struo-sandboxes.workspace = true
 
 blake3.workspace = true
 serde.workspace = true

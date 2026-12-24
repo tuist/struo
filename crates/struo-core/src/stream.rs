@@ -43,10 +43,10 @@ pub type SecretGrant<'a> = std::pin::Pin<
 /// Bounded pipe size for connecting producers to CAS streaming writes.
 /// This keeps subprocess output memory bounded while letting the CAS
 /// reader apply backpressure.
-pub(crate) const PIPE_CAPACITY: usize = 64 * 1024;
+pub const PIPE_CAPACITY: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Destination {
+pub enum Destination {
     Stdout,
     Stderr,
 }
@@ -63,7 +63,7 @@ impl From<Destination> for ActionOutputStream {
 /// Forwards a stream to the CAS and optionally mirrors it to stdout or
 /// stderr. Parent write failures fail the whole operation; any scratch
 /// data left by a cancelled CAS write is ignored by future cache reads.
-pub(crate) async fn to_cache<R>(
+pub async fn to_cache<R>(
     reader: R,
     destination: Destination,
     cache: &CacheProvider,
@@ -77,7 +77,7 @@ where
 
 /// Forwards a stream to the CAS, optionally mirrors it to the parent, and
 /// reports each received chunk to an observer.
-pub(crate) async fn to_cache_with_observer<R>(
+pub async fn to_cache_with_observer<R>(
     mut reader: R,
     destination: Destination,
     cache: &CacheProvider,
@@ -146,7 +146,7 @@ where
 
 /// Writes bytes to the caller's terminal stream when live mirroring is
 /// enabled.
-pub(crate) async fn write_parent(
+pub async fn write_parent(
     bytes: &[u8],
     destination: Destination,
     stream_to_parent: bool,
@@ -182,7 +182,7 @@ pub(crate) async fn write_parent(
 }
 
 /// Writes a complete chunk into the bounded CAS pipe.
-pub(crate) async fn write_pipe<W>(writer: &mut W, bytes: &[u8]) -> Result<()>
+pub async fn write_pipe<W>(writer: &mut W, bytes: &[u8]) -> Result<()>
 where
     W: AsyncWrite + Unpin,
 {
@@ -193,7 +193,7 @@ where
 }
 
 /// Flushes and closes the bounded CAS pipe so the reader observes EOF.
-pub(crate) async fn shutdown_pipe<W>(writer: &mut W) -> Result<()>
+pub async fn shutdown_pipe<W>(writer: &mut W) -> Result<()>
 where
     W: AsyncWrite + Unpin,
 {

@@ -12,6 +12,7 @@ members = [
     "crates/struo-frontend",
     "crates/struo-host-tree",
     "crates/struo-presentation",
+    "crates/struo-sandboxes",
     "crates/struo-session",
     "crates/struo-toolchain-guard",
 ]
@@ -31,6 +32,7 @@ struo-engine = { version = "0.0.0", path = "crates/struo-engine" }
 struo-frontend = { version = "0.0.0", path = "crates/struo-frontend" }
 struo-host-tree = { version = "0.0.0", path = "crates/struo-host-tree" }
 struo-presentation = { version = "0.0.0", path = "crates/struo-presentation" }
+struo-sandboxes = { version = "0.0.0", path = "crates/struo-sandboxes" }
 struo-session = { version = "0.0.0", path = "crates/struo-session" }
 struo-toolchain-guard = { version = "0.0.0", path = "crates/struo-toolchain-guard" }
 

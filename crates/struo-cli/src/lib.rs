@@ -20,6 +20,7 @@ use struo_session::{
 
 /// Runs the command line this process was started with.
 pub fn main() -> ExitCode {
+    struo_sandboxes::install();
     if let Some(code) = struo_core::worker::maybe_run_helper()
         .or_else(struo_core::maybe_run_read_only_helper)
         .or_else(struo_core::maybe_run_agent_sandbox_helper)
