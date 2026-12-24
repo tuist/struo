@@ -13,7 +13,9 @@ mod execution;
 mod tuist_swift;
 mod user;
 
-pub use execution::{bind_execution_environment, resolve_execution_provider};
+pub use execution::{
+    bind_execution_environment, configured_execution_provider, resolve_execution_provider,
+};
 
 /// The secret sources the user configuration at `user_config` sets for this
 /// machine, by secret name. A missing file sets none.

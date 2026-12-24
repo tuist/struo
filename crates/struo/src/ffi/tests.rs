@@ -156,6 +156,7 @@ fn cache_request_rejects_malformed_json() {
     let json = response_json(response);
 
     assert_eq!(json["status"], "error");
+    assert_eq!(json["kind"], "invalid_argument");
     assert!(!json["message"].as_str().unwrap().is_empty());
 }
 
@@ -212,6 +213,64 @@ fn cache_calls_can_initialize_runtime_concurrently() {
     });
 
     std::env::remove_var("XDG_CACHE_HOME");
+}
+
+#[test]
+fn a_thread_with_a_small_stack_can_open_a_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        "use_infrastructure(execution = {\"provider\": \"farm\"})\n",
+    )
+    .unwrap();
+    let request = serde_json::json!({
+        "workspace_root": root.path(),
+        "digest": Digest::of_bytes(b"absent").to_hex(),
+    });
+    let response = std::thread::Builder::new()
+        .stack_size(128 << 10)
+        .spawn(move || call(struo_cache_has_blob_json, &request))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(response["value"], false, "{response}");
+}
+
+#[test]
+fn errors_tell_missing_content_from_a_wrong_request() {
+    let root = tempfile::tempdir().unwrap();
+    let kind = |function, request: serde_json::Value| call(function, &request)["kind"].clone();
+    let cas = root.path().join("cas");
+    let absent = Digest::of_bytes(b"absent").to_hex();
+    assert_eq!(
+        kind(
+            struo_cache_get_blob_json,
+            serde_json::json!({"local_cache_root": cas, "digest": absent}),
+        ),
+        "not_found"
+    );
+    assert_eq!(
+        kind(
+            struo_cache_get_blob_json,
+            serde_json::json!({"local_cache_root": cas, "digest": "nope"}),
+        ),
+        "invalid_digest"
+    );
+    let action = serde_json::json!({"argv": ["true"]});
+    assert_eq!(
+        kind(
+            struo_compute_submit_json,
+            serde_json::json!({"local_cache_root": cas, "action": action}),
+        ),
+        "invalid_argument"
+    );
+    assert_eq!(
+        kind(
+            struo_compute_submit_json,
+            serde_json::json!({"workspace_root": root.path(), "action": action}),
+        ),
+        "misconfigured"
+    );
 }
 
 fn call(
@@ -299,4 +358,65 @@ fn compute_runs_an_action_through_submit_and_wait() {
         after["status"], "error",
         "a cancelled operation was still waitable"
     );
+}
+
+#[test]
+fn a_build_reports_events_and_its_outcome_through_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let run = |command: &str| {
+        let submitted = call(
+            struo_build_submit_json,
+            &serde_json::json!({
+                "local_cache_root": root.path().join("cas"),
+                "build": {
+                    "root": root.path(),
+                    "targets": [
+                        {"kind": "genrule", "name": "hello", "outs": ["hello.txt"], "cmd": command},
+                    ],
+                },
+            }),
+        );
+        assert_eq!(submitted["status"], "ok", "{submitted}");
+        let mut events = Vec::new();
+        loop {
+            let state = call(
+                struo_operation_wait_json,
+                &serde_json::json!({
+                    "operation": submitted["value"]["operation"],
+                    "timeout_ms": 1_000,
+                }),
+            );
+            assert_eq!(state["status"], "ok", "{state}");
+            let mut state = state["value"].clone();
+            if let serde_json::Value::Array(reported) = state["events"].take() {
+                events.extend(reported);
+            }
+            if state["state"] != "running" {
+                return (state, events);
+            }
+        }
+    };
+
+    let (built, events) = run("echo hi | tee $@");
+    assert_eq!(built["state"], "built", "{built}");
+    assert_eq!(built["targets"][0]["target"], "hello");
+    let (path, digest) = built["targets"][0]["outputs"]
+        .as_object()
+        .and_then(|outputs| outputs.iter().next())
+        .unwrap();
+    assert_eq!(std::fs::read(root.path().join(path)).unwrap(), b"hi\n");
+    assert!(digest_from_hex(digest.as_str().unwrap()).is_ok());
+    let last = events
+        .iter()
+        .rfind(|event| event["event"] == "target_finished")
+        .unwrap();
+    assert_eq!(last["target"], "hello");
+    assert_eq!(last["succeeded"], true);
+
+    let (failed, _) = run("exit 3");
+    assert_eq!(failed["state"], "failed", "{failed}");
+    assert!(failed["failure"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("hello"));
 }
