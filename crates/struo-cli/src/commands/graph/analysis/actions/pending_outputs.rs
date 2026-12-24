@@ -105,10 +105,68 @@ pub(super) async fn restore_admitted(
     .await
 }
 
+/// Whether running the batch would first put waiting outputs on disk.
+pub(super) fn batch_needs_restore(
+    workspace: &Path,
+    state: &DeclaredActionsState,
+    batch: &[DeclaredAction],
+) -> bool {
+    let mut footprint = None;
+    batch.iter().any(|action| {
+        needs_restore(
+            workspace,
+            state.pending(),
+            &state.available_inputs,
+            action,
+            &mut footprint,
+        )
+    })
+}
+
+/// Whether the batch writes into a directory that waits to be put on disk.
+/// Restoring the directory after such a write would drop what it wrote.
+pub(super) fn batch_writes_into_waiting(
+    workspace: &Path,
+    state: &DeclaredActionsState,
+    batch: &[DeclaredAction],
+) -> bool {
+    let waiting = state
+        .pending()
+        .all()
+        .flat_map(|result| result.outputs.keys().cloned())
+        .collect::<BTreeSet<_>>();
+    let footprint = PendingFootprint::new(workspace, waiting.iter().map(String::as_str));
+    batch.iter().any(|action| {
+        super::touched_paths(action)
+            .into_iter()
+            .any(|path| match path {
+                super::TouchedPath::Replaced(path) => {
+                    !footprint.is_disjoint(workspace, &path)
+                        && !output_replaces(&waiting, &action.outputs, &path)
+                }
+                super::TouchedPath::Created(path) => !footprint.allows_creation(workspace, &path),
+            })
+    })
+}
+
+/// Whether the waiting outputs that `path` overlaps are all at or under it, and
+/// an output holds it. Reusing that output then forgets the ones it replaces.
+fn output_replaces(waiting: &BTreeSet<String>, outputs: &[String], path: &str) -> bool {
+    overlaps_set(waiting, path)
+        && !Path::new(path)
+            .ancestors()
+            .skip(1)
+            .filter_map(Path::to_str)
+            .any(|ancestor| waiting.contains(ancestor))
+        && outputs
+            .iter()
+            .any(|output| Path::new(path).starts_with(output))
+}
+
 pub(super) async fn restore_batch(
     repair: &Repair<'_>,
     state: &mut DeclaredActionsState,
-    batch: &[DeclaredAction],
+    batch: Vec<&DeclaredAction>,
 ) -> Result<()> {
     let mut footprint = None;
     for action in batch {

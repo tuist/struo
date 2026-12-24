@@ -64,6 +64,85 @@ async fn a_batched_miss_does_not_mark_its_cached_sibling_materialized() {
 }
 
 #[tokio::test]
+async fn a_batch_restores_inputs_only_for_the_actions_that_miss() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache_root = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::Local(struo_cas::Cas::open(cache_root.path()));
+    let actions = |last: &str| {
+        let mut actions = vec![
+            write("a", b"first", false),
+            write("b", b"second", false),
+            copy("a", "a-copy", false),
+            copy("b", last, false),
+        ];
+        for source in &mut actions[..2] {
+            source.intermediate = true;
+        }
+        actions
+    };
+    run(workspace.path(), &cache, actions("b-copy")).await;
+    for path in ["a", "b", "a-copy", "b-copy"] {
+        std::fs::remove_file(workspace.path().join(path)).unwrap();
+    }
+
+    let unchanged = run(workspace.path(), &cache, actions("b-copy")).await;
+    assert_eq!(unchanged.cache_state, EvidenceCacheState::Hit);
+    assert!(!workspace.path().join("a").exists());
+    assert!(!workspace.path().join("b").exists());
+
+    let edited = run(workspace.path(), &cache, actions("b-moved")).await;
+    assert_eq!(edited.result.exit_code, 0);
+    assert!(!workspace.path().join("a").exists());
+    assert_eq!(
+        std::fs::read(workspace.path().join("b-moved")).unwrap(),
+        b"second"
+    );
+}
+
+#[tokio::test]
+async fn a_cached_batch_written_into_a_waiting_directory_reaches_its_readers() {
+    for (ordered, intermediate) in [(true, false), (false, false), (true, true), (false, true)] {
+        let workspace = tempfile::tempdir().unwrap();
+        let cache_root = tempfile::tempdir().unwrap();
+        let cache = CacheProvider::Local(struo_cas::Cas::open(cache_root.path()));
+        std::fs::create_dir(workspace.path().join("base")).unwrap();
+        std::fs::write(workspace.path().join("base/kept"), b"kept").unwrap();
+        std::fs::write(workspace.path().join("base/file-0"), b"replaced").unwrap();
+        let tree = |source: &str, destination: &str, ordered: bool| {
+            let mut tree = copy(source, destination, ordered);
+            if let Some(DeclaredActionOperation::CopyPath { mode, .. }) = &mut tree.operation {
+                *mode = DeclaredCopyPathMode::Tree;
+            }
+            tree
+        };
+        let actions = |destination: &str| {
+            let mut actions = vec![tree("base", "stage", false)];
+            actions[0].intermediate = intermediate;
+            actions
+                .extend((0..2).map(|index| write(&format!("stage/file-{index}"), b"later", false)));
+            actions.push(tree("stage", destination, ordered));
+            actions
+        };
+        run(workspace.path(), &cache, actions("first")).await;
+        for directory in ["stage", "first"] {
+            std::fs::remove_dir_all(workspace.path().join(directory)).unwrap();
+        }
+
+        run(workspace.path(), &cache, actions("second")).await;
+
+        let read = |name: &str| std::fs::read(workspace.path().join("second").join(name)).ok();
+        assert_eq!(read("kept").as_deref(), Some(b"kept".as_slice()));
+        for index in 0..2 {
+            assert_eq!(
+                read(&format!("file-{index}")).as_deref(),
+                Some(b"later".as_slice()),
+                "file {index}, ordered: {ordered}, intermediate: {intermediate}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn assembled_directory_inputs_include_deferred_children_and_keep_their_key() {
     let workspace = tempfile::tempdir().unwrap();
     let cache_root = tempfile::tempdir().unwrap();
