@@ -42,6 +42,7 @@ flate2.workspace = true
 glob.workspace = true
 futures.workspace = true
 reqwest.workspace = true
+rodio = { version = "0.23", default-features = false, features = ["playback", "tracing"] }
 serde.workspace = true
 serde_json.workspace = true
 sysinfo = { workspace = true }

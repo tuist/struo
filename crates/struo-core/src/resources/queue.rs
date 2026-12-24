@@ -220,6 +220,10 @@ impl Queue {
             && self.used.slots.values().all(|count| *count == 0)
     }
 
+    pub(super) fn used_memory_bytes(&self) -> u64 {
+        self.used.memory_bytes
+    }
+
     #[cfg(test)]
     pub(super) fn used(&self) -> (usize, u64) {
         (self.used.cpu_slots, self.used.memory_bytes)

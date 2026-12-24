@@ -44,7 +44,7 @@ const MACH_SERVICES: &[&str] = &[
 /// Seatbelt denies reads by default and allows the same paths the Linux
 /// sandbox mounts. Network is denied except the proxy's loopback port.
 pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Command> {
-    let helper = std::env::current_exe()?;
+    let helper = struo_host_tree::program::helper()?;
     let mut rules = String::from(
         "(version 1) (deny default) (allow process-exec) (allow process-fork) \
          (allow signal (target same-sandbox)) (allow sysctl-read) \

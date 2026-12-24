@@ -16,6 +16,5 @@ pub mod progress_file;
 pub mod render;
 pub mod reporter;
 pub mod resources;
-pub mod sound;
 pub mod terminal;
 pub mod termination;

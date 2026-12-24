@@ -9,13 +9,14 @@ mod logging;
 mod native_invocation;
 mod provision;
 mod reference;
+mod sound;
 mod startup;
 
 use std::process::ExitCode;
 
 use struo_session::{
-    bus_events, cache_provider, cli, live_run_reporter, progress_file, render, reporter, sound,
-    terminal, termination,
+    bus_events, cache_provider, cli, live_run_reporter, progress_file, render, reporter, terminal,
+    termination,
 };
 
 /// Runs the command line this process was started with.

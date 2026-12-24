@@ -55,7 +55,7 @@ pub(crate) fn command(
     let build = || -> io::Result<Command> {
         validate_roots(workspace_root, scratch_root)?;
         paths::prepare_empty_file(scratch_root)?;
-        let helper = std::env::current_exe()?;
+        let helper = struo_host_tree::program::helper()?;
         let helper = helper
             .to_str()
             .ok_or_else(|| invalid("read-only helper path must be UTF-8"))?;
