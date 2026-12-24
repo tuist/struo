@@ -39,7 +39,7 @@ defmodule StruoSiteWeb.PageController do
     microsandbox northflank opensandbox runloop tensorlake together vercel)
 
   @removed_lint_kinds ~w(ruff_lint eslint_lint golangci_lint swiftlint_lint detekt_lint
-    credo_lint rubocop_lint)
+    credo_lint rubocop_lint sarif_lint)
 
   @moved_pages Map.merge(
                  %{

@@ -263,7 +263,6 @@ PRELUDE_TARGET_KINDS = {
     "gradle_java.star": ["gradle_java_compile"],
     "gradle_project.star": ["gradle_workspace"],
     "artifact.star": ["artifact"],
-    "lint.star": ["sarif_lint"],
     "android.star": [
         "android_resource",
         "android_library",

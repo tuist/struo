@@ -502,7 +502,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ~w(kotlin_jvm_library kotlin_jvm_binary kotlin_jvm_test java_import
                gradle_workspace gradle_java_compile gradle_dependencies maven_artifact gradle_classpath gradle_metadata_response gradle_lock_update gradle_declarations)
           ),
-          target_group("Linting", ~w(sarif_lint)),
           target_group("LLVM", ~w(llvm_binary)),
           target_group("Nx", ~w(nx_workspace nx_task nx_test)),
           target_group("pnpm", ~w(pnpm_workspace pnpm_build pnpm_test)),

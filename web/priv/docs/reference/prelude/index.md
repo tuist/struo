@@ -57,15 +57,6 @@ dependency guide for your ecosystem to choose which target to declare.
 - [`artifact`](/reference/prelude/artifact): package explicitly selected files
   with optional versioned consumption contracts for publication.
 
-## Lint target kinds
-
-- [`sarif_lint`](/reference/prelude/sarif_lint): run any linter that writes a SARIF
-  report
-
-See [Linting](/guide/graph/linting) for the commands of common linters. Use
-[Custom lint target kinds](/reference/modules/linting) for a linter that can't write
-SARIF.
-
 ## Container target kinds
 
 Start with [Container Images](/guide/graph/containers) to choose between an

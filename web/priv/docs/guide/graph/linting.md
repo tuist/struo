@@ -4,7 +4,9 @@ Run linters such as Ruff, ESLint, and SwiftLint through Struo. Unchanged code
 isn't checked twice, every linter reports problems in the same format, and one
 option decides which problems fail the build.
 
-You keep configuring each linter in its own file, as you do today.
+Struo comes with no linters. You describe how to run yours in a short rule that you
+keep in your repository, so you decide its version, its options, and the files it
+reads. The linter keeps its own configuration file.
 
 ## Run a complete example
 
@@ -13,28 +15,70 @@ need Struo, which downloads Ruff for you. Create a directory with one file that 
 an unused import:
 
 ```sh
-mkdir -p lint-demo/src
+mkdir -p lint-demo/src lint-demo/tools
 cd lint-demo
 echo 'import os' > src/main.py
 ```
 
-Save this as `struo.star`. The first line declares Ruff. The lint
-[target](/guide/concepts#target) says how to run it, and `tools` gives it the program:
+Save the rule as `tools/lint.star`:
 
 ```starlark
-github_release(name = "ruff", repository = "astral-sh/ruff")
+def _ruff_lint_impl(ctx):
+    ruff = ctx["deps_by_role"]["ruff"][0]
+    sources = glob(ctx["srcs"])
+    config = glob(["pyproject.toml", "**/ruff.toml", "**/.ruff.toml"])
+    report = ctx["build_dir"] + "/report.sarif"
+    if ctx["verb"] == "lint":
+        run_action(
+            identifier = ctx["label"]["id"] + ":lint",
+            argv = [
+                execution_path(ruff["executable"]["path"]),
+                "check",
+                "--no-cache",
+                "--output-format",
+                "sarif",
+            ] + sources,
+            inputs = sources + config + [ruff["artifact_root"]],
+            outputs = [report],
+            stdout = report,
+            success_exit_codes = [0, 1],
+        )
+    return {
+        "affected_inputs": sources + config,
+        "lint_info": {
+            "outputs": {"sarif": report, "results": ctx["build_dir"] + "/results.json"},
+            "scope": {"requested": sources},
+        },
+    }
 
-sarif_lint(
-    name = "lint",
-    srcs = ["src/**/*.py"],
-    command = ["ruff", "check", "--output-format", "sarif", "$(SRCS)"],
-    tools = ["ruff"],
+ruff_lint = target_kind(
+    docs = "Checks Python files with Ruff.",
+    deps = [dep("ruff", ["struo_executable"], "The Ruff program.", host = True)],
+    providers = ["struo_lint_info"],
+    verbs = [verb("lint", ["default", "lint_results"])],
+    impl = _ruff_lint_impl,
 )
 ```
 
-`$(SRCS)` stands for the files in `srcs`. The command asks Ruff for a report in
-[SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a format most
-linters can write and Struo reads.
+The rule runs Ruff on the target's files and saves what it prints. Ruff writes its report
+in [SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a format
+most linters can write and Struo reads. Ruff exits with 1 when it finds problems, so
+`success_exit_codes` lists 1 too.
+
+Save this as `struo.star`. It loads the rule, declares Ruff, and declares a
+[target](/guide/concepts#target) with the files to check:
+
+```starlark
+load("tools/lint.star", "ruff_lint")
+
+github_release(name = "ruff-cli", repository = "astral-sh/ruff", executables = ["ruff"])
+
+ruff_lint(
+    name = "lint",
+    srcs = ["src/**/*.py"],
+    dependencies = {"ruff": ["ruff-cli"]},
+)
+```
 
 Choose the version of Ruff, then run the linter:
 
@@ -49,8 +93,9 @@ src/main.py:1:8: error[F401]: `os` imported but unused
 ```
 
 `struo lock` writes the newest version and its checksums to
-`struo.lock/tools/ruff.toml`. Commit that file, so everyone runs the same Ruff on
-Linux, macOS and Windows. `struo lock --update ruff` moves to a newer one.
+`struo.lock/tools/ruff-cli.toml`. Commit that file, so everyone runs the same Ruff on
+Linux, macOS and Windows. `struo lock --update ruff-cli` moves to a newer one. The target
+isn't called `ruff`, because Ruff reads any file named `ruff.toml` as its configuration.
 
 Run `struo lint lint` again. Struo gives you the saved report without starting Ruff.
 Remove the import, and the report is clean:
@@ -59,21 +104,28 @@ Remove the import, and the report is clean:
 struo: lint lint complete, 0 errors, 0 warnings, 0 notes
 ```
 
-## Add linting to existing sources
+## List everything the linter reads
 
-Declare a lint target for the directory that holds the sources it checks. For
-example, for sources in `python/`, add this to `struo.star`:
+Struo checks the code again when something in `inputs` changes: a source file, the
+linter, or its configuration. Add every other file your linter reads to `inputs`. If you
+leave one out, changing it gives you the old report. `glob` looks only in the target's
+directory, so configuration in a parent directory needs its own entry.
+
+## Lint one directory of a repository
+
+Commands run from the root of the repository, and `srcs` starts from the target's
+directory. For sources in `python/src`, declare the target like this:
 
 ```starlark
-github_release(name = "ruff", repository = "astral-sh/ruff")
+load("tools/lint.star", "ruff_lint")
+
+github_release(name = "ruff-cli", repository = "astral-sh/ruff", executables = ["ruff"])
 
 def python():
-    sarif_lint(
+    ruff_lint(
         name = "lint",
-        srcs = ["src/**/*.py", "tests/**/*.py"],
-        command = ["ruff", "check", "--output-format", "sarif", "$(SRCS)"],
-        tools = ["ruff"],
-        data = ["pyproject.toml"],
+        srcs = ["src/**/*.py"],
+        dependencies = {"ruff": ["ruff-cli"]},
     )
 
 directory("python", python)
@@ -85,34 +137,95 @@ Its full name is the directory followed by its `name`:
 struo lint python/lint
 ```
 
-List the linter's configuration files in `data`. Struo checks the code again when a
-source file, one of these files, the command, or the linter's version changes.
-
 ## Use another linter
 
-Any linter that writes SARIF works the same way. Declare the program, and name that
-target after it.
+Copy the rule, and change the program, its arguments, and the exit codes. A linter that
+prints its report uses `stdout = report`, as Ruff does. One that writes a file gets
+`execution_path(report)` in its arguments instead. Give that one
+`create_dirs = [ctx["build_dir"]]` and `clean_paths = [report]` too, so a run that stops
+early can't leave you with the previous report.
 
-SwiftLint exits with 2 when it finds problems, so set `findings_exit_code`. It is 1
-unless you change it:
+| Linter | Problems exit with | Report | Arguments |
+| --- | --- | --- | --- |
+| SwiftLint | 2 | Printed | `lint --reporter sarif`, files |
+| golangci-lint | 1 | File | `run --output.sarif.path=<report> ./...` |
+| detekt | 2 | File | `--input src --report sarif:<report>` |
+| ESLint | 1 | Printed | `--format @microsoft/eslint-formatter-sarif`, files |
+| RuboCop 1.91+ | 1 | Printed | `--format sarif`, files |
+| Credo | 0 | Printed | `credo --mute-exit-status --format sarif` |
+
+Some of them need more:
+
+- SwiftLint names its macOS files differently. Declare it with the `assets` shown in the
+  [`github_release` reference](/reference/prelude/github_release).
+- detekt runs Java. Declare one, such as `adoptium/temurin21-binaries` with
+  `assets = {"*": "OpenJDK21U-jre_*"}`, and put it in `PATH` as the next section does
+  for Go.
+- ESLint runs with Node.js, which `actions/node-versions` provides. Start the command
+  with Node.js and `node_modules/eslint/bin/eslint.js`, and add
+  `@microsoft/eslint-formatter-sarif` to your `package.json`.
+- Credo runs through `mix`. Install and compile your dependencies first, or Mix prints
+  its progress into the report. Credo's exit code changes with the kinds of problems it
+  finds, so `--mute-exit-status` leaves them to the report.
+
+### A linter that runs another program
+
+golangci-lint runs Go, so its rule takes both. A command starts with an empty
+environment, so `env` says where Go is and gives it a home directory. `cwd` runs it in
+the target's directory, where `go.mod` is, and `--path-prefix` puts that directory back in
+the reported paths. This rule works on Linux and macOS:
 
 ```starlark
-github_release(name = "swiftlint", repository = "realm/SwiftLint")
+def _golangci_lint_impl(ctx):
+    linter = ctx["deps_by_role"]["golangci_lint"][0]
+    go = ctx["deps_by_role"]["go"][0]
+    sources = glob(ctx["srcs"]) + glob(["go.mod", "go.sum", ".golangci.*"])
+    report = ctx["build_dir"] + "/report.sarif"
+    home = ctx["scratch_dir"] + "/home"
+    go_directory = execution_path(go["executable"]["path"]).rsplit("/", 1)[0]
+    if ctx["verb"] == "lint":
+        run_action(
+            identifier = ctx["label"]["id"] + ":lint",
+            argv = [
+                execution_path(linter["executable"]["path"]),
+                "run",
+                "--output.sarif.path=" + execution_path(report),
+                "--path-prefix=" + ctx["label"]["package"],
+                "./...",
+            ],
+            cwd = ctx["label"]["package"] or ".",
+            env = {"HOME": execution_path(home), "PATH": go_directory + ":/usr/bin:/bin"},
+            inputs = sources + [linter["artifact_root"], go["artifact_root"]],
+            outputs = [report],
+            clean_paths = [report],
+            create_dirs = [ctx["build_dir"], home],
+            success_exit_codes = [0, 1],
+        )
+    return {
+        "affected_inputs": sources,
+        "lint_info": {
+            "outputs": {"sarif": report, "results": ctx["build_dir"] + "/results.json"},
+            "scope": {"requested": sources},
+        },
+    }
 
-sarif_lint(
-    name = "lint",
-    srcs = ["Sources/**/*.swift"],
-    command = ["swiftlint", "lint", "--reporter", "sarif", "$(SRCS)"],
-    tools = ["swiftlint"],
-    data = [".swiftlint.yml"],
-    findings_exit_code = 2,
+golangci_lint = target_kind(
+    docs = "Checks Go code with golangci-lint.",
+    deps = [
+        dep("golangci_lint", ["struo_executable"], "The golangci-lint program.", host = True),
+        dep("go", ["struo_executable"], "Go, which golangci-lint runs.", host = True),
+    ],
+    providers = ["struo_lint_info"],
+    verbs = [verb("lint", ["default", "lint_results"])],
+    impl = _golangci_lint_impl,
 )
 ```
 
-golangci-lint writes its report to a file, which `$(REPORT)` names. It also runs Go, so
-Go is in `tools` too:
+Declare both programs and the target in `struo.star`:
 
 ```starlark
+load("tools/lint.star", "golangci_lint")
+
 github_release(name = "golangci-lint", repository = "golangci/golangci-lint")
 github_release(
     name = "go-sdk",
@@ -120,90 +233,48 @@ github_release(
     executables = ["go"],
 )
 
-sarif_lint(
+golangci_lint(
     name = "lint",
     srcs = ["**/*.go"],
-    command = [
-        "golangci-lint",
-        "run",
-        "--output.sarif.path=$(REPORT)",
-        "./...",
-    ],
-    tools = ["golangci-lint", "go-sdk"],
-    data = ["go.mod", "go.sum"],
+    dependencies = {"golangci_lint": ["golangci-lint"], "go": ["go-sdk"]},
 )
 ```
 
-detekt checks the directory you give it, and runs Java:
+### A linter installed on your computer
+
+Find the program with `host_which`. Struo can't tell when it changes, so turn off
+caching, and let it use your environment:
 
 ```starlark
-github_release(name = "detekt-cli", repository = "detekt/detekt")
-github_release(
-    name = "java",
-    repository = "adoptium/temurin21-binaries",
-    assets = {"*": "OpenJDK21U-jre_*"},
-)
+def _rubocop_lint_impl(ctx):
+    sources = glob(ctx["srcs"])
+    report = ctx["build_dir"] + "/report.sarif"
+    if ctx["verb"] == "lint":
+        run_action(
+            identifier = ctx["label"]["id"] + ":lint",
+            argv = [host_which("rubocop"), "--format", "sarif"] + sources,
+            inputs = sources + glob([".rubocop.yml"]),
+            outputs = [report],
+            stdout = report,
+            success_exit_codes = [0, 1],
+            cacheable = False,
+            inherit_parent_env = True,
+        )
+    return {
+        "affected_inputs": sources,
+        "lint_info": {
+            "outputs": {"sarif": report, "results": ctx["build_dir"] + "/results.json"},
+            "scope": {"requested": sources},
+        },
+    }
 
-sarif_lint(
-    name = "lint",
-    srcs = ["src/**/*.kt"],
-    command = ["detekt-cli", "--input", "src", "--report", "sarif:$(REPORT)"],
-    tools = ["detekt-cli", "java"],
-    findings_exit_code = 2,
-)
-```
-
-ESLint comes from your `package.json`. Add its SARIF formatter,
-`@microsoft/eslint-formatter-sarif`, install your packages, and run it with Node.js:
-
-```starlark
-github_release(name = "node", repository = "actions/node-versions")
-
-sarif_lint(
-    name = "lint",
-    srcs = ["src/**/*.js"],
-    command = [
-        "node",
-        "node_modules/eslint/bin/eslint.js",
-        "--format",
-        "@microsoft/eslint-formatter-sarif",
-        "$(SRCS)",
-    ],
-    tools = ["node"],
-    data = ["eslint.config.mjs", "package.json", "package-lock.json"],
+rubocop_lint = target_kind(
+    docs = "Checks Ruby files with RuboCop.",
+    providers = ["struo_lint_info"],
+    verbs = [verb("lint", ["default", "lint_results"])],
+    impl = _rubocop_lint_impl,
 )
 ```
-
-You can also run a linter that is installed on your computer, by leaving out `tools`.
-Struo can't tell when that program changes, so it runs every time. For example, RuboCop
-1.91 or later:
-
-```starlark
-sarif_lint(
-    name = "lint",
-    srcs = ["**/*.rb"],
-    command = ["rubocop", "--format", "sarif", "$(SRCS)"],
-    data = [".rubocop.yml"],
-)
-```
-
-Credo's exit code changes with the kinds of problems it finds. Pass
-`--mute-exit-status`, so that Struo reads them from the report instead:
-
-```starlark
-sarif_lint(
-    name = "lint",
-    srcs = ["lib/**/*.ex"],
-    command = ["mix", "credo", "--mute-exit-status", "--format", "sarif"],
-    data = [".credo.exs", "mix.exs", "mix.lock"],
-)
-```
-
-Install and compile your Mix dependencies first. Otherwise Mix prints its progress into
-the report.
-
-[`sarif_lint`](/reference/prelude/sarif_lint) describes every option, and
-[`github_release`](/reference/prelude/github_release) how to choose a version or a file.
 
 ## Control the failure policy
 
@@ -268,4 +339,4 @@ For a linter that can't write SARIF, define a target kind that converts its repo
   linter that can't write SARIF.
 - [Run Tests](/guide/graph/testing): run tests beside your
   analyzers.
-- [`sarif_lint`](/reference/prelude/sarif_lint): look up every attribute.
+- [`github_release`](/reference/prelude/github_release): choose a version or a file.

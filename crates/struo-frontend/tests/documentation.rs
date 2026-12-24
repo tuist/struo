@@ -40,7 +40,6 @@ fn guides_show_the_code_of_the_examples_they_are_based_on() {
         ("guide/graph/c.md", "c-library-minimal"),
         ("guide/graph/containers.md", "oci-image-minimal"),
         ("guide/graph/kotlin.md", "kotlin-jvm-binary-minimal"),
-        ("guide/graph/linting.md", "sarif-lint-minimal/struo.star"),
         (
             "guide/graph/system-dependencies.md",
             "system-dependency-minimal",

@@ -1,14 +1,13 @@
 # Custom Lint Target Kinds
 
-Use a project-local lint target kind for an analyzer that can't write a SARIF
-report, or to give one name to a command that many targets repeat. For any
-other analyzer, [`sarif_lint`](/reference/prelude/sarif_lint) is enough. The
-module owns tool-specific command behavior and report
+Struo comes with no linters. A lint target kind that you keep in your repository runs
+one. The module owns tool-specific command behavior and report
 conversion. Struo provides generic action execution, caching, normalized
 findings, failure policy, and evidence.
 
-The [Linting guide](/guide/graph/linting) introduces `sarif_lint` and the
-`struo lint` workflow.
+The [Linting guide](/guide/graph/linting) has short kinds for linters that write SARIF
+and introduces the `struo lint` workflow. This page covers the whole contract, and
+linters whose report needs converting.
 
 ## Choose an integration shape
 

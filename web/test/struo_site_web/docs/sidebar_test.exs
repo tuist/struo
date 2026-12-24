@@ -127,7 +127,6 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     assert "/docs/guide/local-execution/memory-limits" in guide_slugs
     assert "/docs/reference/cli/lint" in reference_slugs
     assert "/docs/reference/modules/linting" in reference_slugs
-    assert "/docs/reference/prelude/sarif_lint" in reference_slugs
   end
 
   defp valid_item?(%Item{url: url}) when is_binary(url), do: true

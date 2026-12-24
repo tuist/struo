@@ -69,11 +69,10 @@ workspace-relative paths.
 
 ## Analyzers
 
-The built-in prelude does not know any analyzer. `sarif_lint` takes a command, the
-targets that provide its programs, and the exit code that means findings exist, and
-reads the SARIF report the command writes. Projects declare the analyzer itself, for
-example with `github_release`. A report is cached only when a declared target provides
-the analyzer, because nothing identifies a program that is installed on the computer.
+The built-in prelude has no analyzer and no target kind that runs one. A project defines
+that kind itself, returns this provider, and declares the analyzer, for example with
+`github_release`. It should cache a report only when a declared target provides the
+analyzer, because nothing identifies a program that is installed on the computer.
 
 An analyzer that cannot write SARIF needs a project-local target kind that converts its
 native report. It should reuse this provider and result shape instead of adding

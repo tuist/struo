@@ -642,7 +642,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             ),
             entry(
                 "provider[\"lint_info\"]",
-                "Return schema, target, analyzer, command, outputs, scope, execution, and metadata. The lint starter shows the complete required shape.",
+                "Return outputs.sarif and outputs.results. scope.requested lists the checked files, which Struo needs to correct absolute paths in a cached report. schema, target, analyzer, command, execution, and metadata are optional.",
             ),
             entry(
                 "run_action(..., success_exit_codes = [0, findings_code])",

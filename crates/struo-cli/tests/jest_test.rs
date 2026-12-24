@@ -53,7 +53,7 @@ fn affected_tests_select_jest_targets_through_their_declared_data() {
         &format!(
             r"jest_test(name = 'Tests', srcs = ['tests/*.test.js'], runner = {0:?}, data = ['src/**/*.js'], config = ['jest.config.js'], attrs = {{'dependencies': []}})
 jest_test(name = 'Other', srcs = ['other/*.test.js'], runner = {0:?}, config = [], attrs = {{'dependencies': []}})
-sarif_lint(name = 'Lint', srcs = ['src/**/*.js'], command = ['eslint'])
+genrule(name = 'Copy', srcs = ['src/**/*.js'], outs = ['copy.js'], cmd = 'cat $(SRCS) > $@')
 ",
             jest_entry_point()
         ),
@@ -172,7 +172,7 @@ fn jest_defaults_track_installed_packages_and_manifests() {
         root,
         "struo.star",
         &format!(
-            "jest_test(name = 'Tests', srcs = ['tests/*.test.js'], runner = {:?})\nsarif_lint(name = 'Lint', srcs = ['package.json'], command = ['eslint'])\n",
+            "jest_test(name = 'Tests', srcs = ['tests/*.test.js'], runner = {:?})\ngenrule(name = 'Copy', srcs = ['package.json'], outs = ['copy.json'], cmd = 'cat $< > $@')\n",
             jest_entry_point()
         ),
     );

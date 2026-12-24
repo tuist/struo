@@ -2760,10 +2760,10 @@ providers = ["struo_lint_info"]
 verbs = [verb("lint", ["default", "lint_results"])]
 ```
 
-Return a `lint_info` record with `schema`, `target`, `analyzer`, `command`,
-`outputs`, `scope`, `execution` and `metadata`. `outputs.sarif` names the report your
-actions write, `outputs.results` the file where Struo writes its own results, and
-`outputs.native_results` any reports in the tool's own format. Add the exit code that
+Return a `lint_info` record. Struo requires two fields: `outputs.sarif` names the report
+your actions write, and `outputs.results` the file where Struo writes its own results.
+You can also set `schema`, `target`, `analyzer`, `command`, `scope`, `execution`,
+`metadata`, and `outputs.native_results` for any reports in the tool's own format. Add the exit code that
 means "found problems" to `success_exit_codes`, so the report is kept.
 
 List the checked files, relative to the workspace, in `scope["requested"]`. When a cached

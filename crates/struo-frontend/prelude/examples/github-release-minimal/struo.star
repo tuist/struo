@@ -1,1 +1,1 @@
-github_release(name = "ruff", repository = "astral-sh/ruff")
+github_release(name = "jq", repository = "jqlang/jq")

@@ -68,6 +68,9 @@ To add a target, find its kind and the kind's examples with
 `struo query example <kind> <example>`. Then edit `struo.star` for the files this
 project has. The names and paths in an example are samples. Break something the
 target should catch to confirm that it covers the right files, then undo it.
+
+Struo has no kinds for linters. For one, or when no kind fits, write a kind in this
+project, starting from `struo query module-contract`.
 ```
 
 [What Agents Can Do](/guide/agent-playbook) has example requests and the steps an

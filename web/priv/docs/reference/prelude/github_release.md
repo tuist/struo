@@ -5,19 +5,21 @@ picks the file for each platform and records its checksum. Builds download exact
 that file, and nothing is installed on your computer.
 
 ```starlark
-github_release(name = "ruff", repository = "astral-sh/ruff")
+github_release(name = "jq", repository = "jqlang/jq")
 
-sarif_lint(
-    name = "lint",
-    srcs = ["src/**/*.py"],
-    command = ["ruff", "check", "--output-format", "sarif", "$(SRCS)"],
-    tools = ["ruff"],
+genrule(
+    name = "count",
+    srcs = ["entries.json"],
+    outs = ["count.txt"],
+    tools = ["jq"],
+    cmd = "$(location jq) length $< > $@",
 )
 ```
 
 Run `struo lock` after you add one, and commit the `struo.lock` directory. The
 [System Dependencies guide](/guide/graph/system-dependencies#programs-from-github-releases)
-shows how to use the program in a lint target, a command and a script.
+shows how to use the program in a command and a script, and the
+[Linting guide](/guide/graph/linting) in a rule of your own.
 
 ## Attributes
 
@@ -46,7 +48,7 @@ github_release(
 
 ## Pins
 
-Each target has one file, such as `struo.lock/tools/ruff.toml`, or
+Each target has one file, such as `struo.lock/tools/ruff-cli.toml`, or
 `struo.lock/tools/ios/swiftlint.toml` for a target in `ios`:
 
 ```toml
@@ -64,8 +66,8 @@ executables = ["ruff"]
 | Command | Effect |
 | --- | --- |
 | `struo lock` | Pins new and changed declarations |
-| `struo lock --update ruff` | Moves to the newest release |
-| `struo lock --update ruff@0.17.5` | Moves to that release |
+| `struo lock --update ruff-cli` | Moves to the newest release |
+| `struo lock --update ruff-cli@0.17.5` | Moves to that release |
 | `struo lock --check` | Fails when a pin is out of date, for CI |
 
 With `version` set, updating stays on that release.
@@ -139,7 +141,7 @@ Providers: `artifact`, `struo_executable`.
 - `build`: `default`, `artifact`.
 
 A target uses the program by naming this one in `tools`, as
-[`sarif_lint`](/reference/prelude/sarif_lint), [`genrule`](/reference/prelude/genrule),
+[`genrule`](/reference/prelude/genrule),
 [`oci_pull`](/reference/prelude/oci_pull) and [`oci_push`](/reference/prelude/oci_push)
 do. A script names it with `# struo tool`.
 
