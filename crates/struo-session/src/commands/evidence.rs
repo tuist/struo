@@ -1,4 +1,3 @@
-
 use std::path::Path;
 
 use struo_cas::{ActionResult, Digest};

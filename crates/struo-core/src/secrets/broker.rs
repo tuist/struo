@@ -140,24 +140,26 @@ impl SecretBroker {
     /// part of the run asks, and publishes the request. Every part of a run
     /// that names a secret must declare it the same way, so one name never
     /// stands for two credentials.
-    pub async fn grant(
-        &self,
-        spec: &SecretSpec,
+    pub fn grant<'a>(
+        &'a self,
+        spec: &'a SecretSpec,
         subject: AccessSubject,
-    ) -> Result<SecretValue, SecretError> {
-        self.request(spec, subject).await.map(|(value, _)| value)
+    ) -> futures::future::BoxFuture<'a, Result<SecretValue, SecretError>> {
+        Box::pin(async move { self.request(spec, subject).await.map(|(value, _)| value) })
     }
 
     /// The fingerprint of `spec`'s value, for `subject`'s cache key. Reading
     /// the value is a request like [`Self::grant`], and is published as one.
-    pub async fn fingerprint(
-        &self,
-        spec: &SecretSpec,
+    pub fn fingerprint<'a>(
+        &'a self,
+        spec: &'a SecretSpec,
         subject: AccessSubject,
-    ) -> Result<String, SecretError> {
-        self.request(spec, subject)
-            .await
-            .map(|(_, fingerprint)| fingerprint)
+    ) -> futures::future::BoxFuture<'a, Result<String, SecretError>> {
+        Box::pin(async move {
+            self.request(spec, subject)
+                .await
+                .map(|(_, fingerprint)| fingerprint)
+        })
     }
 
     async fn request(

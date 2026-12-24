@@ -169,20 +169,25 @@ fn fmt_opt(digest: Option<&Digest>) -> String {
 ///
 /// Trials restore the same declared input snapshot into a private workspace.
 /// Host files, network services, clocks, and external side effects are not isolated.
-pub async fn verify_reproducible(
-    action: &Action,
-    workspace_root: &Path,
-    cache: &CacheProvider,
-) -> Result<ReproducibilityReport> {
-    Runner::with_cache(cache.clone(), workspace_root, RunOpts::default())
-        .verify_reproducible(action)
-        .await
+pub fn verify_reproducible<'a>(
+    action: &'a Action,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+) -> futures::future::BoxFuture<'a, Result<ReproducibilityReport>> {
+    Box::pin(async move {
+        Runner::with_cache(cache.clone(), workspace_root, RunOpts::default())
+            .verify_reproducible(action)
+            .await
+    })
 }
 
 impl Runner {
     /// Re-run under this runner's admission budgets while bypassing action cache.
-    pub async fn verify_reproducible(&self, action: &Action) -> Result<ReproducibilityReport> {
-        trials::verify(self, action).await
+    pub fn verify_reproducible<'a>(
+        &'a self,
+        action: &'a Action,
+    ) -> futures::future::BoxFuture<'a, Result<ReproducibilityReport>> {
+        Box::pin(async move { trials::verify(self, action).await })
     }
 }
 

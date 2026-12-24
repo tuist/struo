@@ -105,250 +105,272 @@ pub(super) async fn phase_permit(
 }
 
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
-pub(crate) async fn execute_command(
+pub(crate) fn execute_command<'a>(
     executor: Executor,
-    remote: &RemoteExecution,
-    command: PreparedCommand<'_>,
-    guard: Option<&crate::toolchain_guard::Manifest>,
+    remote: &'a RemoteExecution,
+    command: PreparedCommand<'a>,
+    guard: Option<&'a crate::toolchain_guard::Manifest>,
     network: crate::NetworkPolicy,
-    workspace_root: &Path,
-    cache: &CacheProvider,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
     stream_to_parent: bool,
-    setup: CommandFilesystemSetup<'_>,
+    setup: CommandFilesystemSetup<'a>,
     bypass_cache: bool,
-) -> Result<ActionResult> {
-    if guard.is_some() && executor != Executor::TuistSandbox {
-        return Err(executor.unsupported("actions that require a toolchain"));
-    }
-    if !matches!(
-        executor,
-        Executor::Docker
-            | Executor::Tuist
-            | Executor::Reapi
-            | Executor::TuistSandbox
-            | Executor::Sprites
-    ) && (!setup.clean_paths.is_empty()
-        || !setup.create_dirs.is_empty()
-        || !setup.post_setup_inputs.is_empty())
-    {
-        return Err(executor.unsupported("explicit command filesystem setup"));
-    }
-    let wrapped;
-    let command = if command.env.contains_key(crate::local::tools::POLICY) {
-        let managed =
-            executor == Executor::Sprites && remote.properties.contains_key("worker_pool");
-        wrapped = crate::worker::tool_sandbox::wrap(
-            &command,
-            managed,
-            crate::local::tools::image_runtime(executor),
-            network,
-        );
-        PreparedCommand {
-            argv: &wrapped.0,
-            env: &wrapped.1,
-            ..command
+) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
+    Box::pin(async move {
+        if guard.is_some() && executor != Executor::TuistSandbox {
+            return Err(executor.unsupported("actions that require a toolchain"));
         }
-    } else {
-        command
-    };
-    tracing::debug!(
-        provider = %remote.provider,
-        executor = executor.name(),
-        environment_identity = "unverified-provider-reference",
-        inputs = command.inputs.len(),
-        outputs = command.outputs.len(),
-        "dispatching remote command"
-    );
-    match executor {
-        Executor::Cloudflare => {
-            cloudflare::execute_command(remote, command, workspace_root, cache, stream_to_parent)
-                .boxed()
-                .await
+        if !matches!(
+            executor,
+            Executor::Docker
+                | Executor::Tuist
+                | Executor::Reapi
+                | Executor::TuistSandbox
+                | Executor::Sprites
+        ) && (!setup.clean_paths.is_empty()
+            || !setup.create_dirs.is_empty()
+            || !setup.post_setup_inputs.is_empty())
+        {
+            return Err(executor.unsupported("explicit command filesystem setup"));
         }
-        Executor::OpenSandbox => {
-            opensandbox::execute_command(remote, command, workspace_root, cache, stream_to_parent)
-                .boxed()
-                .await
-        }
-        Executor::Docker => {
-            Box::pin(docker::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-                setup,
-            ))
-            .await
-        }
-        Executor::Microsandbox => {
-            microsandbox::execute_command(remote, command, workspace_root, cache, stream_to_parent)
-                .await
-        }
-        Executor::LangSmith => {
-            Box::pin(langsmith::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Boat => {
-            Box::pin(boat::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Tensorlake => {
-            Box::pin(tensorlake::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Sprites => {
-            Box::pin(sprites::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-                setup,
-            ))
-            .await
-        }
-        Executor::Blaxel => {
-            Box::pin(blaxel::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Daytona => {
-            Box::pin(daytona::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Vercel => {
-            Box::pin(vercel::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Together => {
-            Box::pin(together::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Runloop => {
-            Box::pin(runloop::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::E2b => {
-            Box::pin(e2b::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        Executor::Northflank => {
-            Box::pin(northflank::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-            ))
-            .await
-        }
-        #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-        Executor::Tuist | Executor::Reapi => {
-            futures::FutureExt::boxed(tuist::execute_command(
-                remote,
-                command,
-                workspace_root,
-                cache,
-                stream_to_parent,
-                setup,
-                bypass_cache,
-            ))
-            .await
-        }
-        #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-        Executor::Tuist | Executor::Reapi => {
-            Err(executor.unsupported("REAPI remote execution on this host"))
-        }
-        Executor::TuistSandbox => {
-            Box::pin(tuist_sandbox::execute_command(
-                remote,
-                command,
-                guard,
+        let wrapped;
+        let command = if command.env.contains_key(crate::local::tools::POLICY) {
+            let managed =
+                executor == Executor::Sprites && remote.properties.contains_key("worker_pool");
+            wrapped = crate::worker::tool_sandbox::wrap(
+                &command,
+                managed,
+                crate::local::tools::image_runtime(executor),
                 network,
-                workspace_root,
-                cache,
-                stream_to_parent,
-                setup,
-            ))
-            .await
+            );
+            PreparedCommand {
+                argv: &wrapped.0,
+                env: &wrapped.1,
+                ..command
+            }
+        } else {
+            command
+        };
+        tracing::debug!(
+            provider = %remote.provider,
+            executor = executor.name(),
+            environment_identity = "unverified-provider-reference",
+            inputs = command.inputs.len(),
+            outputs = command.outputs.len(),
+            "dispatching remote command"
+        );
+        match executor {
+            Executor::Cloudflare => {
+                cloudflare::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                )
+                .boxed()
+                .await
+            }
+            Executor::OpenSandbox => {
+                opensandbox::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                )
+                .boxed()
+                .await
+            }
+            Executor::Docker => {
+                Box::pin(docker::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                    setup,
+                ))
+                .await
+            }
+            Executor::Microsandbox => {
+                microsandbox::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                )
+                .await
+            }
+            Executor::LangSmith => {
+                Box::pin(langsmith::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Boat => {
+                Box::pin(boat::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Tensorlake => {
+                Box::pin(tensorlake::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Sprites => {
+                Box::pin(sprites::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                    setup,
+                ))
+                .await
+            }
+            Executor::Blaxel => {
+                Box::pin(blaxel::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Daytona => {
+                Box::pin(daytona::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Vercel => {
+                Box::pin(vercel::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Together => {
+                Box::pin(together::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Runloop => {
+                Box::pin(runloop::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::E2b => {
+                Box::pin(e2b::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            Executor::Northflank => {
+                Box::pin(northflank::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                ))
+                .await
+            }
+            #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+            Executor::Tuist | Executor::Reapi => {
+                futures::FutureExt::boxed(tuist::execute_command(
+                    remote,
+                    command,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                    setup,
+                    bypass_cache,
+                ))
+                .await
+            }
+            #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+            Executor::Tuist | Executor::Reapi => {
+                Err(executor.unsupported("REAPI remote execution on this host"))
+            }
+            Executor::TuistSandbox => {
+                Box::pin(tuist_sandbox::execute_command(
+                    remote,
+                    command,
+                    guard,
+                    network,
+                    workspace_root,
+                    cache,
+                    stream_to_parent,
+                    setup,
+                ))
+                .await
+            }
+            Executor::Local => unreachable!("local execution does not use a remote transport"),
         }
-        Executor::Local => unreachable!("local execution does not use a remote transport"),
-    }
+    })
 }
 
 /// Bind Tuist execution to the image its service runs now when the binding
 /// does not pin one, so a worker image roll does not break it. Other
 /// bindings are returned unchanged.
-pub async fn bind_execution_image(
+pub fn bind_execution_image<'a>(
     mut binding: RemoteExecution,
-    cache: &CacheProvider,
-) -> Result<RemoteExecution> {
-    if binding.environment.is_some()
-        || binding.executor.as_deref().unwrap_or(&binding.provider) != "tuist"
-    {
-        return Ok(binding);
-    }
-    let CacheProvider::Tuist(cache) = cache else {
-        return Ok(binding);
-    };
-    let execution = cache.execution().await?;
-    tracing::debug!(image = %execution.image(), "resolved Tuist execution image");
-    binding.environment = Some(execution.image().to_string());
-    Ok(binding)
+    cache: &'a CacheProvider,
+) -> futures::future::BoxFuture<'a, Result<RemoteExecution>> {
+    Box::pin(async move {
+        if binding.environment.is_some()
+            || binding.executor.as_deref().unwrap_or(&binding.provider) != "tuist"
+        {
+            return Ok(binding);
+        }
+        let CacheProvider::Tuist(cache) = cache else {
+            return Ok(binding);
+        };
+        let execution = cache.execution().await?;
+        tracing::debug!(image = %execution.image(), "resolved Tuist execution image");
+        binding.environment = Some(execution.image().to_string());
+        Ok(binding)
+    })
 }
 
 pub(super) fn join_path(root: &str, rel: &str) -> String {
