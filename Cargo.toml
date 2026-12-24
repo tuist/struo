@@ -11,6 +11,24 @@ members = [
     "crates/struo-events-client",
     "crates/struo-frontend",
     "crates/struo-host-tree",
+    "crates/struo-nif",
+    "crates/struo-presentation",
+    "crates/struo-sandboxes",
+    "crates/struo-session",
+    "crates/struo-toolchain-guard",
+]
+# All but struo-nif. Rustler refuses to compile with the release profile's
+# `panic = "abort"`, which a library inside the Erlang VM must not use.
+default-members = [
+    "crates/struo",
+    "crates/struo-cache-core",
+    "crates/struo-cli",
+    "crates/struo-core",
+    "crates/struo-cas",
+    "crates/struo-engine",
+    "crates/struo-events-client",
+    "crates/struo-frontend",
+    "crates/struo-host-tree",
     "crates/struo-presentation",
     "crates/struo-sandboxes",
     "crates/struo-session",
