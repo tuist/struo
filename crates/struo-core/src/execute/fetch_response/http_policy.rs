@@ -106,14 +106,22 @@ pub(super) fn request_limited(response: &reqwest::Response) -> bool {
     }
 }
 
-pub(super) fn refusal(status: u16, limited: bool, authorization_env: Option<&str>) -> Error {
+pub(super) fn refusal(
+    response: &reqwest::Response,
+    limited: bool,
+    authorization_env: Option<&str>,
+) -> Error {
+    let status = response.status().as_u16();
+    let url = crate::execute::download::redacted_url(response.url());
     failed(match authorization_env {
-        _ if limited => format!("HTTP status {status}: the server's request limit is used up"),
+        _ if limited => {
+            format!("HTTP status {status} from {url}: the server's request limit is used up")
+        }
         Some(reference) if status == 401 => format!(
-            "HTTP status {status}: the server rejected the credential in `{}`",
+            "HTTP status {status} from {url}: the server rejected the credential in `{}`",
             crate::execute::download::authorization_variable(reference)
         ),
-        _ => format!("HTTP status {status}"),
+        _ => format!("HTTP status {status} from {url}"),
     })
 }
 

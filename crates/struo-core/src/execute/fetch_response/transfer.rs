@@ -7,6 +7,7 @@ use futures::StreamExt as _;
 
 use super::http_policy::{self, Response};
 use super::{append, check_size, failed, verify, IntegrityHasher, StagedResponse};
+use crate::execute::download::redacted_url;
 use crate::{Error, ExecutionPermit, Integrity, RemoteIoLimits, Result};
 
 pub(super) const MAX_HEADER_BYTES: usize = 64 * 1024;
@@ -143,7 +144,7 @@ pub(super) async fn http(
             result.error_kind = Some("http");
             return Ok(result);
         }
-        return Err(http_policy::refusal(status, limited, authorization_env));
+        return Err(http_policy::refusal(&response, limited, authorization_env));
     }
     let declared = response.content_length();
     check_size(declared.unwrap_or(0), bound)?;
@@ -185,7 +186,7 @@ pub(super) async fn http(
     if declared.is_some_and(|length| length != size) {
         return Err(failed("response does not match its declared length"));
     }
-    verify(hasher, integrity)?;
+    verify(&redacted_url(&url), hasher, integrity)?;
     result.found = true;
     Ok(result)
 }
@@ -254,7 +255,7 @@ pub(super) async fn file(
                 .with_body(|mut body| body.write_all(&buffer[..length]))
                 .map_err(|_| failed("writing response body failed"))?;
         }
-        verify(hasher, integrity.as_ref())?;
+        verify("source file", hasher, integrity.as_ref())?;
         Ok(true)
     })
     .await

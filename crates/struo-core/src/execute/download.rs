@@ -824,7 +824,7 @@ fn download_stalled(limits: RemoteIoLimits, phase: &'static str) -> Error {
 
 /// `url` without user-info, query, or fragment, which can carry credentials
 /// the caller owns and must not reach errors or logs.
-fn redacted_url(url: &reqwest::Url) -> String {
+pub(super) fn redacted_url(url: &reqwest::Url) -> String {
     let mut redacted = url.clone();
     let _ = redacted.set_username("");
     let _ = redacted.set_password(None);

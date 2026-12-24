@@ -436,10 +436,19 @@ fn check_size(size: u64, bound: u64) -> Result<()> {
     Ok(())
 }
 
-fn verify(hasher: Option<IntegrityHasher>, integrity: Option<&Integrity>) -> Result<()> {
+fn verify(
+    source: &str,
+    hasher: Option<IntegrityHasher>,
+    integrity: Option<&Integrity>,
+) -> Result<()> {
     if let (Some(hasher), Some(pin)) = (hasher, integrity) {
-        if hasher.finish() != pin.hex {
-            return Err(failed("response integrity mismatch"));
+        let actual = hasher.finish();
+        if actual != pin.hex {
+            return Err(failed(format!(
+                "{source} does not match its expected checksum: its {} is {actual} instead of {}",
+                pin.algorithm.name(),
+                pin.hex
+            )));
         }
     }
     Ok(())
