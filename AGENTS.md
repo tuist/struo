@@ -213,16 +213,32 @@ the resource limits configuration.
 
 ## SDK API And Docs
 
-The `struo` crate root and `crates/struo/swift/Struo.swift` are public SDK
-surfaces. Keep them centered on cache access unless an explicit product
-decision expands them. Do not expose script execution, runtime sessions,
-frontend parsing, or provider internals through the SDK by accident.
+Struo ships SDKs for Rust, C, JavaScript (Node.js and the browser), Ruby, Swift,
+and Elixir. All of them are public API. They cover cache access, single
+commands, and graph builds; add another capability only on an explicit product
+decision. Do not expose script execution, runtime sessions, frontend parsing,
+or provider internals through an SDK by accident.
 
-When changing the Rust or Swift SDK API, update `web/priv/docs/guide/sdk/` in the
-same change. Treat method names, return types, default cache behavior,
-memory ownership, and async behavior as compatibility-sensitive. Avoid
-regressions in the public API and call out deliberate breaking changes in
-the pull request description.
+**The SDKs must stay consistent with each other, in what they can do and in how
+their APIs are designed.** People use Struo from several languages at once, so
+what they learn in one SDK has to hold in the next.
+
+- Capabilities: implement shared behavior once in the `struo` crate, and add a
+  new capability to every SDK in the same change. When a platform cannot support
+  one, such as graph builds in a browser, say so and why in that SDK's guide.
+- API design: before naming anything, read how the other SDKs name it. Concepts,
+  options, defaults, progress events, result fields, and error kinds match
+  across languages. Only spelling, error handling, and concurrency follow each
+  language's conventions, such as `async` in Swift and messages in Elixir.
+- Docs: update every affected guide in `web/priv/docs/guide/sdk/` in the same
+  change. The guides share one section order and equivalent examples, and
+  behavior common to all SDKs is explained once, in the SDK reference. The
+  overview stays a short introduction that links to the guides.
+
+Treat method names, return types, default cache behavior, memory ownership, and
+async behavior as compatibility-sensitive. Avoid regressions in the public API
+and call out deliberate breaking changes in the pull request description. When
+consistency would break a released API, add the consistent form beside it.
 
 ## Tests
 
