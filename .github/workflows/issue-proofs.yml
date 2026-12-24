@@ -1,0 +1,40 @@
+name: Issue proofs 626
+on:
+  push:
+    branches: [struo-issue-proofs-593b]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: issue-proofs-593b
+  cancel-in-progress: true
+jobs:
+  ab:
+    runs-on: tuist-macos
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with: {version: "2026.12.14", experimental: true, install: false, cache: false}
+      - run: mise install rust cmake ninja
+      - uses: Swatinem/rust-cache@v2
+        with: {shared-key: issue-proofs, cache-on-failure: true, cache-bin: false}
+      - run: mise exec rust cmake ninja -- cargo build --release -p struo-cli -p struo-toolchain-guard
+      - uses: actions/download-artifact@v8
+        with: {name: struo-proof, path: before, run-id: 51572741379, github-token: "${{ github.token }}"}
+      - run: |
+          chmod +x before/*; mkdir after; cp target/release/struo target/release/struo-toolchain-guard after/
+          bash proof/ab.sh "$PWD/before/struo" "$PWD/after/struo"
+      - name: Xcode comparison
+        run: |
+          b=benchmarks/xcode-large-app; rev="$(git rev-parse HEAD)"
+          python3 -B $b/generate.py "$PWD/warm" --tier large
+          for i in 1 2 3; do (cd warm && time xcodebuild -workspace BenchmarkApp.xcworkspace -scheme BenchmarkApp -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/dd" build | grep -E 'BUILD'); done
+          python3 -B $b/compare.py "$PWD/results/xcode" --struo-binary "$PWD/after/struo" --struo-revision "$rev" --struo-origin branch --tier large --pairs 5
+          cat results/xcode/RESULTS.md
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: struo-after, path: after}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: ab, path: results}
