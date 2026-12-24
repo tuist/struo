@@ -131,8 +131,8 @@ source = Path('Catalog/Model0000.swift')
 original = source.read_text()
 expression = 'Model32.weight + Model1.weight'
 
-def build(delta, second, attribute=''):
-    text = original.replace(expression, f'{expression} + {delta}')
+def build(delta, second, attribute='', body=None):
+    text = original.replace(expression, body or f'{expression} + {delta}')
     source.write_text(text.replace('public static func adjacentWeight', attribute + 'public static func adjacentWeight'))
     os.utime(source, (second, second))
     result = subprocess.run([binary, 'build', 'Sample'], capture_output=True, text=True)
@@ -162,7 +162,7 @@ build(2, 101)
 assert other.stat().st_mtime_ns != before
 shutil.rmtree(out)
 build(1, 101)
-build(3, 102)
+build(30, 102, body=f'let sum = {expression}\n        return sum + 30')
 assert snapshot.stat().st_mtime_ns == stamp and interface() == initial
 product = snapshot.with_name('product-0')
 product.rename(snapshot.with_name('saved'))
@@ -187,6 +187,9 @@ failed = subprocess.run([binary, 'build', 'Sample'], capture_output=True, text=T
 assert failed.returncode != 0 and 'overflow' in (failed.stdout + failed.stderr).lower(), failed
 build(1000000000000000001, 110)
 assert interface() == initial
+stamp = snapshot.stat().st_mtime_ns
+build(9, 111, body=f'struct Local {{ static let delta = 9 }}\n        return {expression} + Local.delta')
+assert snapshot.stat().st_mtime_ns != stamp
 Path('struo.star').write_text('')
 shutil.rmtree(out)
 build(1000000000000000001, 110)

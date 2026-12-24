@@ -46,51 +46,50 @@ import SwiftSyntax
 
 func digest(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
 
-// The module frontend skips non-serialized bodies without nested types.
-// Check the entire expression, including siblings of the edited literal.
-func literals(_ fn: FunctionDeclSyntax) -> [Range<Int>] {
-    let modifiers = ["public", "internal", "private", "fileprivate", "static"]
-    guard fn.attributes.isEmpty, fn.modifiers.allSatisfy({ modifiers.contains($0.name.text) }),
+// Match the separate frontend's skip-non-inlinable-bodies-without-types policy.
+// Inspect nested scopes too: even a type inside a closure can enter the module.
+func skippedBody(_ fn: FunctionDeclSyntax) -> Range<Int>? {
+    let ordinary = ["open", "public", "internal", "private", "fileprivate", "static", "final", "mutating", "nonmutating", "override"]
+    guard fn.attributes.isEmpty, fn.modifiers.allSatisfy({ ordinary.contains($0.name.text) }),
           fn.genericParameterClause == nil, fn.genericWhereClause == nil,
-          fn.signature.effectSpecifiers == nil, fn.signature.returnClause?.type.trimmedDescription == "Int",
-          fn.signature.parameterClause.parameters.allSatisfy({ $0.type.trimmedDescription == "Int" && $0.defaultValue == nil }),
-          let body = fn.body, body.statements.count == 1, let item = body.statements.first?.item,
-          let expr = item.as(ExprSyntax.self) ?? item.as(ReturnStmtSyntax.self)?.expression else { return [] }
-    let parts = expr.as(SequenceExprSyntax.self).map { Array($0.elements) } ?? [expr]
-    var ranges = [Range<Int>]()
-    for (i, part) in parts.enumerated() {
-        if i % 2 == 1 {
-            guard let op = part.as(BinaryOperatorExprSyntax.self), ["+", "-", "*"].contains(op.operator.text) else { return [] }
-        } else if let token = part.as(IntegerLiteralExprSyntax.self)?.literal,
-                  token.text.utf8.allSatisfy({ (48...57).contains($0) }) {
-            ranges.append(token.positionAfterSkippingLeadingTrivia.utf8Offset..<token.endPositionBeforeTrailingTrivia.utf8Offset)
-        } else if !part.is(DeclReferenceExprSyntax.self) {
-            guard let access = part.as(MemberAccessExprSyntax.self),
-                  access.base?.is(DeclReferenceExprSyntax.self) == true, access.declName.argumentNames == nil else { return [] }
-        }
-    }
-    return ranges
+          !fn.signature.tokens(viewMode: .sourceAccurate).contains(where: { $0.text == "some" }),
+          let body = fn.body else { return nil }
+    let excluded: Set<String> = ["struct", "class", "enum", "actor", "protocol", "extension", "typealias",
+                                 "func", "some", "macro", "#if"]
+    guard !body.tokens(viewMode: .sourceAccurate).contains(where: {
+        if case .stringSegment = $0.tokenKind { return false }
+        return excluded.contains($0.text)
+    }) else { return nil }
+    return body.leftBrace.endPositionBeforeTrailingTrivia.utf8Offset..<body.rightBrace.positionAfterSkippingLeadingTrivia.utf8Offset
 }
 
 func fingerprint(_ bytes: Data) -> Data {
-    guard !bytes.contains(UInt8(ascii: "#")), !bytes.contains(UInt8(ascii: "@")),
-          let text = String(data: bytes, encoding: .utf8), text.utf8.elementsEqual(bytes) else { return digest(bytes) }
+    guard let text = String(data: bytes, encoding: .utf8), text.utf8.elementsEqual(bytes) else { return digest(bytes) }
     let tree = Parser.parse(source: text)
-    guard !tree.hasError else { return digest(bytes) }
-    var masked = bytes
+    // A different line count can change a later macro expansion.
+    guard !tree.hasError, !tree.tokens(viewMode: .sourceAccurate).contains(where: {
+        $0.tokenKind == .atSign || $0.tokenKind == .pound || $0.tokenKind == .poundSourceLocation
+    }) else { return digest(bytes) }
+    var hash = SHA256()
+    var offset = 0
     for item in tree.statements {
         let functions: [FunctionDeclSyntax]
         if let fn = item.item.as(FunctionDeclSyntax.self) {
             functions = [fn]
-        } else if let owner = item.item.as(StructDeclSyntax.self), owner.genericParameterClause == nil {
+        } else if let owner = item.item.asProtocol(DeclGroupSyntax.self), owner.attributes.isEmpty,
+                  [.structDecl, .classDecl, .enumDecl, .extensionDecl].contains(item.item.kind) {
             functions = owner.memberBlock.members.compactMap { $0.decl.as(FunctionDeclSyntax.self) }
         } else { continue }
-        // 0xff cannot occur in valid UTF-8. Keep every offset and trivia byte.
+        // 0xff cannot occur in UTF-8. Keep braces and every byte outside them.
         for fn in functions {
-            for range in literals(fn) { for index in range { masked[index] = 0xff } }
+            guard let range = skippedBody(fn) else { continue }
+            hash.update(data: bytes[offset..<range.lowerBound])
+            hash.update(data: Data([0xff]))
+            offset = range.upperBound
         }
     }
-    return digest(masked)
+    hash.update(data: bytes[offset...])
+    return Data(hash.finalize())
 }
 
 struct Source: Codable, Equatable {
