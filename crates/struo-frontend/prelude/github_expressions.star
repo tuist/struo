@@ -4,18 +4,19 @@
 # operations and evaluated on a stack. Values that need the job's machine,
 # such as hashFiles, are reported as pending instead of being guessed.
 
-_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
-_DIGITS = "0123456789"
-_PRECEDENCE = {"!": 7, "<": 6, "<=": 6, ">": 6, ">=": 6, "==": 5, "!=": 5, "&&": 4, "||": 3}
-_STATUS_FUNCTIONS = ["success", "failure", "always", "cancelled"]
+_GITHUB_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+_GITHUB_DIGITS = "0123456789"
+_GITHUB_PRECEDENCE = {"!": 7, "<": 6, "<=": 6, ">": 6, ">=": 6, "==": 5, "!=": 5, "&&": 4, "||": 3}
+_GITHUB_NAN = float("nan")
+_GITHUB_STATUS_FUNCTIONS = ["success", "failure", "always", "cancelled"]
 
-def _error(message):
+def _github_error(message):
     return {"$error": message}
 
-def _is_error(value):
+def _github_is_error(value):
     return type(value) == "dict" and "$error" in value
 
-def _tokenize(text):
+def _github_tokenize(text):
     tokens = []
     skip = 0
     for start in range(len(text)):
@@ -44,15 +45,15 @@ def _tokenize(text):
             if not closed:
                 fail("unterminated string in expression: " + text)
             tokens.append(("literal", value))
-        elif char in _DIGITS or (char in "-+." and end < len(text) and text[end] in _DIGITS and (not tokens or tokens[-1][0] == "op")):
+        elif char in _GITHUB_DIGITS or (char in "-+." and end < len(text) and text[end] in _GITHUB_DIGITS and (not tokens or tokens[-1][0] == "op")):
             for index in range(end, len(text)):
-                if text[index] not in _DIGITS + ".xabcdefABCDEF":
+                if text[index] not in _GITHUB_DIGITS + ".xabcdefABCDEF":
                     break
                 end = index + 1
-            tokens.append(("literal", _number(text[start:end])))
-        elif char in _LETTERS:
+            tokens.append(("literal", _github_number(text[start:end])))
+        elif char in _GITHUB_LETTERS:
             for index in range(end, len(text)):
-                if text[index] not in _LETTERS + _DIGITS + "-":
+                if text[index] not in _GITHUB_LETTERS + _GITHUB_DIGITS + "-":
                     break
                 end = index + 1
             tokens.append(("name", text[start:end]))
@@ -67,8 +68,8 @@ def _tokenize(text):
     return tokens
 
 # Shunting yard. Property access binds tightest, so it is emitted at once.
-def _compile(text):
-    tokens = _tokenize(text)
+def _github_compile(text):
+    tokens = _github_tokenize(text)
     output = []
     stack = []
     skip = 0
@@ -91,7 +92,7 @@ def _compile(text):
                 if lowered in ["true", "false", "null"]:
                     output.append(("push", {"true": True, "false": False, "null": None}[lowered]))
                 elif lowered == "nan":
-                    output.append(("push", "NaN"))
+                    output.append(("push", _GITHUB_NAN))
                 else:
                     output.append(("context", lowered))
                 after_value = True
@@ -136,7 +137,7 @@ def _compile(text):
         else:
             if value != "!":
                 for _ in range(len(stack)):
-                    if stack[-1][0] != "op" or _PRECEDENCE[stack[-1][1]] < _PRECEDENCE[value]:
+                    if stack[-1][0] != "op" or _GITHUB_PRECEDENCE[stack[-1][1]] < _GITHUB_PRECEDENCE[value]:
                         break
                     output.append(("apply", stack.pop()[1]))
             stack.append(["op", value, 0])
@@ -148,7 +149,7 @@ def _compile(text):
         output.append(("apply", entry[1]))
     return output
 
-def _number(text):
+def _github_number(text):
     text = text.strip()
     if not text:
         return 0
@@ -162,22 +163,24 @@ def _number(text):
         return float(text)
     return None
 
-def _to_number(value):
+def _github_to_number(value):
     if value == None:
         return 0
     if type(value) == "bool":
         return 1 if value else 0
     if type(value) == "string":
-        return _number(value)
-    if type(value) in ["int", "float"]:
+        return _github_number(value)
+    if type(value) in ["int", "float"] and str(value) != "nan":
         return value
     return None
 
-def to_text(value):
+def _github_to_text(value):
     if value == None:
         return ""
     if type(value) == "bool":
         return "true" if value else "false"
+    if type(value) == "float" and str(value) == "nan":
+        return "NaN"
     if type(value) == "float" and value == int(value):
         return str(int(value))
     if type(value) == "dict":
@@ -186,36 +189,34 @@ def to_text(value):
         return "Array"
     return str(value)
 
-def truthy(value):
-    if type(value) in ["dict", "list"]:
-        return True
-    return value not in [None, False, 0, 0.0, "", "NaN"]
+def _github_truthy(value):
+    if type(value) == "float" and str(value) == "nan":
+        return False
+    return type(value) in ["dict", "list"] or value not in [None, False, 0, 0.0, ""]
 
-def _equal(left, right):
+def _github_equal(left, right):
     if type(left) == "string" and type(right) == "string":
         return left.lower() == right.lower()
     if type(left) in ["dict", "list"] or type(right) in ["dict", "list"]:
         return False
-    if type(left) == type(right):
-        return left == right
-    left, right = _to_number(left), _to_number(right)
+    left, right = _github_to_number(left), _github_to_number(right)
     return left != None and right != None and left == right
 
-def _less(left, right):
+def _github_less(left, right):
     if type(left) == "string" and type(right) == "string":
         return left.lower() < right.lower()
-    left, right = _to_number(left), _to_number(right)
+    left, right = _github_to_number(left), _github_to_number(right)
     return left != None and right != None and left < right
 
-def _property(value, key):
+def _github_property(value, key):
     if type(value) == "dict" and "$filter" in value:
-        found = [_property_plain(item, key) for item in value["$filter"]]
+        found = [_github_property_plain(item, key) for item in value["$filter"]]
         return {"$filter": [item for item in found if item != None]}
-    return _property_plain(value, key)
+    return _github_property_plain(value, key)
 
-def _property_plain(value, key):
+def _github_property_plain(value, key):
     if type(value) == "dict":
-        name = to_text(key)
+        name = _github_to_text(key)
         if name in value:
             return value[name]
         lowered = name.lower()
@@ -224,17 +225,17 @@ def _property_plain(value, key):
                 return value[candidate]
         return None
     if type(value) == "list":
-        index = _to_number(key)
+        index = _github_to_number(key)
         if index != None and index >= 0 and index < len(value):
             return value[int(index)]
     return None
 
-def _settle(value):
+def _github_settle(value):
     return value["$filter"] if type(value) == "dict" and "$filter" in value else value
 
 # json_encode is compact, while toJSON is indented and keeps key order, which
 # matters to workflows that hash or compare its text. Rebuilt on a stack.
-def _pretty(value):
+def _github_pretty(value):
     text = ""
     work = [("value", value, "")]
     for _ in range(1000000):
@@ -255,13 +256,13 @@ def _pretty(value):
             queued.append(("text", indent + closing, ""))
             work.extend(reversed(queued))
         elif type(item) == "float":
-            text += to_text(item)
+            text += _github_to_text(item)
         else:
             text += json_encode(item)
     return text
 
-def _format(arguments):
-    template = to_text(arguments[0])
+def _github_format(arguments):
+    template = _github_to_text(arguments[0])
     result = ""
     skip = 0
     for index in range(len(template)):
@@ -275,113 +276,113 @@ def _format(arguments):
             end = template.find("}", index)
             number = template[index + 1:end]
             if end < 0 or not number.isdigit() or int(number) + 1 >= len(arguments):
-                return _error("invalid format string `" + template + "`")
-            result += to_text(arguments[int(number) + 1])
+                return _github_error("invalid format string `" + template + "`")
+            result += _github_to_text(arguments[int(number) + 1])
             skip = end + 1
         else:
             result += template[index]
     return result
 
-def _call(name, arguments, env):
-    if name in _STATUS_FUNCTIONS:
+def _github_call(name, arguments, env):
+    if name in _GITHUB_STATUS_FUNCTIONS:
         status = env["status"]
         if name == "always":
             return True
         return status == {"success": "success", "failure": "failure", "cancelled": "cancelled"}[name]
     if name == "hashfiles":
-        key = json_encode([to_text(argument) for argument in arguments])
+        key = json_encode([_github_to_text(argument) for argument in arguments])
         if key not in env["hashes"]:
             env["pending"].append(key)
             return ""
         return env["hashes"][key]
     if name == "contains":
         if type(arguments[0]) == "list":
-            return any([_equal(item, arguments[1]) for item in arguments[0]])
+            return any([_github_equal(item, arguments[1]) for item in arguments[0]])
         if type(arguments[0]) == "dict":
             return False
-        return to_text(arguments[1]).lower() in to_text(arguments[0]).lower()
+        return _github_to_text(arguments[1]).lower() in _github_to_text(arguments[0]).lower()
     if name == "startswith":
-        return to_text(arguments[0]).lower().startswith(to_text(arguments[1]).lower())
+        return _github_to_text(arguments[0]).lower().startswith(_github_to_text(arguments[1]).lower())
     if name == "endswith":
-        return to_text(arguments[0]).lower().endswith(to_text(arguments[1]).lower())
+        return _github_to_text(arguments[0]).lower().endswith(_github_to_text(arguments[1]).lower())
     if name == "format":
-        return _format(arguments)
+        return _github_format(arguments)
     if name == "join":
-        separator = to_text(arguments[1]) if len(arguments) > 1 else ","
+        separator = _github_to_text(arguments[1]) if len(arguments) > 1 else ","
         items = arguments[0] if type(arguments[0]) == "list" else [arguments[0]]
-        return separator.join([to_text(item) for item in items])
+        return separator.join([_github_to_text(item) for item in items])
     if name == "tojson":
-        return _pretty(arguments[0])
+        return _github_pretty(arguments[0])
     if name == "fromjson":
-        decoded = json_decode(to_text(arguments[0]), capture_errors = True)
-        return _error("fromJSON: " + str(decoded["error"])) if decoded["error"] else decoded["value"]
+        decoded = json_decode(_github_to_text(arguments[0]), capture_errors = True)
+        return _github_error("fromJSON: " + str(decoded["error"])) if decoded["error"] else decoded["value"]
     if name == "case":
         for index in range(0, len(arguments) - 1, 2):
-            if truthy(arguments[index]):
+            if _github_truthy(arguments[index]):
                 return arguments[index + 1]
         return arguments[-1]
-    return _error("unknown function `" + name + "`")
+    return _github_error("unknown function `" + name + "`")
 
 # `env` holds contexts, the job status, known file hashes, and a `pending`
 # list that collects hashes the machine still has to compute.
-def evaluate(text, env):
+def _github_evaluate(text, env):
     stack = []
-    for operation, value in _compile(text):
+    for operation, value in _github_compile(text):
         if operation == "push":
             stack.append(value)
         elif operation == "context":
             if value in env["contexts"]:
                 stack.append(env["contexts"][value])
             else:
-                stack.append(_error("the `" + value + "` context is not available here"))
+                stack.append(_github_error("the `" + value + "` context is not available here"))
         elif operation == "star":
-            item = _settle(stack.pop())
+            item = _github_settle(stack.pop())
             stack.append({"$filter": list(item.values()) if type(item) == "dict" else item if type(item) == "list" else []})
         elif operation == "get":
             key = stack.pop()
             item = stack.pop()
-            stack.append(item if _is_error(item) else key if _is_error(key) else _property(item, key))
+            stack.append(item if _github_is_error(item) else key if _github_is_error(key) else _github_property(item, key))
         elif operation == "call":
             name, count = value
-            arguments = [_settle(argument) for argument in stack[len(stack) - count:]]
+            arguments = [_github_settle(argument) for argument in stack[len(stack) - count:]]
             stack = stack[:len(stack) - count]
-            failed = [argument for argument in arguments if _is_error(argument)]
-            stack.append(failed[0] if failed else _call(name, arguments, env))
+            failed = [argument for argument in arguments if _github_is_error(argument)]
+            stack.append(failed[0] if failed else _github_call(name, arguments, env))
         elif value == "!":
             item = stack.pop()
-            stack.append(item if _is_error(item) else not truthy(item))
+            stack.append(item if _github_is_error(item) else not _github_truthy(item))
         else:
             right = stack.pop()
             left = stack.pop()
             # An operand that is not chosen cannot fail the expression.
-            if _is_error(left):
+            if _github_is_error(left):
                 stack.append(left)
             elif value == "&&":
-                stack.append(right if truthy(left) else left)
+                stack.append(right if _github_truthy(left) else left)
             elif value == "||":
-                stack.append(left if truthy(left) else right)
-            elif _is_error(right):
+                stack.append(left if _github_truthy(left) else right)
+            elif _github_is_error(right):
                 stack.append(right)
             elif value == "==":
-                stack.append(_equal(left, right))
+                stack.append(_github_equal(left, right))
             elif value == "!=":
-                stack.append(not _equal(left, right))
+                stack.append(not _github_equal(left, right))
             elif value == "<":
-                stack.append(_less(left, right))
+                stack.append(_github_less(left, right))
             elif value == ">":
-                stack.append(_less(right, left))
+                stack.append(_github_less(right, left))
             elif value == "<=":
-                stack.append(_less(left, right) or _equal(left, right))
+                stack.append(_github_less(left, right) or _github_equal(left, right))
             else:
-                stack.append(_less(right, left) or _equal(left, right))
-    result = _settle(stack[0])
-    if _is_error(result):
+                stack.append(_github_less(right, left) or _github_equal(left, right))
+    result = _github_settle(stack[0])
+    if _github_is_error(result):
         fail("`" + text.strip() + "`: " + result["$error"])
     return result
 
 # Splits a template into (is_expression, text) parts. `}}` inside a quoted
 # string does not end an expression.
-def _parts(text):
+def _github_expression_parts(text):
     parts = []
     position = 0
     for _ in range(len(text) + 1):
@@ -406,28 +407,28 @@ def _parts(text):
         parts.append((False, text[position:]))
     return parts
 
-def interpolate(value, env):
+def _github_interpolate(value, env):
     if type(value) != "string" or "${{" not in value:
         return value
-    parts = _parts(value)
+    parts = _github_expression_parts(value)
     if len(parts) == 1 and parts[0][0]:
-        return evaluate(parts[0][1], env)
-    return "".join([to_text(evaluate(text, env)) if expression else text for expression, text in parts])
+        return _github_evaluate(parts[0][1], env)
+    return "".join([_github_to_text(_github_evaluate(text, env)) if expression else text for expression, text in parts])
 
 # Interpolates every string of a JSON value, without recursion: paths are
 # visited breadth first and written back into a copy.
-def interpolate_tree(value, env):
+def _github_interpolate_tree(value, env):
     if type(value) not in ["dict", "list"]:
-        return interpolate(value, env)
+        return _github_interpolate(value, env)
     root = [value]
     work = [(root, 0)]
     for _ in range(1000000):
         if not work:
             break
         holder, key = work.pop()
-        item = interpolate(holder[key], env)
+        item = _github_interpolate(holder[key], env)
         if type(item) == "dict":
-            item = {to_text(interpolate(name, env)): entry for name, entry in item.items()}
+            item = {_github_to_text(_github_interpolate(name, env)): entry for name, entry in item.items()}
             work.extend([(item, name) for name in item])
         elif type(item) == "list":
             item = list(item)
@@ -436,19 +437,19 @@ def interpolate_tree(value, env):
     return root[0]
 
 # A condition without a status function also requires success.
-def condition(value, env):
+def _github_condition(value, env):
     if value in [None, ""]:
         return env["status"] == "success"
     if type(value) == "bool":
         return value and env["status"] == "success"
-    text = value if type(value) == "string" else to_text(value)
+    text = value if type(value) == "string" else _github_to_text(value)
     checks_status = False
-    for expression, part in _parts(text) if "${{" in text else [(True, text)]:
+    for expression, part in _github_expression_parts(text) if "${{" in text else [(True, text)]:
         if expression:
-            tokens = _tokenize(part)
+            tokens = _github_tokenize(part)
             for index in range(len(tokens) - 1):
-                if tokens[index][0] == "name" and tokens[index][1].lower() in _STATUS_FUNCTIONS and tokens[index + 1] == ("op", "("):
+                if tokens[index][0] == "name" and tokens[index][1].lower() in _GITHUB_STATUS_FUNCTIONS and tokens[index + 1] == ("op", "("):
                     checks_status = True
     if not checks_status and env["status"] != "success":
         return False
-    return truthy(interpolate(text, env) if "${{" in text else evaluate(text, env))
+    return _github_truthy(_github_interpolate(text, env) if "${{" in text else _github_evaluate(text, env))

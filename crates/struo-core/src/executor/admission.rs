@@ -167,6 +167,28 @@ impl ExecutorResources {
         permit
     }
 
+    /// Reserve this host for a machine that later commands run on, keeping
+    /// `room` bytes free for the work between them. See
+    /// [`Machines`](crate::Machines).
+    pub async fn acquire_machine(
+        &self,
+        request: &ResourceRequest,
+        room: u64,
+    ) -> crate::Result<ExecutionPermit> {
+        let host = self.host.acquire_standing(request.clone(), room).await?;
+        Ok(ExecutionPermit {
+            staging: self.staging.clone(),
+            io_limits: self.io_limits.for_memory(host.request().memory_bytes),
+            leases: Arc::new(Leases {
+                host,
+                _remote: None,
+            }),
+            owners: Vec::new(),
+            executor: Some(Executor::Microsandbox),
+            local_state_lease: crate::local_state::LeaseInheritance::AllActive,
+        })
+    }
+
     /// Cache lookup and output restoration only need the host, not a worker.
     pub async fn acquire_materialization(&self) -> ExecutionPermit {
         let host = self

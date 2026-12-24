@@ -38,6 +38,9 @@ mod git_acquire;
 #[path = "prelude/fetch_response.rs"]
 mod fetch_response;
 
+#[path = "prelude/github_expressions.rs"]
+mod github_expressions;
+
 #[path = "prelude/github_release.rs"]
 mod github_release;
 

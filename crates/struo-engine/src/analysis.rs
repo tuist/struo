@@ -582,6 +582,7 @@ impl BuildSession {
                 workspace,
                 AnalysisOptions {
                     execution: resolved.execution.clone(),
+                    event: resolved.event.clone(),
                     local_execution_state: local_state.is_some(),
                     ..AnalysisOptions::default()
                 },
@@ -860,6 +861,7 @@ impl BuildSession {
                 .collect::<BTreeSet<_>>();
             let options = AnalysisOptions {
                 execution: resolved.execution.clone(),
+                event: resolved.event.clone(),
                 local_execution_state: local_state.is_some(),
                 ..options
             };
@@ -2047,6 +2049,8 @@ impl BuildSession {
                 .expect("discovery outcomes lock"),
         );
         let outcomes = scheduler.run().await;
+        // A build that failed never reaches the commands that stop these.
+        self.producers.machines().stop_all().await;
         // A failed build still publishes what succeeded before it failed.
         let flush_started = std::time::Instant::now();
         cache.flush_publications().await;

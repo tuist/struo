@@ -435,20 +435,21 @@ fn check_example_graph(root: &Path, slug: &str, kind: &str, entrypoint: Option<&
         "example `{slug}` (target kind `{kind}`) failed workspace validation: {diagnostics:?}"
     );
     if let Some(entrypoint) = entrypoint {
+        let has = |target: &struo_frontend::GraphTarget, name: &str| {
+            target.verbs.iter().any(|verb| verb.name == name)
+        };
+        // A target that can only run adds its targets for the event it is given.
+        let only_runs = |target| has(target, "run") && !has(target, "build");
         assert!(
             graph.iter().any(|target| target.kind == entrypoint
                 && target.deferred.is_none()
-                && target
-                    .verbs
-                    .iter()
-                    .any(|verb| verb.name == "build")
-                && (graph.iter().any(|promised| promised
+                && (only_runs(target) || has(target, "build") && (graph.iter().any(|promised| promised
                     .deferred
                     .as_ref()
                     .is_some_and(|expansion| expansion.owner == target.label))
                     || graph
                         .iter()
-                        .any(|generated| generated.kind == kind && generated.deferred.is_none()))),
+                        .any(|generated| generated.kind == kind && generated.deferred.is_none())))),
             "example `{slug}` has no `{entrypoint}` target that owns a deferred expansion or generates `{kind}`",
         );
     } else {

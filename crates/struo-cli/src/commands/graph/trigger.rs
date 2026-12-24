@@ -25,6 +25,7 @@ pub(crate) fn trigger_configuration(
         resolution_observations: None,
         native_deferred_targets: Vec::new(),
         execution: None,
+        event: None,
         discovery: crate::commands::test_schedule::DiscoveryHandoff::default(),
         selection: None,
     }

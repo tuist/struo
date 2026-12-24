@@ -192,6 +192,7 @@ struct ProducersInner {
     /// The invocation's secret broker, built when the first action that
     /// declares secrets starts, or why it could not be built.
     secrets: OnceLock<std::result::Result<Arc<struo_core::SecretBroker>, String>>,
+    machines: struo_core::Machines,
 }
 
 impl Default for Producers {
@@ -228,6 +229,32 @@ impl Producers {
         Ok(())
     }
 
+    /// Reserve this host for a machine. It asks for the size its commands are
+    /// used to and gets what fits. Between two commands the graph may expand,
+    /// so an expansion must always fit beside the machine. Twice that stays
+    /// free at first, because the state this invocation retains grows.
+    pub(in crate::analysis) async fn acquire_machine(
+        &self,
+        resources: &struo_core::ExecutorResources,
+        request: &ResourceRequest,
+    ) -> Result<struo_core::ExecutionPermit> {
+        const ROOM: u64 = crate::analysis::scheduler::EXPANSION_MEMORY_BYTES;
+        let mut request = request.clone();
+        let capacity = lock(&self.inner.discovery_admission)
+            .as_ref()
+            .map(struo_session::discovery_handoff::DiscoveryAdmission::capacity);
+        if let Some(capacity) = capacity {
+            let most = capacity.saturating_sub(2 * ROOM);
+            anyhow::ensure!(
+                most > 0,
+                "a machine needs more than {} bytes of memory, but only {capacity} are usable; increase --memory-limit",
+                2 * ROOM
+            );
+            request.memory_bytes = request.memory_bytes.min(most);
+        }
+        Ok(resources.acquire_machine(&request, ROOM).await?)
+    }
+
     pub(in crate::analysis) fn with_limits(limits: RepairLimits) -> Self {
         Self {
             inner: Arc::new(ProducersInner {
@@ -250,6 +277,7 @@ impl Producers {
                 executors: OnceLock::new(),
                 discovery_admission: Mutex::new(None),
                 secrets: OnceLock::new(),
+                machines: struo_core::Machines::default(),
                 execution: OnceLock::new(),
                 remote_concurrency: OnceLock::new(),
                 uncached: Mutex::new(HashMap::new()),
@@ -470,6 +498,19 @@ impl Producers {
         }
     }
 
+    /// Reports a command's output under `target_id` as it is written, or
+    /// `None` when nothing listens to this invocation.
+    pub(super) fn output_of(
+        &self,
+        target_id: &str,
+    ) -> Option<Arc<struo_session::bus_events::BusOutputObserver>> {
+        let reporting = self.inner.reporting.get()?;
+        Some(struo_session::bus_events::BusOutputObserver::new(
+            reporting.bus.clone(),
+            target_id,
+        ))
+    }
+
     /// Run an uncached action once per invocation, or return the result of
     /// the identical action that already succeeded while every output it
     /// recorded is still on disk unchanged. A failed run is not remembered,
@@ -601,6 +642,11 @@ impl Producers {
     pub(in crate::analysis) fn has_fingerprint(&self, path: &str, digest: Digest) -> bool {
         let fingerprints = lock(&self.inner.fingerprints);
         !fingerprints.is_empty() && fingerprints.contains_key(&(path.to_string(), digest))
+    }
+
+    /// The machines this invocation's commands share.
+    pub(in crate::analysis) fn machines(&self) -> &struo_core::Machines {
+        &self.inner.machines
     }
 
     pub fn executors(&self, host: &Arc<ResourcePool>) -> Result<&struo_core::ExecutorResources> {

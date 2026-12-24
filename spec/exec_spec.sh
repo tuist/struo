@@ -354,6 +354,24 @@ EOF
     The path "$WORKSPACE/node_modules/.bin/vitest" should be symlink
   End
 
+  It 'removes a microsandbox guest after Struo is killed' microsandbox
+    Skip if 'microsandbox specs are opt-in' microsandbox_specs_disabled
+    guests() { pgrep -f "sandbox --name struo-$struo_pid-" >/dev/null; }
+    kill_struo_with_a_running_guest() {
+      "$STRUO_BIN" -C "$WORKSPACE" exec --remote --compute microsandbox -- /bin/sh -c 'sleep 600' >/dev/null 2>&1 &
+      struo_pid=$!
+      for _ in $(seq 120); do guests && break; sleep 0.5; done
+      guests || return 1
+      sleep 2
+      kill -KILL "$struo_pid"
+      wait "$struo_pid" 2>/dev/null
+      for _ in $(seq 40); do guests || return 0; sleep 0.5; done
+      return 2
+    }
+    When call kill_struo_with_a_running_guest
+    The status should be success
+  End
+
   It 'requires credentials for Vercel Sandbox execution'
     When call env -u VERCEL_TOKEN VERCEL_TEAM_ID=team-test VERCEL_PROJECT_ID=prj-test "$STRUO_BIN" -C "$WORKSPACE" exec --remote --compute vercel -- node --version
     The status should not equal 0

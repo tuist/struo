@@ -104,6 +104,14 @@ pub(super) fn selected_execution_context<'v>(eval: &Evaluator<'v, '_, '_>) -> Va
     })
 }
 
+pub(super) fn run_event<'v>(eval: &Evaluator<'v, '_, '_>) -> Value<'v> {
+    with_store(|store| {
+        store
+            .and_then(|store| store.event.as_ref())
+            .map_or(Value::new_none(), |event| json_to_value(eval.heap(), event))
+    })
+}
+
 fn unpack_resources(value: Option<Value<'_>>) -> Result<struo_core::ResourceRequest> {
     let mut request = struo_core::ResourceRequest::default();
     let Some(value) = value.filter(|value| !value.is_none()) else {
@@ -1016,6 +1024,54 @@ run_action(["tool"], resources = {"memory_bytes": 18446744073709551615})
         let legacy: DeclaredAction = serde_json::from_value(legacy_json).unwrap();
         assert_eq!(legacy.resources, struo_core::ResourceRequest::default());
         assert_eq!(actions[5].resources.memory_bytes, u64::MAX);
+    }
+
+    #[test]
+    fn run_action_machine_is_recorded_only_when_declared() {
+        let actions = analyze(
+            r#"
+run_action(["tool"], cacheable = False, machine = {"name": "job", "image": "ubuntu:24.04", "disk_mib": 20480, "user": "runner"})
+run_action(["tool"], cacheable = False, machine = {"name": "job", "stop": True})
+run_action(["tool"], machine = None)
+"#,
+        )
+        .unwrap();
+        let started = actions[0].machine.as_ref().unwrap();
+        assert_eq!(started.image.as_deref(), Some("ubuntu:24.04"));
+        assert_eq!(started.disk_mib, Some(20480));
+        assert_eq!(started.user.as_deref(), Some("runner"));
+        assert!(!started.stop);
+        let stopped = actions[1].machine.as_ref().unwrap();
+        assert_eq!((stopped.name.as_str(), stopped.stop), ("job", true));
+        assert_eq!(stopped.image, None);
+        assert!(serde_json::to_value(&actions[2])
+            .unwrap()
+            .get("machine")
+            .is_none());
+    }
+
+    #[test]
+    fn run_action_machine_rejects_invalid_shapes_and_options() {
+        for arguments in [
+            "machine = {\"name\": \"job\"}",
+            "cacheable = False, machine = \"job\"",
+            "cacheable = False, machine = {}",
+            "cacheable = False, machine = {\"name\": \"\"}",
+            "cacheable = False, machine = {\"name\": \"job\", \"image\": \"\"}",
+            "cacheable = False, machine = {\"name\": \"job\", \"disk_mib\": 1}",
+            "cacheable = False, machine = {\"name\": \"job\", \"image\": \"a\", \"disk_mib\": 0}",
+            "cacheable = False, machine = {\"name\": \"job\", \"unknown\": 1}",
+            "cacheable = False, machine = {\"name\": \"job\"}, sandbox = \"inputs\"",
+            "cacheable = False, machine = {\"name\": \"job\"}, network = \"deny\"",
+            "cacheable = False, machine = {\"name\": \"job\"}, clean_paths = [\"out\"]",
+            "cacheable = False, machine = {\"name\": \"job\"}, inherit_parent_env = True",
+        ] {
+            let error = analyze(&format!("run_action([\"tool\"], {arguments})")).unwrap_err();
+            assert!(
+                error.to_string().contains("run_action machine"),
+                "{arguments}: {error:#}"
+            );
+        }
     }
 
     #[test]

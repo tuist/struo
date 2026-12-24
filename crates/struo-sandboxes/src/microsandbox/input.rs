@@ -174,7 +174,7 @@ fn collect_entry(
     Ok(())
 }
 
-async fn ensure_guest_parent(fs: &SandboxFs, path: &str) -> Result<()> {
+pub(super) async fn ensure_guest_parent(fs: &SandboxFs, path: &str) -> Result<()> {
     let parent = Path::new(path)
         .parent()
         .and_then(Path::to_str)
@@ -184,7 +184,7 @@ async fn ensure_guest_parent(fs: &SandboxFs, path: &str) -> Result<()> {
         .map_err(|source| microsandbox_error(&source))
 }
 
-async fn set_mode(fs: &SandboxFs, path: &str, mode: u32) -> Result<()> {
+pub(super) async fn set_mode(fs: &SandboxFs, path: &str, mode: u32) -> Result<()> {
     fs.set_stat(
         path,
         false,

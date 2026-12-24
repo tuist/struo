@@ -14,6 +14,8 @@ pub(crate) use infrastructure::scoped_state_root;
 pub use infrastructure::{with_operation_supervision, with_state_root};
 mod limits;
 pub use limits::{executor_limits, static_executor_limits, ExecutorLimits, Platform};
+mod machines;
+pub use machines::{Guest, MachineUse, Machines};
 pub mod output_install;
 #[cfg(target_os = "linux")]
 pub use output_install::import_private_outputs_before;
@@ -97,6 +99,17 @@ pub trait Sandboxes: Send + Sync {
         stream_to_parent: bool,
         setup: CommandFilesystemSetup<'a>,
     ) -> futures::future::BoxFuture<'a, Result<ActionResult>>;
+
+    /// Start a machine from `image` that runs commands until it is stopped.
+    /// `disk_mib` sizes its writable disk. It holds `lease` until it is gone.
+    fn start_machine<'a>(
+        &'a self,
+        image: &'a str,
+        disk_mib: Option<u32>,
+        resources: &'a ResourceRequest,
+        cache: &'a CacheProvider,
+        lease: ExecutionPermit,
+    ) -> futures::future::BoxFuture<'a, Result<Box<dyn Guest>>>;
 
     /// What the configured Docker daemon admits for one action.
     fn docker_limits(

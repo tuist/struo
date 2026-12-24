@@ -1136,7 +1136,8 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
     drop(preparation);
     let prepare_ms = i64::try_from(prepare_started.elapsed().as_millis()).unwrap_or(i64::MAX);
     if let Action::RunCommand { remote, inputs, .. } = &mut action {
-        if let Some(execution) = producers.execution() {
+        // A command that names a machine runs there, wherever others run.
+        if let Some(execution) = producers.execution().filter(|_| declared.machine.is_none()) {
             *remote = Some(Box::new(execution.clone()));
             if struo_core::Executor::from_binding(execution)? != struo_core::Executor::Local {
                 anyhow::ensure!(
@@ -1598,7 +1599,7 @@ fn resolve_fetch_response_action<'a>(
                 ));
             }
         }
-        super::window::yield_for_network();
+        super::window::yield_place();
         let resources = context.producers.executors(context.resources)?;
         context
             .producers
@@ -1680,7 +1681,7 @@ async fn resolve_cacheable_declared_action(
         action,
         Action::Download { .. } | Action::DownloadFile { .. }
     ) {
-        super::window::yield_for_network();
+        super::window::yield_place();
     }
     let resources = context.producers.executors(context.resources)?;
     let executor = struo_core::Executor::resolve(action)?;
@@ -2194,11 +2195,40 @@ async fn run_uncacheable_declared_action(
             *sandbox = sandbox.stronger(SandboxMode::CopiedInputs);
         }
     }
-    if executor.resource_domain() == struo_core::ResourceDomain::Host {
+    if declared.machine.is_none() && executor.resource_domain() == struo_core::ResourceDomain::Host
+    {
         context
             .producers
             .ensure_memory_admission(context.resources, &request)?;
     }
+    let machine_permit = match &declared.machine {
+        None => None,
+        Some(machine) => {
+            if let Some(permit) = context.producers.machines().permit(&machine.name) {
+                Some(permit)
+            } else {
+                anyhow::ensure!(
+                    machine.image.is_some(),
+                    "machine `{}` is not running; depend on the action that starts it",
+                    machine.name
+                );
+                // Commands on the machines this one waits for need places.
+                super::window::yield_place();
+                Some(
+                    context
+                        .producers
+                        .acquire_machine(resources, &request)
+                        .await?,
+                )
+            }
+        }
+    };
+    let acquire = || async {
+        match &machine_permit {
+            Some(permit) => permit.clone(),
+            None => resources.acquire(executor, &request).await,
+        }
+    };
     let action_digest = action.digest();
     let run = |requested: BTreeMap<String, u32>| {
         recovery::with_action_lock_and_permit(
@@ -2210,7 +2240,7 @@ async fn run_uncacheable_declared_action(
                 .chain(&declared.clean_paths)
                 .map(String::as_str),
             &request,
-            || resources.acquire(executor, &request),
+            acquire,
             |lease| {
                 let context = &context;
                 let action = &action;
@@ -2288,24 +2318,27 @@ async fn run_uncacheable_declared_action(
     // An action without outputs exists for its side effect, so each
     // declaration runs it. An action that tracks its reads runs for each
     // declaration too, so each one has its own record.
-    let (result, artifacts, tracked_reads) =
-        if declared.outputs.is_empty() || !requested.is_empty() || declared.track_reads {
-            run(requested).await
-        } else {
-            context
-                .producers
-                .run_uncached_once(context.workspace, action_digest, || async {
-                    run(requested).await.map(|(result, _, _)| result)
-                })
-                .await
-                .map(|result| (result, BTreeMap::new(), None))
-        }
-        .with_context(|| {
-            format!(
-                "executing action {} for {} ({})",
-                context.index, context.target_id, context.identifier
-            )
-        })?;
+    let (result, artifacts, tracked_reads) = if declared.outputs.is_empty()
+        || !requested.is_empty()
+        || declared.track_reads
+        || declared.machine.is_some()
+    {
+        run(requested).await
+    } else {
+        context
+            .producers
+            .run_uncached_once(context.workspace, action_digest, || async {
+                run(requested).await.map(|(result, _, _)| result)
+            })
+            .await
+            .map(|result| (result, BTreeMap::new(), None))
+    }
+    .with_context(|| {
+        format!(
+            "executing action {} for {} ({})",
+            context.index, context.target_id, context.identifier
+        )
+    })?;
     if result.exit_code != 0 {
         return Err(uncacheable_action_failure(
             &context,

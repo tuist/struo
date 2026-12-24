@@ -10,8 +10,8 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 use struo_cas::{ActionResult, CacheProvider};
 use struo_core::sandbox_support::{
-    archive, http, join_path, path, phase, phase_permit, CommandFilesystemSetup, PhasePermit,
-    PreparedCommand, Sandboxes,
+    archive, http, join_path, path, phase, phase_permit, CommandFilesystemSetup, Guest,
+    PhasePermit, PreparedCommand, Sandboxes,
 };
 use struo_core::{
     resolve_execution_argv, resolve_execution_env, worker, Error, ExecutionPermit, Executor,
@@ -43,6 +43,9 @@ mod test_server;
 mod together;
 mod vercel;
 mod worker_pool;
+
+#[doc(hidden)]
+pub use microsandbox::maybe_run_helper as maybe_run_machine_guard;
 
 struct Adapters;
 
@@ -99,13 +102,13 @@ impl Sandboxes for Adapters {
                     .await
                 }
                 Executor::Microsandbox => {
-                    microsandbox::execute_command(
+                    Box::pin(microsandbox::execute_command(
                         remote,
                         command,
                         workspace_root,
                         cache,
                         stream_to_parent,
-                    )
+                    ))
                     .await
                 }
                 Executor::LangSmith => {
@@ -224,6 +227,18 @@ impl Sandboxes for Adapters {
         };
         // Clients read their keys when they are created, inside `run`.
         Box::pin(cache.credentials().clone().scope(run))
+    }
+
+    fn start_machine<'a>(
+        &'a self,
+        image: &'a str,
+        disk_mib: Option<u32>,
+        resources: &'a ResourceRequest,
+        cache: &'a CacheProvider,
+        lease: ExecutionPermit,
+    ) -> BoxFuture<'a, Result<Box<dyn Guest>>> {
+        let start = microsandbox::start_machine(image, disk_mib, resources, lease);
+        Box::pin(cache.credentials().clone().scope(start))
     }
 
     fn docker_limits(&self) -> BoxFuture<'_, Result<(ResourceLimits, Option<Platform>)>> {

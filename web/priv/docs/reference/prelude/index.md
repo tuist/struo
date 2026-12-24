@@ -184,6 +184,16 @@ you already have.
 - [`elixir_test`](/reference/prelude/elixir_test): ExUnit tests run against
   an already compiled Elixir application
 
+## GitHub Actions target kinds
+
+- [`github_workflows`](/reference/prelude/github_workflows): native
+  integration seed that finds the workflows in `.github/workflows` and runs
+  the ones an event starts
+- [`github_workflow`](/reference/prelude/github_workflow): one workflow file,
+  which depends on its jobs
+- [`github_job`](/reference/prelude/github_job): one job, which depends on the
+  jobs in its `needs`
+
 ## Python target kinds
 
 - [`pytest_test`](/reference/prelude/pytest_test): pytest suites with exact

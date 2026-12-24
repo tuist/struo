@@ -101,6 +101,26 @@ impl ResourceRequest {
         }
     }
 
+    /// Treat the request as an estimate for a standing grant: clamped so `room`
+    /// bytes always stay free beside it. On a single-CPU pool that leaves
+    /// no CPU slot to charge. Fails when the budget holds only one action.
+    pub(super) fn standing_within(self, limits: &ResourceLimits, room: u64) -> Result<Self> {
+        let mut request = self.bounded_by(limits);
+        request.cpu_slots = request.cpu_slots.min(limits.cpu_slots - 1);
+        if limits.memory_bytes != 0 {
+            let most = limits.memory_bytes.saturating_sub(room);
+            if most == 0 {
+                return Err(Error::ResourceRequirementUnsatisfied {
+                    resource: "memory bytes (beside other work)".to_string(),
+                    requested: request.memory_bytes.saturating_add(room),
+                    capacity: limits.memory_bytes,
+                });
+            }
+            request.memory_bytes = request.memory_bytes.min(most);
+        }
+        Ok(request)
+    }
+
     /// Treat the request as a minimum: a dimension the pool can never
     /// provide is an error rather than being clamped into apparent
     /// compliance. An undeclared memory estimate still uses the default.

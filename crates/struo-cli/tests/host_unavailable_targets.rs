@@ -176,3 +176,32 @@ fn a_target_without_an_implementation_cannot_build_past_its_diagnostics() {
     );
     assert!(!root.path().join(".struo/out/marker").exists());
 }
+
+#[test]
+fn a_workflow_file_that_ci_would_reject_does_not_block_the_rest_of_the_workspace() {
+    let root = workspace("");
+    let home = tempfile::tempdir().unwrap();
+    let workflows = root.path().join(".github/workflows");
+    std::fs::create_dir_all(&workflows).unwrap();
+    std::fs::write(
+        workflows.join("ci.yml"),
+        "on: push\njobs: { test: { needs: missing, runs-on: ubuntu-latest } }\n",
+    )
+    .unwrap();
+
+    let listed = struo(root.path(), home.path(), &["query", "targets"]);
+    assert!(listed.status.success(), "{}", describe(&listed));
+    let listing = String::from_utf8_lossy(&listed.stdout);
+    assert!(listing.contains("  lib (plain)"), "{listing}");
+    assert!(
+        listing.contains("not loaded: github_workflow_invalid"),
+        "{listing}"
+    );
+
+    let validated = struo(root.path(), home.path(), &["query", "validate-workspace"]);
+    assert!(
+        String::from_utf8_lossy(&validated.stdout).contains("needs `missing`"),
+        "{}",
+        describe(&validated)
+    );
+}

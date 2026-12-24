@@ -48,6 +48,8 @@ pub struct ResolvedConfiguration {
     /// targets.
     pub native_deferred_targets: Vec<struo_frontend::Target>,
     pub execution: Option<struo_core::RemoteExecution>,
+    /// The event `struo run --event` runs a target for.
+    pub event: Option<serde_json::Value>,
     pub discovery: struo_session::discovery_handoff::DiscoveryHandoff,
     pub selection: Option<std::sync::Arc<selection::LoadedSelection>>,
 }
@@ -59,6 +61,16 @@ impl ResolvedConfiguration {
         self.digest = Digest::of_bytes(&identity);
         self.path_suffix = format!("/cfg-{}", &self.digest.to_hex()[..PATH_DIGEST_HEX_LEN]);
         self.execution = Some(execution);
+        self.selection = None;
+        Ok(self)
+    }
+
+    /// Run for `event`. Resolvers may answer differently for each event, so
+    /// it is part of the configuration's identity.
+    pub fn with_event(mut self, event: serde_json::Value) -> Result<Self> {
+        self.digest = Digest::of_bytes(&serde_json::to_vec(&(self.digest, &event))?);
+        self.path_suffix = format!("/cfg-{}", &self.digest.to_hex()[..PATH_DIGEST_HEX_LEN]);
+        self.event = Some(event);
         self.selection = None;
         Ok(self)
     }
@@ -148,6 +160,7 @@ impl ResolvedConfiguration {
             workspace,
             struo_frontend::analysis::AnalysisOptions {
                 execution: self.execution.clone(),
+                event: self.event.clone(),
                 ..Default::default()
             },
             &kinds,
@@ -228,6 +241,7 @@ pub fn resolve(
         resolution_observations: None,
         native_deferred_targets: Vec::new(),
         execution: None,
+        event: None,
         discovery: struo_session::discovery_handoff::DiscoveryHandoff::default(),
         selection: None,
     })

@@ -37,8 +37,20 @@ struct Waiter {
     id: u64,
     priority: usize,
     request: ResourceRequest,
+    /// The memory a standing request leaves free, see
+    /// [`Queue::enqueue_standing`]. `None` for an ordinary request.
+    standing: Option<u64>,
     granted: bool,
     waker: Option<Waker>,
+}
+
+impl Waiter {
+    /// Whether later waiters must leave this one the capacity it needs. A
+    /// waiter that cannot start before a standing grant ends must not hold
+    /// back the work that lets the grant end.
+    fn reserves(&self, limits: &ResourceLimits, standing: &Usage) -> bool {
+        self.standing.is_none() && Free::new(limits, standing).fits(&self.request)
+    }
 }
 
 /// Priority-ordered FIFO admission with reservations.
@@ -53,6 +65,8 @@ struct Waiter {
 #[derive(Debug, Default)]
 pub(super) struct Queue {
     used: Usage,
+    /// The part of `used` that standing grants hold.
+    standing: Usage,
     waiters: VecDeque<Waiter>,
     next_id: u64,
 }
@@ -74,6 +88,7 @@ impl Queue {
             id,
             priority,
             request,
+            standing: None,
             granted: false,
             waker: None,
         };
@@ -88,6 +103,17 @@ impl Queue {
         } else {
             self.waiters.push_back(waiter);
         }
+        id
+    }
+
+    /// Queue a request whose holder waits for other work admitted here before
+    /// it gives the capacity back. It is granted only when a CPU slot and `room`
+    /// bytes stay free beside it, and reserves nothing while it waits, so neither
+    /// the grant nor the wait can stop that work.
+    pub(super) fn enqueue_standing(&mut self, request: ResourceRequest, room: u64) -> u64 {
+        let id = self.enqueue_with_priority(request, 0);
+        let index = self.position(id).expect("the waiter was just queued");
+        self.waiters[index].standing = Some(room);
         id
     }
 
@@ -118,8 +144,10 @@ impl Queue {
             return false;
         };
         let waiter = self.waiters.remove(index).expect("waiter index is valid");
-        if waiter.granted {
-            self.used.remove(&waiter.request);
+        if waiter.granted && waiter.standing.is_some() {
+            self.release_standing(&waiter.request);
+        } else if waiter.granted {
+            self.release(&waiter.request);
         }
         true
     }
@@ -128,11 +156,18 @@ impl Queue {
         self.used.remove(request);
     }
 
+    pub(super) fn release_standing(&mut self, request: &ResourceRequest) {
+        self.used.remove(request);
+        self.standing.remove(request);
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn try_grant(&mut self, limits: &ResourceLimits, request: &ResourceRequest) -> bool {
         let mut free = Free::new(limits, &self.used);
         for waiter in self.waiters.iter().filter(|waiter| !waiter.granted) {
-            free.take(&waiter.request);
+            if waiter.reserves(limits, &self.standing) {
+                free.take(&waiter.request);
+            }
         }
         if !free.fits(request) {
             return false;
@@ -152,6 +187,22 @@ impl Queue {
             if waiter.granted {
                 continue;
             }
+            if let Some(room) = waiter.standing {
+                let mut with_room = waiter.request.clone();
+                with_room.cpu_slots += 1;
+                with_room.memory_bytes = with_room
+                    .memory_bytes
+                    .saturating_add(room)
+                    .saturating_add(cpu_blocked_memory_floor);
+                if free.fits(&with_room) {
+                    free.take(&waiter.request);
+                    self.standing.add(&waiter.request);
+                    waiter.granted = true;
+                    granted.push(&waiter.request);
+                    wakers.extend(waiter.waker.take());
+                }
+                continue;
+            }
             let fits = free.fits(&waiter.request)
                 && (waiter.request.cpu_slots > 0
                     || free.memory_bytes.is_none_or(|free_mem| {
@@ -163,6 +214,8 @@ impl Queue {
                 waiter.granted = true;
                 granted.push(&waiter.request);
                 wakers.extend(waiter.waker.take());
+            } else if !waiter.reserves(limits, &self.standing) {
+                // It waits for a standing grant to end.
             } else if waiter.request.cpu_slots > free.cpu_slots
                 && free
                     .memory_bytes
@@ -440,6 +493,95 @@ mod tests {
         assert!(granted(&mut queue, id));
         assert!(!queue.cancel(id));
         assert_eq!(queue.used(), (1, 0));
+    }
+
+    fn stand(queue: &mut Queue, limits: &ResourceLimits, request: ResourceRequest) -> u64 {
+        let id = queue.enqueue_standing(request, limits.undeclared_memory_bytes());
+        queue.dispatch(limits);
+        id
+    }
+
+    #[test]
+    fn a_standing_grant_and_the_next_one_waiting_leave_room_for_other_work() {
+        let limits = ResourceLimits::new(4, 100).with_default_action_memory_bytes(10);
+        let mut queue = Queue::default();
+        let too_large = stand(&mut queue, &limits, request(3, 91));
+        assert!(!granted(&mut queue, too_large));
+        let no_cpu_left = stand(&mut queue, &limits, request(4, 10));
+        assert!(!granted(&mut queue, no_cpu_left));
+        let first = stand(&mut queue, &limits, request(3, 90));
+        assert!(granted(&mut queue, first));
+        let second = stand(&mut queue, &limits, request(3, 90));
+
+        let work = admit(&mut queue, &limits, request(1, 10));
+        assert!(granted(&mut queue, work));
+        queue.release(&request(1, 10));
+        queue.dispatch(&limits);
+        assert!(!granted(&mut queue, second));
+
+        queue.release_standing(&request(3, 90));
+        queue.dispatch(&limits);
+        assert!(granted(&mut queue, second));
+    }
+
+    #[test]
+    fn standing_grants_together_leave_the_room_each_asked_for() {
+        let limits = ResourceLimits::new(8, 100).with_default_action_memory_bytes(10);
+        let mut queue = Queue::default();
+        let first = queue.enqueue_standing(request(2, 35), 30);
+        let second = queue.enqueue_standing(request(2, 36), 30);
+        queue.dispatch(&limits);
+        assert!(granted(&mut queue, first));
+        assert!(!granted(&mut queue, second));
+        let work = admit(&mut queue, &limits, request(1, 30));
+        assert!(granted(&mut queue, work));
+    }
+
+    #[test]
+    fn work_that_waits_for_a_standing_grant_to_end_does_not_hold_back_smaller_work() {
+        let limits = ResourceLimits::new(4, 100).with_default_action_memory_bytes(10);
+        for large in [request(1, 50), request(3, 5)] {
+            let mut queue = Queue::default();
+            let machine = stand(&mut queue, &limits, request(2, 60));
+            assert!(granted(&mut queue, machine));
+            let large = admit(&mut queue, &limits, large);
+            let small = admit(&mut queue, &limits, request(1, 10));
+            assert!(!granted(&mut queue, large));
+            assert!(granted(&mut queue, small));
+
+            queue.release(&request(1, 10));
+            queue.release_standing(&request(2, 60));
+            queue.dispatch(&limits);
+            assert!(granted(&mut queue, large));
+        }
+    }
+
+    #[test]
+    fn a_standing_request_never_takes_capacity_an_earlier_waiter_needs() {
+        let limits = ResourceLimits::new(4, 100).with_default_action_memory_bytes(10);
+        let mut queue = Queue::default();
+        let running = admit(&mut queue, &limits, request(1, 50));
+        assert!(granted(&mut queue, running));
+        let earlier = admit(&mut queue, &limits, request(1, 80));
+        let machine = stand(&mut queue, &limits, request(1, 20));
+        assert!(!granted(&mut queue, earlier));
+        assert!(!granted(&mut queue, machine));
+
+        queue.release(&request(1, 50));
+        queue.dispatch(&limits);
+        assert!(granted(&mut queue, earlier));
+        assert!(!granted(&mut queue, machine));
+    }
+
+    #[test]
+    fn a_standing_grant_nobody_observed_returns_its_capacity() {
+        let limits = ResourceLimits::new(4, 100).with_default_action_memory_bytes(10);
+        let mut queue = Queue::default();
+        let abandoned = stand(&mut queue, &limits, request(3, 90));
+        assert!(queue.cancel(abandoned));
+        assert!(queue.is_idle());
+        let whole_pool = admit(&mut queue, &limits, request(4, 100));
+        assert!(granted(&mut queue, whole_pool));
     }
 
     #[test]

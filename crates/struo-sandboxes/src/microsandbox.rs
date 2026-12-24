@@ -8,6 +8,16 @@ use crate::{Error, RemoteExecution, Result};
     feature = "remote-microsandbox",
     any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
 ))]
+mod guard;
+#[cfg(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+))]
+pub use guard::maybe_run_helper;
+#[cfg(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+))]
 mod guest;
 #[cfg(all(
     feature = "remote-microsandbox",
@@ -18,27 +28,32 @@ mod input;
     feature = "remote-microsandbox",
     any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
 ))]
+mod machine;
+#[cfg(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+))]
+pub(super) use machine::start_machine;
+#[cfg(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+))]
+use machine::Machine;
+#[cfg(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+))]
 mod output;
 #[cfg(all(
     feature = "remote-microsandbox",
     any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
 ))]
-use super::{join_path, PreparedCommand};
-#[cfg(all(
-    feature = "remote-microsandbox",
-    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
-))]
-use crate::{resolve_execution_argv, resolve_execution_env};
+use super::PreparedCommand;
 #[cfg(all(
     feature = "remote-microsandbox",
     any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
 ))]
 use std::collections::BTreeMap;
-#[cfg(all(
-    feature = "remote-microsandbox",
-    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
-))]
-use std::time::Duration;
 #[cfg(all(
     feature = "remote-microsandbox",
     any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
@@ -72,85 +87,25 @@ pub(super) async fn execute_command(
     cache: &CacheProvider,
     stream_to_parent: bool,
 ) -> Result<ActionResult> {
-    let image = remote.environment.clone().unwrap_or_else(|| {
-        struo_cas::credentials::var("STRUO_MICROSANDBOX_IMAGE")
-            .ok()
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "alpine".to_string())
-    });
-    let guest_root = struo_cas::credentials::var("STRUO_MICROSANDBOX_WORKDIR")
-        .unwrap_or_else(|_| "/workspace".to_string());
-    let argv = resolve_execution_argv(command.argv, Path::new(&guest_root));
-    let env = resolve_execution_env(command.env, Path::new(&guest_root));
-    let (program, rest) = argv.split_first().ok_or(Error::EmptyArgv)?;
-    let guest_cwd = command.cwd.map_or_else(
-        || guest_root.clone(),
-        |cwd| join_path(&guest_root, cwd.as_str()),
-    );
-    let sandbox_name = sandbox_name();
-    let size = guest::GuestSize::for_request(
-        command
-            .lease
-            .as_ref()
-            .map(crate::ExecutionPermit::host_request),
-        command.resources,
-    )?;
-    let sandbox = microsandbox::Sandbox::builder(&sandbox_name)
-        .image(image)
-        .workdir("/")
-        .cpus(size.cpus)
-        .memory(size.memory_mib)
-        .create()
-        .await
-        .map_err(|source| microsandbox_error(&source))?;
-    let cleanup = SandboxCleanup::new(sandbox.clone(), command.lease.clone());
-
-    let result = async {
-        input::stage_inputs(&sandbox.fs(), workspace_root, &guest_root, command.inputs).await?;
-        sandbox
-            .fs()
-            .mkdir(&guest_cwd)
-            .await
-            .map_err(|source| microsandbox_error(&source))?;
-
-        let work = async {
-            let mut handle = sandbox
-                .exec_stream_with(program, |exec| {
-                    let exec = exec.args(rest.iter().cloned()).cwd(&guest_cwd);
-                    env.iter()
-                        .fold(exec, |exec, (key, value)| exec.env(key, value))
-                })
-                .await
-                .map_err(|source| microsandbox_error(&source))?;
-            collect_output(&mut handle, cache, stream_to_parent).await
-        };
-
-        let result = match command.timeout_ms {
-            Some(ms) => {
-                let dur = Duration::from_millis(ms);
-                match tokio::time::timeout(dur, work).await {
-                    Ok(result) => result,
-                    Err(_) => Err(Error::Timeout(dur)),
-                }
-            }
-            None => work.await,
-        };
-
-        match result {
-            Ok(result) if command.accepts_exit_code(result.exit_code) => output::retrieve_outputs(
-                &sandbox.fs(),
-                workspace_root,
-                &guest_root,
-                command.outputs,
-            )
-            .await
-            .map(|()| result),
-            result => result,
-        }
+    if command.argv.is_empty() {
+        return Err(Error::EmptyArgv);
     }
-    .await;
-
-    let cleanup = cleanup.run().await;
+    let machine = Machine::start(
+        remote.environment.as_deref(),
+        None,
+        command.resources,
+        command.lease.clone(),
+    )
+    .await?;
+    let watch = if stream_to_parent {
+        Watch::Parent
+    } else {
+        Watch::Nobody
+    };
+    let result = machine
+        .run(&command, None, workspace_root, cache, watch)
+        .await;
+    let cleanup = machine.stop().await;
 
     match (result, cleanup) {
         (Ok(result), Ok(())) => Ok(result),
@@ -245,16 +200,11 @@ async fn cleanup_sandbox(
     lease: Option<crate::ExecutionPermit>,
 ) -> Result<()> {
     let name = sandbox.name().to_string();
-    let stopped = guest::stop_or_kill(
+    // The guest's disk is deleted next, so there is nothing for a graceful
+    // shutdown to save.
+    let stopped = guest::killed(
         &name,
         async {
-            sandbox
-                .stop_and_wait()
-                .await
-                .map(drop)
-                .map_err(|source| microsandbox_error(&source))
-        },
-        || async {
             sandbox
                 .kill()
                 .await
@@ -265,7 +215,6 @@ async fn cleanup_sandbox(
                 .map(drop)
                 .map_err(|source| microsandbox_error(&source))
         },
-        guest::STOP_TIMEOUT,
         guest::KILL_TIMEOUT,
     )
     .await;
@@ -310,6 +259,33 @@ pub(super) async fn execute_command(
     })
 }
 
+/// Nothing to guard in a build without the provider.
+#[cfg(not(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+)))]
+pub fn maybe_run_helper() -> Option<i32> {
+    None
+}
+
+/// There is no machine to start in a build without the provider.
+#[cfg(not(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+)))]
+#[allow(clippy::unused_async)]
+pub(super) async fn start_machine(
+    _image: &str,
+    _disk_mib: Option<u32>,
+    _resources: &crate::ResourceRequest,
+    _lease: crate::ExecutionPermit,
+) -> Result<Box<dyn struo_core::sandbox_support::Guest>> {
+    Err(Error::RemoteProviderConfig {
+        provider: "microsandbox".to_string(),
+        message: microsandbox_unavailable_message().to_string(),
+    })
+}
+
 #[cfg(not(feature = "remote-microsandbox"))]
 fn microsandbox_unavailable_message() -> &'static str {
     "the embedded Microsandbox provider is not enabled in this build"
@@ -327,10 +303,40 @@ fn microsandbox_unavailable_message() -> &'static str {
     feature = "remote-microsandbox",
     any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
 ))]
+/// Who sees a command's output while it runs.
+#[derive(Clone, Copy)]
+enum Watch<'a> {
+    Nobody,
+    /// This process's own output streams.
+    Parent,
+    Observer(&'a dyn struo_core::ActionOutputObserver),
+}
+
+#[cfg(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+))]
+impl Watch<'_> {
+    async fn pass_on(self, bytes: &[u8], destination: Destination) -> Result<()> {
+        match self {
+            Self::Nobody => Ok(()),
+            Self::Parent => stream::write_parent(bytes, destination, true).await,
+            Self::Observer(observer) => {
+                observer.observe(destination.into(), bytes);
+                Ok(())
+            }
+        }
+    }
+}
+
+#[cfg(all(
+    feature = "remote-microsandbox",
+    any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
+))]
 async fn collect_output(
     handle: &mut microsandbox::ExecHandle,
     cache: &CacheProvider,
-    stream_to_parent: bool,
+    watch: Watch<'_>,
 ) -> Result<ActionResult> {
     let (mut stdout_reader, mut stdout_writer) = tokio::io::duplex(stream::PIPE_CAPACITY);
     let (mut stderr_reader, mut stderr_writer) = tokio::io::duplex(stream::PIPE_CAPACITY);
@@ -340,11 +346,11 @@ async fn collect_output(
             match event {
                 microsandbox::ExecEvent::Started { .. } => {}
                 microsandbox::ExecEvent::Stdout(data) => {
-                    stream::write_parent(&data, Destination::Stdout, stream_to_parent).await?;
+                    watch.pass_on(&data, Destination::Stdout).await?;
                     stream::write_pipe(&mut stdout_writer, &data).await?;
                 }
                 microsandbox::ExecEvent::Stderr(data) => {
-                    stream::write_parent(&data, Destination::Stderr, stream_to_parent).await?;
+                    watch.pass_on(&data, Destination::Stderr).await?;
                     stream::write_pipe(&mut stderr_writer, &data).await?;
                 }
                 microsandbox::ExecEvent::Exited { code } => {

@@ -25,6 +25,7 @@ pub fn main() -> ExitCode {
     if let Some(code) = struo_core::worker::maybe_run_helper()
         .or_else(struo_core::maybe_run_read_only_helper)
         .or_else(struo_core::maybe_run_agent_sandbox_helper)
+        .or_else(struo_sandboxes::maybe_run_machine_guard)
     {
         return ExitCode::from(code.to_le_bytes()[0]);
     }

@@ -10,7 +10,7 @@ use struo_frontend::GraphTarget;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = struo_frontend::deferred_graph::MAX_CONTINUATION_BYTES as u64;
 const MAX_PATH_BYTES: usize = 16 * 1024 * 1024;
-pub(super) const MEMORY_BYTES: u64 = 8 * (MAX_TOTAL_BYTES + MAX_PATH_BYTES as u64);
+pub(in crate::analysis) const MEMORY_BYTES: u64 = 8 * (MAX_TOTAL_BYTES + MAX_PATH_BYTES as u64);
 
 struct ScannedRoot {
     kind: &'static str,

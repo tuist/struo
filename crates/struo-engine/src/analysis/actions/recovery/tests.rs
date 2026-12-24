@@ -15,6 +15,33 @@ mod arg_files;
 mod fingerprint_outputs;
 
 #[tokio::test]
+async fn the_graph_can_expand_while_a_machine_holds_all_it_can_get() {
+    const EXPANSION: u64 = crate::analysis::scheduler::EXPANSION_MEMORY_BYTES;
+    let limits = struo_core::ResourceLimits::new(4, 8 << 30);
+    let pool = Arc::new(ResourcePool::new(limits));
+    let producers = Producers::default();
+    let admission = struo_session::discovery_handoff::DiscoveryHandoff::default()
+        .admission(&pool, &struo_frontend::LoadingInputs::default())
+        .unwrap();
+    producers.set_discovery_admission(admission);
+    // Retained after the usable memory was measured.
+    let _retained = pool.try_reserve_memory(1).unwrap();
+
+    let resources = struo_core::ExecutorResources::new(Arc::clone(&pool));
+    let request = ResourceRequest::new(4, 16 << 30);
+    let machine = producers
+        .acquire_machine(&resources, &request)
+        .now_or_never()
+        .expect("the machine starts")
+        .unwrap();
+    assert!(machine.host_request().memory_bytes > 6 << 30);
+    pool.acquire_required(ResourceRequest::new(1, EXPANSION))
+        .now_or_never()
+        .expect("the graph expands beside the machine")
+        .unwrap();
+}
+
+#[tokio::test]
 async fn missing_observation_content_never_reobserves_or_replaces_retained_identity() {
     let workspace = Workspace::new();
     let producers = Producers::default();

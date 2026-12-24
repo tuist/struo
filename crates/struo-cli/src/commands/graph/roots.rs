@@ -54,7 +54,7 @@ pub(crate) async fn build_roots(
         return Ok(());
     };
     let bus = RunEventBus::new(EVENT_BUS_CAPACITY);
-    let reporters = BuildReporters::start(&bus, workspace, output, run_id, resolved).await;
+    let reporters = BuildReporters::start(&bus, workspace, output, "build", run_id, resolved).await;
     let result = Box::pin(build_roots_on(
         &bus,
         workspace,

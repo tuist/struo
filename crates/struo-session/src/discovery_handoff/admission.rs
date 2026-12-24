@@ -41,6 +41,11 @@ impl DiscoveryHandoff {
 }
 
 impl DiscoveryAdmission {
+    /// Memory this invocation can admit beside the state it retains.
+    pub fn capacity(&self) -> u64 {
+        self.capacity
+    }
+
     pub fn ensure_fits(
         &self,
         resources: &Arc<ResourcePool>,

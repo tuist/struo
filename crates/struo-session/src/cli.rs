@@ -405,8 +405,8 @@ pub enum Cmd {
         )]
         trigger: Option<String>,
 
-        /// JSON event with event, ref, and full revision fields, plus an optional full base revision. Does not authenticate origin.
-        #[usage(long, value_name = "PATH", requires = "trigger")]
+        /// JSON file with the event to run a trigger or a target for: `event`, `ref`, and the full `revision`, plus an optional full `base` revision. Does not authenticate origin.
+        #[usage(long, value_name = "PATH")]
         event: Option<PathBuf>,
 
         /// Input to a `loop` target as `name=value`, where the value is JSON,
@@ -1340,14 +1340,9 @@ mod tests {
     }
 
     #[test]
-    fn trigger_run_requires_both_trigger_and_event() {
-        for arguments in [
-            vec!["struo", "run", "--trigger", "verify-main"],
-            vec!["struo", "run", "--event", "event.json"],
-        ] {
-            let argv = arguments.iter().map(OsStr::new).collect::<Vec<_>>();
-            assert!(Cli::try_parse_from(&argv).is_err(), "{arguments:?}");
-        }
+    fn trigger_run_requires_an_event() {
+        let argv = ["struo", "run", "--trigger", "verify-main"].map(OsStr::new);
+        assert!(Cli::try_parse_from(&argv).is_err());
     }
 
     #[test]

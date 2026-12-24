@@ -361,7 +361,7 @@ example is a real directory with its manifest and sources.
 | `use_when` | | When to choose this example |
 | `path` | `examples/<slug>` | Directory, relative to the module's package and inside it |
 | `platforms` | `[]` | Platforms the example runs on |
-| `entrypoint` | `None` | The kind of the target the example declares, when the advertised kind only appears after a build expands a [deferred graph](#deferred-graph-discovery-experimental) |
+| `entrypoint` | `None` | The kind of the target the example declares, when the advertised kind only appears after a build expands a [deferred graph](#deferred-graph-discovery-experimental), or during a `struo run` for an event |
 
 ```starlark
 examples = [
@@ -572,6 +572,7 @@ The basic options of `run_action`:
 | `timeout_ms` | `None` | Deadline in milliseconds, a positive integer. Waiting for a free slot does not count |
 | `sandbox` | `"off"` | See [Sandboxes and network access](#sandboxes-and-network-access) |
 | `network` | `"unrestricted"` | `"deny"` blocks network access |
+| `machine` | `None` | See [Share a machine between commands](#share-a-machine-between-commands) |
 | `identifier` | `None` | Stable name for logs and errors |
 
 Options that control caching and scheduling:
@@ -711,6 +712,54 @@ instead of running the command, so the result can be used by read-only queries.
 This works on Linux (x86-64 and arm64). Elsewhere the action runs as usual, and
 its result cannot be used that way. `untracked_entries` lists plain entry names,
 such as `["_build"]`, to leave out of recorded directory listings.
+
+### Share a machine between commands
+
+`machine` runs a command in a small virtual machine that stays up for later
+commands. Files, installed packages and background processes that one command
+leaves there are available to the next one.
+
+```starlark
+run_action(
+    argv = ["sh", "-c", "apt-get update && apt-get install -y jq"],
+    machine = {"name": "checks", "image": "ubuntu:24.04", "disk_mib": 20480},
+    resources = {"cpu_slots": 4, "memory_bytes": 8 * 1024 * 1024 * 1024},
+    timeout_ms = 10 * 60 * 1000,
+    cacheable = False,
+)
+run_action(
+    argv = ["sh", "-c", "jq .version package.json > version.txt"],
+    inputs = ["package.json"],
+    outputs = ["version.txt"],
+    machine = {"name": "checks", "stop": True},
+    cacheable = False,
+)
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Names the machine within one build |
+| `image` | Start the machine from this container image before the command. Leave it out to use a machine that is already running |
+| `disk_mib` | Size of the writable disk, on the command that sets `image` |
+| `user` | The user inside the machine that runs the command. Defaults to the image's user. It can write to the directories the `outputs` go in |
+| `stop` | Stop and remove the machine after the command |
+
+- The machine keeps the `resources` of the command that starts it until it stops.
+  Later commands use that reservation, so their own `resources` have no effect.
+  Struo reduces its memory to what fits, and keeps 1.25 GiB of the memory limit free
+  for the work between commands.
+- Commands on one machine run one at a time. When they belong to different targets,
+  each target must depend on the one before it.
+- Struo copies `inputs` into the machine before the command and `outputs` back after
+  it. Commands start in the machine's copy of the workspace.
+- Such a command needs `cacheable = False`, because its result depends on what
+  earlier commands left behind. It cannot use secrets, a sandbox, argument files,
+  `stdout`, `stderr`, `clean_paths` or `create_dirs`.
+- A command that fails or times out also stops its machine. Struo stops any machine
+  that is still running when the build ends, also when Struo itself is killed.
+  The machine is switched off without a shutdown, and its disk is deleted.
+- Machines run on this computer, also when other actions use an infrastructure
+  provider. They need hardware virtualization on Linux, or a Mac with Apple silicon.
 
 ### Let the compiler report its inputs
 
@@ -1993,6 +2042,7 @@ It receives a smaller `ctx`:
 | `ctx["files"]` | Text of the input files, keyed by path relative to the package |
 | `ctx["configuration"]` | `os`, `arch` and `tokens` |
 | `ctx["execution"]` | See [Selected execution context](#selected-execution-context) |
+| `ctx["event"]` | The document given to `struo run --event`, or `None` for every other command |
 | `ctx["configuration_preimages"]` | Paths of `struo.star` and the files it loads, mapped to the SHA-256 of the bytes Struo read, or `None` for a file that was absent. A missing key means unknown. The whole value is `None` when nothing was recorded |
 
 `ctx["files"]` holds the files that match the target's `resolver_inputs`, or `srcs`

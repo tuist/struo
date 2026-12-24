@@ -286,6 +286,10 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Selected execution binding dictionary or None, matching execution_context() during the resolver callback.",
             ),
             entry(
+                "ctx[\"event\"]",
+                "The event document given to struo run --event, or None for every other command.",
+            ),
+            entry(
                 "[{name, kind, deps, dependencies, srcs, visibility, attrs}]",
                 "Compact resolver return form containing synthetic targets.",
             ),

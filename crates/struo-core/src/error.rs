@@ -35,6 +35,8 @@ pub enum Error {
     /// or `toolchain_guard_error`.
     #[error("{code}: {message}")]
     ToolchainGuard { code: &'static str, message: String },
+    #[error("machine `{name}` {message}")]
+    Machine { name: String, message: String },
     #[error("remote provider `{provider}` is not supported yet")]
     UnsupportedRemoteProvider { provider: String },
     #[error(

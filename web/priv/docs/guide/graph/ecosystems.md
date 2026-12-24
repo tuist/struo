@@ -31,6 +31,9 @@ says that it found no project, look for your language in the second table.
 | `Dockerfile` | [Container Images](/guide/graph/containers) |
 | `MODULE.bazel` or `WORKSPACE` | [Bazel](/guide/graph/bazel) |
 
+Struo also reads the [GitHub Actions workflows](/reference/prelude/github_workflows) in
+`.github/workflows`, and `struo run` runs them on your computer.
+
 ### Name projects in subdirectories
 
 Struo looks for these files in the directory of your `struo.star`, or where you run

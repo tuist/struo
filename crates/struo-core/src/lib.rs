@@ -100,7 +100,7 @@ pub mod sandbox_support {
     pub use crate::local::Redirect;
     pub use crate::remote::{
         archive, http, install_sandboxes, join_path, output_install, path, phase, phase_permit,
-        CommandFilesystemSetup, PhasePermit, PreparedCommand, Sandboxes,
+        CommandFilesystemSetup, Guest, PhasePermit, PreparedCommand, Sandboxes,
     };
     pub use crate::resources::DEFAULT_ACTION_MEMORY_BYTES;
     pub use crate::stream;
@@ -187,6 +187,7 @@ pub use proxy::{
     AllowedHost, BodyPolicy, BodyValueRule, ProxyAuditRecord, ProxyBudgets, ProxyError,
     ProxyPolicy, ProxyRequestKind, StepProxy, UpstreamPolicy,
 };
+pub use remote::{MachineUse, Machines};
 pub use reproducibility::{
     verify_reproducible, ReproducibilityDifference, ReproducibilityReport, ReproducibilityTrial,
 };

@@ -6,8 +6,6 @@ use struo_core::sandbox_support::DEFAULT_ACTION_MEMORY_BYTES;
 
 const MIB: u64 = 1024 * 1024;
 
-/// How long a guest gets to shut down after the stop request.
-pub(super) const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a killed guest gets to exit before cleanup gives up on it.
 pub(super) const KILL_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long removing a stopped guest's persisted state may take.
@@ -60,59 +58,29 @@ impl GuestSize {
     }
 }
 
-/// Stop a guest gracefully, escalating to `kill` when the stop fails or does
-/// not finish in time. Both phases are bounded, so cleanup always ends; an
-/// error means the guest may still be running.
-pub(super) async fn stop_or_kill<Stop, Kill, Killed>(
+/// Wait for `kill` to end a guest. The wait is bounded, so cleanup always
+/// ends; an error means the guest may still be running.
+pub(super) async fn killed(
     name: &str,
-    stop: Stop,
-    kill: Kill,
-    stop_timeout: Duration,
-    kill_timeout: Duration,
-) -> Result<()>
-where
-    Stop: Future<Output = Result<()>>,
-    Kill: FnOnce() -> Killed,
-    Killed: Future<Output = Result<()>>,
-{
-    match tokio::time::timeout(stop_timeout, stop).await {
-        Ok(Ok(())) => return Ok(()),
-        Ok(Err(error)) => {
-            tracing::warn!(provider = "microsandbox", sandbox = name, %error, "graceful stop failed; killing sandbox");
-        }
-        Err(_) => {
-            tracing::warn!(
-                provider = "microsandbox",
-                sandbox = name,
-                timeout_ms = u64::try_from(stop_timeout.as_millis()).unwrap_or(u64::MAX),
-                "graceful stop timed out; killing sandbox"
-            );
-        }
-    }
-    match tokio::time::timeout(kill_timeout, kill()).await {
-        Ok(result) => result,
-        Err(_) => Err(Error::RemoteProviderApi {
-            provider: "microsandbox".to_string(),
-            message: format!(
-                "sandbox {name} did not exit within {}s of being killed and may still be running",
-                kill_timeout.as_secs()
-            ),
-        }),
-    }
+    kill: impl Future<Output = Result<()>>,
+    timeout: Duration,
+) -> Result<()> {
+    tokio::time::timeout(timeout, kill)
+        .await
+        .unwrap_or_else(|_| {
+            Err(Error::RemoteProviderApi {
+                provider: "microsandbox".to_string(),
+                message: format!(
+                    "sandbox {name} did not exit within {}s of being killed and may still be running",
+                    timeout.as_secs()
+                ),
+            })
+        })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     use super::*;
-
-    fn failure() -> Error {
-        Error::RemoteProviderApi {
-            provider: "microsandbox".to_string(),
-            message: "boom".to_string(),
-        }
-    }
 
     fn size(admitted: Option<&ResourceRequest>, declared: &ResourceRequest) -> GuestSize {
         GuestSize::for_request(admitted, declared).unwrap()
@@ -180,62 +148,12 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_clean_stop_never_kills() {
-        let killed = AtomicBool::new(false);
-        let result = stop_or_kill(
-            "guest",
-            async { Ok(()) },
-            || async {
-                killed.store(true, Ordering::SeqCst);
-                Ok(())
-            },
-            STOP_TIMEOUT,
-            KILL_TIMEOUT,
-        )
-        .await;
-        assert!(result.is_ok());
-        assert!(!killed.load(Ordering::SeqCst));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_hung_or_failed_stop_escalates_to_kill() {
-        for hangs in [true, false] {
-            let killed = AtomicBool::new(false);
-            let stop = async move {
-                if hangs {
-                    std::future::pending::<()>().await;
-                }
-                Err(failure())
-            };
-            let result = stop_or_kill(
-                "guest",
-                stop,
-                || async {
-                    killed.store(true, Ordering::SeqCst);
-                    Ok(())
-                },
-                STOP_TIMEOUT,
-                KILL_TIMEOUT,
-            )
-            .await;
-            assert!(result.is_ok());
-            assert!(killed.load(Ordering::SeqCst));
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn an_unkillable_guest_ends_cleanup_with_an_error() {
         let started = tokio::time::Instant::now();
-        let error = stop_or_kill(
-            "guest",
-            std::future::pending::<Result<()>>(),
-            std::future::pending::<Result<()>>,
-            STOP_TIMEOUT,
-            KILL_TIMEOUT,
-        )
-        .await
-        .unwrap_err();
+        let error = killed("guest", std::future::pending::<Result<()>>(), KILL_TIMEOUT)
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("may still be running"));
-        assert_eq!(started.elapsed(), STOP_TIMEOUT + KILL_TIMEOUT);
+        assert_eq!(started.elapsed(), KILL_TIMEOUT);
     }
 }

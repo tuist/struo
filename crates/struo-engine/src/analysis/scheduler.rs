@@ -14,6 +14,7 @@ mod deferred;
 mod deferred_budget;
 mod deferred_cache;
 mod deferred_inputs;
+pub(in crate::analysis) use deferred_inputs::MEMORY_BYTES as EXPANSION_MEMORY_BYTES;
 mod ranking;
 mod state;
 

@@ -290,6 +290,9 @@ pub enum SecretCaching {
     reason = "each flag is an independent field of the declaration run_action records"
 )]
 pub struct DeclaredAction {
+    /// Run the command on a machine that other commands of the run share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<struo_core::MachineUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_state: Option<DeclaredLocalState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -885,6 +888,7 @@ pub struct AnalysisStore {
     pub build_dir: String,
     pub resolving_graph: bool,
     pub execution: Option<struo_core::RemoteExecution>,
+    pub event: Option<serde_json::Value>,
     pub local_execution_state: bool,
     pub declared_outputs: Vec<String>,
     pub actions: Vec<DeclaredAction>,
@@ -924,6 +928,7 @@ impl AnalysisStore {
             build_dir,
             resolving_graph: false,
             execution: None,
+            event: None,
             local_execution_state: false,
             declared_outputs: Vec::new(),
             actions: Vec::new(),

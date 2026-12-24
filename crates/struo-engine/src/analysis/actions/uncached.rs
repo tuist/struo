@@ -7,7 +7,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use struo_cas::{ActionResult, CacheProvider, Digest};
 use struo_core::{
-    resolve_execution_argv, resolve_execution_env, Action, SandboxMode, WorkspacePath,
+    resolve_execution_argv, resolve_execution_env, Action, ActionOutputObserver, SandboxMode,
+    WorkspacePath,
 };
 use tokio::process::Command;
 
@@ -28,6 +29,12 @@ pub(super) async fn execute_declared(
     if let Some(cache) = context.source_digest_cache {
         let touched = super::touched_paths(declared);
         cache.forget_outputs(touched.iter().map(super::TouchedPath::path));
+    }
+    if let Some(machine) = &declared.machine {
+        return Box::pin(execute_on_machine(
+            machine, context, action, declared, lease,
+        ))
+        .await;
     }
     if !declared.secrets.is_empty() {
         return execute_with_secrets(context, action, declared, lease, requested).await;
@@ -155,6 +162,56 @@ pub(super) async fn execute_declared(
         &declared.ready_outputs,
     )
     .await?;
+    Ok(result)
+}
+
+async fn execute_on_machine(
+    machine: &struo_core::MachineUse,
+    context: &super::DeclaredActionContext<'_>,
+    action: &Action,
+    declared: &struo_frontend::analysis::DeclaredAction,
+    lease: &struo_core::ExecutionPermit,
+) -> Result<ActionResult> {
+    // Machines run at the same time, so each command reports as its own target.
+    let own = context.producers.output_of(context.target_id);
+    let forward = match &own {
+        Some(own) => Some(own.as_ref() as &dyn ActionOutputObserver),
+        None => context.output_observer,
+    };
+    let (observer, _) = super::readiness::Observer::new(&declared.ready_outputs, forward);
+    let ran = context
+        .producers
+        .machines()
+        .run(
+            machine,
+            action,
+            context.workspace,
+            context.cache,
+            Some(&observer),
+            lease.clone(),
+        )
+        .await;
+    observer.finish();
+    let mut result = match ran {
+        Ok(result) => result,
+        Err(error) => return Err(render_execution_error(error, context.cache).await),
+    };
+    if let Err(error) = action.normalize_result(&mut result) {
+        return Err(render_execution_error(error, context.cache).await);
+    }
+    if result.exit_code == 0 {
+        let Action::RunCommand { outputs, .. } = action else {
+            unreachable!("only commands run on a machine")
+        };
+        result.outputs = capture_uncached_outputs_admitted(
+            outputs,
+            context.workspace,
+            context.cache,
+            Some(lease),
+            Some((context.producers, context.identifier)),
+        )
+        .await?;
+    }
     Ok(result)
 }
 

@@ -487,6 +487,11 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 mix_release elixir_library elixir_test mix_hex_metadata mix_hex_source
                 mix_repository_metadata mix_resolved_dependencies mix_source_metadata)),
           target_group(
+            "GitHub Actions",
+            ~w(github_workflows github_workflow github_job github_job_instance github_step
+               github_action github_action_revision)
+          ),
+          target_group(
             "Go",
             ~w(go_workspace go_dependencies go_module go_module_resolution go_module_metadata
                go_resolved_graph go_package_probe go_package_dependencies go_source go_library

@@ -4,7 +4,8 @@
 //! waiting in the resource pool, whose queue is first come first served. A
 //! task that turns to a network fetch hands its place back: the fetch
 //! reserves no CPU slot, and the pool still bounds its memory, so the next
-//! ready target can start while it waits on the network.
+//! ready target can start while it waits on the network. So does a task that
+//! waits for a shared machine, which starts only once others have finished.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -58,9 +59,9 @@ impl Window {
     }
 }
 
-/// Hand the current task's place back before it waits on a network fetch.
+/// Hand the current task's place back before a wait that needs no CPU slot.
 /// Does nothing outside a scheduled task or after the first call.
-pub(super) fn yield_for_network() {
+pub(super) fn yield_place() {
     let _ = PLACE.try_with(|place| {
         if !place.yielded.swap(true, Ordering::AcqRel) {
             place.window.yielded.fetch_add(1, Ordering::AcqRel);
@@ -78,8 +79,8 @@ mod tests {
         let window = Arc::new(Window::default());
         let (release, wait) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(window.hold(async move {
-            yield_for_network();
-            yield_for_network();
+            yield_place();
+            yield_place();
             wait.await.unwrap();
         }));
         tokio::time::timeout(std::time::Duration::from_secs(5), window.yielded())
@@ -89,7 +90,7 @@ mod tests {
         release.send(()).unwrap();
         task.await.unwrap();
         assert_eq!(window.holding(1), 1, "an ended task returns its count");
-        yield_for_network();
+        yield_place();
         assert_eq!(window.holding(1), 1, "outside a task nothing changes");
     }
 }

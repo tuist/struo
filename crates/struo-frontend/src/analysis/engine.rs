@@ -54,6 +54,9 @@ pub struct AnalysisOptions {
     /// Selected execution binding, independent of the coordinator platform.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution: Option<struo_core::RemoteExecution>,
+    /// The event `struo run --event` runs the target for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<JsonValue>,
     /// Request a visible runtime surface for run verbs when the target
     /// kind supports one.
     pub run_visible: bool,
@@ -1386,6 +1389,7 @@ fn resolve_targets_in_starlark<T>(
             );
             store.resolving_graph = true;
             store.execution.clone_from(&options.execution);
+            store.event.clone_from(&options.event);
             store.local_execution_state = options.local_execution_state;
             let (store, result) = with_active_store(store, || -> Result<Option<JsonValue>> {
                 let ctx = build_resolver_ctx(
@@ -1663,6 +1667,7 @@ fn build_resolver_ctx<'v>(
             "execution",
             super::globals::selected_execution_context(eval),
         ),
+        ("event", super::globals::run_event(eval)),
     ])))
 }
 

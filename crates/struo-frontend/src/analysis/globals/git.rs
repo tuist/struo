@@ -99,6 +99,7 @@ pub(super) fn git_globals(builder: &mut GlobalsBuilder) {
             private_artifact_outputs: false,
             read_only_outputs: false,
             track_reads: false,
+            machine: None,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
             toolchain: None,

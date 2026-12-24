@@ -238,6 +238,7 @@ impl BuildReporters {
         bus: &RunEventBus,
         workspace: &Path,
         output: Output,
+        verb: &str,
         target_id: &str,
         resolved: &ResolvedConfiguration,
     ) -> Self {
@@ -245,11 +246,11 @@ impl BuildReporters {
             let provider = crate::terminal::captured_text(execution.provider.as_bytes());
             let executor = execution.executor.as_deref().unwrap_or(&execution.provider);
             let executor = crate::terminal::captured_text(executor.as_bytes());
-            format!("build {target_id} · {provider} ({executor})")
+            format!("{verb} {target_id} · {provider} ({executor})")
         } else {
-            format!("build {target_id}")
+            format!("{verb} {target_id}")
         };
-        let local = spawn_reporter(bus, output, &command_label, "build", target_id);
+        let local = spawn_reporter(bus, output, &command_label, verb, target_id);
         let live = crate::live_run_reporter::spawn(
             bus,
             workspace,
@@ -295,7 +296,7 @@ pub(crate) async fn build_bare(
         session.select_compatible_target(root).await?;
     }
     let bus = RunEventBus::new(EVENT_BUS_CAPACITY);
-    let reporters = BuildReporters::start(&bus, workspace, output, run_id, resolved).await;
+    let reporters = BuildReporters::start(&bus, workspace, output, "build", run_id, resolved).await;
     let session = session
         .with_resource_limits(limits.clone())
         .with_event_bus(bus.clone())
@@ -346,7 +347,8 @@ pub async fn build(
 ) -> Result<ExitCode> {
     let started_at = Instant::now();
     let bus = RunEventBus::new(EVENT_BUS_CAPACITY);
-    let reporters = BuildReporters::start(&bus, workspace, output, target_id, resolved).await;
+    let reporters =
+        BuildReporters::start(&bus, workspace, output, "build", target_id, resolved).await;
     bus_events::target_cache_checking(&bus, target_id);
     // Publish captured child output as `LogChunk` events so the terminal
     // reporter and the server-side live reporter can render it.
@@ -1229,6 +1231,37 @@ pub async fn run(
     )
     .await?
     .with_resource_limits(resource_limits);
+    if resolved.event.is_none() {
+        return Box::pin(run_in(
+            session, workspace, cache, output, target_id, sandbox,
+        ))
+        .await;
+    }
+    // A run for an event is automation, not a program in the foreground, so
+    // it shows its targets like a build does.
+    let bus = RunEventBus::new(EVENT_BUS_CAPACITY);
+    let reporters =
+        BuildReporters::start(&bus, workspace, output, "run", target_id, resolved).await;
+    let session = session
+        .with_event_bus(bus.clone())
+        .with_output_observer(BusOutputObserver::new(bus.clone(), target_id));
+    let result = Box::pin(run_in(
+        session, workspace, cache, output, target_id, sandbox,
+    ))
+    .await;
+    bus_events::run_completed(&bus, i32::from(result.is_err()));
+    reporters.finish().await;
+    result
+}
+
+async fn run_in(
+    session: analysis::BuildSession,
+    workspace: &Path,
+    cache: &CacheProvider,
+    output: Output,
+    target_id: &str,
+    sandbox: SandboxMode,
+) -> Result<ExitCode> {
     let target = session.select_compatible_target(target_id).await?;
     let target = target.as_ref();
     let run_verb = ensure_verb(target, "run")?;

@@ -6,9 +6,27 @@ use tokio::io::AsyncWriteExt;
 
 use crate::{Error, Result, WorkspacePath};
 
+use super::input;
 use super::path::{guest_child, guest_path};
 use crate::path::relative_link_stays_within;
 use struo_core::sandbox_support::output_install::OutputStaging;
+
+/// Create the directories `outputs` go in and let any guest user write there.
+/// Struo creates them as root, but the command may run as another user.
+pub(super) async fn open_parents(
+    fs: &SandboxFs,
+    guest_root: &str,
+    outputs: &[WorkspacePath],
+) -> Result<()> {
+    for output in outputs {
+        let guest = guest_path(guest_root, output);
+        input::ensure_guest_parent(fs, &guest).await?;
+        if let Some((parent, _)) = guest.rsplit_once('/') {
+            input::set_mode(fs, parent, 0o777).await?;
+        }
+    }
+    Ok(())
+}
 
 pub(super) async fn retrieve_outputs(
     fs: &SandboxFs,

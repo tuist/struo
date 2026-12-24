@@ -108,8 +108,24 @@ impl ResourcePool {
         request: ResourceRequest,
         priority: usize,
     ) -> ResourcePermit {
-        self.admit(request.bounded_by(&self.limits), priority, true)
+        self.admit(request.bounded_by(&self.limits), priority, true, None)
             .await
+    }
+
+    /// Wait for `request` on behalf of something that outlives one action and
+    /// needs more actions admitted here before it can end, such as a machine
+    /// that later commands run on. The request is clamped so `room` bytes
+    /// always stay free for that work, or one ordinary action if that is more, and holds nothing back while it waits.
+    /// Starting is therefore not guaranteed while other work keeps the pool
+    /// full.
+    pub(crate) async fn acquire_standing(
+        self: &Arc<Self>,
+        request: ResourceRequest,
+        room: u64,
+    ) -> Result<ResourcePermit> {
+        let room = room.max(self.limits.undeclared_memory_bytes());
+        let request = request.standing_within(&self.limits, room)?;
+        Ok(self.admit(request, 0, true, Some(room)).await)
     }
 
     /// Wait for `request`, treated as a minimum. A dimension the pool can
@@ -130,7 +146,7 @@ impl ResourcePool {
         priority: usize,
     ) -> Result<ResourcePermit> {
         let request = request.required_within(&self.limits)?;
-        Ok(self.admit(request, priority, true).await)
+        Ok(self.admit(request, priority, true, None).await)
     }
 
     #[cfg(target_os = "linux")]
@@ -161,6 +177,7 @@ impl ResourcePool {
                     memory_bytes: resident_bytes,
                     slots: BTreeMap::new(),
                 },
+                standing: false,
                 cpu_slots_released: AtomicBool::new(false),
                 memory_released: AtomicU64::new(0),
             }),
@@ -185,6 +202,7 @@ impl ResourcePool {
             reservation: Arc::new(Reservation {
                 pool: Arc::clone(self),
                 request,
+                standing: false,
                 cpu_slots_released: AtomicBool::new(false),
                 memory_released: AtomicU64::new(0),
             }),
@@ -205,8 +223,13 @@ impl ResourcePool {
         .bounded_by(&self.limits);
         // Client requests reserve buffers and host-wide slots, not guest CPUs.
         request.cpu_slots = 0;
-        self.admit(request, crate::resource_scope::current_priority(), true)
-            .await
+        self.admit(
+            request,
+            crate::resource_scope::current_priority(),
+            true,
+            None,
+        )
+        .await
     }
 
     async fn admit(
@@ -214,6 +237,7 @@ impl ResourcePool {
         request: ResourceRequest,
         priority: usize,
         evict: bool,
+        standing: Option<u64>,
     ) -> ResourcePermit {
         let mut ticket = Ticket {
             pool: self,
@@ -222,7 +246,11 @@ impl ResourcePool {
         };
         let (wakers, pressure) = {
             let mut state = self.lock_state();
-            let id = state.queue.enqueue_with_priority(request.clone(), priority);
+            let id = if let Some(room) = standing {
+                state.queue.enqueue_standing(request.clone(), room)
+            } else {
+                state.queue.enqueue_with_priority(request.clone(), priority)
+            };
             ticket.id = Some(id);
             let wakers = state.queue.dispatch(&self.limits);
             state.sync_jobserver();
@@ -269,6 +297,7 @@ impl ResourcePool {
             reservation: Arc::new(Reservation {
                 pool: Arc::clone(self),
                 request,
+                standing: standing.is_some(),
                 cpu_slots_released: AtomicBool::new(false),
                 memory_released: AtomicU64::new(0),
             }),
@@ -301,9 +330,13 @@ impl ResourcePool {
         self.lock_state().sync_jobserver();
     }
 
-    fn release(&self, request: &ResourceRequest) {
+    fn release(&self, request: &ResourceRequest, standing: bool) {
         let mut state = self.lock_state();
-        state.queue.release(request);
+        if standing {
+            state.queue.release_standing(request);
+        } else {
+            state.queue.release(request);
+        }
         self.redistribute(state);
     }
 
@@ -412,9 +445,10 @@ impl ResourcePermit {
         {
             return;
         }
-        self.reservation
-            .pool
-            .release(&ResourceRequest::new(cpu_slots, 0));
+        self.reservation.pool.release(
+            &ResourceRequest::new(cpu_slots, 0),
+            self.reservation.standing,
+        );
         debug!(request_cpu_slots = cpu_slots, "resource cpu slots released");
     }
 
@@ -426,11 +460,14 @@ impl ResourcePermit {
             .memory_released
             .fetch_max(unused, Ordering::AcqRel);
         if unused > released {
-            self.reservation.pool.release(&ResourceRequest {
-                cpu_slots: 0,
-                memory_bytes: unused - released,
-                slots: BTreeMap::new(),
-            });
+            self.reservation.pool.release(
+                &ResourceRequest {
+                    cpu_slots: 0,
+                    memory_bytes: unused - released,
+                    slots: BTreeMap::new(),
+                },
+                self.reservation.standing,
+            );
         }
     }
 
@@ -478,7 +515,7 @@ impl ResourcePermit {
         use futures::FutureExt;
         let pool = &self.reservation.pool;
         let request = ResourceRequest::default().bounded_by(&pool.limits);
-        let mut extra = pool.admit(request, 0, false).now_or_never()?;
+        let mut extra = pool.admit(request, 0, false, None).now_or_never()?;
         extra.owners.clone_from(&self.owners);
         Some(extra)
     }
@@ -488,6 +525,8 @@ impl ResourcePermit {
 struct Reservation {
     pool: Arc<ResourcePool>,
     request: ResourceRequest,
+    /// Whether [`ResourcePool::acquire_standing`] granted it.
+    standing: bool,
     cpu_slots_released: AtomicBool,
     memory_released: AtomicU64,
 }
@@ -499,7 +538,7 @@ impl Drop for Reservation {
             remaining.cpu_slots = 0;
         }
         remaining.memory_bytes -= self.memory_released.load(Ordering::Acquire);
-        self.pool.release(&remaining);
+        self.pool.release(&remaining, self.standing);
         if remaining.schedules_work() {
             debug!(request_cpu_slots = remaining.cpu_slots, request_memory_bytes = remaining.memory_bytes,
                 request_slots = ?remaining.slots, "resource request released");

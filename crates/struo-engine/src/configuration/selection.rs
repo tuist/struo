@@ -32,6 +32,7 @@ impl ResolvedConfiguration {
             &self.native_targets,
             &self.native_deferred_targets,
             &self.execution,
+            &self.event,
         ))?))
     }
 
@@ -57,6 +58,7 @@ impl ResolvedConfiguration {
             workspace,
             AnalysisOptions {
                 execution: self.execution.clone(),
+                event: self.event.clone(),
                 local_execution_state: struo_frontend::load_local_execution_state(workspace)?
                     .is_some(),
                 ..Default::default()

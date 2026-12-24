@@ -379,6 +379,7 @@ async fn run_command(
                     let ignored = [
                         ("--sandbox", sandbox.is_some()),
                         ("--config", !config.is_empty()),
+                        ("--event", event.is_some()),
                         ("--visible", visible),
                         ("--runtime-rpc", runtime_rpc || runtime_rpc_socket.is_some()),
                         ("--remote", remote || compute.is_some()),
@@ -412,7 +413,10 @@ async fn run_command(
                     target.as_deref().unwrap_or_default()
                 );
             }
-            let resolved = resolve_configuration(&config)?;
+            let mut resolved = resolve_configuration(&config)?;
+            if event.is_some() {
+                resolved = resolved.with_event(commands::triggers::read_input(event)?)?;
+            }
             if !remote {
                 Box::pin(bootstrap::prepare(
                     workspace,

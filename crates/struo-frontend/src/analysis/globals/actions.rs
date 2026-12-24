@@ -131,6 +131,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     private_artifact_outputs: false,
                     read_only_outputs: false,
                     track_reads: false,
+                    machine: None,
                     untracked_entries: Vec::new(),
                     toolchain_identity: None,
                     toolchain: None,
@@ -231,6 +232,9 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
     /// `untracked_entries`: optional entry names, with `track_reads`, that the
     /// command's answer does not depend on; directory listings in its record
     /// leave them out.
+    /// `machine`: optional dict that runs an uncacheable command on a virtual
+    /// machine later commands share: `name`, `image` to start it, `disk_mib`,
+    /// `user`, and `stop` to remove it after the command.
     #[allow(
         clippy::too_many_arguments,
         reason = "run_action mirrors the declared-action fields, including optional stream redirection"
@@ -272,6 +276,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] normalize_roots: Option<Value<'v>>,
         #[starlark(require = named)] secrets: Option<Value<'v>>,
         #[starlark(require = named)] secret_caching: Option<String>,
+        #[starlark(require = named)] machine: Option<Value<'v>>,
     ) -> anyhow::Result<NoneType> {
         validate_sandbox(sandbox.as_deref())?;
         validate_network(network.as_deref())?;
@@ -538,7 +543,36 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                 "ready_outputs cannot observe a redirected stream"
             );
         }
+        let machine = machine
+            .filter(|value| !value.is_none())
+            .map(unpack_machine)
+            .transpose()?;
+        if machine.is_some() {
+            anyhow::ensure!(
+                !cacheable,
+                "run_action machine requires cacheable = False: a command on a shared machine depends on what earlier commands left there"
+            );
+            anyhow::ensure!(
+                secrets.is_empty()
+                    && toolchain.is_none()
+                    && input_discovery.is_none()
+                    && ready_outputs.is_empty()
+                    && local_state.is_none_or(Value::is_none)
+                    && argv.arg_files.is_empty()
+                    && clean_paths.is_empty()
+                    && create_dirs.is_empty()
+                    && stdout.is_none()
+                    && stderr.is_none()
+                    && sandbox.as_deref().is_none_or(|mode| mode == "off")
+                    && network.is_none()
+                    && !inherit_parent_env
+                    && !private_artifact_outputs
+                    && !track_reads,
+                "run_action machine supports argv, inputs, outputs, env, cwd, resources, timeout_ms and success_exit_codes; remove the other execution options"
+            );
+        }
         let action = DeclaredAction {
+            machine,
             secrets,
             local_state: crate::analysis::local_state::unpack(local_state)?,
             input_discovery,
@@ -579,6 +613,28 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         record_action(action);
         Ok(NoneType)
     }
+}
+
+fn unpack_machine(value: Value<'_>) -> anyhow::Result<struo_core::MachineUse> {
+    let machine: struo_core::MachineUse = serde_json::from_value(value.to_json_value()?)
+        .context("run_action machine must be a dict with `name` and optional `image`, `disk_mib`, `user` and `stop`")?;
+    anyhow::ensure!(
+        !machine.name.is_empty(),
+        "run_action machine needs a non-empty `name`"
+    );
+    anyhow::ensure!(
+        machine.image.as_deref() != Some(""),
+        "run_action machine `image` must not be empty; leave it out to use a machine that is already running"
+    );
+    anyhow::ensure!(
+        machine.disk_mib.is_none() || machine.image.is_some(),
+        "run_action machine `disk_mib` applies only to the command that starts the machine with `image`"
+    );
+    anyhow::ensure!(
+        machine.disk_mib != Some(0),
+        "run_action machine `disk_mib` must be positive"
+    );
+    Ok(machine)
 }
 
 fn unpack_input_discovery(
