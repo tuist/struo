@@ -249,11 +249,11 @@ directory(
 )
 
 directory(
-    "crates/struo-cli",
+    "crates/struo-engine",
     release_target,
-    rust_binary,
-    "struo_cli",
-    "struo",
+    rust_library,
+    "struo_engine",
+    "struo_engine",
     deps = [
         "struo-cas/struo_cas",
         "struo-host-tree/struo_host_tree",
@@ -262,6 +262,35 @@ directory(
         "struo-frontend/struo_frontend",
         "struo-session/struo_session",
     ],
+    rustc_env = {"CARGO_PKG_VERSION": "0.0.0"},
+)
+
+directory(
+    "crates/struo-cli",
+    release_target,
+    rust_library,
+    "struo_cli_lib",
+    "struo_cli",
+    deps = [
+        "struo-cas/struo_cas",
+        "struo-host-tree/struo_host_tree",
+        "struo-core/struo_core",
+        "struo-events-client/struo_events_client",
+        "struo-frontend/struo_frontend",
+        "struo-session/struo_session",
+        "struo-engine/struo_engine",
+    ],
+    rustc_env = {"CARGO_PKG_VERSION": "0.0.0"},
+)
+
+directory(
+    "crates/struo-cli",
+    release_target,
+    rust_binary,
+    "struo_cli",
+    "struo",
+    deps = ["struo-cli/struo_cli_lib"],
+    srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
     rustc_env = {"CARGO_PKG_VERSION": "0.0.0"},
 )

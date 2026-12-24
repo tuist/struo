@@ -881,7 +881,7 @@ jobs:
           # between the `struo` cdylib and the CLI binary.
           cargo build --workspace --all-targets --exclude struo
           cargo build --package struo --all-targets
-      - run: cargo test -p struo-cli --bin struo -- a_restored_snapshot an_output_overwritten
+      - run: cargo test -p struo-engine --lib -- a_restored_snapshot an_output_overwritten
 
   windows-release-build:
     name: release graph build (windows-latest)
