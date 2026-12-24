@@ -37,6 +37,14 @@ pub use loop_function::{Call, CallKind, CallOutcome, LoopFunction, Progress, Rec
 pub(crate) use environment::invalid_declaration;
 use environment::{declarers, freeze, Record, Recorder, BUILT_INS, GLOBALS};
 
+/// Starlark for `struo.star` and the files it loads. People and agents write
+/// loops and conditions at the top level first, and reach for f-strings.
+const DIALECT: Dialect = Dialect {
+    enable_top_level_stmt: true,
+    enable_f_strings: true,
+    ..Dialect::Standard
+};
+
 const MAX_CALL_DEPTH: usize = 64;
 const MAX_TICKS: u64 = 100_000_000;
 const MAX_HEAP_BYTES: usize = 256 * 1024 * 1024;
@@ -336,7 +344,7 @@ fn read(root: &Path, file: &str, reader: &mut Reader) -> Result<String> {
 }
 
 fn parse(file: &str, source: String) -> Result<AstModule> {
-    AstModule::parse(file, source, &Dialect::Standard).map_err(|error| Error::Parse {
+    AstModule::parse(file, source, &DIALECT).map_err(|error| Error::Parse {
         path: file.to_owned(),
         message: error.to_string(),
     })
@@ -521,6 +529,31 @@ mod tests {
 
     pub(super) fn error(root: &Path) -> String {
         read_manifests_unrecorded(root).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn top_level_loops_conditions_and_f_strings_declare_targets() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "struo.star",
+            r#"for name in ["a", "b", "c"]:
+    if name != "b":
+        filegroup(name = f"{name}_files")
+"#,
+        );
+        let expected: toml::Table = toml::from_str(
+            r#"
+[[target]]
+name = "a_files"
+kind = "filegroup"
+[[target]]
+name = "c_files"
+kind = "filegroup"
+"#,
+        )
+        .unwrap();
+        assert_eq!(manifest(temp.path(), ""), expected);
     }
 
     #[test]

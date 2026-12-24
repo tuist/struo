@@ -279,8 +279,10 @@ repeating them.
 
 A `load()` path starts from the workspace root, or from the loading file's
 directory when it begins with `./` or `../`. The targets a macro declares
-belong to the package that calls it. Files follow the standard Starlark
-dialect: `def` is allowed, while `if` and `for` work only inside functions.
+belong to the package that calls it. `struo.star` and the files it loads can
+use `if` and `for` at the top level, and f-strings such as `f"{name}_test"`.
+Files that define target kinds follow the standard Starlark dialect, where
+`if` and `for` work only inside functions.
 `package_name()` returns the package being declared, such as
 `crates/greeting`.
 
