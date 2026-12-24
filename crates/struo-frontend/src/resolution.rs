@@ -132,6 +132,20 @@ struct ResolvedTargetSet {
     #[serde(default)]
     deferred: Vec<crate::deferred_graph::DeferredGraph>,
     bare_build: Option<BareBuild>,
+    #[serde(default)]
+    dependents: Vec<DependentTargets>,
+}
+
+/// Which emitted target a dependent uses in place of the resolver's owner,
+/// chosen by the value of one of the dependent's attributes.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DependentTargets {
+    attr: String,
+    /// Kinds this applies to; empty means every kind.
+    #[serde(default)]
+    kinds: Vec<String>,
+    targets: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -269,6 +283,7 @@ where
     let mut bare_builds = BTreeMap::new();
     let mut loaded_on_demand = BTreeSet::new();
     let mut fallbacks = FallbackTargets::default();
+    let mut dependents = BTreeMap::new();
     let mut index = 0;
     loop {
         if index == targets.len()
@@ -338,6 +353,7 @@ where
                 owner_srcs,
                 deferred: requests,
                 bare_build,
+                dependents: selections,
             } = parse_resolver_output(&target.id(), raw)?;
             let (promised, expansions) = crate::deferred_graph::lower(&target, requests, schemas)?;
             admit_resolver_expansion(&target, specs.len(), &promised, targets.len(), &mut ids)?;
@@ -360,6 +376,10 @@ where
             emitted.extend(promised);
             fallbacks.collect(&target, fallback_targets, &ids, &deferred_seeds, schemas)?;
             let roots = roots.unwrap_or_else(|| emitted_names.iter().cloned().collect());
+            if !selections.is_empty() {
+                let selections = resolve_dependents(&target, selections, &mut emitted)?;
+                dependents.insert(target.id(), selections);
+            }
             merge_owner_inputs(&mut targets[index], roots, owner_srcs, &emitted_names)?;
             merge_owner_attrs(
                 &mut targets[index],
@@ -370,6 +390,7 @@ where
         }
         index += 1;
     }
+    select_dependents(&mut targets, &dependents);
     fallbacks.append(&mut targets, &ids);
     Ok(ExpandedWorkspaceTargets {
         targets,
@@ -380,6 +401,61 @@ where
             ..ResolutionRecord::default()
         },
     })
+}
+
+/// Replaces the names in `selections` with target ids. The selected targets
+/// stand in for the owner, so they are visible wherever it is.
+fn resolve_dependents(
+    owner: &Target,
+    mut selections: Vec<DependentTargets>,
+    emitted: &mut [Target],
+) -> Result<Vec<DependentTargets>> {
+    for selection in &mut selections {
+        for name in selection.targets.values_mut() {
+            let selected = name.strip_prefix("./").unwrap_or(name);
+            let Some(target) = emitted.iter_mut().find(|target| target.name == selected) else {
+                return Err(resolution_error(
+                    &owner.id(),
+                    format!("dependents name `{selected}`, which this resolver did not emit"),
+                ));
+            };
+            target.visibility.clone_from(&owner.visibility);
+            *name = target.id();
+        }
+    }
+    Ok(selections)
+}
+
+/// Points each dependent of a resolver's owner at the emitted target selected
+/// for it. Targets the owner emitted keep their edges.
+fn select_dependents(targets: &mut [Target], dependents: &BTreeMap<String, Vec<DependentTargets>>) {
+    if dependents.is_empty() {
+        return;
+    }
+    for target in targets {
+        let kind = &target.kind;
+        let attrs = &target.typed_attrs;
+        let generated_by = &target.generated_by;
+        for dependency in target
+            .deps
+            .iter_mut()
+            .chain(target.dependency_edges.values_mut().flatten())
+        {
+            let Some(selections) = dependents
+                .get(dependency)
+                .filter(|_| generated_by.as_ref() != Some(&*dependency))
+            else {
+                continue;
+            };
+            let selected = selections
+                .iter()
+                .filter(|selection| selection.kinds.is_empty() || selection.kinds.contains(kind))
+                .find_map(|selection| selection.targets.get(attrs.get(&selection.attr)?.as_str()?));
+            if let Some(selected) = selected {
+                dependency.clone_from(selected);
+            }
+        }
+    }
 }
 
 fn admit_resolver_expansion(
@@ -755,10 +831,14 @@ pub(crate) fn deferred_output(
             request.args = arguments;
         }
     }
-    if set.roots.is_some() || !set.attrs.is_empty() || set.bare_build.is_some() {
+    if set.roots.is_some()
+        || !set.attrs.is_empty()
+        || set.bare_build.is_some()
+        || !set.dependents.is_empty()
+    {
         return Err(resolution_error(
             &owner.id(),
-            "deferred callbacks cannot change owner roots, attributes or bare build plans",
+            "deferred callbacks cannot change owner roots, attributes, dependents or bare build plans",
         ));
     }
     let (promised, mut deferred) = crate::deferred_graph::lower(&owner, set.deferred, schemas)?;
@@ -1560,6 +1640,62 @@ resolved_leaf = target_kind(
             leaf.attrs.get("identity"),
             Some(&AttrValue::String("locked-v1".to_string()))
         );
+    }
+
+    #[test]
+    fn resolver_selects_the_target_each_dependent_uses() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path().join("struo.star"),
+            r#"load("deps.star", "resolved_set", "consumer", "checker")
+
+modules(paths = ["deps.star"])
+
+resolved_set(name = "packages")
+consumer(name = "one", deps = ["packages"], member = "one")
+checker(name = "one_check", deps = ["packages"], member = "one")
+consumer(name = "other", deps = ["packages"], member = "other")
+consumer(name = "undeclared", deps = ["packages"])
+"#,
+        );
+        write(
+            temp.path().join("deps.star"),
+            r#"def _resolve(ctx):
+    return {
+        "targets": [
+            {"name": "all", "kind": "leaf"},
+            {"name": "for-one", "kind": "leaf"},
+            {"name": "for-one-check", "kind": "leaf"},
+            {"name": "uses-owner", "kind": "consumer", "deps": ["packages"], "attrs": {"member": "one"}},
+        ],
+        "roots": ["all"],
+        "dependents": [
+            {"attr": "member", "kinds": ["checker"], "targets": {"one": "./for-one-check"}},
+            {"attr": "member", "targets": {"one": "./for-one"}},
+        ],
+    }
+
+resolved_set = target_kind(attrs = [], deps = [dep("deps", ["leaf"])], providers = ["leaf"], resolver = _resolve)
+leaf = target_kind(attrs = [], providers = ["leaf"])
+consumer = target_kind(attrs = [attr("member", "string")], deps = [dep("deps", ["leaf"])], providers = ["consumer"])
+checker = target_kind(attrs = [attr("member", "string")], deps = [dep("deps", ["leaf"])], providers = ["checker"])
+"#,
+        );
+        let graph = crate::graph::load_graph_workspace(temp.path()).unwrap();
+        let deps = |id: &str| {
+            graph
+                .iter()
+                .find(|target| target.label.id == id)
+                .unwrap()
+                .deps
+                .clone()
+        };
+        assert_eq!(deps("one"), ["for-one"]);
+        assert_eq!(deps("one_check"), ["for-one-check"]);
+        assert_eq!(deps("other"), ["packages"]);
+        assert_eq!(deps("undeclared"), ["packages"]);
+        assert_eq!(deps("uses-owner"), ["packages"]);
+        assert_eq!(deps("packages"), ["all"]);
     }
 
     #[test]
