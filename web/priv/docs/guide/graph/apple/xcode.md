@@ -266,10 +266,11 @@ members of structs, classes, enums and extensions. It excludes generic
 functions, opaque result types and bodies with local types, nested functions
 or conditional compilation. Changes to signatures, default arguments or
 documentation outside the body require fresh emission, as do edits to files
-with attributes or macro expansions. If the parser is
-unavailable or the saved module, documentation, ABI metadata or header fails
-verification, Struo runs the compiler as usual. Checking for reuse costs time
-on the first build and on edits that require fresh emission.
+with attributes or macro expansions. Struo compiles the checker once per
+eligible framework and caches it across edits. The first build pays the
+compilation cost. If SwiftSyntax is unavailable or the saved module,
+documentation, ABI metadata or header fails verification, Struo runs the
+compiler as usual.
 
 If a file changes twice in the same second or you restore an old timestamp,
 Struo discards the affected compiler state rather than risk using an old object.

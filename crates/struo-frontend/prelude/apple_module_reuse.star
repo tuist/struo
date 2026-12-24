@@ -11,20 +11,32 @@ def _apple_module_helper(swiftc, argv, sources, products, compatibility):
     host = _parent_dir(_parent_dir(compiler)) + "/lib/swift/host"
     if not host_file_exists(swift) or not host_file_exists(host + "/libSwiftParser.dylib"):
         return
-    driver = [swift, "-sdk", swiftc["sdk_path"], "-I", host, "-L", host]
+    flags = ["-sdk", swiftc["sdk_path"], "-I", host, "-L", host]
     # Probe the actual script: Xcode ships several incompatible SwiftSyntax APIs.
     probe = host_cached_command(
-        driver + ["{{struo.command_files}}/Reuse.swift"],
+        [swift] + flags + ["{{struo.command_files}}/Reuse.swift"],
         inputs = [], identity = swiftc["identity"], env = swiftc["env"],
         files = {"Reuse.swift": _APPLE_MODULE_REUSE}, check = False,
     )
     if probe.strip() != "ready":
         return
     script = declare_output("Objects/Reuse.swift")
+    helper = declare_output("Objects/Reuse")
     write_path(script, _APPLE_MODULE_REUSE)
-    return (driver, script, sources, products, compatibility)
+    run_action(
+        identifier = "apple_compile_module_helper",
+        display_name = "Compile Swift module reuse helper",
+        argv = [compiler] + flags + ["-Xlinker", "-rpath", "-Xlinker", host, script, "-o", helper],
+        inputs = [script],
+        outputs = [helper],
+        env = swiftc["env"],
+        toolchain_identity = _apple_module_toolchain_identity(swiftc) + "\x00" + host_arch(),
+        resources = {"memory_bytes": 512 * 1024 * 1024},
+        depends_on_prior_actions = False,
+    )
+    return (helper, sources, products, compatibility)
 
-def _apple_reuse_framework_module(ctx, action, driver, script, sources, files, compatibility):
+def _apple_reuse_framework_module(ctx, action, helper, sources, files, compatibility):
     argv = action["argv"]
     dependencies = [p for p in action["inputs"] if p not in sources]
     # The object action's compatibility already includes the compiler and SDK.
@@ -35,9 +47,9 @@ def _apple_reuse_framework_module(ctx, action, driver, script, sources, files, c
         compatibility_inputs = dependencies,
         estimated_growth_bytes = 64 * 1024 * 1024,
     )
-    action["inputs"] = action["inputs"] + [script]
+    action["inputs"] = action["inputs"] + [helper]
     action["local_state"] = state
-    action["argv"] = driver + [script, state["path"], str(len(files))] + files + argv
+    action["argv"] = [helper, state["path"], str(len(files))] + files + argv
 
 _APPLE_MODULE_REUSE = r'''import Foundation
 import CryptoKit

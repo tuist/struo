@@ -535,6 +535,15 @@ fn native_swift_state_publishes_only_the_objects_the_linker_reads() {
             let module = action_by_identifier(&store, "apple_framework_module_Kit");
             assert_eq!(module.local_state.is_some(), platform == "macos");
             if let Some(snapshot) = &module.local_state {
+                let helper = action_by_identifier(&store, "apple_compile_module_helper");
+                assert_eq!(
+                    helper.outputs,
+                    [format!("{}/Objects/Reuse", store.build_dir)]
+                );
+                assert_eq!(module.argv[0], helper.outputs[0]);
+                assert!(module.inputs.contains(&helper.outputs[0]));
+                assert_eq!(helper.inputs.len(), 1);
+                assert!(action_has_input_suffix(helper, "/Reuse.swift"));
                 assert_ne!(snapshot.path, state.path);
                 for src in &state.timestamp_inputs {
                     assert!(module.inputs.contains(src) && module.argv.contains(src));
