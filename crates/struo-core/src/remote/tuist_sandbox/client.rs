@@ -16,8 +16,10 @@ use crate::remote::infrastructure::supervision;
 use crate::remote::PhasePermit;
 use crate::{Error, ExecutionPermit, RemoteIoLimits, Result};
 
-/// Largest body `PUT .../files` accepts; larger files use a presigned upload.
-const MAX_DIRECT_UPLOAD: u64 = 50 * 1024 * 1024;
+/// Largest file sent in the one request of `PUT .../files`. The service stores
+/// that body before the sandbox downloads it, so a larger file goes to storage
+/// directly, which takes three requests and sends 16 MB in a quarter of the time.
+const MAX_DIRECT_UPLOAD: u64 = 1024 * 1024;
 /// Longest a status request waits for a command to end.
 const WAIT_SECONDS: u64 = 50;
 /// Longest the request that starts a command waits for it to end.
