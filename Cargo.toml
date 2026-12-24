@@ -123,10 +123,14 @@ opt-level = 3
 # Optimized test builds. Every integration test file links its own binary, and
 # under ThinLTO with one codegen unit each link holds 1.5 to 2.5 GiB, so
 # `cargo test --release` runs out of memory at Cargo's default parallelism.
+# Cargo always builds test harnesses with unwinding, so inheriting
+# `panic = "abort"` would compile nearly every dependency a second time for the
+# binaries that integration tests run.
 [profile.release-test]
 inherits = "release"
 lto = false
 codegen-units = 16
+panic = "unwind"
 
 [patch.crates-io]
 libsqlite3-sys = { path = "third_party/libsqlite3-sys" }
