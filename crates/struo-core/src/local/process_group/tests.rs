@@ -234,3 +234,29 @@ fn a_full_table_fails_the_spawn_instead_of_hiding_the_group() {
     let stdout = run_child("full");
     assert!(stdout.contains("admission control"), "{stdout}");
 }
+
+/// Linux sends a parent-death signal when the thread that started the child
+/// exits, and Tokio retires idle threads while their children still run.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[allow(unsafe_code)]
+async fn a_command_that_dies_with_its_parent_outlives_the_calling_thread() {
+    let runtime = tokio::runtime::Handle::current();
+    let mut group = std::thread::spawn(move || {
+        let _entered = runtime.enter();
+        let mut command = tokio::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 0.5; exit 7", "sh", "--die-with-parent"]);
+        // SAFETY: `prctl` with integer arguments is async-signal-safe. It arms
+        // the signal as Bubblewrap does for the flag above.
+        unsafe {
+            command.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                Ok(())
+            });
+        }
+        GroupChild::spawn(&mut command).unwrap()
+    })
+    .join()
+    .unwrap();
+    assert_eq!(group.reap().await.unwrap().code(), Some(7));
+}

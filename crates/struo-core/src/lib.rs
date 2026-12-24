@@ -152,6 +152,8 @@ pub use local::agent_sandbox::{
 };
 #[cfg(unix)]
 pub use local::process_group::signal_action_process_groups;
+#[doc(hidden)]
+pub use local::process_group::spawn_sandboxed_command;
 pub use local::process_group::GroupChild as ActionProcessGroup;
 pub use local::read_only::capture_read_only_command;
 pub use local::read_only::maybe_run_helper as maybe_run_read_only_helper;

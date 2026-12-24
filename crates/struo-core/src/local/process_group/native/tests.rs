@@ -61,6 +61,17 @@ async fn optional_chdir_support_selects_native_or_fallback() {
     );
 }
 
+/// `posix_spawn` would start it from the calling thread, whose exit kills it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_that_dies_with_its_parent_is_left_to_the_fallback() {
+    let mut command = Command::new("/usr/bin/bwrap");
+    command.arg("--die-with-parent").current_dir("/");
+    assert!(GroupChild::spawn_native(&command, None, None)
+        .unwrap()
+        .is_none());
+}
+
 fn spawn(script: &str) -> GroupChild {
     let mut command = Command::new("/bin/sh");
     command.args(["-c", script]).env_clear().current_dir("/");

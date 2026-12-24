@@ -430,8 +430,7 @@ async fn supervise(
     timeout_seconds: u64,
 ) -> Refused<(Option<std::process::ExitStatus>, Vec<u8>, Vec<String>)> {
     let started = Instant::now();
-    let mut child = command
-        .spawn()
+    let mut child = struo_core::spawn_sandboxed_command(&mut command)
         .map_err(|error| format!("the agent sandbox could not start: {error}"))?;
     info!("agent harness started");
     let ring = Arc::new(Mutex::new(VecDeque::new()));

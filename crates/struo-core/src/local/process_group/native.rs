@@ -96,6 +96,10 @@ impl GroupChild {
         leases: &[std::sync::Arc<crate::local_state::KernelLease>],
         inherited: Option<std::os::fd::RawFd>,
     ) -> io::Result<Option<Self>> {
+        #[cfg(target_os = "linux")]
+        if super::lasting::needed(command) {
+            return Ok(None);
+        }
         let args = std::iter::once(command.get_program())
             .chain(command.get_args())
             .map(cstring)

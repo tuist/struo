@@ -18,6 +18,8 @@ mod blocking;
 pub use blocking::wait_bounded_command;
 #[cfg(target_os = "linux")]
 pub(crate) use blocking::BlockingChild;
+#[cfg(target_os = "linux")]
+mod lasting;
 mod leader;
 #[cfg(any(
     target_os = "macos",
@@ -71,7 +73,7 @@ impl GroupChild {
             command.process_group(0);
             held.restore_in_child(command);
             command.kill_on_drop(true);
-            let child = command.spawn()?;
+            let child = start(command, &held)?;
             group.assign(child.id())?;
             drop(held);
             Ok(Self {
@@ -176,6 +178,38 @@ impl Drop for GroupChild {
             self.group = None;
         }
     }
+}
+
+/// Spawn a sandboxed command that is not an action, so it gets no process
+/// group of its own.
+///
+/// # Errors
+///
+/// Fails when the command cannot be spawned.
+pub fn spawn_sandboxed_command(command: &mut Command) -> std::io::Result<tokio::process::Child> {
+    #[cfg(unix)]
+    {
+        let held = sys::TerminationSignalsHeld::new()?;
+        held.restore_in_child(command);
+        start(command, &held)
+    }
+    #[cfg(not(unix))]
+    {
+        command.spawn()
+    }
+}
+
+#[cfg(unix)]
+fn start(
+    command: &mut Command,
+    held: &sys::TerminationSignalsHeld,
+) -> std::io::Result<tokio::process::Child> {
+    #[cfg(target_os = "linux")]
+    if lasting::needed(command.as_std()) {
+        return lasting::spawn(command, held);
+    }
+    let _ = held;
+    command.spawn()
 }
 
 /// Send `signal` to every live action process group, then refuse to spawn
