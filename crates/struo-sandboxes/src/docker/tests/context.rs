@@ -9,7 +9,7 @@ mod fixture;
 
 const CHILD_ROOT: &str = "STRUO_DOCKER_CONTEXT_TEST_ROOT";
 const TEST: &str =
-    "remote::docker::tests::context::real_docker_context_switch_retains_public_execution_admission";
+    "docker::tests::context::real_docker_context_switch_retains_public_execution_admission";
 
 #[tokio::test]
 #[ignore = "requires Docker, Python 3 and STRUO_DOCKER_TEST_IMAGE"]
