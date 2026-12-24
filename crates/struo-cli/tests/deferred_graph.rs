@@ -679,6 +679,32 @@ project = target_kind(attrs = [attr("_default_test_roots", "list<string>", confi
 }
 
 #[test]
+fn settling_every_definition_does_not_build_the_ones_that_settle_first() {
+    // `slow` settles only after its metadata waits, which leaves the settled
+    // `fast` ready to compile for all of that time.
+    let module = MODULE.replace(
+        "until test -f fast-compiled; do i=$((i+1)); test $i -lt 300 || exit 17; sleep 0.01; done;",
+        "sleep 1;",
+    ) + "\nsuite = target_kind(verbs = [verb(\"test\", [\"default\"])])\n";
+    let workspace = Workspace::new(&module);
+    let output = workspace.invoke(&["test", "--changed-path", "left.json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no tests to run"), "{stderr}");
+    for name in ["fast", "slow"] {
+        assert!(workspace
+            .root
+            .path()
+            .join(format!(".struo/out/{name}-metadata/manifest.txt"))
+            .exists());
+        assert!(!workspace
+            .root
+            .path()
+            .join(format!("{name}-compiled"))
+            .exists());
+    }
+}
+
+#[test]
 fn git_cache_only_reuses_online_graph_acquisition_without_its_origin() {
     let origin = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
