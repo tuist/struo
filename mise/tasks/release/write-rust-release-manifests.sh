@@ -233,6 +233,22 @@ def release_sdk():
 directory("crates/struo", release_sdk)
 
 directory(
+    "crates/struo-session",
+    release_target,
+    rust_library,
+    "struo_session",
+    "struo_session",
+    deps = [
+        "struo-cas/struo_cas",
+        "struo-host-tree/struo_host_tree",
+        "struo-core/struo_core",
+        "struo-events-client/struo_events_client",
+        "struo-frontend/struo_frontend",
+    ],
+    rustc_env = {"CARGO_PKG_VERSION": "0.0.0", "STRUO_VERSION": "${version}"},
+)
+
+directory(
     "crates/struo-cli",
     release_target,
     rust_binary,
@@ -244,9 +260,10 @@ directory(
         "struo-core/struo_core",
         "struo-events-client/struo_events_client",
         "struo-frontend/struo_frontend",
+        "struo-session/struo_session",
     ],
     crate_root = "src/main.rs",
-    rustc_env = {"CARGO_PKG_VERSION": "0.0.0", "STRUO_VERSION": "${version}"},
+    rustc_env = {"CARGO_PKG_VERSION": "0.0.0"},
 )
 # struo release generated targets end
 EOF

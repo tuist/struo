@@ -225,7 +225,7 @@ jobs:
           mise run release:package --target "${{ matrix.target }}" --version "${{ needs.detect.outputs.next-version }}" "${worker_guards[@]+"${worker_guards[@]}"}"
         env:
           GH_TOKEN: ${{ github.token }}
-          # Stamped into the struo-cli binary by `crates/struo-cli/build.rs`
+          # Stamped into the struo binary by `crates/struo-session/build.rs`
           # so runtime `ActionCompleted.struo_version` reports the version
           # this workflow is publishing, not the placeholder in
           # `Cargo.toml`.
