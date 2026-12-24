@@ -131,8 +131,9 @@ source = Path('Catalog/Model0000.swift')
 original = source.read_text()
 expression = 'Model32.weight + Model1.weight'
 
-def build(delta, second):
-    source.write_text(original.replace(expression, f'{expression} + {delta}'))
+def build(delta, second, attribute=''):
+    text = original.replace(expression, f'{expression} + {delta}')
+    source.write_text(text.replace('public static func adjacentWeight', attribute + 'public static func adjacentWeight'))
     os.utime(source, (second, second))
     result = subprocess.run([binary, 'build', 'Sample'], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -141,17 +142,55 @@ def build(delta, second):
     assert int(actual) == 39 + delta, actual
     subprocess.run(['codesign', '--verify', out / 'Catalog/Catalog.framework'], check=True)
 
+def interface():
+    bundle = out / 'Catalog/Catalog.framework'
+    return {p.relative_to(bundle): p.read_bytes() for sub in ['Headers', 'Modules']
+            for p in (bundle / sub).rglob('*') if p.is_file()}
+
 build(0, 100)
-family, = Path('.struo/local-execution-state/data').glob('*/0.o')
+state = Path('.struo/local-execution-state/data')
+family, = state.glob('*/0.o')
 other = family.with_name('1.o')
 before = other.stat().st_mtime_ns
+snapshot, = state.glob('*/module.json')
+stamp = snapshot.stat().st_mtime_ns
+initial = interface()
 build(1, 101)
 assert other.stat().st_mtime_ns == before
+assert snapshot.stat().st_mtime_ns == stamp and interface() == initial
 build(2, 101)
 assert other.stat().st_mtime_ns != before
 shutil.rmtree(out)
 build(1, 101)
 build(3, 102)
+assert snapshot.stat().st_mtime_ns == stamp and interface() == initial
+product = snapshot.with_name('product-0')
+product.rename(snapshot.with_name('saved'))
+product.symlink_to('saved')
+build(4, 103)
+assert not product.is_symlink() and snapshot.stat().st_mtime_ns != stamp
+assert interface() == initial
+product.write_bytes(b'broken')
+build(5, 104)
+assert interface() == initial
+build(6, 105, '@_alwaysEmitIntoClient ')
+serialized = interface()
+assert serialized != initial
+build(7, 106, '@_alwaysEmitIntoClient ')
+assert interface() != serialized
+build(8, 107)
+assert interface() == initial
+build(1000000000000000000, 108)
+source.write_text(source.read_text().replace('1000000000000000000', '9223372036854775808'))
+os.utime(source, (109, 109))
+failed = subprocess.run([binary, 'build', 'Sample'], capture_output=True, text=True)
+assert failed.returncode != 0 and 'overflow' in (failed.stdout + failed.stderr).lower(), failed
+build(1000000000000000001, 110)
+assert interface() == initial
+Path('struo.star').write_text('')
+shutil.rmtree(out)
+build(1000000000000000001, 110)
+assert interface() == initial
 PY
   }
 

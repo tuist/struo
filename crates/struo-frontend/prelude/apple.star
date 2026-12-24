@@ -5947,7 +5947,9 @@ def _apple_framework_impl(ctx):
         swift_object_dir = _apple_swift_link_batch_object_dir(codegen_argv, codegen_inputs, swift_srcs)
         codegen_dirs = [swift_object_dir] + ([headers_dir] if separate_small_link else [])
         objects = [swift_object_dir + "/" + str(index) + ".o" for index in range(len(swift_srcs))]
-        codegen_outputs = _apple_swift_action(ctx, attrs, swiftc, deps,
+        products = [swiftmodule, swiftdoc] + swift_module_sidecars + ([headers_dir + "/" + header_name] if header_name else [])
+        codegen_outputs, reuse = _apple_swift_action(ctx, attrs, swiftc, deps,
+            module_products = products if platform == "macos" else None,
             incremental = None if separate_small_link else _apple_incremental_objects(swift_srcs, objects, swift_flags),
             argv = codegen_argv,
             inputs = codegen_inputs,
@@ -5965,6 +5967,7 @@ def _apple_framework_impl(ctx):
         if not separate_small_link:
             module_argv = shared_compile + ["-emit-module"] + swift_module_output + _apple_swift_module_only_flags() + header_flags
             _apple_swift_action(ctx, attrs, swiftc, deps,
+                module_reuse = reuse,
                 argv = module_argv + swift_srcs,
                 inputs = compile_inputs,
                 outputs = module_outputs,

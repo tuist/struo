@@ -253,9 +253,21 @@ out of the remote cache.
 
 Struo uses incremental compilation for Swift-only libraries and frameworks
 when it compiles objects separately from the module, with batch mode and
-`-Onone`. Swift decides which files need recompiling. Struo still emits the
-module and links the framework as usual. Explicit modules, bridging headers,
+`-Onone`. Swift decides which files need recompiling. Explicit modules, bridging headers,
 compiler plugins, coverage and unrecognized Swift flags keep the ordinary build.
+
+For frameworks targeting macOS, Struo can also reuse the Swift module after
+a narrow kind of edit. For example, changing `return count + 1` to
+`return count + 2` in a simple `Int` function can skip module emission.
+Struo still rebuilds the changed object and links the framework.
+
+Struo uses Xcode's SwiftSyntax to check for same-width decimal literal changes
+in single-expression `Int` functions at file scope or directly inside a
+nongeneric struct. Changes to signatures, default arguments, documentation,
+or files containing `@` or `#` require fresh emission. If the parser is
+unavailable or the saved module, documentation, ABI metadata or header fails
+verification, Struo runs the compiler as usual. Checking for reuse costs time
+on the first build and on edits that require fresh emission.
 
 If a file changes twice in the same second or you restore an old timestamp,
 Struo discards the affected compiler state rather than risk using an old object.

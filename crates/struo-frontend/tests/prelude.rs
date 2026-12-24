@@ -323,13 +323,14 @@ fn fake_android_ndk_for_mobile_test(workspace: &Path) -> std::path::PathBuf {
 
 fn apple_prelude_source() -> String {
     format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\ndef host_os():\n    return \"macos\"\n",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\ndef host_os():\n    return \"macos\"\n",
         include_str!("../prelude/common.star"),
         include_str!("../prelude/test_coverage.star"),
         include_str!("../prelude/llvm_coverage.star"),
         include_str!("../prelude/apple_coverage.star"),
         include_str!("../prelude/shellspec_coverage.star"),
         include_str!("../prelude/apple_incremental.star"),
+        include_str!("../prelude/apple_module_reuse.star"),
         include_str!("../prelude/apple_modules.star"),
         include_str!("../prelude/apple_execution.star"),
         include_str!("../prelude/apple_linux.star"),

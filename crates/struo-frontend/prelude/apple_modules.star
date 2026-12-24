@@ -172,7 +172,7 @@ def _apple_swift_driver_jobs(argv):
     # Let swiftc diagnose out-of-range or nonpositive job counts itself.
     return jobs if 1 <= jobs and jobs <= 9223372036854775807 else 1
 
-def _apple_swift_action(ctx, attrs, swiftc, deps, incremental = None, **action):
+def _apple_swift_action(ctx, attrs, swiftc, deps, incremental = None, module_products = None, module_reuse = None, **action):
     if attrs.get("dependency_check") not in [None, "off", "error"]:
         fail("dependency_check must be off or error")
     if attrs.get("dependency_check") == "error" and not attrs.get("explicit_modules"):
@@ -204,8 +204,14 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, incremental = None, **action):
         action["requires_toolchain"] = _apple_requires(swiftc)
     if not attrs.get("explicit_modules"):
         action = _apple_incremental_action(ctx, attrs, swiftc, action, incremental)
+        # Declare the helper before code generation so both jobs can start together.
+        helper = None
+        if module_products and action.get("local_state"):
+            helper = _apple_module_helper(swiftc, argv, incremental[0], module_products, action["local_state"]["compatibility"])
+        if module_reuse:
+            _apple_reuse_framework_module(ctx, action, *module_reuse)
         run_action(**action)
-        return action["outputs"]
+        return (action["outputs"], helper)
     # Textual interfaces retain their own Swift deployment target, but must
     # import the same Clang modules as the main compilation.
     for target_flag, clang_flag in [("-target", "-clang-target"), ("-target-variant", "-clang-target-variant")]:

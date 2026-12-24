@@ -448,13 +448,24 @@ fn testable_app_modules_allow_attribute_based_entry_points() {
     }
 }
 
-fn native_swift_framework_source(count: usize, extra: &str, linkopts: &str) -> String {
+fn native_swift_framework_source(
+    platform: &str,
+    count: usize,
+    extra: &str,
+    linkopts: &str,
+) -> String {
     format!(
         r#"{}
 {XCODE_HOST}
+def host_file_exists(path):
+    return path in _HOST_FILES or path.endswith(("/bin/swift", "/toolchain/swift", "/libSwiftParser.dylib"))
+
+def host_cached_command(argv, **kwargs):
+    return "ready" if argv[-1].endswith("/Reuse.swift") else fail("unexpected probe")
+
 result = repr(_apple_framework_impl({{
     "label": {{"package": "", "name": "Kit", "id": "Kit"}},
-    "attr": {{"platform": "ios", "_xcode_batch_swift_framework": True,
+    "attr": {{"platform": "{platform}", "_xcode_batch_swift_framework": True,
               "swift_flags": ["-enable-batch-mode", "-D", "FEATURE"{extra}],
               "linkopts": ["-Xlinker", "-u", "-Xlinker", "-profile-coverage-mapping",
                            {linkopts}"Vendor/Extra.o"]}},
@@ -476,15 +487,23 @@ fn native_swift_state_publishes_only_the_objects_the_linker_reads() {
     for i in 0..26 {
         std::fs::write(workspace.path().join(format!("Part{i}.swift")), "").unwrap();
     }
-    for (count, flags, enabled, managed) in [
-        (26, "-Onone", true, true),
-        (26, "-Onone", false, false),
-        (25, "-Onone", true, false),
-        (26, "-O", true, false),
-        (26, r#"-Onone", "-module-cache-path=other"#, true, false),
-        (26, r#"-Onone", "-profile-generate"#, true, false),
+    for (platform, count, flags, enabled, managed) in [
+        ("ios", 26, "-Onone", true, true),
+        ("macos", 26, "-Onone", true, true),
+        ("macos", 26, "-Onone", false, false),
+        ("macos", 25, "-Onone", true, false),
+        ("macos", 26, "-O", true, false),
+        (
+            "macos",
+            26,
+            r#"-Onone", "-module-cache-path=other"#,
+            true,
+            false,
+        ),
+        ("macos", 26, r#"-Onone", "-profile-generate"#, true, false),
     ] {
         let source = native_swift_framework_source(
+            platform,
             count,
             &format!(r#", "-Xfrontend", "-g", "{flags}""#),
             "",
@@ -513,9 +532,19 @@ fn native_swift_state_publishes_only_the_objects_the_linker_reads() {
                 assert!(link.inputs.contains(object) && link.argv.contains(object));
             }
             assert!(link.local_state.is_none());
-            assert!(action_by_identifier(&store, "apple_framework_module_Kit")
-                .local_state
-                .is_none());
+            let module = action_by_identifier(&store, "apple_framework_module_Kit");
+            assert_eq!(module.local_state.is_some(), platform == "macos");
+            if let Some(snapshot) = &module.local_state {
+                assert_ne!(snapshot.path, state.path);
+                for src in &state.timestamp_inputs {
+                    assert!(module.inputs.contains(src) && module.argv.contains(src));
+                    assert!(!snapshot.compatibility_inputs.contains(src));
+                }
+                assert!(snapshot
+                    .compatibility_inputs
+                    .iter()
+                    .any(|p| p.ends_with("module.modulemap")));
+            }
         }
     }
 }
@@ -535,6 +564,7 @@ fn native_swift_framework_splits_small_batch_without_linking_during_compile() {
         (8, "", r#""Vendor/Library.tbd", "#, false, false),
     ] {
         let source = native_swift_framework_source(
+            "ios",
             count,
             extra,
             &format!(r#""-profile-generate", {linkopts}"#),
