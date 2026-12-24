@@ -270,7 +270,7 @@ pub fn spawn_with_test_context<'a>(
                         SafeContext::empty()
                     };
                 let metadata = struo_events_client::proto::RunStarted {
-                    // `STRUO_VERSION` is stamped by `crates/struo-cli/build.rs`
+                    // `STRUO_VERSION` is stamped by `crates/struo-session/build.rs`
                     // from `STRUO_RELEASE_VERSION` at release time and
                     // falls back to the crate version for local builds,
                     // so this always reads the version the operator
