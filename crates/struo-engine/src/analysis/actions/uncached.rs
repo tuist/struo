@@ -25,6 +25,10 @@ pub(super) async fn execute_declared(
     requested: &BTreeMap<String, u32>,
     artifacts: &mut BTreeMap<String, Digest>,
 ) -> Result<ActionResult> {
+    if let Some(cache) = context.source_digest_cache {
+        let touched = super::touched_paths(declared);
+        cache.forget_outputs(touched.iter().map(super::TouchedPath::path));
+    }
     if !declared.secrets.is_empty() {
         return execute_with_secrets(context, action, declared, lease, requested).await;
     }

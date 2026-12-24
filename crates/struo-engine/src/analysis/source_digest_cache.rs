@@ -88,14 +88,14 @@ impl KnownChanges {
             .any(|_| true)
     }
 
-    fn source_is_untouched(&self, relative: &str) -> bool {
-        self.sources()
-            .is_some_and(|sources| Self::settles(sources, relative))
-    }
-
     fn output_is_untouched(&self, relative: &str) -> bool {
         self.outputs()
             .is_some_and(|outputs| Self::settles(outputs, relative))
+    }
+
+    fn source_is_untouched(&self, relative: &str) -> bool {
+        self.sources()
+            .is_some_and(|sources| Self::settles(sources, relative))
     }
 }
 
@@ -113,6 +113,10 @@ struct Inner {
     /// exclusive workspace lease avoid re-hashing gigabytes of freshly built
     /// outputs whose metadata has not yet left the cross-process settle window.
     session_outputs: RwLock<std::collections::HashMap<String, (SessionStamp, Digest)>>,
+    /// Outputs this process compared with their recorded digests or wrote.
+    /// Together with a running watcher, one look at the disk answers for the
+    /// rest of the build.
+    seen_outputs: RwLock<BTreeSet<String>>,
     observed_digests: RwLock<BTreeMap<String, Digest>>,
     /// What the watcher says moved since these entries were written.
     known_changes: RwLock<Arc<KnownChanges>>,
@@ -246,6 +250,7 @@ impl SourceDigestCache {
                 entries: RwLock::new(entries),
                 output_entries: RwLock::new(output_entries),
                 session_outputs: RwLock::new(std::collections::HashMap::new()),
+                seen_outputs: RwLock::new(BTreeSet::new()),
                 observed_digests: RwLock::new(BTreeMap::new()),
                 known_changes: RwLock::new(Arc::new(KnownChanges::Unknown)),
                 position: RwLock::new(None),
@@ -518,23 +523,27 @@ impl SourceDigestCache {
             .map(|entry| entry.digest)
     }
 
+    /// Whether the output on disk is still the one `expected` names.
+    ///
+    /// The watcher's silence alone proves nothing: it only watches the outputs
+    /// of requested targets. An output has to be looked at once before later
+    /// questions in the same build are answered from memory.
     pub(crate) fn output_matches(
         &self,
         workspace: &Path,
         relative: &str,
         expected: Digest,
     ) -> bool {
-        if self.known_changes().output_is_untouched(relative) {
-            if workspace.join(relative).symlink_metadata().is_err() {
-                return false;
-            }
-            return self
+        if self.known_changes().output_is_untouched(relative)
+            && self
                 .inner
-                .output_entries
+                .seen_outputs
                 .read()
-                .expect("output digest cache lock poisoned")
-                .get(relative)
-                .is_some_and(|entry| entry.digest == expected);
+                .expect("seen output lock poisoned")
+                .contains(relative)
+            && self.recorded_output_digest(relative) == Some(expected)
+        {
+            return workspace.join(relative).symlink_metadata().is_ok();
         }
         self.check_output(workspace, relative, expected, false)
     }
@@ -577,7 +586,32 @@ impl SourceDigestCache {
         }
     }
 
-    pub(crate) fn invalidate_session_outputs<'a>(&self, paths: impl IntoIterator<Item = &'a str>) {
+    /// Forget what this process knows about paths an action is about to write,
+    /// and about the directories that hold them and the files beneath them.
+    pub(crate) fn forget_outputs<'a>(&self, paths: impl IntoIterator<Item = &'a str> + Clone) {
+        {
+            let mut seen = self
+                .inner
+                .seen_outputs
+                .write()
+                .expect("seen output lock poisoned");
+            for path in paths.clone() {
+                let path = path.trim_end_matches('/');
+                for (end, _) in path.match_indices('/') {
+                    seen.remove(&path[..end]);
+                }
+                seen.remove(path);
+                let prefix = format!("{path}/");
+                let beneath = seen
+                    .range(prefix.clone()..)
+                    .take_while(|seen| seen.starts_with(&prefix))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                for path in beneath {
+                    seen.remove(&path);
+                }
+            }
+        }
         let mut session = self
             .inner
             .session_outputs
@@ -621,6 +655,9 @@ impl SourceDigestCache {
                         || described.fingerprint.unsettled.is_some(),
                 )
             });
+        if matches {
+            self.mark_seen(relative);
+        }
         if matches || (!verify_changed && !unsettled) {
             return matches;
         }
@@ -633,6 +670,14 @@ impl SourceDigestCache {
         verified
     }
 
+    fn mark_seen(&self, relative: &str) {
+        self.inner
+            .seen_outputs
+            .write()
+            .expect("seen output lock poisoned")
+            .insert(relative.to_owned());
+    }
+
     fn record_output(&self, workspace: &Path, relative: &str, digest: Digest) {
         let entry = describe_output(workspace, relative).map(|described| Entry {
             fingerprint: described.fingerprint,
@@ -641,6 +686,7 @@ impl SourceDigestCache {
             linked: false,
         });
         if let Some(ref e) = entry {
+            self.mark_seen(relative);
             if e.tree.is_none() && cfg!(unix) {
                 let fp = &e.fingerprint;
                 let stamp = SessionStamp {

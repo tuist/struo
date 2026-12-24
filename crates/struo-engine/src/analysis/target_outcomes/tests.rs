@@ -350,6 +350,48 @@ fn a_missing_recorded_action_output_visits_it_again() {
     assert!(reopened.reuse(&target, "key", &changed(&[], &[])).is_none());
 }
 
+/// The watcher only watches outputs of targets someone requested, so a
+/// dependency's output can be modified without being reported.
+#[tokio::test]
+async fn an_unreported_change_to_an_output_visits_it_again() {
+    let workspace = TempDir::new().unwrap();
+    let relative = ".struo/out/tool/tool";
+    let output = workspace.path().join(relative);
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    std::fs::write(&output, "built").unwrap();
+    let mut built = outcome(&[relative]);
+    built.result.outputs = struo_core::capture_outputs_admitted(
+        &[struo_core::WorkspacePath::try_from(relative).unwrap()],
+        workspace.path(),
+        &struo_cas::CacheProvider::open_local(workspace.path().join("cache")),
+        struo_core::OutputSymlinkMode::default(),
+        None,
+    )
+    .await
+    .unwrap();
+    let digests = super::super::SourceDigestCache::open(workspace.path());
+    let target = target("apps/tool", "tool");
+    let reopened = round_trip(&workspace, |outcomes| {
+        outcomes.record(
+            &target,
+            "key".to_string(),
+            &observations("apps/tool", &["src/*.rs"]),
+            &inputs(&[]),
+            &built,
+        );
+    });
+    let nothing = changed(&[], &[]);
+    assert!(reopened
+        .reusable(&target, "key", &nothing, Some(&digests))
+        .is_some());
+
+    std::fs::write(&output, "other").unwrap();
+
+    assert!(reopened
+        .reusable(&target, "key", &nothing, Some(&digests))
+        .is_none());
+}
+
 #[test]
 fn a_missing_intermediate_output_does_not_visit_it_again() {
     let workspace = TempDir::new().unwrap();

@@ -649,6 +649,11 @@ pub(super) enum TouchedPath {
 }
 
 impl TouchedPath {
+    fn path(&self) -> &str {
+        let (Self::Replaced(path) | Self::Created(path)) = self;
+        path
+    }
+
     fn conflicts_with_artifact(&self, pending: &str) -> bool {
         let (path, replaces) = match self {
             Self::Replaced(path) => (path, true),
@@ -1686,7 +1691,7 @@ async fn resolve_cacheable_declared_action(
             .map(String::as_str),
     );
     if let Some(cache) = context.source_digest_cache {
-        cache.invalidate_session_outputs(
+        cache.forget_outputs(
             declared
                 .outputs
                 .iter()

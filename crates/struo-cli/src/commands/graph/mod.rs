@@ -572,7 +572,7 @@ pub async fn build(
                     &record
                         .outputs
                         .iter()
-                        .chain(&selected)
+                        .chain(selected.keys())
                         .cloned()
                         .collect::<Vec<_>>(),
                 );

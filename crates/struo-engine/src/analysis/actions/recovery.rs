@@ -1037,6 +1037,9 @@ impl Repair<'_> {
         }
         let clean_paths = producer.setup.iter().flat_map(|setup| &setup.clean_paths);
         let paths = producer.outputs.keys().chain(clean_paths);
+        if let Some(cache) = self.source_digest_cache {
+            cache.forget_outputs(paths.clone().map(String::as_str));
+        }
         let result = with_action_lock_and_permit(
             self.workspace,
             digest,

@@ -7,7 +7,7 @@
 //! scheduler run. Receipts keep their per-root meaning: a root whose receipt
 //! still holds is reported from it and stays out of the session.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -263,7 +263,7 @@ async fn build_roots_on(
                                 source_digests: &source_digests,
                                 produced: &produced,
                                 deferred,
-                                selected: &[],
+                                selected: &BTreeMap::new(),
                                 actions: actions.clone(),
                             },
                             record,

@@ -457,12 +457,51 @@ async fn changed_outputs_do_not_reuse_the_recorded_digest() {
         .unwrap();
 
     assert!(!cache.output_matches(workspace.path(), relative, expected));
+    drop(cache);
+    let cache = SourceDigestCache::open(workspace.path());
     cache.with_known_changes(KnownChanges::Since {
         position: None,
         sources: Some(BTreeSet::new()),
         outputs: Some(BTreeSet::new()),
     });
+    // The watcher reports nothing for a dependency's output it never watched.
+    assert!(!cache.output_matches(workspace.path(), relative, expected));
     assert!(!cache.verify_output(workspace.path(), relative, expected));
+}
+
+/// One look at an output answers for the rest of the build, until an action
+/// writes the output, something beneath it, or a directory that holds it.
+#[test]
+fn an_output_is_looked_at_again_after_an_action_may_have_written_it() {
+    let tree = ".struo/out/tool/tree";
+    for touched in [
+        ".struo/out/tool/tree",
+        ".struo/out/tool/tree/file",
+        ".struo/out/tool/",
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let file = workspace.path().join(tree).join("file");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "first").unwrap();
+        std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+        let expected = struo_cas::Digest::of_bytes(b"encoded tree");
+        SourceDigestCache::open(workspace.path()).record_output(workspace.path(), tree, expected);
+        let cache = SourceDigestCache::open(workspace.path());
+        cache.with_known_changes(KnownChanges::Since {
+            position: None,
+            sources: Some(BTreeSet::new()),
+            outputs: Some(BTreeSet::new()),
+        });
+        assert!(cache.output_matches(workspace.path(), tree, expected));
+
+        cache.forget_outputs([touched]);
+        std::fs::write(&file, "other").unwrap();
+
+        assert!(
+            !cache.output_matches(workspace.path(), tree, expected),
+            "{touched}"
+        );
+    }
 }
 
 #[tokio::test]

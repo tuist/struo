@@ -508,11 +508,16 @@ impl TargetOutcomes {
         if record
             .result
             .outputs
-            .keys()
-            .filter(|output| !record.intermediate_outputs.contains(*output))
-            .any(|output| self.workspace.join(output).symlink_metadata().is_err())
+            .iter()
+            .filter(|(output, _)| !record.intermediate_outputs.contains(*output))
+            .any(|(output, expected)| {
+                source_digest_cache.map_or_else(
+                    || self.workspace.join(output).symlink_metadata().is_err(),
+                    |cache| !cache.verify_output(&self.workspace, output, *expected),
+                )
+            })
         {
-            tracing::trace!(target = %target.label.id, "a recorded action output is missing");
+            tracing::trace!(target = %target.label.id, "a recorded action output is missing or modified");
             return None;
         }
         tracing::trace!(target = %target.label.id, "reused a recorded target outcome");

@@ -74,7 +74,7 @@ pub fn build_target<'a>(
 }
 
 /// The record, the outputs left in the cache, and the restored dependency outputs.
-pub type DeferringBuild = (VerbRunRecord, BTreeSet<String>, Vec<String>);
+pub type DeferringBuild = (VerbRunRecord, BTreeSet<String>, BTreeMap<String, Digest>);
 
 /// Build a target, also answering which of its outputs the build left in the
 /// cache rather than on disk, and which dependency outputs a target without
@@ -99,18 +99,18 @@ pub fn build_target_deferring<'a>(
             let selected = if outcome.cache_keys.is_empty() {
                 outcome
                     .resolved_available_inputs()
-                    .keys()
-                    .cloned()
+                    .iter()
+                    .map(|(path, input)| (path.clone(), input.blob_digest))
                     .collect()
             } else {
-                Vec::new()
+                BTreeMap::new()
             };
             let (record, deferred) = build_outcome_record(target, verb, outcome);
             (record, deferred, selected)
         } else {
             let record =
                 run_target_verb(workspace, cache, target, "build", sandbox, session).await?;
-            (record, BTreeSet::new(), Vec::new())
+            (record, BTreeSet::new(), BTreeMap::new())
         };
         session.report_dependencies(&mut record).await;
         Ok((record, deferred, selected))
