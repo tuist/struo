@@ -1164,7 +1164,7 @@ def _apple_framework_link_stub(ctx, attrs, product_name, dylib, swiftc, linkopts
     # the framework's exported symbols, so an edit that keeps them relinks only
     # the framework itself. Its exclusions apply here too, and a script phase
     # may rewrite the binary the stub would describe.
-    if _apple_execution_os() != "macos" or attrs.get("prepackage_actions") or attrs.get("postbuild_actions"):
+    if _apple_execution_os() != "macos" or any([attrs.get(key) for key in ["_xcode_omit_link_stub", "prepackage_actions", "postbuild_actions"]]):
         return ""
     for flag in linkopts:
         if "-reexport" in flag or "mergeable" in flag or _apple_linker_response_arg(flag):
@@ -10005,6 +10005,7 @@ apple_framework = target_kind(
         attr("_local_linkopts", "list<string>", default = "[]", docs = "Resolver-owned framework link flags that are not propagated to consumers.", configurable = False),
         attr("_xcode_batch_swift_framework", "bool", docs = "Resolver-owned marker for batch compilation of native Swift targets.", configurable = False),
         attr("_xcode_linker_response", "map<string,list<string>>", docs = "Resolver-owned unexpanded linker flags and surrounding options.", configurable = False),
+        attr("_xcode_omit_link_stub", "bool", docs = "Resolver-owned marker for frameworks whose dependents link the binary because the project turns intermediate text-based stubs off.", configurable = False),
         attr("swift_flags", "list<string>", default = "[]", docs = "Extra Swift compiler flags"),
         attr("explicit_modules", "bool", default = "false", docs = "Discover and cache compiler module dependencies as individual build actions."),
         attr("dependency_check", "string", default = "off", docs = "Use error to reject undeclared imports during explicit module builds; off preserves native compatibility.", configurable = False, allowed_values = ["off", "error"]),

@@ -973,16 +973,9 @@ fn aggregate_declared_action_cache_state(
     }
 }
 
-#[allow(clippy::too_many_lines)]
-fn announce_action(observer: Option<&dyn ActionOutputObserver>, target_id: &str, name: &str) {
-    if let Some(observer) = observer {
-        let message = format!("\n$ {target_id} ({name})\n");
-        observer.observe(struo_core::ActionOutputStream::Stdout, message.as_bytes());
-    }
-}
-
 /// Resolve one declared action. Only [`ResolvePhase::Lookup`] returns no
 /// outcome, for an action without a reusable result.
+#[allow(clippy::too_many_lines)]
 async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<DeclaredActionOutcome>> {
     let DeclaredActionRun {
         phase,
@@ -1010,9 +1003,6 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
         .identifier
         .clone()
         .unwrap_or_else(|| "<anonymous>".to_string());
-    if phase != ResolvePhase::Lookup {
-        announce_action(output_observer, target_id, &identifier_for_error);
-    }
     let cacheable = declared.cacheable;
     if let Some(state) = &declared.local_state {
         producers.register_state_owner(&state.path, target_id, index)?;
@@ -1253,17 +1243,13 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
         execute_ms,
         "finished declared action phases"
     );
-    let outcome = outcome.map(|outcome| {
+    outcome.map(|outcome| {
         outcome.map(|mut o| {
             o.prepare_ms = prepare_ms;
             o.execute_ms = execute_ms;
             o
         })
-    });
-    if phase == ResolvePhase::Lookup && !matches!(outcome, Ok(None)) {
-        announce_action(output_observer, target_id, &identifier_for_error);
-    }
-    outcome
+    })
 }
 
 /// Prepares a cached action's secrets for its cache key, and says whether

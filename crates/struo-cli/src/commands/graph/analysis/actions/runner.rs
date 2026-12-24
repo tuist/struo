@@ -362,13 +362,13 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                     |(offset, declared)| {
                         let input_action_digests = &input_digests[offset];
                         let artifact_paths = &batch_limits[offset];
-                        Box::pin(async move {
+                        async move {
                             // Discovered inputs are checked against the files
                             // on disk, so those have to be there first.
                             if declared.input_discovery.is_some() {
                                 return None;
                             }
-                            run_declared_action(DeclaredActionRun {
+                            Box::pin(run_declared_action(DeclaredActionRun {
                                 phase: ResolvePhase::Lookup,
                                 workspace,
                                 cache,
@@ -389,10 +389,10 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                 producers,
                                 worker: None,
                                 pipeline,
-                            })
+                            }))
                             .await
                             .transpose()
-                        })
+                        }
                     },
                 ))
                 .await;
@@ -471,6 +471,17 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                     );
                                 }
                             });
+                            if let Some(observer) = output_observer {
+                                let message = format!(
+                                    "\n$ {} ({})\n",
+                                    target.label.id,
+                                    identifier.as_deref().unwrap_or("<anonymous>")
+                                );
+                                observer.observe(
+                                    struo_core::ActionOutputStream::Stdout,
+                                    message.as_bytes(),
+                                );
+                            }
                             let phase = if looked_up && declared.input_discovery.is_none() {
                                 ResolvePhase::AfterMiss
                             } else {
