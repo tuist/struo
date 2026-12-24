@@ -528,7 +528,7 @@ pub(super) async fn validate_declared_actions(
                 clean_paths,
                 create_dirs,
                 inline_files,
-                trace_helper: std::env::current_exe().ok(),
+                trace_helper: struo_host_tree::program::helper().ok(),
             },
         )
         .await

@@ -18,6 +18,28 @@ pub(super) fn kill_group(pgid: libc::pid_t, signal: libc::c_int) {
     }
 }
 
+/// Run the installed `SIGCHLD` handler on a thread's alternate signal stack, if
+/// the thread has one.
+pub(super) fn handle_child_exits_on_alternate_stack() -> io::Result<()> {
+    // SAFETY: `sigaction` is plain old data, so all-zero is a valid value. The
+    // first call fills it in, and the second only adds a flag to it.
+    let result = unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        match libc::sigaction(libc::SIGCHLD, std::ptr::null(), &raw mut action) {
+            0 => {
+                action.sa_flags |= libc::SA_ONSTACK;
+                libc::sigaction(libc::SIGCHLD, &raw const action, std::ptr::null_mut())
+            }
+            error => error,
+        }
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// `sched_yield`, which is a plain system call and safe in a signal handler.
 pub(super) fn yield_now() {
     // SAFETY: no arguments, no memory access.
