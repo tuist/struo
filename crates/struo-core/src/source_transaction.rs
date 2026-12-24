@@ -206,13 +206,13 @@ const MAX_RECORD_BYTES: usize = 512 * 1024;
 impl SourceTransaction {
     /// Read-only validation, including output digests. Creates no lock, journal,
     /// staging files, or directories. An existing journal requires recovery first.
-    pub async fn check(
-        &self,
-        workspace: &Path,
-        outputs: &Path,
-        resources: &Arc<ResourcePool>,
-    ) -> SourceTransactionResult<SourceProposal> {
-        self.run(workspace, outputs, resources, false).await
+    pub fn check<'a>(
+        &'a self,
+        workspace: &'a Path,
+        outputs: &'a Path,
+        resources: &'a Arc<ResourcePool>,
+    ) -> futures::future::BoxFuture<'a, SourceTransactionResult<SourceProposal>> {
+        Box::pin(async move { self.run(workspace, outputs, resources, false).await })
     }
 
     /// Apply a validated set. Interrupted work must be explicitly recovered;
@@ -221,13 +221,13 @@ impl SourceTransaction {
     /// but cleanup failed. Recover before retrying; errors are not a promise that
     /// sources are unchanged when rollback itself fails or commit is ambiguous.
     /// Cancellation of this future does not cancel an admitted blocking commit.
-    pub async fn apply(
-        &self,
-        workspace: &Path,
-        outputs: &Path,
-        resources: &Arc<ResourcePool>,
-    ) -> SourceTransactionResult<SourceProposal> {
-        self.run(workspace, outputs, resources, true).await
+    pub fn apply<'a>(
+        &'a self,
+        workspace: &'a Path,
+        outputs: &'a Path,
+        resources: &'a Arc<ResourcePool>,
+    ) -> futures::future::BoxFuture<'a, SourceTransactionResult<SourceProposal>> {
+        Box::pin(async move { self.run(workspace, outputs, resources, true).await })
     }
 
     async fn run(
@@ -342,29 +342,31 @@ impl SourceTransaction {
     /// Returns false when no journal exists. Conflicts retain the journal and
     /// backups; the caller must resolve them before retrying. Never forces edits.
     /// Semantic read preconditions are not rechecked during recovery.
-    pub async fn recover(
-        workspace: &Path,
-        resources: &Arc<ResourcePool>,
-    ) -> SourceTransactionResult<bool> {
-        let permit = resources
-            .acquire_required(ResourceRequest::new(1, MEMORY_BYTES))
+    pub fn recover<'a>(
+        workspace: &'a Path,
+        resources: &'a Arc<ResourcePool>,
+    ) -> futures::future::BoxFuture<'a, SourceTransactionResult<bool>> {
+        Box::pin(async move {
+            let permit = resources
+                .acquire_required(ResourceRequest::new(1, MEMORY_BYTES))
+                .await
+                .map_err(|error| SourceTransactionError::Admission(error.to_string()))?;
+            let workspace = workspace.to_owned();
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+                {
+                    journal::recover_workspace(&workspace)
+                }
+                #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+                {
+                    let _ = workspace;
+                    unsupported()
+                }
+            })
             .await
-            .map_err(|error| SourceTransactionError::Admission(error.to_string()))?;
-        let workspace = workspace.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-            {
-                journal::recover_workspace(&workspace)
-            }
-            #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-            {
-                let _ = workspace;
-                unsupported()
-            }
+            .map_err(|error| SourceTransactionError::Invalid(error.to_string()))?
         })
-        .await
-        .map_err(|error| SourceTransactionError::Invalid(error.to_string()))?
     }
 }
 

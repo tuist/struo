@@ -261,8 +261,12 @@ pub struct GuardSession {
 
 impl GuardSession {
     /// Claim a worker of the executor `remote` names and install the guard.
-    pub async fn open(remote: &RemoteExecution, cache: &CacheProvider) -> Result<Self> {
-        match Executor::from_binding(remote)? {
+    pub fn open<'a>(
+        remote: &'a RemoteExecution,
+        cache: &'a CacheProvider,
+    ) -> futures::future::BoxFuture<'a, Result<Self>> {
+        Box::pin(async move {
+            match Executor::from_binding(remote)? {
             Executor::TuistSandbox => Ok(Self {
                 session: super::tuist_sandbox::Session::open(remote, cache).await?,
             }),
@@ -274,6 +278,7 @@ impl GuardSession {
                 ),
             }),
         }
+        })
     }
 
     /// The image identity the executor declares for the worker, which
@@ -291,33 +296,43 @@ impl GuardSession {
 
     /// Every candidate of every root on the worker, with the files each
     /// root reads, and no digests.
-    pub async fn survey(&self, roots: &[Root]) -> Result<Vec<MeasuredRoot>> {
-        let manifest = Manifest {
-            protocol: crate::toolchain_guard::PROTOCOL,
-            roots: roots.to_vec(),
-            ..Manifest::default()
-        };
-        decode(
-            "survey",
-            &self.session.guard("survey", &encode(&manifest)?).await?,
-        )
+    pub fn survey<'a>(
+        &'a self,
+        roots: &'a [Root],
+    ) -> futures::future::BoxFuture<'a, Result<Vec<MeasuredRoot>>> {
+        Box::pin(async move {
+            let manifest = Manifest {
+                protocol: crate::toolchain_guard::PROTOCOL,
+                roots: roots.to_vec(),
+                ..Manifest::default()
+            };
+            decode(
+                "survey",
+                &self.session.guard("survey", &encode(&manifest)?).await?,
+            )
+        })
     }
 
     /// The evidence digest of each named installation on the worker, in
     /// order.
-    pub async fn digest(&self, installations: &[DigestRequest]) -> Result<Vec<String>> {
-        decode(
-            "digest",
-            &self
-                .session
-                .guard("digest", &encode(&installations)?)
-                .await?,
-        )
+    pub fn digest<'a>(
+        &'a self,
+        installations: &'a [DigestRequest],
+    ) -> futures::future::BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(async move {
+            decode(
+                "digest",
+                &self
+                    .session
+                    .guard("digest", &encode(&installations)?)
+                    .await?,
+            )
+        })
     }
 
     /// Release the worker.
-    pub async fn close(self) -> Result<()> {
-        self.session.close().await
+    pub fn close(self) -> futures::future::BoxFuture<'static, Result<()>> {
+        Box::pin(async move { self.session.close().await })
     }
 }
 
