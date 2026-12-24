@@ -118,6 +118,12 @@ impl Drop for PanelGuard {
 #[derive(Clone, Copy)]
 pub struct ConsoleWriter(&'static ConsoleOut);
 
+impl Default for ConsoleWriter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ConsoleWriter {
     pub fn new() -> Self {
         Self(output())

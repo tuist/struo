@@ -439,9 +439,9 @@ async fn resolve_events(config: &TuistCacheConfig) -> Option<String> {
     }
 }
 
-pub fn build_channel<'a>(
-    url: &'a str,
-) -> futures::future::BoxFuture<'a, Result<Channel, tonic::transport::Error>> {
+pub fn build_channel(
+    url: &str,
+) -> futures::future::BoxFuture<'_, Result<Channel, tonic::transport::Error>> {
     Box::pin(async move {
         let mut endpoint =
             Endpoint::from_shared(normalize_grpc_url(url))?.connect_timeout(Duration::from_secs(5));

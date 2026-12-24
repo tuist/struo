@@ -53,7 +53,7 @@ impl TestTimingStore {
         })
     }
 
-    pub fn load<'a>(&'a self) -> futures::future::BoxFuture<'a, Result<Vec<TestBatchAttempt>>> {
+    pub fn load(&self) -> futures::future::BoxFuture<'_, Result<Vec<TestBatchAttempt>>> {
         Box::pin(async move {
             if !self.path().exists() {
                 return Ok(Vec::new());
@@ -70,9 +70,9 @@ impl TestTimingStore {
         })
     }
 
-    pub fn duration_estimates<'a>(
-        &'a self,
-    ) -> futures::future::BoxFuture<'a, Result<BTreeMap<String, u64>>> {
+    pub fn duration_estimates(
+        &self,
+    ) -> futures::future::BoxFuture<'_, Result<BTreeMap<String, u64>>> {
         Box::pin(async move {
             if !self.path().exists() {
                 return Ok(BTreeMap::new());
