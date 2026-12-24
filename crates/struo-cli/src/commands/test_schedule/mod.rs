@@ -21,7 +21,7 @@ use tokio::io::AsyncWriteExt;
 use crate::cli::{Format, Output};
 use crate::render;
 
-pub(crate) use configuration::{Configuration, DiscoveryAdmission, DiscoveryHandoff};
+pub(crate) use configuration::{Configuration, DiscoveryHandoff};
 pub(crate) use report::{render_failed_tests, render_human};
 
 pub(crate) const MAX_TEST_WORKERS: usize = 256;
