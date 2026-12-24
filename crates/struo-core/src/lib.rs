@@ -104,6 +104,7 @@ pub mod sandbox_support {
     };
     pub use crate::resources::DEFAULT_ACTION_MEMORY_BYTES;
     pub use crate::stream;
+    pub use struo_host_tree::program::helper as helper_program;
 }
 pub mod toolchain_path;
 pub use struo_toolchain_guard as toolchain_guard;
@@ -169,6 +170,7 @@ pub use local::agent_sandbox::{
     sandboxed_command, system_paths, toolchain_sandbox_paths, CacheLayer, SandboxProfile,
     SandboxProxy,
 };
+pub use local::process_group::prepare_embedding;
 #[cfg(unix)]
 pub use local::process_group::signal_action_process_groups;
 #[doc(hidden)]

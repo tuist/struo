@@ -362,3 +362,35 @@ async fn release_cpu_slots_frees_cpu_while_keeping_memory_until_drop() {
     drop(second);
     assert!(pool.is_idle());
 }
+
+#[tokio::test]
+async fn a_backed_pool_keeps_its_reservation_while_a_permit_outlives_it() {
+    let shared = pool(ResourceLimits::new(1, 1024));
+    let share = shared.acquire(ResourceRequest::new(1, 512)).await;
+    let inner = Arc::new(ResourcePool::backed_by(ResourceLimits::new(1, 512), share));
+    let permit = inner.acquire(ResourceRequest::new(1, 128)).await;
+    drop(inner);
+    assert_eq!(shared.used(), (1, 512));
+    drop(permit);
+    assert!(shared.is_idle());
+}
+
+#[tokio::test]
+async fn a_retired_pool_reserves_only_what_its_remaining_permits_use() {
+    let shared = pool(ResourceLimits::new(1, 1024));
+    let share = shared.acquire(ResourceRequest::new(1, 512)).await;
+    share.release_cpu_slots();
+    let inner = Arc::new(ResourcePool::backed_by(ResourceLimits::new(2, 512), share));
+    let ending = inner.acquire(ResourceRequest::new(1, 300)).await;
+    let stuck = inner.acquire(ResourceRequest::new(1, 100)).await;
+    assert_eq!(shared.used(), (0, 512));
+
+    inner.retire();
+    assert_eq!(shared.used(), (0, 400));
+    drop(ending);
+    assert_eq!(shared.used(), (0, 100));
+    drop(inner);
+    assert_eq!(shared.used(), (0, 100));
+    drop(stuck);
+    assert!(shared.is_idle());
+}
