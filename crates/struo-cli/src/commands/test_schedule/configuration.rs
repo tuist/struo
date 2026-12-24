@@ -4,8 +4,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use struo_core::RemoteExecution;
+pub(crate) use struo_session::discovery_handoff::DiscoveryHandoff;
 use struo_session::discovery_handoff::{BoundedWriter, MAX_SNAPSHOT_BYTES};
-pub(crate) use struo_session::discovery_handoff::{DiscoveryAdmission, DiscoveryHandoff};
 
 mod schedule;
 pub(super) use schedule::ScheduleAdmission;
@@ -90,6 +90,28 @@ mod tests {
                 "/cfg-example"
             );
             assert!(Configuration::read(snapshot.path()).is_err());
+        });
+    }
+
+    #[test]
+    fn large_workspace_discovery_reaches_a_worker_with_modest_memory() {
+        let resources = std::sync::Arc::new(struo_core::ResourcePool::new(
+            struo_core::ResourceLimits::new(1, 256 << 20),
+        ));
+        struo_frontend::analysis::with_analysis_resources_blocking(resources, || {
+            let graph = "x".repeat(20 << 20);
+            let snapshot = Configuration {
+                discovery: DiscoveryHandoff::capture_with(|writer| {
+                    Ok(serde_json::to_writer(writer, &graph)?)
+                })
+                .unwrap(),
+                ..Default::default()
+            }
+            .snapshot()
+            .unwrap();
+            let worker = Configuration::read(snapshot.path()).unwrap();
+            let received = serde_json::to_vec(&worker.discovery).unwrap();
+            assert_eq!(received.len(), graph.len() + 2);
         });
     }
 

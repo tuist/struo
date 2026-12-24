@@ -303,6 +303,8 @@ def compile(name, attrs, deps):
     ctx = {{"label": {{"package": "", "name": name, "id": name}}, "attr": attrs, "deps": deps, "srcs": ["*.rs"]}}
     return _rust_compile(ctx, "rlib", "lib.rs", name + "/lib" + name + ".rlib")
 native = compile("native", {{"build_script": "native_build.rs", "env": {{"CARGO_MANIFEST_LINKS": "my-lib.x"}}}}, [])
+if native["action_completion_outputs"] != native["transitive_build_script_inputs"] + native["transitive_build_script_outputs"]:
+    fail("dependents wait for the whole crate to read its build script's outputs")
 compile("app", {{"build_script": "app_build.rs"}}, [native])
 result = "ok"
 "#,
