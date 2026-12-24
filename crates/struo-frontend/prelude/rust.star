@@ -2427,6 +2427,10 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         "android_native_libraries": own_android_native_libraries,
         "transitive_android_native_libraries": _rust_collect_android_native_libraries(deps, own_android_native_libraries),
     }
+    # Dependents read what the build script wrote, which is final before this
+    # crate's own compile starts.
+    if build_out_dir and not compiled_build_script:
+        provider["action_completion_outputs"] = [build_out_dir, build_stdout]
     if test:
         provider["test_binary"] = output
     if crate_type == "bin" and not test:

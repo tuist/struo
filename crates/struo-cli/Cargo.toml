@@ -10,14 +10,21 @@ repository.workspace = true
 default = ["linux-posix-spawn"]
 linux-posix-spawn = ["struo-core/linux-posix-spawn"]
 
+[lib]
+name = "struo_cli"
+path = "src/lib.rs"
+doctest = false
+
 [[bin]]
 name = "struo"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 struo-cas.workspace = true
 struo-core = { workspace = true, features = ["remote-microsandbox"] }
 struo-events-client = { version = "0.0.0", path = "../struo-events-client" }
+struo-engine.workspace = true
 struo-frontend.workspace = true
 struo-host-tree.workspace = true
 struo-session.workspace = true
