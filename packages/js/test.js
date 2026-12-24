@@ -200,6 +200,27 @@ async function main() {
     kind: "misconfigured",
   });
 
+  fs.mkdirSync(`${tmp}/shared`);
+  const infrastructure = {
+    providers: { files: { kind: "object_store", url: `file://${tmp}/shared` }, here: { kind: "local" } },
+    cache: "files",
+    execution: "here",
+    credentials: { FARM_TOKEN: "424242" },
+  };
+  const publishing = new Cache({ workspaceRoot: workspace, infrastructure });
+  const sharedDigest = await publishing.putBlob("shared at run time");
+  const reading = new Cache({ localCacheRoot: `${tmp}/reading`, infrastructure });
+  assert.equal((await reading.getBlob(sharedDigest)).toString(), "shared at run time");
+  const placed = await new Compute({ stateRoot: `${tmp}/state` }).run(publishing, { argv: ["/bin/sh", "-c", "exit 0"] });
+  assert.equal(placed.placement, "here");
+  assert.ok(!require("node:util").inspect(publishing).includes("424242"));
+  assert.ok(!JSON.stringify(publishing).includes("424242"));
+  await assert.rejects(
+    () => new Cache({ infrastructure: { ...infrastructure, credentials: { FARM_TOKEN: 424242 } } }).stats(),
+    (error) => error.kind === "invalidArgument" && /FARM_TOKEN/.test(error.message) && !/424242/.test(error.message),
+  );
+  assert.throws(() => new Cache({ infrastructure: "farm" }), TypeError);
+
   const sleeping = (marker) =>
     new Graph(root).target("genrule", "slow", {
       outs: ["slow.txt"],

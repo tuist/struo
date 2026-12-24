@@ -36,9 +36,9 @@ impl lifecycle::HostedSandbox for Sandbox {
 
 impl Client {
     pub fn from_env(limits: RemoteIoLimits) -> Result<Self> {
-        let endpoint = std::env::var("STRUO_CLOUDFLARE_BRIDGE_URL")
+        let endpoint = struo_cas::credentials::var("STRUO_CLOUDFLARE_BRIDGE_URL")
             .map_err(|_| config_error("set STRUO_CLOUDFLARE_BRIDGE_URL to your deployed Worker"))?;
-        let token = std::env::var("STRUO_CLOUDFLARE_BRIDGE_TOKEN")
+        let token = struo_cas::credentials::var("STRUO_CLOUDFLARE_BRIDGE_TOKEN")
             .map_err(|_| config_error("set STRUO_CLOUDFLARE_BRIDGE_TOKEN"))?;
         Self::new(&endpoint, token, limits)
     }

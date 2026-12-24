@@ -151,5 +151,34 @@ infrastructure(
         assert_eq!(declared["cache"], "hit", "{declared}");
         assert_eq!(declared["action_digest"], built.action_digest.to_hex());
         assert_eq!(server.service.state.lock().await.executed.len(), 2);
+
+        // Infrastructure from the program overrides the declared one, and what
+        // it finds is the same. Its token is the only one there is.
+        std::env::remove_var("TUIST_TOKEN");
+        let elsewhere = provider.replace(&server.url, "http://127.0.0.1:1");
+        let infrastructure = struo::Infrastructure::new()
+            .provider(
+                "tuist",
+                serde_json::json!({
+                    "kind": "tuist",
+                    "url": server.url,
+                    "account": "acme",
+                    "project": "app",
+                    "execution_image": tuist_execution::IMAGE,
+                }),
+            )
+            .cache("tuist")
+            .execution("tuist")
+            .credential("TUIST_TOKEN", "test-token");
+        let cache = struo::CacheOptions::new()
+            .root(root.join("runtime-cache"))
+            .infrastructure(infrastructure)
+            .open()
+            .unwrap();
+        let runtime = graph(&sources(root, "remote-runtime", &elsewhere)).remote(Remote::Workspace);
+        let overridden = sdk(runtime.cache(cache)).await;
+        assert!(overridden.cached, "{overridden:?}");
+        assert_eq!(overridden.action_digest, built.action_digest);
+        assert_eq!(server.service.state.lock().await.executed.len(), 2);
     });
 }

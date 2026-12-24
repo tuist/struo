@@ -38,9 +38,31 @@ export class StruoError extends Error {
   readonly kind: ErrorKind;
 }
 
+/**
+ * Cache and execution providers that override the ones a workspace and the
+ * user's configuration declare.
+ */
+export interface Infrastructure {
+  /** By name, the arguments `infrastructure(...)` takes in `struo.star`. */
+  providers?: Record<string, { kind: string; [argument: string]: unknown }>;
+  /** A provider's name, or an object as `use_infrastructure(cache = ...)` takes. */
+  cache?: string | { provider: string; [field: string]: unknown };
+  /** A provider's name, or an object as `use_infrastructure(execution = ...)` takes. */
+  execution?: string | { provider: string; [field: string]: unknown };
+  /**
+   * Values for environment variables that providers read. They replace the
+   * variables of this process, for this cache only.
+   */
+  credentials?: Record<string, string>;
+}
+
 export interface CacheOptions {
+  /** Keeps local entries in this directory. */
   localCacheRoot?: string;
+  /** Uses the cache the command line uses in this directory. */
   workspaceRoot?: string;
+  /** Overrides what the workspace and the environment choose. */
+  infrastructure?: Infrastructure;
 }
 
 export class Cache {

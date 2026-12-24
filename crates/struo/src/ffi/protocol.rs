@@ -3,10 +3,36 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use struo_cas::ActionResult;
 
+use crate::{Cache, CacheOptions, Infrastructure};
+
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct CacheSelection {
-    pub(super) local_cache_root: Option<PathBuf>,
-    pub(super) workspace_root: Option<PathBuf>,
+    local_cache_root: Option<PathBuf>,
+    workspace_root: Option<PathBuf>,
+    infrastructure: Option<Infrastructure>,
+}
+
+impl CacheSelection {
+    /// Whether the request leaves the choice of cache to Struo.
+    pub(super) fn is_empty(&self) -> bool {
+        self.local_cache_root.is_none()
+            && self.workspace_root.is_none()
+            && self.infrastructure.is_none()
+    }
+
+    pub(super) fn open(self) -> crate::Result<Cache> {
+        let mut options = CacheOptions::new();
+        if let Some(root) = self.local_cache_root {
+            options = options.root(root);
+        }
+        if let Some(workspace) = self.workspace_root {
+            options = options.workspace(workspace);
+        }
+        if let Some(infrastructure) = self.infrastructure {
+            options = options.infrastructure(infrastructure);
+        }
+        options.open()
+    }
 }
 
 #[derive(Debug, Deserialize)]

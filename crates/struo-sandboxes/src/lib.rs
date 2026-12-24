@@ -63,7 +63,7 @@ impl Sandboxes for Adapters {
         stream_to_parent: bool,
         setup: CommandFilesystemSetup<'a>,
     ) -> BoxFuture<'a, Result<ActionResult>> {
-        Box::pin(async move {
+        let run = async move {
             match executor {
                 Executor::Cloudflare => {
                     cloudflare::execute_command(
@@ -221,7 +221,9 @@ impl Sandboxes for Adapters {
                 }
                 _ => Err(executor.unsupported("sandbox execution")),
             }
-        })
+        };
+        // Clients read their keys when they are created, inside `run`.
+        Box::pin(cache.credentials().clone().scope(run))
     }
 
     fn docker_limits(&self) -> BoxFuture<'_, Result<(ResourceLimits, Option<Platform>)>> {

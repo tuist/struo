@@ -24,6 +24,7 @@ pub use graph::{
     Build, BuildEvent, BuildFailure, BuildFailureKind, BuildReport, BuiltTarget, Graph, Remote,
     Stream, Target,
 };
+pub use infrastructure::{CacheOptions, Infrastructure};
 pub use struo_cache_core::ActionKeyBuilder;
 pub use struo_cas::{
     ActionResult, CacheProvider, Digest, ErrorKind, GcReport, StagedBlob, StagedBlobReader, Stats,
@@ -37,6 +38,7 @@ pub use graph::BuildRequest;
 mod cache;
 mod compute;
 mod graph;
+mod infrastructure;
 
 // The C ABI entry points are the workspace's only sanctioned use of
 // `unsafe`: they dereference caller-supplied pointers and hand back

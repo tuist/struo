@@ -43,7 +43,37 @@ optional fields to any cache request:
 | `local_cache_root` | Opens an isolated local cache at this path. |
 | `workspace_root` | Opens the cache the command line uses for this workspace. |
 
+Beside either field, or alone, [`infrastructure`](#set-infrastructure-at-run-time) describes the shared
+cache in your program.
+
 `struo_version` returns the linked Struo version.
+
+### Set infrastructure at run time
+
+Add `infrastructure` to a request to choose the shared cache and the execution provider in your program,
+and to supply their credentials:
+
+```json
+{
+  "infrastructure": {
+    "providers": {
+      "farm": {
+        "kind": "reapi",
+        "url": "grpcs://build.example.com",
+        "platform": { "OSFamily": "linux" },
+        "auth": { "kind": "bearer", "token_env": "FARM_TOKEN" }
+      }
+    },
+    "cache": "farm",
+    "execution": "farm",
+    "credentials": { "FARM_TOKEN": "<token>" }
+  },
+  "build": { "root": "/srv/jobs/42", "targets": [], "remote": true }
+}
+```
+
+It overrides what a workspace declares, for this request only, so pass it with each one. See
+[infrastructure at run time](/reference/sdk#infrastructure-at-run-time) for the fields.
 
 ## Ownership and responses
 
@@ -132,12 +162,12 @@ progress and the outcome. `build` takes these fields:
 | `root` | The directory targets read their files below. |
 | `targets` | The targets of the graph. Leave it out to use the graph the command line loads in `root`. |
 | `select` | Names what to build, with its dependencies. By default, everything in `targets`. A workspace needs at least one name. |
-| `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |
+| `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) `infrastructure` or the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |
 | `config` | Sets build settings, such as `{ "os": "linux" }`, as `--config` does. |
 | `memory_limit` | Reserves this many bytes of [memory](/reference/sdk#memory-for-builds) for the build. |
 
-Put `local_cache_root` or `workspace_root` next to `build` to use a cache other than the one `root`
-configures.
+Put the fields that [choose a cache](#open-a-cache) next to `build` to use a cache other than the one
+`root` configures.
 
 ### Follow progress
 
@@ -175,9 +205,9 @@ receives only the inputs you pass by digest and returns only the outputs you dec
 }
 ```
 
-It uses the execution provider of `workspace_root`. Set `provider` to use another infrastructure from
-it, or `pool` to an array of providers in order of preference. `state_root` keeps cleanup records for
-remote sandboxes in a directory of your choice.
+It uses the execution provider of `infrastructure` or `workspace_root`. Set `provider` to use another
+infrastructure from either, or `pool` to an array of providers in order of preference. `state_root`
+keeps cleanup records for remote sandboxes in a directory of your choice.
 
 | Field of `action` | Use |
 | --- | --- |

@@ -21,7 +21,8 @@ The package looks for a bundled native library under `prebuilds/`. Set
 `STRUO_LIBRARY_PATH` to load a custom `libstruo` build.
 
 Use `new Cache({ workspaceRoot })` to share the effective provider configured
-for a repository, or `new Cache({ localCacheRoot })` for isolation. Use
+for a repository, or `new Cache({ localCacheRoot })` for isolation. Add
+`infrastructure` to pass providers and their credentials at run time. Use
 `putFile` and `getBlobToFile` for large payloads so the host does not need to
 hold their complete contents in JavaScript memory. `ActionKey` builds a stable
 digest from ordered, labeled inputs. `Compute` runs an action on the

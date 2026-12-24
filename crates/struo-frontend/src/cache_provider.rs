@@ -488,9 +488,103 @@ impl NamedCacheProviderToml {
     }
 }
 
+/// Infrastructure a program passes while it runs, in the shape `struo.star`
+/// declares it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RuntimeInfrastructure {
+    /// `infrastructure(...)` entries by name.
+    pub providers: BTreeMap<String, serde_json::Value>,
+    /// The cache of `use_infrastructure(...)`, or only its provider's name.
+    pub cache: Option<serde_json::Value>,
+    /// The execution provider of `use_infrastructure(...)`, or only its name.
+    pub execution: Option<serde_json::Value>,
+}
+
+impl RuntimeInfrastructure {
+    /// Check the configuration. The program that passes it is trusted, so it
+    /// can set what only the user's own configuration can.
+    pub fn into_config(self) -> Result<InfrastructureConfig> {
+        const SOURCE: &str = "infrastructure";
+        fn parse<T: serde::de::DeserializeOwned>(
+            section: &str,
+            value: serde_json::Value,
+        ) -> Result<T> {
+            serde_json::from_value(value).map_err(|error| Error::Eval {
+                path: SOURCE.into(),
+                message: format!("{section}: {error}"),
+            })
+        }
+        let binding = |value| match value {
+            serde_json::Value::String(name) => serde_json::json!({"provider": name}),
+            value => value,
+        };
+        let providers = self
+            .providers
+            .into_iter()
+            .map(|(name, value)| {
+                let provider: InfrastructureProviderToml =
+                    parse(&format!("provider `{name}`"), value)?;
+                Ok((name.clone(), provider.into_trusted_config(SOURCE, &name)?))
+            })
+            .collect::<Result<_>>()?;
+        let cache = self
+            .cache
+            .map(|value| {
+                let named = parse::<NamedCacheProviderToml>("cache", binding(value))?
+                    .into_config(SOURCE, "cache")?;
+                Ok(if named.name == "local" {
+                    CacheProviderConfig::Local
+                } else {
+                    CacheProviderConfig::Named(named)
+                })
+            })
+            .transpose()?;
+        let execution = self
+            .execution
+            .map(|value| {
+                parse::<ExecutionProviderToml>("execution", binding(value))?
+                    .into_config(SOURCE, "execution")
+            })
+            .transpose()?;
+        Ok(InfrastructureConfig {
+            cache,
+            execution,
+            providers,
+            ..InfrastructureConfig::default()
+        })
+    }
+}
+
+impl InfrastructureConfig {
+    /// This configuration with what `other` sets in place of its own. A
+    /// provider of the same name is replaced as a whole.
+    #[must_use]
+    pub fn overridden_by(mut self, other: &Self) -> Self {
+        self.providers.extend(other.providers.clone());
+        self.cache = other.cache.clone().or(self.cache);
+        self.execution = other.execution.clone().or(self.execution);
+        self
+    }
+}
+
 impl InfrastructureProviderToml {
-    #[allow(clippy::too_many_lines)]
     pub(crate) fn into_config(
+        self,
+        display_name: &str,
+        provider_name: &str,
+    ) -> Result<InfrastructureProviderConfig> {
+        let auth = match &self {
+            Self::HttpCache(config) => config.auth.as_deref(),
+            Self::Reapi(config) => config.auth.as_deref(),
+            _ => None,
+        };
+        no_workspace_oidc_override(display_name, provider_name, auth)?;
+        self.into_trusted_config(display_name, provider_name)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn into_trusted_config(
         self,
         display_name: &str,
         provider_name: &str,
@@ -643,18 +737,12 @@ impl InfrastructureProviderToml {
                 execution_image: non_empty(execution_image),
             }),
             Self::ObjectStore(config) => InfrastructureProviderConfig::ObjectStore(config),
-            Self::HttpCache(config) => {
-                no_workspace_oidc_override(display_name, provider_name, config.auth.as_deref())?;
-                InfrastructureProviderConfig::HttpCache(config)
-            }
-            Self::Reapi(config) => {
-                no_workspace_oidc_override(display_name, provider_name, config.auth.as_deref())?;
-                InfrastructureProviderConfig::Reapi(validated_reapi(
-                    display_name,
-                    provider_name,
-                    config,
-                )?)
-            }
+            Self::HttpCache(config) => InfrastructureProviderConfig::HttpCache(config),
+            Self::Reapi(config) => InfrastructureProviderConfig::Reapi(validated_reapi(
+                display_name,
+                provider_name,
+                config,
+            )?),
         })
     }
 }

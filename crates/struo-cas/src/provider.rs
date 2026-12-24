@@ -168,6 +168,33 @@ impl CacheProvider {
         }
     }
 
+    /// Open a provider with `open`, which gets the local store and reads
+    /// environment variables from `credentials` first. Executors that run
+    /// commands for this provider read them from there as well.
+    pub fn with_credentials<E>(
+        credentials: crate::Credentials,
+        open: impl FnOnce() -> std::result::Result<Self, E>,
+    ) -> std::result::Result<Self, E> {
+        let mut provider = credentials.clone().sync_scope(open)?;
+        let local = match &mut provider {
+            Self::Local(cas) => cas,
+            Self::Tuist(cache) => cache.local_mut(),
+            Self::Remote(cache) => cache.local_mut(),
+        };
+        local.set_credentials(credentials);
+        Ok(provider)
+    }
+
+    /// What this provider was opened with in place of environment variables.
+    pub fn credentials(&self) -> &crate::Credentials {
+        match self {
+            Self::Local(cas) => cas,
+            Self::Tuist(cache) => cache.local(),
+            Self::Remote(cache) => cache.local(),
+        }
+        .credentials()
+    }
+
     /// Filesystem root of the local tier, remote tier or not.
     pub fn root(&self) -> &Path {
         match self {

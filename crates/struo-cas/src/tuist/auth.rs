@@ -49,6 +49,8 @@ pub struct TuistAuth {
     config: TuistCacheConfig,
     cached_ci_token: Arc<StdMutex<Option<Token>>>,
     ci_exchange_lock: Arc<StdMutex<()>>,
+    /// What the cache was opened with in place of environment variables.
+    credentials: crate::Credentials,
 }
 
 /// What the user must be shown to complete an interactive login.
@@ -77,18 +79,23 @@ impl TuistAuth {
             config: config.clone(),
             cached_ci_token: Arc::new(StdMutex::new(None)),
             ci_exchange_lock: Arc::new(StdMutex::new(())),
+            credentials: crate::Credentials::current(),
         }
     }
 
     /// Resolve a bearer token, erroring when the user is not signed in.
     pub fn token(&self) -> Result<String> {
-        self.token_with_env(environment_token())
+        self.token_with_env(self.supplied_token())
+    }
+
+    fn supplied_token(&self) -> Option<String> {
+        self.credentials.clone().sync_scope(environment_token)
     }
 
     /// Whether a reusable session is already present in the environment or the
     /// credential store. Does not refresh or validate the token.
     pub fn has_stored_session(&self) -> bool {
-        if environment_token().is_some() || self.has_cli_session() {
+        if self.supplied_token().is_some() || self.has_cli_session() {
             return true;
         }
         self.storage()

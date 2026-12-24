@@ -47,10 +47,10 @@ impl SpritesCacheRemote {
     /// This performs no filesystem writes or network requests. Cache capacity
     /// must be between 4 KiB and 80 GiB, leaving room on the guest's system disk.
     pub fn from_env(credentials_root: &Path, max_size_bytes: u64) -> Result<Self> {
-        let token = std::env::var("STRUO_SPRITES_TOKEN")
-            .or_else(|_| std::env::var("SPRITES_TOKEN"))
+        let token = crate::credentials::var("STRUO_SPRITES_TOKEN")
+            .or_else(|_| crate::credentials::var("SPRITES_TOKEN"))
             .unwrap_or_default();
-        let endpoint = std::env::var("STRUO_SPRITES_API_URL")
+        let endpoint = crate::credentials::var("STRUO_SPRITES_API_URL")
             .unwrap_or_else(|_| "https://api.sprites.dev".into());
         Self::new(credentials_root, max_size_bytes, &endpoint, token)
     }

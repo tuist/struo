@@ -45,7 +45,7 @@ defmodule Struo.Native do
   def cancel(_operation), do: nif_error()
   def digest_bytes(_bytes), do: nif_error()
   def action_key(_namespace, _inputs), do: nif_error()
-  def cache_open(_reference, _root, _workspace), do: nif_error()
+  def cache_open(_reference, _root, _workspace, _infrastructure), do: nif_error()
   def cache_put_blob(_reference, _cache, _bytes), do: nif_error()
   def cache_put_file(_reference, _cache, _path), do: nif_error()
   def cache_put_tree(_reference, _cache, _path), do: nif_error()

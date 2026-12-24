@@ -13,10 +13,10 @@ pub(super) struct Config {
 impl Config {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
-            url: std::env::var("STRUO_RUNLOOP_URL")
+            url: struo_cas::credentials::var("STRUO_RUNLOOP_URL")
                 .unwrap_or_else(|_| "https://api.runloop.ai/v1".into()),
-            key: std::env::var("STRUO_RUNLOOP_API_KEY")
-                .or_else(|_| std::env::var("RUNLOOP_API_KEY"))
+            key: struo_cas::credentials::var("STRUO_RUNLOOP_API_KEY")
+                .or_else(|_| struo_cas::credentials::var("RUNLOOP_API_KEY"))
                 .map_err(|_| Error::RemoteProviderConfig {
                     provider: "runloop".into(),
                     message: "set STRUO_RUNLOOP_API_KEY or RUNLOOP_API_KEY".into(),

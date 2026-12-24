@@ -4,6 +4,9 @@ use struo_cas::{
     ActionResult, CacheProvider, Digest, ErrorKind, GcReport, Stats, TuistCacheConfig,
 };
 
+use crate::infrastructure::Origin;
+use crate::CacheOptions;
+
 /// Result alias for every fallible SDK operation.
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -153,6 +156,7 @@ fn describe_rejections(rejections: &[(String, String)]) -> String {
 #[derive(Clone)]
 pub struct Cache {
     cache: CacheProvider,
+    origin: Origin,
 }
 
 impl Cache {
@@ -172,109 +176,20 @@ impl Cache {
     /// workspace infrastructure, legacy Tuist project configuration, and the
     /// user default are considered in that order.
     pub fn from_workspace(workspace: impl AsRef<Path>) -> Result<Self> {
-        struo_host_tree::program::embed();
-        let xdg = struo_core::Xdg::from_env();
-        let config = struo_frontend::resolve_cache_provider(
-            workspace.as_ref(),
-            &xdg.config_home.join("struo").join("config.toml"),
-            std::env::var("STRUO_CACHE_PROVIDER").ok(),
-        )
-        .map_err(|error| struo_cas::Error::InvalidConfig {
-            provider: "workspace",
-            message: error.to_string(),
-        })?;
-        let root = xdg.struo_cas();
-        let provider = match Self::build_provider(&xdg, config) {
-            // A machine without the provider's credential still caches locally.
-            Err(error) if error.kind() == struo_cas::ErrorKind::Unauthenticated => {
-                CacheProvider::without_credential(root, &error)
-            }
-            provider => provider?,
-        };
-        Ok(Self::with_provider(provider))
+        CacheOptions::new().workspace(workspace.as_ref()).open()
     }
 
-    fn build_provider(
-        xdg: &struo_core::Xdg,
-        config: struo_frontend::ResolvedCacheProviderConfig,
-    ) -> struo_cas::Result<CacheProvider> {
-        Ok(match config {
-            struo_frontend::ResolvedCacheProviderConfig::Local => {
-                CacheProvider::open_local(xdg.struo_cas())
-            }
-            struo_frontend::ResolvedCacheProviderConfig::Tuist(config) => {
-                let oauth_client_id =
-                    non_empty_env(struo_cas::TUIST_OAUTH_CLIENT_ID_ENV).or(config.oauth_client_id);
-                CacheProvider::tuist(
-                    xdg.struo_cas(),
-                    xdg.config_home.join("struo").join("credentials"),
-                    TuistCacheConfig {
-                        url: config.url,
-                        account: config.account,
-                        project: config.project,
-                        oauth_client_id,
-                        provider_name: config.provider_name,
-                    },
-                )?
-            }
-            struo_frontend::ResolvedCacheProviderConfig::ObjectStore(config) => {
-                CacheProvider::remote(
-                    xdg.struo_cas(),
-                    std::sync::Arc::new(struo_cas::ObjectStoreRemote::from_url(
-                        &config.store.url,
-                        &config.store.options,
-                    )?),
-                    struo_cas::RemoteAccess::from_config(config.store.read_only)?,
-                )
-            }
-            struo_frontend::ResolvedCacheProviderConfig::Sprites(config) => CacheProvider::remote(
-                xdg.struo_cas(),
-                std::sync::Arc::new(struo_cas::SpritesCacheRemote::from_env(
-                    &xdg.config_home.join("struo").join("credentials"),
-                    config.cache_max_size_bytes,
-                )?),
-                struo_cas::RemoteAccess::from_config(config.read_only)?,
-            ),
-            struo_frontend::ResolvedCacheProviderConfig::Reapi(config) => {
-                let service = config.service;
-                let (headers, bearer) = struo_cas::ReapiConfig::credentials_from_env(
-                    &service.url,
-                    remote_auth(service.auth.as_deref()),
-                    &service.headers_env,
-                )?;
-                CacheProvider::reapi(
-                    xdg.struo_cas(),
-                    struo_cas::ReapiConfig {
-                        url: service.url,
-                        instance_name: service.instance_name,
-                        headers,
-                        bearer,
-                        execution_root: service.execution_root,
-                        max_concurrency: service.max_concurrency.unwrap_or(64),
-                        provider_name: config.provider_name,
-                        read_only: service.read_only,
-                    },
-                )?
-            }
-            struo_frontend::ResolvedCacheProviderConfig::HttpCache(config) => {
-                let cache = config.cache;
-                let http = struo_cas::HttpCacheRemote::from_auth(
-                    &cache.url,
-                    cache.key_prefix.as_deref(),
-                    remote_auth(cache.auth.as_deref()),
-                )?;
-                CacheProvider::remote(
-                    xdg.struo_cas(),
-                    std::sync::Arc::new(http),
-                    struo_cas::RemoteAccess::from_config(cache.read_only)?,
-                )
-            }
-        })
+    pub(crate) fn opened(cache: CacheProvider, origin: Origin) -> Self {
+        Self { cache, origin }
+    }
+
+    pub(crate) fn origin(&self) -> &Origin {
+        &self.origin
     }
 
     /// Create a client with an explicit cache provider.
     pub fn with_provider(cache: CacheProvider) -> Self {
-        Self { cache }
+        Self::opened(cache, Origin::default())
     }
 
     /// Cache provider used by this client.
@@ -466,6 +381,81 @@ impl Cache {
     }
 }
 
+pub(crate) fn build_provider(
+    xdg: &struo_core::Xdg,
+    store: &Path,
+    config: struo_frontend::ResolvedCacheProviderConfig,
+) -> struo_cas::Result<CacheProvider> {
+    Ok(match config {
+        struo_frontend::ResolvedCacheProviderConfig::Local => CacheProvider::open_local(store),
+        struo_frontend::ResolvedCacheProviderConfig::Tuist(config) => {
+            let oauth_client_id =
+                non_empty_env(struo_cas::TUIST_OAUTH_CLIENT_ID_ENV).or(config.oauth_client_id);
+            CacheProvider::tuist(
+                store,
+                xdg.config_home.join("struo").join("credentials"),
+                TuistCacheConfig {
+                    url: config.url,
+                    account: config.account,
+                    project: config.project,
+                    oauth_client_id,
+                    provider_name: config.provider_name,
+                },
+            )?
+        }
+        struo_frontend::ResolvedCacheProviderConfig::ObjectStore(config) => CacheProvider::remote(
+            store,
+            std::sync::Arc::new(struo_cas::ObjectStoreRemote::from_url(
+                &config.store.url,
+                &config.store.options,
+            )?),
+            struo_cas::RemoteAccess::from_config(config.store.read_only)?,
+        ),
+        struo_frontend::ResolvedCacheProviderConfig::Sprites(config) => CacheProvider::remote(
+            store,
+            std::sync::Arc::new(struo_cas::SpritesCacheRemote::from_env(
+                &xdg.config_home.join("struo").join("credentials"),
+                config.cache_max_size_bytes,
+            )?),
+            struo_cas::RemoteAccess::from_config(config.read_only)?,
+        ),
+        struo_frontend::ResolvedCacheProviderConfig::Reapi(config) => {
+            let service = config.service;
+            let (headers, bearer) = struo_cas::ReapiConfig::credentials_from_env(
+                &service.url,
+                remote_auth(service.auth.as_deref()),
+                &service.headers_env,
+            )?;
+            CacheProvider::reapi(
+                store,
+                struo_cas::ReapiConfig {
+                    url: service.url,
+                    instance_name: service.instance_name,
+                    headers,
+                    bearer,
+                    execution_root: service.execution_root,
+                    max_concurrency: service.max_concurrency.unwrap_or(64),
+                    provider_name: config.provider_name,
+                    read_only: service.read_only,
+                },
+            )?
+        }
+        struo_frontend::ResolvedCacheProviderConfig::HttpCache(config) => {
+            let cache = config.cache;
+            let http = struo_cas::HttpCacheRemote::from_auth(
+                &cache.url,
+                cache.key_prefix.as_deref(),
+                remote_auth(cache.auth.as_deref()),
+            )?;
+            CacheProvider::remote(
+                store,
+                std::sync::Arc::new(http),
+                struo_cas::RemoteAccess::from_config(cache.read_only)?,
+            )
+        }
+    })
+}
+
 impl Default for Cache {
     fn default() -> Self {
         Self::new()
@@ -485,7 +475,7 @@ fn default_cache_root() -> PathBuf {
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
-    std::env::var(name).ok().and_then(|value| {
+    struo_cas::credentials::var(name).ok().and_then(|value| {
         let trimmed = value.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     })

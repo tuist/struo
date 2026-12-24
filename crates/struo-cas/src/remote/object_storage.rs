@@ -28,7 +28,7 @@ use tokio_util::io::{ReaderStream, StreamReader};
 use super::aws_credentials::{self, AwsChainCredentials};
 use super::{RemoteBody, RemoteStore};
 use crate::blob::{raw_size_from_header, zstd_blob_header, ZSTD_BLOB_HEADER_LEN};
-use crate::{Error, ErrorKind, Result};
+use crate::{credentials, Error, ErrorKind, Result};
 
 mod client;
 
@@ -126,10 +126,14 @@ impl ObjectStoreRemote {
                 "gcs",
                 Arc::new(
                     configure(
-                        GoogleCloudStorageBuilder::from_env()
-                            .with_url(url)
-                            .with_http_connector(client::CredentialConnector)
-                            .with_retry(retry_config()),
+                        from_environment(
+                            "GOOGLE_",
+                            GoogleCloudStorageBuilder::from_env,
+                            |b, k, v| Ok(b.with_config(k.parse()?, v)),
+                        )
+                        .with_url(url)
+                        .with_http_connector(client::CredentialConnector)
+                        .with_retry(retry_config()),
                         options,
                         |b, k, v| Ok(b.with_config(k.parse()?, v)),
                     )?
@@ -141,10 +145,12 @@ impl ObjectStoreRemote {
                 "azure",
                 Arc::new(
                     configure(
-                        MicrosoftAzureBuilder::from_env()
-                            .with_url(url)
-                            .with_http_connector(client::CredentialConnector)
-                            .with_retry(retry_config()),
+                        from_environment("AZURE_", MicrosoftAzureBuilder::from_env, |b, k, v| {
+                            Ok(b.with_config(k.parse()?, v))
+                        })
+                        .with_url(url)
+                        .with_http_connector(client::CredentialConnector)
+                        .with_retry(retry_config()),
                         options,
                         |b, k, v| Ok(b.with_config(k.parse()?, v)),
                     )?
@@ -516,6 +522,26 @@ fn configure<B>(
     })
 }
 
+/// A builder with the settings `object_store` reads from environment variables
+/// that start with `prefix`. When the cache was opened with any of them, only
+/// those count, so one identity never mixes with the process's own.
+fn from_environment<B: Clone + Default>(
+    prefix: &str,
+    from_env: impl FnOnce() -> B,
+    apply: impl Fn(B, &str, &str) -> std::result::Result<B, object_store::Error>,
+) -> B {
+    let supplied = credentials::supplied_with_prefix(prefix);
+    if supplied.is_empty() {
+        return from_env();
+    }
+    // Like `object_store`, skip variables that are not settings.
+    supplied
+        .iter()
+        .fold(B::default(), |builder, (name, value)| {
+            apply(builder.clone(), &name.to_ascii_lowercase(), value).unwrap_or(builder)
+        })
+}
+
 /// Options `object_store` reads to find S3 credentials itself. When any is
 /// set, it keeps that responsibility instead of the AWS SDK chain.
 const S3_CREDENTIAL_SOURCES: [&str; 6] = [
@@ -532,17 +558,21 @@ fn s3_store(url: &str, options: &BTreeMap<String, String>) -> Result<object_stor
         .iter()
         .map(|(key, value)| (key.to_ascii_lowercase(), value.clone()))
         .collect();
+    let supplied = credentials::supplied_with_prefix("AWS_");
     let profile = options
         .remove("profile")
         .or_else(|| options.remove("aws_profile"))
+        .or_else(|| supplied.get("AWS_PROFILE").cloned())
         .filter(|profile| !profile.trim().is_empty());
-    let mut builder = AmazonS3Builder::from_env()
-        .with_url(url)
-        .with_retry(retry_config());
+    let mut builder = from_environment("AWS_", AmazonS3Builder::from_env, |b, k, v| {
+        Ok(b.with_config(k.parse()?, v))
+    })
+    .with_url(url)
+    .with_retry(retry_config());
     let own_source = options.keys().any(|key| {
         let key = key.strip_prefix("aws_").unwrap_or(key);
         S3_CREDENTIAL_SOURCES.contains(&key)
-    });
+    }) || supplied.contains_key("AWS_ACCESS_KEY_ID");
     if own_source {
         if profile.is_some() {
             return Err(misconfigured(
@@ -563,7 +593,14 @@ fn s3_store(url: &str, options: &BTreeMap<String, String>) -> Result<object_stor
         .cloned();
         let environment_region = ["AWS_REGION", "AWS_DEFAULT_REGION"]
             .iter()
-            .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()));
+            .find_map(|name| {
+                let value = if supplied.is_empty() {
+                    std::env::var(name).ok()
+                } else {
+                    supplied.get(*name).cloned()
+                };
+                value.filter(|value| !value.is_empty())
+            });
         let profile_region = environment_region
             .is_none()
             .then(|| aws_credentials::profile_region(profile.as_deref()))
