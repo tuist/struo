@@ -7,7 +7,7 @@ thread_local! {
     static FAIL_BACKUP_CREATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-pub(super) fn fail_backup_creation() -> Result<()> {
+pub fn fail_backup_creation() -> Result<()> {
     if FAIL_BACKUP_CREATION.replace(false) {
         return Err(host_error(
             "create_remote_output_staging",

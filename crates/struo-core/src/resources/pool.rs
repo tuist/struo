@@ -387,7 +387,7 @@ impl ResourcePermit {
         debug!(request_cpu_slots = cpu_slots, "resource cpu slots released");
     }
 
-    pub(crate) fn request(&self) -> &ResourceRequest {
+    pub fn request(&self) -> &ResourceRequest {
         &self.reservation.request
     }
 

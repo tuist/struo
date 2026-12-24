@@ -184,6 +184,19 @@ directory(
         "struo-host-tree/struo_host_tree",
         "struo-toolchain-guard/struo_toolchain_guard",
     ],
+)
+
+directory(
+    "crates/struo-sandboxes",
+    release_target,
+    rust_library,
+    "struo_sandboxes",
+    "struo_sandboxes",
+    deps = [
+        "struo-cas/struo_cas",
+        "struo-core/struo_core",
+    ],
+    srcs = ["src/**/*.rs", "src/**/*.py"],
     features = ["default", "remote-microsandbox"],
 )
 
@@ -225,6 +238,7 @@ def release_sdk():
                 "struo-host-tree/struo_host_tree",
                 "struo-core/struo_core",
                 "struo-frontend/struo_frontend",
+                "struo-sandboxes/struo_sandboxes",
             ],
             srcs = ["src/**/*.rs", "include/**/*", "swift/**/*.swift"],
             crate_type = crate_type,
@@ -240,7 +254,6 @@ directory(
     "struo_session",
     deps = [
         "struo-cas/struo_cas",
-        "struo-host-tree/struo_host_tree",
         "struo-core/struo_core",
         "struo-events-client/struo_events_client",
         "struo-frontend/struo_frontend",
@@ -258,7 +271,6 @@ directory(
         "struo-cas/struo_cas",
         "struo-host-tree/struo_host_tree",
         "struo-core/struo_core",
-        "struo-events-client/struo_events_client",
         "struo-frontend/struo_frontend",
         "struo-session/struo_session",
     ],
@@ -279,6 +291,7 @@ directory(
         "struo-frontend/struo_frontend",
         "struo-session/struo_session",
         "struo-engine/struo_engine",
+        "struo-sandboxes/struo_sandboxes",
     ],
     rustc_env = {"CARGO_PKG_VERSION": "0.0.0"},
 )

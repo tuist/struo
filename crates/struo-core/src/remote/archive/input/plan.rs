@@ -7,16 +7,16 @@ use crate::remote::http::check_size;
 use crate::remote::path::Directory;
 use crate::{RemoteIoLimits, Result, WorkspacePath};
 
-pub(in crate::remote) struct InputPlan {
-    pub(in crate::remote) workspace: Directory,
-    pub(in crate::remote) entries: BTreeMap<PathBuf, PathBuf>,
-    pub(in crate::remote) declared_roots: Vec<PathBuf>,
-    pub(super) archive_bytes: u64,
+pub struct InputPlan {
+    pub workspace: Directory,
+    pub entries: BTreeMap<PathBuf, PathBuf>,
+    pub declared_roots: Vec<PathBuf>,
+    pub archive_bytes: u64,
     metadata_bytes: u64,
 }
 
 impl InputPlan {
-    pub(in crate::remote) fn collect(
+    pub fn collect(
         workspace: &Path,
         inputs: &[WorkspacePath],
         provider: &'static str,

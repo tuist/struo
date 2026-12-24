@@ -1,7 +1,7 @@
 mod encode;
-pub(in crate::remote) use encode::encode;
+pub use encode::encode;
 mod progress;
-pub(in crate::remote) use progress::Progress;
+pub use progress::Progress;
 
 use std::path::Path;
 
@@ -12,10 +12,7 @@ use tokio::io::AsyncWriteExt;
 use crate::remote::{phase_permit, PhasePermit};
 use crate::{Error, ExecutionPermit, RemoteIoLimits, Result};
 
-pub(super) fn checked(
-    response: reqwest::Response,
-    provider: &'static str,
-) -> Result<reqwest::Response> {
+pub fn checked(response: reqwest::Response, provider: &'static str) -> Result<reqwest::Response> {
     if response.status().is_success() {
         Ok(response)
     } else {
@@ -26,14 +23,14 @@ pub(super) fn checked(
     }
 }
 
-pub(super) fn http_error(provider: &'static str, source: reqwest::Error) -> Error {
+pub fn http_error(provider: &'static str, source: reqwest::Error) -> Error {
     Error::RemoteProviderHttp {
         provider: provider.to_string(),
         source: source.without_url(),
     }
 }
 
-pub(super) async fn body(
+pub async fn body(
     response: reqwest::Response,
     provider: &'static str,
     limit: u64,
@@ -59,7 +56,7 @@ pub(super) async fn body(
     Ok(bytes)
 }
 
-pub(super) async fn decode<T: DeserializeOwned>(
+pub async fn decode<T: DeserializeOwned>(
     response: reqwest::Response,
     provider: &'static str,
     limit: u64,
@@ -76,7 +73,7 @@ pub(super) async fn decode<T: DeserializeOwned>(
     })
 }
 
-pub(super) async fn download(
+pub async fn download(
     response: reqwest::Response,
     destination: &Path,
     provider: &'static str,
@@ -114,7 +111,7 @@ pub(super) async fn download(
     Ok(phase)
 }
 
-pub(super) fn check_size(
+pub fn check_size(
     size: u64,
     limit: u64,
     provider: &'static str,

@@ -6,7 +6,7 @@ use crate::{RemoteIoLimits, Result};
 // Validation and staging cleanup recurse through the extracted tree.
 const MAX_OUTPUT_DEPTH: usize = 64;
 
-pub(super) struct ExtractionBudget {
+pub struct ExtractionBudget {
     entries: usize,
     metadata_bytes: u64,
     limits: RemoteIoLimits,
@@ -14,7 +14,7 @@ pub(super) struct ExtractionBudget {
 }
 
 impl ExtractionBudget {
-    pub(super) fn new(limits: RemoteIoLimits, provider: &'static str) -> Self {
+    pub fn new(limits: RemoteIoLimits, provider: &'static str) -> Self {
         Self {
             entries: 0,
             metadata_bytes: 0,
@@ -23,7 +23,7 @@ impl ExtractionBudget {
         }
     }
 
-    pub(super) fn charge(
+    pub fn charge(
         &mut self,
         root: &Directory,
         path: &Path,

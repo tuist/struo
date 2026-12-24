@@ -60,7 +60,7 @@ impl RemoteIoLimits {
         }
     }
 
-    pub(crate) fn control_bytes(self) -> u64 {
+    pub fn control_bytes(self) -> u64 {
         self.max_response_bytes.min(64 * 1024)
     }
 }
