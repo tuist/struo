@@ -31,7 +31,9 @@ pub(super) struct BuildScheduler<'a> {
     /// Action admission separately bounds processes, memory, and named slots.
     max_in_flight: usize,
     window: Arc<super::window::Window>,
-    resolve_only: bool,
+    /// The promises this run settles, instead of building every reachable
+    /// target. It ends once none of them is deferred.
+    resolving: Option<Vec<String>>,
     completed: HashMap<String, BuildOutcome>,
 }
 
@@ -59,13 +61,13 @@ impl<'a> BuildScheduler<'a> {
             uncached_work,
             max_in_flight,
             window: Arc::default(),
-            resolve_only: false,
+            resolving: None,
             completed: HashMap::new(),
         }
     }
 
-    pub(super) fn resolve_only(mut self) -> Self {
-        self.resolve_only = true;
+    pub(super) fn resolving(mut self, promises: Vec<String>) -> Self {
+        self.resolving = Some(promises);
         self
     }
 
