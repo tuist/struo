@@ -77,7 +77,14 @@ Keep adding and updating dependencies in `Package.swift` and with
 
 Struo follows `.package(path:)` dependencies, including the packages those depend
 on. The path must be inside the directory where you run Struo. If your package
-depends on a sibling directory, run Struo from the parent:
+depends on a sibling directory, name both in a `struo.star` in their parent
+directory:
+
+```starlark
+workspace(projects = ["MyApp", "MyLibrary"])
+```
+
+Then run Struo from the parent:
 
 ```sh
 struo -C .. build

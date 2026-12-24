@@ -292,6 +292,7 @@ STAR
   It 'builds and tests the package from the parent directory'
     Skip if 'requires Xcode' macos_toolchain_unavailable
     write_hello_package
+    declare_projects packages/hello
     catalog=$(swift_package_catalog packages/hello/swift_package)
     build_and_test() {
       STRUO_CHANGE_TRACKER=0 struo --memory-limit 6GiB build > "$SPEC_ROOT/build.out" 2>&1 || { cat "$SPEC_ROOT/build.out"; return 1; }

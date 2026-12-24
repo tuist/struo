@@ -1107,8 +1107,8 @@ grep "simctl create\|simctl spawn" "$2/xcrun.log"' sh "$STRUO_BIN" "$WORKSPACE"
 
   It 'runs Apple test bundles on the simulator chosen by device_type and os_version'
     Skip if 'Apple test runtimes require macOS' macos_runtime_unavailable
-    create_mock_apple_test_fixture ios 'device_type = "iPad Air 11-inch (M2)"
-os_version = "18.2"'
+    create_mock_apple_test_fixture ios 'device_type = "iPad Air 11-inch (M2)",
+os_version = "18.2",'
 
     When call env PATH="$WORKSPACE/toolchain/usr/bin:$PATH" /bin/sh -c '"$1" -C "$2" --format json test apps/ios/AppTests >/dev/null
 grep "simctl create\|simctl spawn" "$2/xcrun.log"' sh "$STRUO_BIN" "$WORKSPACE"

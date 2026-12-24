@@ -3522,7 +3522,9 @@ def _xcode_common_parent_repair(root, path):
         if left != right:
             break
         common.append(left)
-    return "Run Struo from a directory that contains both packages, such as `struo -C " + ("/".join(common) or "/") + "`"
+    parent = "/".join(common) or "/"
+    projects = ["/".join(directory.split("/")[len(common):]) or "." for directory in [root, path]]
+    return "Declare `workspace(projects = " + _json_encode(projects) + ")` in `" + parent.rstrip("/") + "/struo.star`, then run `struo -C " + parent + "`"
 
 def _xcode_swift_package_target_id(identity, target_name, target_prefix = "SwiftPackage"):
     return target_prefix + "_" + _xcode_sanitized_target_name(identity) + "_" + _xcode_sanitized_target_name(target_name)

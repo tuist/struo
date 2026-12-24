@@ -286,6 +286,7 @@ SWIFT
     grep -q 'swift_package_path_outside_workspace' "$WORKSPACE/outside.err" || { cat "$WORKSPACE/outside.err"; return 1; }
     grep -qF "struo -C $(cd "$WORKSPACE" && pwd -P)" "$WORKSPACE/outside.err" || { cat "$WORKSPACE/outside.err"; return 1; }
 
+    declare_projects PackageA PackageB
     # Each package seed lowers the sibling into its own catalog.
     graph_build "${package_a}_PackageA_PackageA" || return
     graph_validate || return

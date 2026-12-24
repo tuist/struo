@@ -9,7 +9,7 @@ Describe 'Swift compiler CPU reservations'
   }
 
   compile_libraries() {
-    local left_flags=$1 right_flags=$2 jobs=$3 explicit=${4:-false} library
+    local left_flags=$1 right_flags=$2 jobs=$3 explicit=${4:-False} library
     for library in Left Right; do
       mkdir -p "$WORKSPACE/$library"
       printf '%s\n' 'public func a() -> Int { 7 }' > "$WORKSPACE/$library/A.swift"
@@ -79,7 +79,7 @@ PY
 
   It 'preserves the CPU reservation on a deferred Swift compile'
     Skip if 'requires an Apple Swift compiler' apple_toolchain_unavailable
-    When call compile_libraries '["-j2"]' '["-j1", "-j", "2"]' 2 true
+    When call compile_libraries '["-j2"]' '["-j1", "-j", "2"]' 2 True
     The status should be success
     The stderr should equal ''
   End
