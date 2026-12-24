@@ -5,9 +5,22 @@ const path = require("node:path");
 const koffi = require("koffi");
 
 class StruoError extends Error {
-  constructor(message) {
+  constructor(message, kind = "other") {
     super(message);
     this.name = "StruoError";
+    this.kind = kind;
+  }
+}
+
+/** A graph that could not be built, with the target at fault when it is known. */
+class BuildError extends StruoError {
+  constructor({ kind, message, code, target, attribute, repairs }) {
+    super(message, camelCase(kind));
+    this.name = "BuildError";
+    this.code = code;
+    this.target = target;
+    this.attribute = attribute;
+    this.repairs = repairs;
   }
 }
 
@@ -46,7 +59,7 @@ class Cache {
 
   async putBlob(bytes) {
     const buffer = toBuffer(bytes, "Cache#putBlob bytes");
-    return decodeRequest(
+    return requestAsync(
       native.struo_cache_put_blob_json,
       { ...this.selection, bytes: Array.from(buffer) },
     );
@@ -54,7 +67,7 @@ class Cache {
 
   async putFile(filePath) {
     validatePath(filePath, "filePath");
-    return decodeRequest(native.struo_cache_put_file_json, {
+    return requestAsync(native.struo_cache_put_file_json, {
       ...this.selection,
       path: filePath,
     });
@@ -62,7 +75,7 @@ class Cache {
 
   async putTree(treePath) {
     validatePath(treePath, "treePath");
-    return decodeRequest(native.struo_cache_put_tree_json, {
+    return requestAsync(native.struo_cache_put_tree_json, {
       ...this.selection,
       path: treePath,
     });
@@ -71,7 +84,7 @@ class Cache {
   async getTree(digest, treePath) {
     validateDigest(digest, "digest");
     validatePath(treePath, "treePath");
-    return decodeRequest(native.struo_cache_get_tree_json, {
+    return requestAsync(native.struo_cache_get_tree_json, {
       ...this.selection,
       digest,
       path: treePath,
@@ -80,7 +93,7 @@ class Cache {
 
   async getBlob(digest) {
     validateDigest(digest, "digest");
-    const response = decodeRequest(native.struo_cache_get_blob_json, {
+    const response = await requestAsync(native.struo_cache_get_blob_json, {
       ...this.selection,
       digest,
     });
@@ -90,7 +103,7 @@ class Cache {
   async getBlobToFile(digest, filePath) {
     validateDigest(digest, "digest");
     validatePath(filePath, "filePath");
-    return decodeRequest(native.struo_cache_get_blob_to_file_json, {
+    return requestAsync(native.struo_cache_get_blob_to_file_json, {
       ...this.selection,
       digest,
       path: filePath,
@@ -99,7 +112,7 @@ class Cache {
 
   async hasBlob(digest) {
     validateDigest(digest, "digest");
-    return decodeRequest(native.struo_cache_has_blob_json, {
+    return requestAsync(native.struo_cache_has_blob_json, {
       ...this.selection,
       digest,
     });
@@ -107,7 +120,7 @@ class Cache {
 
   async putActionResult(result, actionDigest) {
     validateDigest(actionDigest, "actionDigest");
-    return decodeRequest(
+    return requestAsync(
       native.struo_cache_put_action_result_json,
       {
         ...this.selection,
@@ -119,7 +132,7 @@ class Cache {
 
   async getActionResult(actionDigest) {
     validateDigest(actionDigest, "actionDigest");
-    const result = decodeRequest(
+    const result = await requestAsync(
       native.struo_cache_get_action_result_json,
       { ...this.selection, action_digest: actionDigest },
     );
@@ -128,19 +141,34 @@ class Cache {
 
   async forgetAction(actionDigest) {
     validateDigest(actionDigest, "actionDigest");
-    return decodeRequest(
+    return requestAsync(
       native.struo_cache_forget_action_json,
       { ...this.selection, action_digest: actionDigest },
     );
   }
 
   async stats() {
-    const stats = decodeRequest(native.struo_cache_stats_json, this.selection);
+    const stats = await requestAsync(native.struo_cache_stats_json, this.selection);
     return {
       blobCount: stats.blob_count,
       blobBytes: stats.blob_bytes,
       actionCount: stats.action_count,
       actionBytes: stats.action_bytes,
+    };
+  }
+
+  async collectGarbage({ maxBytes } = {}) {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+      throw new TypeError("maxBytes must be a non-negative integer");
+    }
+    const report = await requestAsync(native.struo_cache_collect_garbage_json, {
+      ...this.selection,
+      max_bytes: maxBytes,
+    });
+    return {
+      bytesBefore: report.bytes_before,
+      bytesAfter: report.bytes_after,
+      removed: report.removed,
     };
   }
 }
@@ -178,47 +206,151 @@ class Compute {
       throw new TypeError("Compute#run needs a Cache");
     }
     signal?.throwIfAborted();
-    const { operation } = decodeRequest(native.struo_compute_submit_json, {
+    const { operation } = await requestAsync(native.struo_compute_submit_json, {
       ...cache.selection,
       ...this.options,
       action: actionToNative(action),
     });
-    for (;;) {
-      const state = await waitAsync(operation);
-      if (state.state === "running") {
-        if (signal?.aborted) {
-          decodeRequest(native.struo_operation_cancel_json, { operation });
-          throw signal.reason;
-        }
-        continue;
-      }
-      if (state.state === "cancelled") {
-        throw new StruoError("remote action was cancelled");
-      }
-      return {
-        actionDigest: state.action_digest,
-        placement: state.placement,
-        cached: state.cached,
-        result: actionResultFromNative(state.result),
-      };
+    const state = await finished(operation, signal);
+    if (state.state === "cancelled") {
+      throw new StruoError("the command was cancelled", "cancelled");
     }
+    return {
+      actionDigest: state.action_digest,
+      placement: state.placement,
+      cached: state.cached,
+      result: actionResultFromNative(state.result),
+    };
   }
 }
 
-function waitAsync(operation) {
-  const request = JSON.stringify({ operation, timeout_ms: 250 });
-  return new Promise((resolve, reject) => {
-    native.struo_operation_wait_json.async(request, (error, pointer) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      try {
-        resolve(decodeResponse(pointer));
-      } catch (decodeError) {
-        reject(decodeError);
-      }
+const BUILD_OPTIONS = "targets, remote, cache, config, memoryLimit, onEvent, and signal";
+
+class Graph {
+  constructor(root) {
+    validatePath(root, "root");
+    this.root = path.resolve(root);
+    this.targets = [];
+  }
+
+  static fromWorkspace(root) {
+    const graph = new Graph(root);
+    graph.targets = null;
+    return graph;
+  }
+
+  target(kind, name, args = {}) {
+    if (this.targets === null) {
+      throw new TypeError("the targets of a workspace are declared in its struo.star");
+    }
+    if (typeof kind !== "string" || typeof name !== "string") {
+      throw new TypeError("a target needs a kind and a name, both strings");
+    }
+    this.targets.push({ ...args, kind, name });
+    return this;
+  }
+
+  async build(options = {}) {
+    const { targets = [], remote = false, cache, config = {}, memoryLimit, onEvent, signal, ...unknown } = options;
+    const [name] = Object.keys(unknown);
+    if (name !== undefined) {
+      throw new TypeError(`Graph#build has no option \`${name}\`; it takes ${BUILD_OPTIONS}`);
+    }
+    if (cache != null && !(cache instanceof Cache)) {
+      throw new TypeError("cache must be a Cache");
+    }
+    signal?.throwIfAborted();
+    const { operation } = await requestAsync(native.struo_build_submit_json, {
+      ...cache?.selection,
+      build: {
+        root: this.root,
+        targets: this.targets,
+        select: targets,
+        remote,
+        config: Object.fromEntries(
+          Object.entries(config).map(([key, value]) => [key, String(value)]),
+        ),
+        memory_limit: memoryLimit ?? null,
+      },
     });
+    const state = await finished(operation, signal, onEvent);
+    if (state.state === "failed") {
+      throw new BuildError(state.failure);
+    }
+    if (state.state === "cancelled") {
+      throw new StruoError("the build was cancelled", "cancelled");
+    }
+    return {
+      targets: Object.fromEntries(
+        state.targets.map(({ target, kind, cached, action_digest, outputs }) => [
+          target,
+          { kind, cached, actionDigest: action_digest, outputs },
+        ]),
+      ),
+    };
+  }
+}
+
+function camelCase(name) {
+  return name.replace(/_(.)/g, (_, letter) => letter.toUpperCase());
+}
+
+function eventFromNative({ event, exit_code, duration_ms, ...fields }) {
+  return {
+    type: camelCase(event),
+    ...fields,
+    ...(exit_code === undefined ? {} : { exitCode: exit_code }),
+    ...(duration_ms === undefined ? {} : { durationMs: duration_ms }),
+  };
+}
+
+const MAX_POLL_MS = 100;
+
+/**
+ * Polls without waiting in the native library, because a wait there would hold
+ * one of the few threads Node shares with file and DNS work.
+ */
+async function finished(operation, signal, onEvent) {
+  const cancel = () => decodeRequest(native.struo_operation_cancel_json, { operation });
+  for (let delay = 2; ; delay = Math.min(delay * 2, MAX_POLL_MS)) {
+    if (signal?.aborted) {
+      cancel();
+      throw signal.reason;
+    }
+    const state = decodeRequest(native.struo_operation_wait_json, {
+      operation,
+      timeout_ms: 0,
+    });
+    const running = state.state === "running";
+    if (onEvent && state.events) {
+      try {
+        for (const event of state.events) {
+          onEvent(eventFromNative(event));
+        }
+      } catch (error) {
+        if (running) {
+          cancel();
+        }
+        throw error;
+      }
+      delay = 2;
+    }
+    if (!running) {
+      return state;
+    }
+    await pause(delay, signal);
+  }
+}
+
+function pause(milliseconds, signal) {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, milliseconds);
+    signal?.addEventListener("abort", done, { once: true });
   });
 }
 
@@ -295,6 +427,23 @@ function decodeRequest(fn, request) {
   return decodeResponse(pointer);
 }
 
+/** Runs a native call on a worker thread, so it does not block the event loop. */
+function requestAsync(fn, request) {
+  return new Promise((resolve, reject) => {
+    fn.async(JSON.stringify(request), (error, pointer) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      try {
+        resolve(decodeResponse(pointer));
+      } catch (decodeError) {
+        reject(decodeError);
+      }
+    });
+  });
+}
+
 function decodeResponse(pointer) {
   if (pointer == null) {
     throw new StruoError("native Struo function returned null");
@@ -310,7 +459,7 @@ function decodeResponse(pointer) {
   if (response.status === "ok") {
     return response.value;
   }
-  throw new StruoError(response.message || "Struo native call failed");
+  throw new StruoError(response.message, camelCase(response.kind));
 }
 
 function actionResultToNative(result) {
@@ -333,7 +482,7 @@ function actionResultFromNative(result) {
 
 function validateDigest(value, name) {
   if (typeof value !== "string" || !DIGEST_PATTERN.test(value)) {
-    throw new StruoError(`${name} must be a lowercase BLAKE3 hex digest`);
+    throw new StruoError(`${name} must be a lowercase BLAKE3 hex digest`, "invalidDigest");
   }
 }
 
@@ -419,6 +568,11 @@ function loadNative() {
     struo_cache_stats_json: library.func("struo_cache_stats_json", struoString, [
       "str",
     ]),
+    struo_cache_collect_garbage_json: library.func(
+      "struo_cache_collect_garbage_json",
+      struoString,
+      ["str"],
+    ),
     struo_cache_put_tree_json: library.func(
       "struo_cache_put_tree_json",
       struoString,
@@ -431,6 +585,11 @@ function loadNative() {
     ),
     struo_compute_submit_json: library.func(
       "struo_compute_submit_json",
+      struoString,
+      ["str"],
+    ),
+    struo_build_submit_json: library.func(
+      "struo_build_submit_json",
       struoString,
       ["str"],
     ),
@@ -482,8 +641,10 @@ function libraryName() {
 
 module.exports = {
   ActionKey,
+  BuildError,
   Cache,
   Compute,
+  Graph,
   StruoError,
   digest,
 };

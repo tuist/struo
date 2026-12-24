@@ -1,27 +1,63 @@
 //! Remote execution across the C boundary.
 //!
-//! A submitted action runs on the shared runtime and is named by an
+//! A submitted action or build runs on the shared runtime and is named by an
 //! operation number, so a host never owns a pointer whose lifetime it must
 //! track. Waiting takes a timeout, so a host can poll without blocking its
 //! event loop for the length of a build. An operation is forgotten once a
 //! wait returns its outcome or it is cancelled.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use struo_cas::ActionResult;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::protocol::CacheSelection;
 use crate::{
-    digest_from_hex, CachePolicy, Compute, Error, Platform, RemoteAction, RemoteExecution, Run,
+    digest_from_hex, BuildEvent, BuildFailure, BuildRequest, BuiltTarget, CachePolicy, Compute,
+    Error, Platform, RemoteAction, RemoteExecution, Run,
 };
 
-type Operation = JoinHandle<crate::Result<Run>>;
+struct Operation {
+    task: JoinHandle<crate::Result<OperationState>>,
+    events: Arc<Events>,
+}
+
+/// Events a host that never waits can leave behind before the oldest are
+/// dropped.
+const MAX_EVENTS: usize = 4096;
+
+/// What a build reported since the last wait.
+#[derive(Default)]
+struct Events {
+    queue: Mutex<(VecDeque<BuildEvent>, u64)>,
+    ready: Notify,
+}
+
+impl Events {
+    fn push(&self, event: BuildEvent) {
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        if queue.0.len() == MAX_EVENTS {
+            queue.0.pop_front();
+            queue.1 += 1;
+        }
+        queue.0.push_back(event);
+        self.ready.notify_one();
+    }
+
+    fn take(&self) -> Vec<BuildEvent> {
+        let (events, count) =
+            std::mem::take(&mut *self.queue.lock().unwrap_or_else(PoisonError::into_inner));
+        let dropped = (count > 0).then_some(BuildEvent::Dropped { count });
+        dropped.into_iter().chain(events).collect()
+    }
+}
 
 fn operations() -> &'static Mutex<HashMap<u64, Operation>> {
     static OPERATIONS: std::sync::OnceLock<Mutex<HashMap<u64, Operation>>> =
@@ -42,6 +78,13 @@ pub(super) struct SubmitRequest {
     provider: Option<String>,
     state_root: Option<PathBuf>,
     action: ActionRequest,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SubmitBuildRequest {
+    #[serde(flatten)]
+    cache: CacheSelection,
+    build: BuildRequest,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,14 +128,36 @@ pub(super) struct OperationRequest {
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub(super) enum OperationState {
-    Running,
+    Running {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        events: Vec<BuildEvent>,
+    },
     Done {
         action_digest: String,
         placement: String,
         cached: bool,
         result: ActionResult,
     },
+    Built {
+        targets: Vec<BuiltTarget>,
+        events: Vec<BuildEvent>,
+    },
+    Failed {
+        failure: Box<BuildFailure>,
+        events: Vec<BuildEvent>,
+    },
     Cancelled,
+}
+
+impl From<Run> for OperationState {
+    fn from(run: Run) -> Self {
+        Self::Done {
+            action_digest: run.action_digest.to_hex(),
+            placement: run.placement,
+            cached: run.cached,
+            result: run.result,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -108,10 +173,11 @@ pub(super) fn submit(request: SubmitRequest) -> crate::Result<Submitted> {
     })?;
     let compute = if request.pool.is_empty() {
         let workspace = request.cache.workspace_root.ok_or_else(|| {
-            Error::from(struo_cas::Error::InvalidConfig {
-                provider: "sdk",
-                message: "pass a pool of providers or a workspace_root to resolve one from".into(),
-            })
+            Error::InvalidArgument(
+                "nothing chooses an execution provider; open the cache of a workspace that \
+                 configures one, or pass a pool of providers"
+                    .into(),
+            )
         })?;
         Compute::from_workspace(workspace, request.provider.as_deref())?
     } else {
@@ -121,29 +187,68 @@ pub(super) fn submit(request: SubmitRequest) -> crate::Result<Submitted> {
         Some(root) => compute.with_state_root(root),
         None => compute,
     };
-    let handle = super::runtime()?.spawn(async move { compute.run(&cache, action).await });
+    start(Arc::default(), async move {
+        Ok(compute.run(&cache, action).await?.into())
+    })
+}
+
+pub(super) fn submit_build(request: SubmitBuildRequest) -> crate::Result<Submitted> {
+    let cache =
+        if request.cache.local_cache_root.is_some() || request.cache.workspace_root.is_some() {
+            Some(super::cache_from_selection(request.cache)?)
+        } else {
+            None
+        };
+    let build = request.build.build(cache);
+    let events = Arc::<Events>::default();
+    let sink = Arc::clone(&events);
+    start(Arc::clone(&events), async move {
+        match build.run(|event| sink.push(event)).await {
+            Ok(report) => Ok(OperationState::Built {
+                targets: report.targets,
+                events: sink.take(),
+            }),
+            Err(Error::Build(failure)) => Ok(OperationState::Failed {
+                failure,
+                events: sink.take(),
+            }),
+            Err(error) => Err(error),
+        }
+    })
+}
+
+fn start(
+    events: Arc<Events>,
+    work: impl Future<Output = crate::Result<OperationState>> + Send + 'static,
+) -> crate::Result<Submitted> {
+    let task = super::runtime()?.spawn(work);
     let operation = NEXT_OPERATION.fetch_add(1, Ordering::Relaxed);
     operations()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(operation, handle);
+        .insert(operation, Operation { task, events });
     Ok(Submitted { operation })
 }
 
 pub(super) fn wait(request: &OperationRequest) -> crate::Result<OperationState> {
-    let mut handle = take(request.operation)?;
+    let mut operation = take(request.operation)?;
     let finished = super::runtime()?.block_on(async {
-        tokio::time::timeout(Duration::from_millis(request.timeout_ms), &mut handle)
-            .await
-            .ok()
+        let events = Arc::clone(&operation.events);
+        tokio::select! {
+            biased;
+            finished = &mut operation.task => Some(finished),
+            () = events.ready.notified() => None,
+            () = tokio::time::sleep(Duration::from_millis(request.timeout_ms)) => None,
+        }
     });
     match finished {
         None => {
+            let events = operation.events.take();
             operations()
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(request.operation, handle);
-            Ok(OperationState::Running)
+                .insert(request.operation, operation);
+            Ok(OperationState::Running { events })
         }
         Some(Err(error)) if error.is_cancelled() => Ok(OperationState::Cancelled),
         Some(Err(error)) => Err(struo_cas::Error::Remote {
@@ -152,20 +257,12 @@ pub(super) fn wait(request: &OperationRequest) -> crate::Result<OperationState> 
             message: error.to_string(),
         }
         .into()),
-        Some(Ok(run)) => {
-            let run = run?;
-            Ok(OperationState::Done {
-                action_digest: run.action_digest.to_hex(),
-                placement: run.placement,
-                cached: run.cached,
-                result: run.result,
-            })
-        }
+        Some(Ok(state)) => state,
     }
 }
 
 pub(super) fn cancel(request: &OperationRequest) -> crate::Result<OperationState> {
-    take(request.operation)?.abort();
+    take(request.operation)?.task.abort();
     Ok(OperationState::Cancelled)
 }
 
@@ -175,13 +272,9 @@ fn take(operation: u64) -> crate::Result<Operation> {
         .unwrap_or_else(PoisonError::into_inner)
         .remove(&operation)
         .ok_or_else(|| {
-            struo_cas::Error::InvalidConfig {
-                provider: "sdk",
-                message: format!(
-                    "operation {operation} is unknown, finished, or being waited on by another call"
-                ),
-            }
-            .into()
+            Error::InvalidArgument(format!(
+                "operation {operation} is unknown, finished, or being waited on by another call"
+            ))
         })
 }
 
@@ -213,12 +306,9 @@ fn remote_action(request: ActionRequest) -> crate::Result<RemoteAction> {
     }
     if let Some(platform) = request.platform {
         let parsed = Platform::parse(&platform).ok_or_else(|| {
-            Error::from(struo_cas::Error::InvalidConfig {
-                provider: "sdk",
-                message: format!(
-                    "platform `{platform}` must have the form os/arch, such as linux/aarch64"
-                ),
-            })
+            Error::InvalidArgument(format!(
+                "platform `{platform}` must have the form os/arch, such as linux/aarch64"
+            ))
         })?;
         action = action.platform(parsed);
     }
@@ -227,4 +317,39 @@ fn remote_action(request: ActionRequest) -> crate::Result<RemoteAction> {
         CachePolicyRequest::WriteOnly => CachePolicy::WriteOnly,
         CachePolicyRequest::Off => CachePolicy::Off,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_that_falls_behind_learns_how_many_events_it_missed() {
+        let events = Arc::<Events>::default();
+        for count in 0..MAX_EVENTS + 3 {
+            let count = u32::try_from(count).unwrap();
+            events.push(BuildEvent::Planned { count });
+        }
+        let operation = start(events, std::future::pending()).unwrap().operation;
+        let poll = || {
+            let request = OperationRequest {
+                operation,
+                timeout_ms: 0,
+            };
+            match wait(&request).unwrap() {
+                OperationState::Running { events } => events,
+                other => panic!("expected a running operation, got {other:?}"),
+            }
+        };
+        let late = poll();
+        assert_eq!(late.len(), MAX_EVENTS + 1);
+        assert!(matches!(late[0], BuildEvent::Dropped { count: 3 }));
+        assert!(matches!(late[1], BuildEvent::Planned { count: 3 }));
+        assert!(poll().is_empty());
+        cancel(&OperationRequest {
+            operation,
+            timeout_ms: 0,
+        })
+        .unwrap();
+    }
 }

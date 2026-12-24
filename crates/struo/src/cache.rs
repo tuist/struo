@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use struo_cas::{ActionResult, CacheProvider, Digest, Stats, TuistCacheConfig};
+use struo_cas::{
+    ActionResult, CacheProvider, Digest, ErrorKind, GcReport, Stats, TuistCacheConfig,
+};
 
 /// Result alias for every fallible SDK operation.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -31,6 +33,13 @@ pub enum Error {
         /// Why it was rejected.
         message: String,
     },
+    /// The graph is invalid, or one of its targets failed to build.
+    #[error(transparent)]
+    Build(Box<crate::BuildFailure>),
+    /// An argument from another language cannot be used as it is.
+    #[doc(hidden)]
+    #[error("{0}")]
+    InvalidArgument(String),
     /// No provider in the pool can run the action; each entry names a
     /// provider and why it was skipped.
     #[error("no execution provider can run this action: {}", describe_rejections(.rejections))]
@@ -38,6 +47,47 @@ pub enum Error {
         /// Provider names and their reasons, in pool order.
         rejections: Vec<(String, String)>,
     },
+}
+
+impl Error {
+    /// Whether a cache or provider did not answer. Trying again later may
+    /// succeed.
+    pub fn is_unavailable(&self) -> bool {
+        self.kind_name() == "unavailable"
+    }
+
+    /// The name every other language gives this kind of error.
+    #[doc(hidden)]
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::InvalidDigest(_) => "invalid_digest",
+            Self::InvalidPath { .. } => "invalid_path",
+            Self::InvalidArgument(_) => "invalid_argument",
+            Self::Unplaceable { .. } => "unplaceable",
+            Self::Configuration(_) => "misconfigured",
+            Self::Cache(error) => error_kind_name(error.kind()),
+            Self::Execution(error) => match error.downcast_ref::<struo_core::Error>() {
+                Some(error) if error.kind() != ErrorKind::Other => error_kind_name(error.kind()),
+                _ => "execution",
+            },
+            Self::Build(failure) => failure.kind.name(),
+        }
+    }
+}
+
+pub(crate) fn error_kind_name(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::NotFound => "not_found",
+        ErrorKind::Unavailable => "unavailable",
+        ErrorKind::Refused => "refused",
+        ErrorKind::Unauthenticated => "unauthenticated",
+        ErrorKind::Corrupt => "corrupt",
+        ErrorKind::Protocol => "protocol",
+        ErrorKind::Misconfigured => "misconfigured",
+        ErrorKind::Exhausted => "exhausted",
+        ErrorKind::Io => "io",
+        _ => "other",
+    }
 }
 
 impl From<struo_core::Error> for Error {
@@ -122,6 +172,7 @@ impl Cache {
     /// workspace infrastructure, legacy Tuist project configuration, and the
     /// user default are considered in that order.
     pub fn from_workspace(workspace: impl AsRef<Path>) -> Result<Self> {
+        struo_host_tree::program::embed();
         let xdg = struo_core::Xdg::from_env();
         let config = struo_frontend::resolve_cache_provider(
             workspace.as_ref(),
@@ -401,6 +452,17 @@ impl Cache {
     /// Return local cache statistics.
     pub async fn stats(&self) -> Result<Stats> {
         Ok(self.cache.stats().await?)
+    }
+
+    /// Remove the least recently used local entries until the cache holds at
+    /// most `max_bytes`. Entries used within the last hour are kept, so work
+    /// running at the same time does not lose its inputs, and a remote cache
+    /// is never touched.
+    pub async fn collect_garbage(&self, max_bytes: u64) -> Result<GcReport> {
+        Ok(self
+            .cache
+            .gc(max_bytes, struo_cas::AUTOMATIC_GC_GRACE, false)
+            .await?)
     }
 }
 

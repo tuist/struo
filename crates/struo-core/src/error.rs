@@ -171,6 +171,25 @@ impl Error {
         matches!(self, Self::ToolchainGuard { code, .. } if *code == "toolchain_unavailable")
     }
 
+    /// Classify this error as the cache classifies its own, so a caller can
+    /// tell an outage from a request that needs fixing.
+    #[must_use]
+    pub fn kind(&self) -> struo_cas::ErrorKind {
+        use struo_cas::ErrorKind;
+        match self {
+            Self::Cas(error) => error.kind(),
+            Self::ExecutorUnavailable { .. } => ErrorKind::Unavailable,
+            Self::RemoteProviderStatus {
+                status: 401 | 403, ..
+            } => ErrorKind::Refused,
+            Self::UnsupportedRemoteProvider { .. }
+            | Self::UnsupportedExecutorRequirement { .. }
+            | Self::RemoteProviderConfig { .. } => ErrorKind::Misconfigured,
+            error if error.is_infrastructure() => ErrorKind::Unavailable,
+            _ => ErrorKind::Other,
+        }
+    }
+
     /// Whether the executor's machinery failed, not the action: a transport
     /// error, a stalled transfer, or a provider status that means it could
     /// not serve the request.

@@ -16,9 +16,13 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 struo-cache-core.workspace = true
 struo-cas.workspace = true
 struo-core.workspace = true
+struo-engine.workspace = true
 struo-frontend.workspace = true
+struo-host-tree.workspace = true
+struo-session.workspace = true
 struo-sandboxes.workspace = true
 
+anyhow.workspace = true
 blake3.workspace = true
 serde.workspace = true
 serde_json.workspace = true
