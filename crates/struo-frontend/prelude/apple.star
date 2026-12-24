@@ -9872,7 +9872,7 @@ apple_xcframework_import = target_kind(
         attr("arch", "string", docs = "Target architecture. Defaults to the execution host architecture.", configurable = False),
         attr("module_name", "string", docs = "Framework or Clang module name. Defaults to the selected framework bundle name or static library module map", configurable = False),
     ],
-    deps = [dep("deps", ["artifact"], "Optional archive artifact that materializes the XCFramework before this target is analysed.", max_count = 1)],
+    deps = [dep("deps", ["artifact", "apple_framework"], "Archive artifact that materializes the XCFramework before this target is analysed, and the prebuilt frameworks whose modules its Swift interfaces import.")],
     providers = ["apple_linkable", "apple_framework", "apple_bundle"],
     verbs = [verb("build", ["default", "framework"])],
     examples = [

@@ -1,0 +1,65 @@
+name: Issue proofs
+on:
+  push:
+    branches: [struo-issue-proofs]
+permissions:
+  contents: read
+concurrency:
+  group: issue-proofs
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: tuist-macos
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with: {version: "2026.12.14", experimental: true, install: false, cache: false}
+      - run: mise install rust cmake ninja
+      - uses: Swatinem/rust-cache@v2
+        with: {shared-key: issue-proofs, cache-on-failure: true, cache-bin: false}
+      - run: mise exec rust cmake ninja -- cargo build --release -p struo-cli -p struo-toolchain-guard
+      - uses: actions/upload-artifact@v7
+        with:
+          name: struo-proof
+          path: |
+            target/release/struo
+            target/release/struo-toolchain-guard
+  xcframeworks:
+    needs: build
+    runs-on: tuist-macos
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with: {version: "2026.12.14", experimental: true, install: false, cache: false}
+      - uses: actions/download-artifact@v8
+        with: {name: struo-proof, path: bin}
+      - run: chmod +x bin/* && xcodebuild -version && bash proof/626.sh "$PWD/bin/struo"
+  bench:
+    needs: build
+    runs-on: tuist-macos
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: struo-proof, path: bin}
+      - name: Runner
+        run: |
+          chmod +x bin/*; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize kern.hv_vmm_present || true
+          sw_vers; xcodebuild -version; uptime; python3 --version
+          ps -Aceo pcpu,comm -r | head -8
+      - name: Compare
+        run: |
+          mkdir old results; curl -fsSL https://github.com/tuist/struo/releases/download/2.62.11/struo-2.62.11-aarch64-apple-darwin.tar.gz | tar xz -C old
+          b=benchmarks/xcode-large-app
+          python3 -B $b/compare.py "$PWD/results/main" --struo-binary "$PWD/bin/struo" --struo-revision "$(git rev-parse HEAD)" --struo-origin branch --tier large --pairs 5
+          uptime
+          python3 -B $b/compare.py "$PWD/results/old" --struo-binary "$PWD/old/struo" --struo-revision fa50d37795c2391c3748934e72d6b82035312480 --struo-origin 2.62.11 --tier large --pairs 5
+          uptime
+      - name: Profile
+        if: always()
+        run: bash proof/profile.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: bench, path: results}

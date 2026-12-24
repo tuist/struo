@@ -37,11 +37,19 @@ The target emits `apple_linkable`, `apple_framework`, and `apple_bundle`, so
 applications, frameworks, libraries, and test bundles can depend on it through
 ordinary `deps` entries.
 
-The optional `deps` edge accepts one `artifact` provider. For a SwiftPM binary
-target, the native resolver materializes a local ZIP through `archive_extract`
-or downloads a checksum-pinned remote archive through `archive_download` before
-the import reads the bundle. Native discovery does not infer module imports
-from local ZIP contents; consumers must declare those module dependencies.
+`deps` accepts `artifact` and `apple_framework` providers. An `artifact` is the
+archive that materializes the bundle: for a SwiftPM binary target, the native
+resolver extracts a local ZIP through `archive_extract` or downloads a
+checksum-pinned remote archive through `archive_download` before the import
+reads the bundle.
+
+An `apple_framework` is another prebuilt framework whose module this
+framework's Swift interfaces import. List every one of them. Their modules
+become visible to targets that compile against this framework. A static
+framework is still linked only by the targets that depend on it directly.
+Native Xcode discovery adds these edges from the selected slice. It does not
+infer module imports from local ZIP contents; consumers must declare those
+module dependencies.
 
 ## Verbs
 
