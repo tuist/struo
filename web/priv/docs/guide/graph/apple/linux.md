@@ -165,8 +165,9 @@ local_execution_state(enabled = True, max_size = "2GiB")
 ```
 
 It applies to Swift-only modules in unoptimized builds, without explicit modules,
-compiler plugins, or coverage. Other modules compile as before. It works only on
-Linux. See [local execution state](/reference/manifest#local-execution-state) for
+compiler plugins, or coverage. Other modules compile as before. For Xcode projects
+on a Mac, see [Reuse Swift objects between edits](/guide/graph/apple/xcode#reuse-swift-objects-between-edits).
+See [local execution state](/reference/manifest#local-execution-state) for
 how the size limit works.
 
 ## Build on remote Linux workers

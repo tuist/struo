@@ -4,6 +4,50 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 #[test]
+fn in_place_action_consumes_the_unsigned_version_and_restores_the_signed_one() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("fixture.star"),
+        r#"
+def _impl(ctx):
+    out = ctx["build_dir"] + "/bundle/binary"
+    state = local_execution_state("fixture.inplace.v1", ["link"], "v1", 1024)
+    run_action(argv = ["/bin/sh", "-c", 'printf original > "$1"; printf L >> runs', "sh", out],
+        create_dirs = [ctx["build_dir"] + "/bundle"], outputs = [out], local_state = state)
+    run_action(argv = ["/bin/sh", "-c", 'cat signature >> "$1"; printf S >> runs', "sh", out],
+        inputs = [out, "signature"], outputs = [out])
+    return {}
+inplace = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"load("fixture.star", "inplace")
+modules(paths = ["fixture.star"])
+local_execution_state(enabled = True, max_size = "8MiB")
+inplace(name = "app")
+"#,
+    )
+    .unwrap();
+    let bundle = root.path().join(".struo/out/app/bundle");
+    for (signature, runs) in [("A", "LS"), ("B", "LSS"), ("A", "LSS")] {
+        std::fs::write(root.path().join("signature"), signature).unwrap();
+        success(&command(root.path(), home.path(), "app").output().unwrap());
+        assert_eq!(
+            std::fs::read_to_string(bundle.join("binary")).unwrap(),
+            format!("original{signature}")
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("runs")).unwrap(),
+            runs
+        );
+        std::fs::remove_dir_all(&bundle).unwrap();
+    }
+}
+
+#[test]
 fn timestamp_dependent_state_resets_ambiguous_edits_and_publishes_private_files() {
     use std::fs::{File, FileTimes};
     use std::time::{Duration, UNIX_EPOCH};

@@ -114,6 +114,54 @@ assert files[0]['summary']['lines']['covered'] > 0, files
 PY
   }
 
+  incremental_framework() {
+    "$SPEC_PYTHON3" "$REPO_ROOT/fixtures/xcode_swift_framework_jobs/generate.py" "$WORKSPACE" spec --platform macos || return
+    echo 'local_execution_state(enabled = True, max_size = "2GiB")' > "$WORKSPACE/struo.star"
+    "$SPEC_PYTHON3" - "$STRUO_BIN" "$WORKSPACE" <<'PY'
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+binary, workspace = sys.argv[1:]
+os.chdir(workspace)
+out = Path('.struo/out')
+source = Path('Catalog/Model0000.swift')
+original = source.read_text()
+expression = 'Model32.weight + Model1.weight'
+
+def build(delta, second):
+    source.write_text(original.replace(expression, f'{expression} + {delta}'))
+    os.utime(source, (second, second))
+    result = subprocess.run([binary, 'build', 'Sample'], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    env = dict(os.environ, DYLD_FRAMEWORK_PATH=f'{out}/Catalog:{out}/Metrics')
+    actual = subprocess.check_output([out / 'Sample/Sample'], env=env, text=True)
+    assert int(actual) == 39 + delta, actual
+    subprocess.run(['codesign', '--verify', out / 'Catalog/Catalog.framework'], check=True)
+
+build(0, 100)
+family, = Path('.struo/local-execution-state/data').glob('*/0.o')
+other = family.with_name('1.o')
+before = other.stat().st_mtime_ns
+build(1, 101)
+assert other.stat().st_mtime_ns == before
+build(2, 101)
+assert other.stat().st_mtime_ns != before
+shutil.rmtree(out)
+build(1, 101)
+build(3, 102)
+PY
+  }
+
+  It 'reuses unchanged Swift objects and signs the latest framework after a timestamp collision and cache replay'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call incremental_framework
+    The status should be success
+    The stderr should equal ''
+  End
+
   It 'preserves framework profile counters and coverage mappings from direct linker settings'
     Skip if 'requires Xcode' xcode_unavailable
     When call build_covered_frameworks inline

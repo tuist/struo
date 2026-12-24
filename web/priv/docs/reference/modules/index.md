@@ -1155,9 +1155,13 @@ actions, and `.struo/local-execution-state` is reserved. Actions that a planner
 declares need their own state.
 
 State works for local actions on Linux and macOS, and other combinations fail.
-Results made with it stay in the workspace and are not shared. The command and its
-child processes must keep inherited file descriptors open, and must stop writing
-before they report success.
+Mutable state stays in the workspace. Results can use the machine's local cache.
+When an action declares the same generated file as an input and output, Struo
+checks the input digest before the action replaces the file. This lets a signing
+step read an unsigned binary and publish the signed binary at the same path.
+
+The command and its child processes must keep inherited file descriptors open
+and stop writing before they report success.
 
 ## Providers
 

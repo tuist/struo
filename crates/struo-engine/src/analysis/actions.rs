@@ -1954,7 +1954,7 @@ async fn execute_declared_cache_miss(
     let validation = context
         .producers
         .workspace_target(context.target_id)
-        .then(|| local_reuse::input_digest(context, declared))
+        .then(|| local_reuse::before_execution(context, declared))
         .transpose()?;
     let inputs_ms = started.elapsed().as_millis() - setup_ms;
     let state = local_reuse::begin(context, declared).await?;

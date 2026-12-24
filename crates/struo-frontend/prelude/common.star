@@ -538,6 +538,12 @@ def _defer_graph_parts(parts, implementation, name, args):
 def _action_source_files(paths):
     return {"_struo_workspace_source_files": paths}
 
+def _utf8_length(text):
+    total = 0
+    for code in text.codepoints():
+        total += 1 if code < 128 else (2 if code < 2048 else (3 if code < 65536 else 4))
+    return total
+
 def _transitive_list(value):
     """Items of a provider field that holds a list or a transitive set."""
     if type(value) == "transitive_set":

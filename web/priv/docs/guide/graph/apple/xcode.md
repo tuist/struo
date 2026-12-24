@@ -238,6 +238,28 @@ dependency_check = "error",
 
 See [Explicit modules and dependency checks](/guide/graph/apple#explicit-modules-and-dependency-checks).
 
+## Reuse Swift objects between edits
+
+For local development on a Mac, add this to `struo.star` to let Swift reuse
+object files inside a library after a source edit:
+
+```starlark
+local_execution_state(enabled = True, max_size = "2GiB")
+```
+
+Use this with the sandbox off. The setting applies to the whole workspace.
+Struo keeps [stateful results and their dependents](/reference/manifest#local-execution-state)
+out of the remote cache.
+
+Struo uses incremental compilation for Swift-only libraries and frameworks
+when it compiles objects separately from the module, with batch mode and
+`-Onone`. Swift decides which files need recompiling. Struo still emits the
+module and links the framework as usual. Explicit modules, bridging headers,
+compiler plugins, coverage and unrecognized Swift flags keep the ordinary build.
+
+If a file changes twice in the same second or you restore an old timestamp,
+Struo discards the affected compiler state rather than risk using an old object.
+
 ## Debug information
 
 A debugger finds your source files when you start it from the root of the

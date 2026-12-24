@@ -172,7 +172,7 @@ def _apple_swift_driver_jobs(argv):
     # Let swiftc diagnose out-of-range or nonpositive job counts itself.
     return jobs if 1 <= jobs and jobs <= 9223372036854775807 else 1
 
-def _apple_swift_action(ctx, attrs, swiftc, deps, **action):
+def _apple_swift_action(ctx, attrs, swiftc, deps, incremental = None, **action):
     if attrs.get("dependency_check") not in [None, "off", "error"]:
         fail("dependency_check must be off or error")
     if attrs.get("dependency_check") == "error" and not attrs.get("explicit_modules"):
@@ -203,9 +203,9 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, **action):
     if "requires_toolchain" not in action:
         action["requires_toolchain"] = _apple_requires(swiftc)
     if not attrs.get("explicit_modules"):
-        action = _apple_incremental_action(ctx, attrs, swiftc, action)
+        action = _apple_incremental_action(ctx, attrs, swiftc, action, incremental)
         run_action(**action)
-        return
+        return action["outputs"]
     # Textual interfaces retain their own Swift deployment target, but must
     # import the same Clang modules as the main compilation.
     for target_flag, clang_flag in [("-target", "-clang-target"), ("-target-variant", "-clang-target-variant")]:

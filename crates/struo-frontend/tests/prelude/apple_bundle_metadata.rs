@@ -457,7 +457,7 @@ result = repr(_apple_framework_impl({{
     "attr": {{"platform": "ios", "_xcode_batch_swift_framework": True,
               "swift_flags": ["-enable-batch-mode", "-D", "FEATURE"{extra}],
               "linkopts": ["-Xlinker", "-u", "-Xlinker", "-profile-coverage-mapping",
-                           "-profile-generate", "Vendor/Extra.o"{linkopts}]}},
+                           {linkopts}"Vendor/Extra.o"]}},
     "deps": [{{"label_id": "Dep", "transitive_archives": ["Vendor/Dep.a"],
                "transitive_link_framework_bundles": [{{"path": "Vendor/Dep.framework", "module_name": "Dep",
                    "binary": "Vendor/Dep.framework/Dep",
@@ -468,6 +468,56 @@ result = repr(_apple_framework_impl({{
 "#,
         macos_prelude_source(),
     )
+}
+
+#[test]
+fn native_swift_state_publishes_only_the_objects_the_linker_reads() {
+    let workspace = TempDir::new().unwrap();
+    for i in 0..26 {
+        std::fs::write(workspace.path().join(format!("Part{i}.swift")), "").unwrap();
+    }
+    for (count, flags, enabled, managed) in [
+        (26, "-Onone", true, true),
+        (26, "-Onone", false, false),
+        (25, "-Onone", true, false),
+        (26, "-O", true, false),
+        (26, r#"-Onone", "-module-cache-path=other"#, true, false),
+        (26, r#"-Onone", "-profile-generate"#, true, false),
+    ] {
+        let source = native_swift_framework_source(
+            count,
+            &format!(r#", "-Xfrontend", "-g", "{flags}""#),
+            "",
+        );
+        let mut initial = store_for(workspace.path(), "");
+        initial.local_execution_state = enabled;
+        let (store, result) = with_active_store(initial, || eval_prelude_source_to_repr(source));
+        result.unwrap();
+        let compile = action_by_identifier(&store, "apple_framework_compile_Kit");
+        let link = action_by_identifier(&store, "apple_framework_link_Kit");
+        assert_eq!(compile.local_state.is_some(), managed, "{count} {flags}");
+        assert_eq!(
+            link.inputs.iter().any(|p| p.ends_with("/Objects/Swift")),
+            !managed
+        );
+        if let Some(state) = &compile.local_state {
+            assert_eq!(state.timestamp_inputs.len(), count);
+            assert!(state.timestamp_inputs.iter().all(|p| p.ends_with(".swift")));
+            assert!(state
+                .compatibility_inputs
+                .iter()
+                .any(|p| p.ends_with("module.modulemap")));
+            assert_eq!(compile.outputs.len(), count);
+            for object in &compile.outputs {
+                assert!(state.outputs.contains_key(object));
+                assert!(link.inputs.contains(object) && link.argv.contains(object));
+            }
+            assert!(link.local_state.is_none());
+            assert!(action_by_identifier(&store, "apple_framework_module_Kit")
+                .local_state
+                .is_none());
+        }
+    }
 }
 
 #[test]
@@ -482,9 +532,13 @@ fn native_swift_framework_splits_small_batch_without_linking_during_compile() {
         (25, r#", "-g""#, "", true, true),
         (26, "", "", true, false),
         (8, r#", "-Xfrontend", "-emit-tbd""#, "", false, false),
-        (8, "", r#", "Vendor/Library.tbd""#, false, false),
+        (8, "", r#""Vendor/Library.tbd", "#, false, false),
     ] {
-        let source = native_swift_framework_source(count, extra, linkopts);
+        let source = native_swift_framework_source(
+            count,
+            extra,
+            &format!(r#""-profile-generate", {linkopts}"#),
+        );
         let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
             eval_prelude_source_to_repr(source)
         });

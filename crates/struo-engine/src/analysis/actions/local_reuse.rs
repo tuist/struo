@@ -113,6 +113,9 @@ pub(super) async fn validate_inputs(
     }
     let generated_items = generated
         .into_iter()
+        // In-place transformations consume the previous version. Check it
+        // before execution, since the action replaces it on success.
+        .filter(|(path, _)| !(declared.outputs.contains(path) && declared.inputs.contains(path)))
         .map(|(path, input)| (path.clone(), input.blob_digest))
         .collect::<Vec<_>>();
     let exclusive_lease = context.producers.has_exclusive_execution_lease();
@@ -248,10 +251,29 @@ pub(super) async fn validate_inputs(
     Ok(())
 }
 
-pub(super) fn input_digest(
+pub(super) fn before_execution(
     context: &DeclaredActionContext<'_>,
     declared: &DeclaredAction,
 ) -> Result<Digest> {
+    for output in &declared.outputs {
+        let Some(input) = context.available_inputs.get(output) else {
+            continue;
+        };
+        if declared.inputs.contains(output) {
+            anyhow::ensure!(
+                struo_core::existing_output_matches_digest(
+                    &context.workspace.join(output),
+                    input.blob_digest,
+                ),
+                "generated input {output} changed before workspace action {}; run the build again",
+                context.identifier
+            );
+        }
+    }
+    input_digest(context, declared)
+}
+
+fn input_digest(context: &DeclaredActionContext<'_>, declared: &DeclaredAction) -> Result<Digest> {
     let inherited =
         lowering::with_inherited_env(context.workspace, declared, struo_core::SandboxMode::Off)?;
     let fingerprint = lowering::compose_input_fingerprint_with_available(

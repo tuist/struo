@@ -281,13 +281,6 @@ def _oci_default_entrypoint(layers):
 def _oci_env_list(environment):
     return [key + "=" + environment[key] for key in sorted(environment.keys())]
 
-def _oci_utf8_length(text):
-    total = 0
-    for character in text.elems():
-        code = ord(character)
-        total += 1 if code < 128 else (2 if code < 2048 else (3 if code < 65536 else 4))
-    return total
-
 def _oci_ascii_digits(text):
     if not text:
         return False
@@ -614,7 +607,7 @@ def oci_image_plan(ctx):
         "config": {
             "mediaType": "application/vnd.oci.image.config.v1+json",
             "digest": "sha256:" + config_digest,
-            "size": _oci_utf8_length(config_text),
+            "size": _utf8_length(config_text),
         },
         "layers": list(base_layers) + new_layers,
     }
@@ -626,7 +619,7 @@ def oci_image_plan(ctx):
     descriptor = {
         "mediaType": "application/vnd.oci.image.manifest.v1+json",
         "digest": "sha256:" + manifest_digest,
-        "size": _oci_utf8_length(manifest_text),
+        "size": _utf8_length(manifest_text),
         "platform": {"architecture": spec["architecture"], "os": spec["os"]},
     }
     if spec["variant"]:
@@ -764,7 +757,7 @@ def oci_index_plan(ctx):
     descriptor = {
         "mediaType": "application/vnd.oci.image.index.v1+json",
         "digest": "sha256:" + index_digest,
-        "size": _oci_utf8_length(index_text),
+        "size": _utf8_length(index_text),
     }
     indexed = _oci_indexed_descriptors(descriptor, spec["tags"])
     written = []

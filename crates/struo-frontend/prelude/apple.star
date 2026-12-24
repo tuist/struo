@@ -3155,6 +3155,7 @@ def _apple_library_impl(ctx):
             if authored_modulemap:
                 swift_action_attrs["sandbox"] = "off"
             _apple_swift_action(ctx, attrs, swiftc, deps,
+                incremental = _apple_incremental_objects(swift_srcs, swift_objects, swift_flags) if split_swift_module and swift_only else None,
                 argv = swift_compile_argv,
                 inputs = swift_compile_inputs,
                 outputs = swift_objects if split_swift_module else swift_module_outputs + swift_objects,
@@ -5945,7 +5946,9 @@ def _apple_framework_impl(ctx):
         codegen_inputs = list(compile_inputs)
         swift_object_dir = _apple_swift_link_batch_object_dir(codegen_argv, codegen_inputs, swift_srcs)
         codegen_dirs = [swift_object_dir] + ([headers_dir] if separate_small_link else [])
-        _apple_swift_action(ctx, attrs, swiftc, deps,
+        objects = [swift_object_dir + "/" + str(index) + ".o" for index in range(len(swift_srcs))]
+        codegen_outputs = _apple_swift_action(ctx, attrs, swiftc, deps,
+            incremental = None if separate_small_link else _apple_incremental_objects(swift_srcs, objects, swift_flags),
             argv = codegen_argv,
             inputs = codegen_inputs,
             outputs = [swift_object_dir] + (module_outputs if separate_small_link else []),
@@ -5975,7 +5978,6 @@ def _apple_framework_impl(ctx):
                 display_name = "Emit Swift framework module · " + module_name,
                 source_files = _action_source_files(compile_inputs),
             )
-        objects = [swift_object_dir + "/" + str(index) + ".o" for index in range(len(swift_srcs))]
         if separate_small_link:
             # Keep framework search order identical to the combined invocation.
             link_argv = list(swiftc["argv"]) + swift_identity + swift_target + ["-emit-library"] + swift_link_output + swift_reproducible_link + testing_link + link_search + link_flags + _apple_swift_link_flags(small_link_flags) + objects
@@ -5992,7 +5994,7 @@ def _apple_framework_impl(ctx):
         _apple_append_swift_framework_archives(link_argv, link_flags, driver_flags, dep_archives, alwayslink_archives, dep_framework_files + dep_link_files)
         run_action(
             argv = link_argv,
-            inputs = _unique(link_inputs + [swift_object_dir]),
+            inputs = _unique(link_inputs + ([swift_object_dir] if separate_small_link else codegen_outputs)),
             outputs = [dylib],
             depends_on_prior_actions = False,
             env = swiftc["env"], requires_toolchain = _apple_requires(swiftc),
@@ -6854,6 +6856,12 @@ def _apple_small_framework_driver_link_flags(flags):
         else:
             return None
     return link_flags
+
+def _apple_incremental_objects(sources, objects, flags):
+    # Reuse the split driver's allowlist: unknown flags can add inputs or outputs.
+    if local_execution_state_enabled() and "-Onone" in flags and _apple_small_framework_driver_link_flags(flags) != None:
+        return (sources, objects)
+    return None
 
 def _apple_small_framework_link_instrumentation(flags):
     instrumentation = []
