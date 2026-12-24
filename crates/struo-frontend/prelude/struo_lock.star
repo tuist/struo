@@ -9,7 +9,7 @@ _STRUO_LOCK_FIELDS = {"sha256": "string", "source": "string", "uses": "list", "p
 
 # What a version whose files differ by platform holds for each one, in a table
 # such as `["1.2.0".platforms.linux-x86_64]`.
-_STRUO_LOCK_PLATFORM_FIELDS = {"asset": "string", "url": "string", "sha256": "string", "strip_components": "int", "executables": "list"}
+_STRUO_LOCK_PLATFORM_FIELDS = {"asset": "string", "url": "string", "checksums": "string", "sha256": "string", "strip_components": "int", "executables": "list"}
 
 def struo_lock_path(ctx, ecosystem):
     package = ctx["label"]["package"]

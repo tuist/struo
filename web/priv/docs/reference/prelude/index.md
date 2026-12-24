@@ -39,8 +39,8 @@ dependency guide for your ecosystem to choose which target to declare.
   [registry metadata](/reference/prelude/cargo_registry_metadata),
   [source](/reference/prelude/cargo_source), and
   [source set](/reference/prelude/cargo_source_set).
-- GitHub releases: [release metadata](/reference/prelude/github_release_metadata) and
-  [release file](/reference/prelude/github_release_asset).
+- Published programs: [GitHub release metadata](/reference/prelude/github_release_metadata)
+  and [release file](/reference/prelude/release_file).
 - Gradle: [declarations](/reference/prelude/gradle_declarations).
 - Mix: [Hex metadata](/reference/prelude/mix_hex_metadata),
   [Hex source](/reference/prelude/mix_hex_source),

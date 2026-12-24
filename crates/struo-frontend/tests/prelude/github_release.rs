@@ -115,6 +115,13 @@ fn an_archive_layout_finds_each_program() {
             "linux",
             r#"{"strip_components": 0, "executables": ["yq_linux_amd64"]}"#,
         ),
+        // An archive for every system has a shell script next to these.
+        (
+            r#"["m-3/bin/mvn", "m-3/bin/mvn.cmd"]"#,
+            "mvn",
+            "windows",
+            r#"{"strip_components": 1, "executables": ["bin/mvn.cmd"]}"#,
+        ),
         (
             r#"["README.md"]"#,
             "yq",
@@ -123,5 +130,87 @@ fn an_archive_layout_finds_each_program() {
         ),
     ] {
         assert_eq!(layout(entries, name, os), expected);
+    }
+}
+
+#[test]
+fn a_download_link_that_cannot_work_is_refused_before_locking() {
+    let spec = |version: &str, urls: &str| {
+        eval_prelude_source_to_repr(format!(
+            "{}\nspec = _http_release_spec({{\"label\": {{\"name\": \"tool\"}}, \"attr\": {{\"version\": {version:?}, \"urls\": {urls}}}}})\nresult = \" \".join([platform + \"=\" + file[\"url\"] for platform, file in spec[\"files\"].items() if platform != \"windows-arm64\"])",
+            all_prelude_source()
+        ))
+    };
+    // A platform's own address wins over the one for every system.
+    assert_eq!(
+        spec(
+            "2",
+            r#"{"macos-arm64": "https://a.dev/{version}/mac.zip", "*": "https://a.dev/{version}/any.zip"}"#
+        )
+        .unwrap(),
+        "linux-arm64=https://a.dev/2/any.zip linux-x86_64=https://a.dev/2/any.zip macos-arm64=https://a.dev/2/mac.zip macos-x86_64=https://a.dev/2/any.zip windows-x86_64=https://a.dev/2/any.zip"
+    );
+    for (version, urls, message) in [
+        ("latest", r#"{"*": "https://a.dev/t"}"#, "is not a version"),
+        ("2", "{}", "has no address"),
+        (
+            "2",
+            r#"{"linux-x64": "https://a.dev/t"}"#,
+            "Unknown platform `linux-x64`",
+        ),
+        ("2", r#"{"*": "https://a.dev/{os}/t"}"#, "is not an address"),
+        ("2", r#"{"*": "ftp://a.dev/t"}"#, "is not an address"),
+        (
+            "2",
+            r#"{"macos-arm64": "https://a.dev/t.dmg"}"#,
+            "cannot unpack `t.dmg`",
+        ),
+    ] {
+        let error = spec(version, urls).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[test]
+fn a_published_checksum_is_found_in_each_common_format() {
+    let (one, two) = ("a".repeat(64), "B".repeat(64));
+    let long = "c".repeat(128);
+    let find = |text: &str| {
+        eval_prelude_source_to_repr(format!(
+            "{}\nresult = _json_encode(_published_checksum({text:?}, \"https://a.dev/SUMS\", \"https://a.dev/linux/arm64/t.zip\", \"t.zip\"))",
+            all_prelude_source()
+        ))
+    };
+    let sha256 = |hex: &str| format!(r#"{{"sha256":"{}"}}"#, hex.to_lowercase());
+    for (text, expected) in [
+        (format!("{one}\n"), sha256(&one)),
+        (format!("{one}  -\n"), sha256(&one)),
+        (long.clone(), format!(r#"{{"sha512":"{long}"}}"#)),
+        // The name has to match in full.
+        (
+            format!("{one}  t.zip.sig\r\n{two} *./t.zip\r\n"),
+            sha256(&two),
+        ),
+        (
+            format!("SHA256 (other.zip) = {one}\nSHA256 (t.zip) = {two}\n"),
+            sha256(&two),
+        ),
+        (
+            format!("{one}  linux/amd64/t.zip\n{two}  linux/arm64/t.zip\n"),
+            sha256(&two),
+        ),
+    ] {
+        assert_eq!(find(&text).unwrap().replace(' ', ""), expected, "{text}");
+    }
+    for (text, message) in [
+        (format!("{one}  other.zip\n"), "This one names: other.zip"),
+        ("<html>not found</html>".to_owned(), "has no SHA-256"),
+        (
+            format!("{one}  a/t.zip\n{two}  b/t.zip\n"),
+            "several checksums",
+        ),
+    ] {
+        let error = find(&text).unwrap_err();
+        assert!(error.contains(message), "{error}");
     }
 }

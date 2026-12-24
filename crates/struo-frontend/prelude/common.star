@@ -920,7 +920,7 @@ def _declared_tools(ctx, wanted):
     return tools
 
 def _tools_attr():
-    return attr("tools", "list<string>", default = "[]", docs = "Targets that provide the programs this target runs, such as a `github_release`. A program that none provides comes from this computer.", configurable = False)
+    return attr("tools", "list<string>", default = "[]", docs = "Targets that provide the programs this target runs, such as a `github_release` or `http_release`. A program that none provides comes from this computer.", configurable = False)
 
 def _tools_dep():
     return dep("tools", ["artifact"], "Targets named in `tools`.", attribute = True, host = True)

@@ -27,9 +27,8 @@ how to declare a library. Name the target in a `tool` line:
 Before the script starts, Struo gets the tool ready and sets `$PROTOC_ROOT` to
 its directory. A new version of the tool runs the script again.
 
-The target must provide a directory of files, as `github_release` and
-`system_dependency` do. A
-`genrule` doesn't, and Struo says that the tool `must provide an artifact root`.
+The target must provide a directory of files, as `github_release`, `http_release` and
+`system_dependency` do. A `genrule` doesn't, and Struo says that the tool `must provide an artifact root`.
 To use a file that a `genrule` writes, turn the script into a target that
 [depends on it](/guide/graph/#connect-targets-with-dependencies).
 

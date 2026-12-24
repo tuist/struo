@@ -9,10 +9,12 @@ What to declare depends on where the dependency comes from:
 | Declare | For |
 | --- | --- |
 | [`github_release`](#programs-from-github-releases) | Programs on GitHub, such as Ruff or `protoc` |
+| [`http_release`](#programs-from-other-sites) | Programs with download links elsewhere, such as Terraform |
 | [`system_dependency`](#declare-the-package-once) | Libraries, and the Rust compiler |
 
 Use `github_release` for any program that its project publishes on GitHub. One
 declaration covers macOS, Windows and Linux, and `struo lock` moves it to a new version.
+Use `http_release` when the project has download links on its own site instead.
 Use `system_dependency` for a library, or for a
 [Nix package that you pin yourself](#use-your-own-dependency).
 
@@ -76,6 +78,57 @@ cat last.txt
 
 You should see `c`. If Struo picks no file or the wrong one, or if the repository is
 private, see the [`github_release` reference](/reference/prelude/github_release).
+
+## Programs from other sites
+
+Some projects publish their programs on a site of their own, where Struo can't look up
+the files. Name the link for each platform you use. This example formats a file with
+[Terraform](https://developer.hashicorp.com/terraform). Start in a new directory:
+
+```sh
+mkdir download-links
+cd download-links
+printf 'variable "region" {\ntype=string\n}\n' > main.tf
+```
+
+Save this as `struo.star`. Struo replaces `{version}` in each link:
+
+```starlark
+http_release(
+    name = "terraform",
+    version = "1.17.3",
+    checksums = "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_SHA256SUMS",
+    urls = {
+        "linux-arm64": "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_linux_arm64.zip",
+        "linux-x86_64": "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_linux_amd64.zip",
+        "macos-arm64": "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_darwin_arm64.zip",
+        "macos-x86_64": "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_darwin_amd64.zip",
+    },
+)
+
+genrule(
+    name = "formatted",
+    srcs = ["main.tf"],
+    outs = ["main.formatted.tf"],
+    tools = ["terraform"],
+    cmd = "$(location terraform) fmt - < $< > $@",
+)
+```
+
+Pin Terraform, then build:
+
+```sh
+struo lock
+struo build formatted
+cat .struo/out/formatted/main.formatted.tf
+```
+
+You should see the variable with its type indented. `struo lock` downloaded the file for
+every platform, compared each one with the checksums that HashiCorp publishes, and wrote
+the pins to `struo.lock/tools/terraform.toml`. Leave `checksums` out when a project
+doesn't publish any. To move to another version, change `version` and run `struo lock` again. The
+[`http_release` reference](/reference/prelude/http_release) covers programs that run on
+every platform and archives with several programs.
 
 ## Declare the package once
 

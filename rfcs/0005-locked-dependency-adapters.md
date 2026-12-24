@@ -61,7 +61,7 @@ price is about 700 small files for this repository.
   `struo lock` when the pins do not satisfy the manifests.
 - `struo lock` keeps every pin that still fits. When a pin blocks a request, it
   drops that pin alone and selects again.
-- Tools work the same way. `github_release` keeps one file per target under
+- Tools work the same way. `github_release` and `http_release` keep one file per target under
   `struo.lock/tools/`, with the release file, checksum and programs of every platform
   the release supports, so one run of `struo lock` covers a mixed team and its
   remote workers. `target_kind(lock_per_target = True)` gives each target its file.

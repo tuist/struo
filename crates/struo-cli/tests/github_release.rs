@@ -1,6 +1,6 @@
-//! A tool declared with `github_release`: `struo lock` asks GitHub once and
-//! records the file of each platform, and a build downloads exactly that file.
-//! Spawns the real binary against a fake GitHub.
+//! Tools declared with `github_release` and `http_release`: `struo lock` asks
+//! once and records the file of each platform, and a build downloads exactly
+//! that file. Spawns the real binary against a fake GitHub.
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
@@ -370,4 +370,150 @@ fn an_exhausted_request_limit_says_so() {
     github.answer(latest, 403, "", "{}");
     let denied = workspace.fails(&["lock", "--update", "tool"]);
     assert!(!denied.contains("request limit"), "{denied}");
+}
+
+#[test]
+fn download_links_are_pinned_per_platform() {
+    let site = GitHub::new();
+    let publish = |version: &str, says: &str| {
+        for path in ["mac", "linux/amd64", "linux/arm64"] {
+            site.answer(
+                &format!("/{version}/{path}/get?file=tool.tar.gz"),
+                200,
+                "",
+                archive(version, says),
+            );
+        }
+        site.answer(&format!("/{version}/tool.exe"), 200, "", "MZ");
+    };
+    let workspace = Workspace::new(&site, "");
+    let declare = |version: &str| {
+        let url = &site.url;
+        std::fs::write(
+            workspace.root.path().join("struo.star"),
+            format!(
+                r#"http_release(
+    name = "tool",
+    version = "{version}",
+    urls = {{
+        "linux-arm64": "{url}/{{version}}/linux/arm64/get?file=tool.tar.gz",
+        "linux-x86_64": "{url}/{{version}}/linux/amd64/get?file=tool.tar.gz",
+        "macos-arm64": "{url}/{{version}}/mac/get?file=tool.tar.gz",
+        "macos-x86_64": "{url}/{{version}}/mac/get?file=tool.tar.gz",
+        "windows-x86_64": "{url}/{{version}}/tool.exe",
+    }},
+)
+
+genrule(name = "said", outs = ["said.txt"], tools = ["tool"], cmd = "$(location tool) > $@")
+"#
+            ),
+        )
+        .unwrap();
+    };
+    publish("1.0.0", "one");
+    declare("1.0.0");
+    assert!(workspace.fails(&["build", "said"]).contains("struo lock"));
+
+    workspace.succeeds(&["lock"]);
+    let platforms = &workspace.lock()["1.0.0"]["platforms"];
+    assert_eq!(platforms.as_object().unwrap().len(), 5);
+    assert_eq!(
+        platforms["macos-arm64"],
+        json!({
+            "asset": "tool.tar.gz",
+            "url": format!("{}/1.0.0/mac/get?file=tool.tar.gz", site.url),
+            "sha256": hex::encode(sha2::Sha256::digest(archive("1.0.0", "one"))),
+            "strip_components": 1,
+            "executables": ["bin/tool"],
+        })
+    );
+    assert_eq!(
+        platforms["windows-x86_64"]["executables"],
+        json!(["tool.exe"])
+    );
+    workspace.succeeds(&["build", "said"]);
+    assert_eq!(workspace.said(), "one\n");
+    assert!(site
+        .take_requests()
+        .iter()
+        .all(|(_, authorization)| authorization.is_none()));
+
+    workspace.succeeds(&["lock"]);
+    workspace.succeeds(&["lock", "--check"]);
+    assert_eq!(site.take_requests(), []);
+
+    // A new version needs new pins.
+    publish("2.0.0", "two");
+    declare("2.0.0");
+    assert!(workspace.fails(&["build", "said"]).contains("struo lock"));
+    workspace.succeeds(&["lock"]);
+    workspace.succeeds(&["build", "said"]);
+    assert_eq!(workspace.said(), "two\n");
+
+    // The same version with another file does not.
+    let pinned = workspace.lock_text();
+    publish("2.0.0", "tampered");
+    let refused = workspace.fails(&["lock", "--update", "tool"]);
+    assert!(
+        refused.contains("no longer has the pinned checksum"),
+        "{refused}"
+    );
+    assert_eq!(workspace.lock_text(), pinned);
+
+    declare("3.0.0");
+    let missing = workspace.fails(&["lock"]);
+    assert!(
+        missing.contains("404") && missing.contains("/3.0.0/"),
+        "{missing}"
+    );
+}
+
+#[test]
+fn a_download_that_differs_from_its_published_checksum_is_not_pinned() {
+    let site = GitHub::new();
+    let file = archive("1.0.0", "one");
+    site.answer("/1.0.0/tool.tar.gz", 200, "", file.clone());
+    let workspace = Workspace::new(&site, "");
+    let declare = |checksums: &str| {
+        let url = &site.url;
+        std::fs::write(
+            workspace.root.path().join("struo.star"),
+            format!(
+                r#"http_release(name = "tool", version = "1.0.0", urls = {{"*": "{url}/{{version}}/tool.tar.gz"}}{checksums})
+
+genrule(name = "said", outs = ["said.txt"], tools = ["tool"], cmd = "$(location tool) > $@")
+"#
+            ),
+        )
+        .unwrap();
+    };
+    declare("");
+    workspace.succeeds(&["lock"]);
+
+    // Asking for the comparison later makes existing pins out of date.
+    declare(r#", checksums = "{url}.sha512""#);
+    assert!(workspace.fails(&["build", "said"]).contains("struo lock"));
+    let absent = workspace.fails(&["lock"]);
+    assert!(absent.contains("tool.tar.gz.sha512"), "{absent}");
+
+    let pinned = workspace.lock_text();
+    let sums = "/1.0.0/tool.tar.gz.sha512";
+    let other = "0".repeat(128);
+    site.answer(sums, 200, "", other.clone());
+    let refused = workspace.fails(&["lock"]);
+    assert!(
+        refused.contains("does not match its expected checksum") && refused.contains(&other),
+        "{refused}"
+    );
+    assert_eq!(workspace.lock_text(), pinned);
+
+    let published = hex::encode(sha2::Sha512::digest(&file));
+    site.answer(sums, 200, "", format!("{published}  tool.tar.gz\n"));
+    workspace.succeeds(&["lock"]);
+    let pin = &workspace.lock()["1.0.0"]["platforms"]["linux-arm64"];
+    assert_eq!(pin["sha256"], hex::encode(sha2::Sha256::digest(&file)));
+    assert_eq!(pin["checksums"], format!("{}{sums}", site.url));
+    workspace.succeeds(&["lock", "--check"]);
+    workspace.succeeds(&["build", "said"]);
+    assert_eq!(workspace.said(), "one\n");
 }

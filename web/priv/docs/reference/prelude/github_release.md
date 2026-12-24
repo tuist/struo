@@ -2,7 +2,8 @@
 
 A program that a project publishes as files of a GitHub release. `struo lock`
 picks the file for each platform and records its checksum. Builds download exactly
-that file, and nothing is installed on your computer.
+that file, and nothing is installed on your computer. For a program on another site, use
+[`http_release`](/reference/prelude/http_release).
 
 ```starlark
 github_release(name = "jq", repository = "jqlang/jq")

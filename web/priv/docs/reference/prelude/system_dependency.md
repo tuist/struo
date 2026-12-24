@@ -6,7 +6,8 @@ cache afterwards. Nothing is installed on the host.
 
 See the [system dependencies guide](/guide/graph/system-dependencies/) for
 scripts, Cargo, Xcode and Starlark examples. For a program that its project
-publishes on GitHub, use [`github_release`](/reference/prelude/github_release).
+publishes, use [`github_release`](/reference/prelude/github_release) or
+[`http_release`](/reference/prelude/http_release).
 
 ## Attributes
 

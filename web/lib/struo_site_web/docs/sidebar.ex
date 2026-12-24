@@ -525,7 +525,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           target_group("Shell", ~w(shellspec_test)),
           target_group(
             "System dependencies",
-            ~w(github_release github_release_asset github_release_metadata system_dependency
+            ~w(github_release http_release github_release_metadata release_file system_dependency
                 nix_closure nix_store_derivation)
           ),
           target_group("Turborepo", ~w(turbo_workspace turbo_task turbo_test)),
