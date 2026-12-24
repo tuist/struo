@@ -12747,6 +12747,52 @@ fn prelude_cargo_dependencies_expands_locked_packages_into_graph_targets() {
 }
 
 #[test]
+fn prelude_cargo_member_sets_hold_only_what_each_package_links() {
+    let prelude = all_prelude_source();
+    let source = format!(
+        r#"{prelude}
+ctx = {{"label": {{"package": "", "name": "deps", "id": "deps"}}, "attr": {{}}}}
+attrs = {{
+    "_cargo_workspace_deps": {{"app": ["log-1.0.0"], "other": ["regex-1.0.0"]}},
+    "_cargo_workspace_dev_deps": {{"app": ["mock-1.0.0"]}},
+    "_cargo_workspace_build_deps": {{"app": ["cc-1.0.0-host"]}},
+    "_cargo_workspace_dep_aliases": {{"app": {{"log-1.0.0": "logger"}}}},
+    "_cargo_workspace_dev_dep_aliases": {{}},
+    "_cargo_workspace_build_dep_aliases": {{}},
+    "_cargo_workspace_package_env": {{"app": {{"CARGO_PKG_NAME": "app"}}, "bare": {{"CARGO_PKG_NAME": "bare"}}}},
+}}
+sets = {{item["name"]: item for item in _cargo_member_sets(ctx, ["other", "app", "bare"], attrs)}}
+narrowed = dict(ctx, attr = {{"packages": ["log"]}})
+result = _json_encode({{
+    "names": sorted(sets.keys()),
+    "app": sets["deps-app"]["deps"],
+    "app_dev": sets["deps-app-dev"]["deps"],
+    "app_dev_map": sets["deps-app"]["attrs"]["_cargo_workspace_dev_deps"],
+    "aliases": sets["deps-app"]["attrs"]["_cargo_workspace_dep_aliases"],
+    "bare": sets["deps-bare"]["attrs"]["_cargo_workspace_deps"],
+    "affected": sets["deps-app"]["attrs"]["_affected_deps"],
+    "narrowed": [_cargo_member_sets(narrowed, ["app"], attrs), _cargo_member_set_dependents(narrowed, ["app"])],
+}})
+"#
+    );
+    let out = eval_prelude_source_to_repr(source).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "names": ["deps-app", "deps-app-dev", "deps-bare", "deps-bare-dev", "deps-other", "deps-other-dev"],
+            "app": ["./log-1.0.0", "./cc-1.0.0-host"],
+            "app_dev": ["./log-1.0.0", "./mock-1.0.0", "./cc-1.0.0-host"],
+            "app_dev_map": {},
+            "aliases": {"app": {"log-1.0.0": "logger"}},
+            "bare": {"bare": []},
+            "affected": ["./deps"],
+            "narrowed": [[], []],
+        })
+    );
+}
+
+#[test]
 fn prelude_cargo_resolver_specs_use_named_build_dependency_role() {
     let prelude = all_prelude_source();
     let source = format!(

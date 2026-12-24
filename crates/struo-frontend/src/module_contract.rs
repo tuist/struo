@@ -290,8 +290,12 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Compact resolver return form containing synthetic targets.",
             ),
             entry(
-                "{targets, fallback_targets, roots, attrs}",
+                "{targets, fallback_targets, roots, attrs, dependents}",
                 "Detailed resolver return form with owner dependency roots and typed owner metadata. Resolver attributes cannot replace values declared by the owner target.",
+            ),
+            entry(
+                "dependents: [{attr, kinds, targets}]",
+                "Optional redirects for targets that depend on the owner. A dependent whose attribute `attr` is a key of `targets` depends on that emitted target instead. `kinds` limits an entry to target kinds; the first match wins, and other dependents keep the owner.",
             ),
             entry(
                 "fallback_targets",
@@ -921,10 +925,9 @@ mod tests {
             .schema_invariants
             .iter()
             .any(|invariant| invariant.contains("attr.default")));
-        assert!(contract
-            .resolver_contract
-            .iter()
-            .any(|entry| entry.signature == "{targets, fallback_targets, roots, attrs}"));
+        assert!(contract.resolver_contract.iter().any(
+            |entry| entry.signature == "{targets, fallback_targets, roots, attrs, dependents}"
+        ));
         assert!(contract
             .native_project_contract
             .iter()
