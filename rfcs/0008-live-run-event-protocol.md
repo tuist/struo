@@ -728,7 +728,9 @@ Target execution:
   attempt number.
 - `target.started`, `target.phase`, `target.wait`, `target.completed`,
   `target.cancelled`, `target.retried` describe the attempt lifecycle
-  as documented above.
+  as documented above. When a target's failure stops the build, that
+  target reports `target.completed` with a failed result. The requested
+  target reports a failure too, even when it never started.
 
 Tests:
 

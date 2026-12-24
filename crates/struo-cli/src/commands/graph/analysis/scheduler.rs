@@ -223,7 +223,7 @@ impl<'a> BuildScheduler<'a> {
             );
 
             let context = self.context.clone();
-            let build = build_one(self.context.clone(), target, inputs);
+            let build = build_reporting_failure(self.context.clone(), target, inputs);
             let materialize = self.retained.contains(&target_id);
             // Restoration stays in the task so unrelated completions can be joined.
             running.spawn(self.window.hold(struo_core::with_scheduling_priority(
@@ -249,6 +249,26 @@ impl<'a> BuildScheduler<'a> {
         }
         Ok(())
     }
+}
+
+/// `build_one` reports a target that finishes. This also reports the one that
+/// stops the build, so subscribers can tell it from the targets it stopped.
+async fn build_reporting_failure(
+    context: BuildContext,
+    target: Arc<GraphTarget>,
+    inputs: DependencyInputs,
+) -> Result<(String, BuildOutcome)> {
+    let id = &target.label.id;
+    let reported_elsewhere = context.suppressed_target_lifecycle.contains(id)
+        || context.failure_reported_by_run.as_deref() == Some(id);
+    let bus = context.event_bus.clone().filter(|_| !reported_elsewhere);
+    let started_at = std::time::Instant::now();
+    let result = build_one(context, Arc::clone(&target), inputs).await;
+    if let (Err(_), Some(bus)) = (&result, bus) {
+        let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+        crate::bus_events::target_completed(&bus, id, duration_ms, false, 1);
+    }
+    result
 }
 
 fn collect_completed_producers<'a>(

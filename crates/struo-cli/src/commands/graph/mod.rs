@@ -461,6 +461,7 @@ pub async fn build(
         Ok(session) => session
             .with_resource_pool(resources)
             .with_event_bus(bus.clone())
+            .with_failure_reported_by_run(target_id)
             .with_dependency_reporting(
                 reporters
                     .live

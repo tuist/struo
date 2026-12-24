@@ -688,6 +688,56 @@ async fn suppressed_root_lifecycle_keeps_dependency_lifecycles_balanced() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_failed_build_reports_the_target_that_broke() {
+    let graph = vec![
+        test_target("Root", &["Broken"], "printf root > \"$1\""),
+        test_target("Broken", &["Leaf"], "exit 3"),
+        test_target("Leaf", &[], "printf leaf > \"$1\""),
+    ];
+    // A run that reports its requested target's failure must not see it twice.
+    for (requested, run_reports, expected) in [
+        ("Root", true, vec![("Leaf", true), ("Broken", false)]),
+        ("Broken", false, vec![("Leaf", true), ("Broken", false)]),
+        ("Broken", true, vec![("Leaf", true)]),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+        let bus = struo_core::RunEventBus::new(64);
+        let mut events = bus.subscribe();
+        let mut session = BuildSession::new_with_analyzer(
+            workspace.path(),
+            &cache,
+            graph.clone(),
+            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+            SandboxMode::default(),
+        )
+        .with_event_bus(bus);
+        if run_reports {
+            session = session.with_failure_reported_by_run(requested);
+        }
+        let target = graph.iter().find(|t| t.label.id == requested).unwrap();
+
+        assert!(session.build_with_analysis(target).await.is_err());
+
+        let mut completed = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let struo_core::RunEvent::TargetCompleted {
+                target_id, result, ..
+            } = event
+            {
+                completed.push((target_id, result == struo_core::TargetResult::Succeeded));
+            }
+        }
+        let completed = completed
+            .iter()
+            .map(|(id, passed)| (id.as_str(), *passed))
+            .collect::<Vec<_>>();
+        assert_eq!(completed, expected);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn configuration_path_suffix_scopes_build_outputs() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));

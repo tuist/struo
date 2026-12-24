@@ -337,6 +337,7 @@ pub(super) struct BuildSession {
     event_bus: Option<struo_core::RunEventBus>,
     report_dependencies: bool,
     suppressed_target_lifecycle: Arc<HashSet<String>>,
+    failure_reported_by_run: Option<Arc<str>>,
     /// What produced each output this session saw, so a deferred output the
     /// cache lost can be produced again.
     producers: Producers,
@@ -1094,6 +1095,7 @@ impl BuildSession {
             event_bus: None,
             report_dependencies: false,
             suppressed_target_lifecycle: Arc::new(HashSet::new()),
+            failure_reported_by_run: None,
             producers: Producers::default(),
             slot_remote_key: None,
             early_prefetched_bundle: 0,
@@ -1265,6 +1267,13 @@ impl BuildSession {
 
     pub(super) fn suppress_target_lifecycle(mut self, target_id: &str) -> Self {
         Arc::make_mut(&mut self.suppressed_target_lifecycle).insert(target_id.to_string());
+        self
+    }
+
+    /// The run reports any failure as its requested target's, so the scheduler
+    /// leaves that target's own failure to it.
+    pub(super) fn with_failure_reported_by_run(mut self, target_id: &str) -> Self {
+        self.failure_reported_by_run = Some(target_id.into());
         self
     }
 
@@ -2048,6 +2057,7 @@ impl BuildSession {
             output_observer: self.output_observer.clone(),
             event_bus: self.event_bus.clone(),
             suppressed_target_lifecycle: Arc::clone(&self.suppressed_target_lifecycle),
+            failure_reported_by_run: self.failure_reported_by_run.clone(),
             workers,
             producers: self.producers.clone(),
             resolved_targets: self.resolved_targets.clone(),
@@ -2263,6 +2273,7 @@ struct BuildContext {
     /// top-level target's phase transitions.
     pub event_bus: Option<struo_core::RunEventBus>,
     pub suppressed_target_lifecycle: Arc<HashSet<String>>,
+    pub failure_reported_by_run: Option<Arc<str>>,
     /// Bounded pool of executor slots. Each action acquires a slot
     /// before running and inherits the slot's stable `worker_id` for
     /// its `ActionCompleted` event. Sized to the host's parallel actions
@@ -2386,6 +2397,7 @@ async fn build_one(
         output_observer,
         event_bus,
         suppressed_target_lifecycle,
+        failure_reported_by_run: _,
         workers,
         producers,
         resolved_targets: _,

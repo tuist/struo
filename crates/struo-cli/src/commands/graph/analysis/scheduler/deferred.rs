@@ -12,8 +12,8 @@ use struo_frontend::deferred_graph::DeferredExpansion;
 use super::super::graph_plan;
 use super::state::Waits;
 use super::{
-    build_one, materialize_completed, Arc, BuildOutcome, BuildScheduler, BuildState, Context,
-    GraphTarget, JoinSet, Ordering, Result, Reverse,
+    build_reporting_failure, materialize_completed, Arc, BuildOutcome, BuildScheduler, BuildState,
+    Context, GraphTarget, JoinSet, Ordering, Result, Reverse,
 };
 
 mod partial_readiness;
@@ -489,7 +489,8 @@ impl DeferredState {
                 .spawn(scheduler.window.hold(struo_core::with_scheduling_priority(
                     critical_depth,
                     async move {
-                        let (id, outcome) = build_one(context.clone(), target, inputs).await?;
+                        let (id, outcome) =
+                            build_reporting_failure(context.clone(), target, inputs).await?;
                         materialize_completed(&context, &id, &outcome).await?;
                         if let Some(pipeline) = &context.pipeline {
                             pipeline.complete(&id, &outcome, true)?;
