@@ -76,6 +76,17 @@ pub fn load_workspace_with_native_seeds(
         .filter(|schema| schema.expands_graph())
         .map(|schema| schema.kind.clone())
         .collect::<BTreeSet<_>>();
+    let pinned_tool_kinds = target_kind_schemas
+        .iter()
+        .filter(|schema| {
+            schema.lock_per_target
+                && schema
+                    .providers
+                    .iter()
+                    .any(|name| name == "struo_executable")
+        })
+        .map(|schema| schema.kind.as_str())
+        .collect::<BTreeSet<_>>();
     let native_project_schemas =
         crate::native_project::native_project_schemas_for_workspace_with_target_kinds_recorded(
             root,
@@ -102,7 +113,8 @@ pub fn load_workspace_with_native_seeds(
         if !all.iter().any(|explicit| {
             (explicit.package == target.package
                 && (explicit.kind == target.kind
-                    || explicit.name == target.name
+                    || (explicit.name == target.name
+                        && !pinned_tool_kinds.contains(explicit.kind.as_str()))
                     || schema.package_claimed_by.contains(&explicit.kind)))
                 || ((resolver_kinds.contains(&explicit.kind)
                     || schema.claimed_by.contains(&explicit.kind))
@@ -126,7 +138,10 @@ pub fn load_workspace_with_native_seeds(
             .collect::<Vec<_>>();
         let selected = select_native_package_seeds(&local, &resolver_kinds)?;
         for id in selected {
-            let target = &local[id].0;
+            let (target, _, marker) = local[id];
+            if let Some(tool) = all[..authored].iter().find(|tool| tool.id() == target.id()) {
+                return Err(tool_hides_project(tool, marker));
+            }
             native_seeds.insert(target.id());
             all.push(target.clone());
         }
@@ -139,6 +154,23 @@ pub fn load_workspace_with_native_seeds(
     )?;
     loading.validate_current()?;
     Ok((all, native_seeds))
+}
+
+fn tool_hides_project(tool: &Target, marker: &str) -> Error {
+    let (id, name) = (tool.id(), &tool.name);
+    let mut diagnostic = crate::Diagnostic::new(
+        "tool_hides_project",
+        format!("the {} `{id}` has the same name as the project Struo found from `{marker}`, and would hide its targets", tool.kind),
+    )
+    .with_target(id)
+    .with_attribute("name");
+    diagnostic.repairs = vec![
+        format!("Rename the tool, for example to `{name}-tool`, wherever `{STARLARK_BUILD_FILE_NAME}` uses it. If its program is still called `{name}`, set `executables = [\"{name}\"]`. Then run `struo lock`."),
+        format!("If you don't want the project's targets, add `exclude = [\"{marker}\"]` to `workspace(...)`."),
+    ];
+    Error::Analysis {
+        source: Box::new(crate::analysis::AnalysisFailure { diagnostic }),
+    }
 }
 
 /// Targets written in workspace manifests, before native discovery or any
@@ -599,6 +631,64 @@ mod tests {
         assert_eq!(targets.len(), 1, "{targets:?}");
         assert_eq!(targets[0].id(), "mix");
         assert_eq!(targets[0].kind, "filegroup");
+    }
+
+    #[test]
+    fn a_pinned_tool_cannot_hide_a_discovered_project() {
+        let tool = "github_release(name = \"mix\", repository = \"acme/mix\")\n";
+        let load = |manifest: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            write(&tmp.path().join("struo.star"), manifest);
+            for package in ["", "apps/api"] {
+                write(
+                    &tmp.path().join(package).join("mix.exs"),
+                    "defmodule Demo.MixProject do\n  use Mix.Project\nend\n",
+                );
+            }
+            load_workspace(tmp.path()).map(|targets| {
+                targets
+                    .iter()
+                    .map(|target| (target.id(), target.kind.clone()))
+                    .collect::<BTreeSet<_>>()
+            })
+        };
+        let kinds = |expected: &[(&str, &str)]| {
+            expected
+                .iter()
+                .map(|(id, kind)| ((*id).to_owned(), (*kind).to_owned()))
+                .collect::<BTreeSet<_>>()
+        };
+
+        let Error::Analysis { source } = load(tool).unwrap_err() else {
+            panic!("expected a diagnostic");
+        };
+        assert_eq!(source.diagnostic.code, "tool_hides_project");
+        assert_eq!(source.diagnostic.target.as_deref(), Some("mix"));
+        assert!(source.diagnostic.message.contains("`mix.exs`"));
+
+        let nested = load(&format!(
+            "workspace(projects = [\"apps/*\"])\ndirectory(\"apps/api\", lambda: {tool})"
+        ));
+        assert!(nested
+            .unwrap_err()
+            .to_string()
+            .contains("`apps/api/mix.exs`"));
+
+        assert_eq!(
+            load(&format!("workspace(exclude = [\"mix.exs\"])\n{tool}")).unwrap(),
+            kinds(&[("mix", "github_release")])
+        );
+        assert_eq!(
+            load(&format!(
+                "{tool}mix_workspace(name = \"app\", srcs = [\"mix.exs\", \"apps/*/mix.exs\"])\n"
+            ))
+            .unwrap(),
+            kinds(&[("app", "mix_workspace"), ("mix", "github_release")])
+        );
+        assert_eq!(
+            load(&format!("workspace(projects = [\"apps/*\"])\n{tool}")).unwrap(),
+            kinds(&[("apps/api/mix", "mix_workspace"), ("mix", "github_release")])
+        );
     }
 
     #[test]

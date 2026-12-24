@@ -261,7 +261,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             ),
             entry(
                 "explicit target precedence",
-                "An authored target suppresses a discovered seed in the same package. A resolver target also suppresses nested matches covered by its declared sources or resolver inputs.",
+                "An authored target suppresses a discovered seed in the same package. A resolver target also suppresses nested matches covered by its declared sources or resolver inputs. Loading fails with tool_hides_project when only the name of a pinned tool, a kind with lock_per_target that provides struo_executable, would hide a seed.",
             ),
         ],
         resolver_contract: vec![

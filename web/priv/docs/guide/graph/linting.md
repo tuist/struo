@@ -114,7 +114,11 @@ Go is in `tools` too:
 
 ```starlark
 github_release(name = "golangci-lint", repository = "golangci/golangci-lint")
-github_release(name = "go", repository = "actions/go-versions")
+github_release(
+    name = "go-sdk",
+    repository = "actions/go-versions",
+    executables = ["go"],
+)
 
 sarif_lint(
     name = "lint",
@@ -125,7 +129,7 @@ sarif_lint(
         "--output.sarif.path=$(REPORT)",
         "./...",
     ],
-    tools = ["golangci-lint", "go"],
+    tools = ["golangci-lint", "go-sdk"],
     data = ["go.mod", "go.sum"],
 )
 ```

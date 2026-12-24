@@ -139,6 +139,9 @@ Discovered seeds fill uncovered ecosystem entry points:
   `claimed_by`. An authored target of such a kind whose `srcs` cover the
   primary marker suppresses the seed. CMake lists `cmake_project` and
   `cmake_test`, which describe a CMake project without a resolver.
+- An authored target with the seed's exact name replaces it. A pinned tool never
+  describes a project, so a kind with `lock_per_target` that provides
+  `struo_executable` fails loading with `tool_hides_project` instead.
 - Resolver-emitted targets never participate in discovery precedence.
 
 Discovery looks only at the workspace root unless `workspace(projects = [...])`

@@ -33,6 +33,17 @@ shows how to use the program in a lint target, a command and a script.
 
 None of these attributes are configurable by platform select.
 
+Struo names the projects it finds after their build system, such as `go` for a
+`go.mod`. A tool in the same directory needs another name, so set `executables` too:
+
+```starlark
+github_release(
+    name = "go-sdk",
+    repository = "actions/go-versions",
+    executables = ["go"],
+)
+```
+
 ## Pins
 
 Each target has one file, such as `struo.lock/tools/ruff.toml`, or

@@ -2270,6 +2270,8 @@ relative links.
 Discovery reads file names and runs no tools. It fails when the matches need more
 than 16 MiB; exclude directories in the workspace settings, or use
 `on_match = "stop"`. Targets in a manifest replace seeds only in their own package.
+A tool that `struo lock` pins, such as a `github_release`, can't replace a seed by
+having its name; loading fails with `tool_hides_project`.
 Struo never writes seeds to `struo.star`. See the result with:
 
 ```sh
