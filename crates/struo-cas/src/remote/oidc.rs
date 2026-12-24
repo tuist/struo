@@ -91,7 +91,7 @@ impl fmt::Debug for IdentitySource {
 impl IdentitySource {
     /// The source the current environment offers.
     pub fn detect() -> Result<Self> {
-        Self::detect_with(|name| std::env::var(name).ok())
+        Self::detect_with(|name| crate::credentials::var(name).ok())
     }
 
     fn detect_with(lookup: impl Fn(&str) -> Option<String>) -> Result<Self> {
@@ -126,7 +126,7 @@ impl IdentitySource {
     async fn fetch(&self, client: &reqwest::Client, audience: &str) -> Result<String> {
         let token = match self {
             Self::Environment => {
-                let token = std::env::var(OIDC_TOKEN_ENV)
+                let token = crate::credentials::var(OIDC_TOKEN_ENV)
                     .ok()
                     .map(|value| value.trim().to_string())
                     .filter(|value| !value.is_empty())
@@ -204,6 +204,8 @@ struct Inner {
     /// Detected on first use when `None`, so configuring a credential where
     /// no token is available fails only when a request needs one.
     source: Option<IdentitySource>,
+    /// What the cache was opened with in place of environment variables.
+    credentials: crate::Credentials,
     provider: &'static str,
     client: reqwest::Client,
     cached: Mutex<Option<(String, Instant)>>,
@@ -311,6 +313,7 @@ impl OidcCredential {
                 audience,
                 exchange,
                 source,
+                credentials: crate::Credentials::current(),
                 provider,
                 client,
                 cached: Mutex::new(None),
@@ -377,12 +380,14 @@ impl OidcCredential {
     async fn mint(&self) -> Result<(String, Duration)> {
         let source = match &self.inner.source {
             Some(source) => source.clone(),
-            None => IdentitySource::detect()?,
+            None => self
+                .inner
+                .credentials
+                .clone()
+                .sync_scope(IdentitySource::detect)?,
         };
         let Some(exchange) = &self.inner.exchange else {
-            let identity = source
-                .fetch(&self.inner.client, &self.inner.audience)
-                .await?;
+            let identity = self.fetch(&source).await?;
             let lifetime = jwt_lifetime(&identity).unwrap_or(DEFAULT_LIFETIME);
             return Ok((identity, lifetime));
         };
@@ -391,10 +396,16 @@ impl OidcCredential {
             .token_endpoint
             .get_or_try_init(|| self.discover(exchange))
             .await?;
-        let identity = source
-            .fetch(&self.inner.client, &self.inner.audience)
-            .await?;
+        let identity = self.fetch(&source).await?;
         self.exchange(exchange, endpoint, &identity).await
+    }
+
+    async fn fetch(&self, source: &IdentitySource) -> Result<String> {
+        self.inner
+            .credentials
+            .clone()
+            .scope(source.fetch(&self.inner.client, &self.inner.audience))
+            .await
     }
 
     async fn exchange(

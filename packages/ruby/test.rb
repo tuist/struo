@@ -175,6 +175,30 @@ Dir.mktmpdir("struo-ruby-") do |dir|
   sleep 2.5
   raise "a stopped build kept running" if File.exist?(marker)
 
+  shared = File.join(dir, "shared")
+  Dir.mkdir(shared)
+  infrastructure = {
+    providers: { files: { kind: "object_store", url: "file://#{shared}" }, here: { kind: "local" } },
+    cache: "files",
+    execution: "here",
+    credentials: { "FARM_TOKEN" => "424242" },
+  }
+  open = lambda do |name, **changes|
+    Struo::Cache.new(local_cache_root: File.join(dir, name), infrastructure: infrastructure.merge(changes))
+  end
+  publishing = open.call("publishing")
+  shared_digest = publishing.put_blob("shared at run time")
+  raise "infrastructure was not used" unless open.call("reading").get_blob(shared_digest) == "shared at run time"
+  placed = Struo::Compute.new(state_root: File.join(dir, "state")).run(publishing, ["/bin/sh", "-c", "exit 0"])
+  raise "infrastructure did not place the command" unless placed.placement == "here"
+  raise "a cache prints credentials" if publishing.inspect.include?("424242")
+  begin
+    open.call("wrong", credentials: { "FARM_TOKEN" => nil }).stats
+    raise "expected a missing credential to fail"
+  rescue Struo::Error => e
+    raise unless e.kind == :invalid_argument && e.message.include?("FARM_TOKEN")
+  end
+
   report = compute_cache.collect_garbage(max_bytes: 0)
   raise "recently used entries were collected" unless report.removed.zero? && report.bytes_after.positive?
 

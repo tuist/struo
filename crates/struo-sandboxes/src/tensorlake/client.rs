@@ -48,8 +48,8 @@ pub(super) struct Info {
 
 impl Client {
     pub fn from_env(remote: &RemoteExecution) -> Result<Self> {
-        let token = std::env::var("STRUO_TENSORLAKE_API_KEY")
-            .or_else(|_| std::env::var("TENSORLAKE_API_KEY"))
+        let token = struo_cas::credentials::var("STRUO_TENSORLAKE_API_KEY")
+            .or_else(|_| struo_cas::credentials::var("TENSORLAKE_API_KEY"))
             .map_err(|_| api_error("set STRUO_TENSORLAKE_API_KEY or TENSORLAKE_API_KEY"))?;
         let namespace = remote
             .properties
@@ -58,11 +58,11 @@ impl Client {
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| api_error("Tensorlake requires properties.namespace"))?;
         Self::new(
-            &std::env::var("STRUO_TENSORLAKE_API_URL")
+            &struo_cas::credentials::var("STRUO_TENSORLAKE_API_URL")
                 .unwrap_or_else(|_| "https://api.tensorlake.ai".into()),
             token,
             namespace.into(),
-            std::env::var("STRUO_TENSORLAKE_SANDBOX_ORIGIN")
+            struo_cas::credentials::var("STRUO_TENSORLAKE_SANDBOX_ORIGIN")
                 .ok()
                 .as_deref(),
         )

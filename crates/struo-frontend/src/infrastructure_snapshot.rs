@@ -23,6 +23,24 @@ impl InfrastructureSnapshot {
         })
     }
 
+    /// The infrastructure of `workspace` with what `runtime` sets in place of
+    /// its own. Without a workspace, it is `runtime` alone, which applies to
+    /// the empty path.
+    pub fn overridden(workspace: Option<&Path>, runtime: &InfrastructureConfig) -> Result<Self> {
+        let declared = match workspace {
+            Some(root) => crate::workspace::read_infrastructure_config(root)?,
+            None => InfrastructureConfig::default(),
+        };
+        Ok(Self {
+            root: workspace.unwrap_or(Path::new("")).to_path_buf(),
+            config: Arc::new(declared.overridden_by(runtime)),
+        })
+    }
+
+    pub fn sync_scope<T>(self, work: impl FnOnce() -> T) -> T {
+        INFRASTRUCTURE.sync_scope(self, work)
+    }
+
     pub async fn scope<F: Future>(self, future: F) -> F::Output {
         INFRASTRUCTURE.scope(self, future).await
     }

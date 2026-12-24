@@ -34,11 +34,11 @@ impl HostedSandbox for Sandbox {
 
 impl Client {
     pub fn from_env() -> Result<Self> {
-        let base = std::env::var("STRUO_OPENSANDBOX_URL").map_err(|_| {
+        let base = struo_cas::credentials::var("STRUO_OPENSANDBOX_URL").map_err(|_| {
             config_error("set STRUO_OPENSANDBOX_URL to the lifecycle API base URL, including /v1")
         })?;
-        let key = std::env::var("STRUO_OPENSANDBOX_API_KEY")
-            .or_else(|_| std::env::var("OPEN_SANDBOX_API_KEY"))
+        let key = struo_cas::credentials::var("STRUO_OPENSANDBOX_API_KEY")
+            .or_else(|_| struo_cas::credentials::var("OPEN_SANDBOX_API_KEY"))
             .map_err(|_| config_error("set OPEN_SANDBOX_API_KEY or STRUO_OPENSANDBOX_API_KEY"))?;
         Self::new(&base, key)
     }

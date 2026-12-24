@@ -125,9 +125,13 @@ impl Graph {
 /// The execution provider [`Build::remote`] runs commands on.
 #[derive(Debug, Clone)]
 pub enum Remote {
-    /// The one `struo build --remote` uses in the graph's directory.
+    /// The one `struo build --remote` uses in the graph's directory, unless the
+    /// build's cache was opened with an [`Infrastructure`](crate::Infrastructure)
+    /// that chooses another.
     Workspace,
-    /// The infrastructure with this name in the graph's directory.
+    /// The infrastructure with this name, in the
+    /// [`Infrastructure`](crate::Infrastructure) the build's cache was opened
+    /// with or in the graph's directory.
     Infrastructure(String),
     /// This one.
     Provider(Box<RemoteExecution>),
@@ -370,7 +374,7 @@ impl Build {
             Some(cache) => cache.clone(),
             None => Cache::from_workspace(&root)?,
         };
-        let resolved = self.configuration(&root, cache.provider()).await?;
+        let resolved = self.configuration(&root, &cache).await?;
         let targets = self.selected(&root, &resolved)?;
         let session = BuildSession::load_workspace_with_configuration_for_targets(
             &root,
@@ -392,8 +396,9 @@ impl Build {
     async fn configuration(
         &self,
         root: &Path,
-        cache: &struo_cas::CacheProvider,
+        cache: &Cache,
     ) -> anyhow::Result<ResolvedConfiguration> {
+        let (origin, cache) = (cache.origin(), cache.provider());
         let mut resolved =
             struo_engine::resolve_invocation_configuration(root, &self.configuration)?;
         if let Some(targets) = &self.graph.targets {
@@ -414,9 +419,11 @@ impl Build {
             Some(Remote::Infrastructure(name)) => Some(name.as_str()),
         };
         let xdg = struo_core::Xdg::from_env();
-        crate::compute::configured_provider(root, &xdg, name)?;
-        let execution = struo_session::cache_provider::resolve_execution(root, &xdg, name)
-            .map_err(|error| Error::Configuration(error.into()))?;
+        let execution = origin.within(Some(root), |root| {
+            crate::compute::configured_provider(root, &xdg, name)?;
+            struo_session::cache_provider::resolve_execution(root, &xdg, name)
+                .map_err(|error| Error::Configuration(error.into()))
+        })??;
         resolved.with_execution(struo_core::bind_execution_image(execution, cache).await?)
     }
 

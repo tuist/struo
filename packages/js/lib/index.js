@@ -32,7 +32,7 @@ class Cache {
     if (options == null || typeof options !== "object" || Array.isArray(options)) {
       throw new TypeError("Cache options must be an object");
     }
-    const { localCacheRoot, workspaceRoot } = options;
+    const { localCacheRoot, workspaceRoot, infrastructure } = options;
     if (localCacheRoot != null && workspaceRoot != null) {
       throw new TypeError("localCacheRoot and workspaceRoot cannot be used together");
     }
@@ -42,10 +42,17 @@ class Cache {
     if (workspaceRoot != null && typeof workspaceRoot !== "string") {
       throw new TypeError("workspaceRoot must be a string");
     }
-    this.selection = {
-      ...(localCacheRoot == null ? {} : { local_cache_root: localCacheRoot }),
-      ...(workspaceRoot == null ? {} : { workspace_root: workspaceRoot }),
-    };
+    if (infrastructure != null && (typeof infrastructure !== "object" || Array.isArray(infrastructure))) {
+      throw new TypeError("infrastructure must be an object");
+    }
+    // Not enumerable, so printing or serializing a cache leaves out credentials.
+    Object.defineProperty(this, "selection", {
+      value: {
+        ...(localCacheRoot == null ? {} : { local_cache_root: localCacheRoot }),
+        ...(workspaceRoot == null ? {} : { workspace_root: workspaceRoot }),
+        ...(infrastructure == null ? {} : { infrastructure }),
+      },
+    });
   }
 
   version() {

@@ -43,12 +43,24 @@ fn placed(written: Result<()>, path: &Path) -> Result<()> {
 #[derive(Debug, Clone)]
 pub struct Cas {
     root: PathBuf,
+    credentials: crate::Credentials,
 }
 
 impl Cas {
     /// Borrow a CAS rooted at `root`. Does no I/O.
     pub fn open(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            credentials: crate::Credentials::default(),
+        }
+    }
+
+    pub(crate) fn credentials(&self) -> &crate::Credentials {
+        &self.credentials
+    }
+
+    pub(crate) fn set_credentials(&mut self, credentials: crate::Credentials) {
+        self.credentials = credentials;
     }
 
     /// Filesystem root this store reads and writes under.

@@ -15,6 +15,9 @@ Each SDK outside the browser can open three caches:
   [shared cache](/guide/infrastructure/). The `STRUO_CACHE_PROVIDER` variable comes first, then
   the project's configuration, then your user configuration.
 
+Your program can also [choose the shared cache itself](#infrastructure-at-run-time), alone or on top of
+a workspace.
+
 A browser has its own cache and can't read a project's configuration. See
 [Browser cache](/guide/sdk/javascript#browser-cache).
 
@@ -77,7 +80,12 @@ before your program starts:
 A graph builds on the machine your program runs on unless you ask for an execution provider. A single
 command always runs on a provider.
 
-Declare the provider in the `struo.star` of the graph's or the cache's directory. This one uses a
+You can use the provider the workspace or your program chooses, name another one that either declares,
+or describe a sandbox provider for one build or command. Your user configuration applies when nothing
+else chooses one. Struo doesn't pick one for you: without any of these, it fails and says what to add.
+
+To choose the provider for everyone who works on a project, declare it in the `struo.star` of the graph's
+or the cache's directory. This one uses a
 [Remote Execution API service](/guide/infrastructure/reapi) for commands and for the cache:
 
 ```starlark
@@ -94,10 +102,31 @@ use_infrastructure(
 )
 ```
 
-You can use the provider the workspace chooses, name another one it declares, or describe a sandbox
-provider in your program. A Remote Execution API service has to be declared, for both commands and the
-cache, because Struo reads its address and credentials from there. Your user configuration applies when the workspace chooses none. Struo doesn't pick one for
-you: without any of these, it fails and says what to add.
+### Infrastructure at run time
+
+A program can pass the same configuration while it runs. A service that works for several customers can
+then give each one its own server and token. Pass it when you open a cache. Builds and commands that use
+that cache find its providers too.
+
+| Field | Use |
+| --- | --- |
+| `providers` | Declares providers by name, with the arguments of [`infrastructure`](/reference/infrastructure/), such as `kind` and `url`. |
+| `cache` | Chooses the shared cache: a provider's name, or `local` for none. |
+| `execution` | Chooses where commands run, by a provider's name. |
+| `credentials` | Gives values for the environment variables that providers read, such as the one `token_env` names. |
+
+To set more than a name, give `cache` and `execution` the fields they take in `use_infrastructure`, such
+as `{"provider": "farm"}`.
+
+What your program passes comes before `STRUO_CACHE_PROVIDER`, the workspace, and your user configuration.
+A provider replaces the declared one of the same name completely, so repeat the arguments you want to
+keep. Anything you leave out still comes from the workspace.
+
+Credentials apply to that cache only, so two caches in one process can use different tokens for the same
+provider. Struo doesn't change your process's environment, and leaves credentials out of error
+messages. When the shared cache your program chose has no credentials, opening or first using the cache
+fails as `unauthenticated`. When a workspace chose it, Struo caches locally instead, as the command line
+does.
 
 ### How a single command is placed
 

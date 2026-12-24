@@ -71,8 +71,9 @@ static NEXT_OPERATION: AtomicU64 = AtomicU64::new(1);
 pub(super) struct SubmitRequest {
     #[serde(flatten)]
     cache: CacheSelection,
-    /// Providers in order of preference. When empty, the workspace's
-    /// execution provider, or the one named by `provider`, is used.
+    /// Providers in order of preference. When empty, the execution provider
+    /// the cache's infrastructure or workspace chooses, or the one named by
+    /// `provider` there, is used.
     #[serde(default)]
     pool: Vec<RemoteExecution>,
     provider: Option<String>,
@@ -167,19 +168,9 @@ pub(super) struct Submitted {
 
 pub(super) fn submit(request: SubmitRequest) -> crate::Result<Submitted> {
     let action = remote_action(request.action)?;
-    let cache = super::cache_from_selection(CacheSelection {
-        local_cache_root: request.cache.local_cache_root.clone(),
-        workspace_root: request.cache.workspace_root.clone(),
-    })?;
+    let cache = request.cache.open()?;
     let compute = if request.pool.is_empty() {
-        let workspace = request.cache.workspace_root.ok_or_else(|| {
-            Error::InvalidArgument(
-                "nothing chooses an execution provider; open the cache of a workspace that \
-                 configures one, or pass a pool of providers"
-                    .into(),
-            )
-        })?;
-        Compute::from_workspace(workspace, request.provider.as_deref())?
+        Compute::from_cache(&cache, request.provider.as_deref())?
     } else {
         Compute::new(request.pool)
     };
@@ -193,12 +184,11 @@ pub(super) fn submit(request: SubmitRequest) -> crate::Result<Submitted> {
 }
 
 pub(super) fn submit_build(request: SubmitBuildRequest) -> crate::Result<Submitted> {
-    let cache =
-        if request.cache.local_cache_root.is_some() || request.cache.workspace_root.is_some() {
-            Some(super::cache_from_selection(request.cache)?)
-        } else {
-            None
-        };
+    let cache = if request.cache.is_empty() {
+        None
+    } else {
+        Some(request.cache.open()?)
+    };
     let build = request.build.build(cache);
     let events = Arc::<Events>::default();
     let sink = Arc::clone(&events);

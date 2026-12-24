@@ -20,19 +20,58 @@ defmodule Struo.Cache do
   @opaque t :: %__MODULE__{handle: reference()}
   @type result(value) :: {:ok, value} | {:error, Struo.Error.t()}
 
+  @typedoc """
+  Cache and execution providers that override the ones a workspace and the user's
+  configuration declare.
+
+  `:providers` maps names to the arguments `infrastructure(...)` takes in
+  `struo.star`. `:cache` and `:execution` choose among them by name, or with a map as
+  `use_infrastructure(...)` takes. `:credentials` maps the names of environment
+  variables that providers read to values. They replace the variables of this
+  process, for this cache only.
+  """
+  @type infrastructure :: %{
+          optional(:providers) => %{optional(String.t()) => map()},
+          optional(:cache) => String.t() | map(),
+          optional(:execution) => String.t() | map(),
+          optional(:credentials) => %{optional(String.t()) => String.t()}
+        }
+
   @doc """
   Opens a cache. Without options, it is the local cache the command line uses.
 
     * `:workspace` - opens the cache the command line uses in this directory,
       including a remote one its `struo.star` configures
-    * `:root` - opens an isolated local cache in this directory
+    * `:root` - keeps local entries in this directory instead
+    * `:infrastructure` - a `t:infrastructure/0` that overrides what the workspace and
+      the environment choose. Builds and commands that use this cache find its
+      providers too
+
+  A service can choose a server and its credentials while it runs:
+
+      Struo.Cache.open(
+        infrastructure: %{
+          providers: %{
+            "farm" => %{
+              kind: "reapi",
+              url: "grpcs://build.example.com",
+              auth: %{kind: "bearer", token_env: "FARM_TOKEN"}
+            }
+          },
+          cache: "farm",
+          execution: "farm",
+          credentials: %{"FARM_TOKEN" => token}
+        }
+      )
   """
-  @spec open(workspace: Path.t(), root: Path.t()) :: result(t())
+  @spec open(workspace: Path.t(), root: Path.t(), infrastructure: infrastructure()) ::
+          result(t())
   def open(options \\ []) do
-    options = Keyword.validate!(options, [:workspace, :root])
+    options = Keyword.validate!(options, [:workspace, :root, :infrastructure])
+    {root, workspace} = {path(options[:root]), path(options[:workspace])}
 
     with {:ok, handle} <-
-           Native.await(&Native.cache_open(&1, path(options[:root]), path(options[:workspace]))) do
+           Native.await(&Native.cache_open(&1, root, workspace, options[:infrastructure])) do
       {:ok, %__MODULE__{handle: handle}}
     end
   end

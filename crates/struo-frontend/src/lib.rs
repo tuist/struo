@@ -72,8 +72,9 @@ pub use cache_provider::{
     MicrosandboxExecutionProviderConfig, NamedCacheProviderConfig,
     NorthflankExecutionProviderConfig, ObjectStoreCacheProviderConfig, OidcAuthConfig,
     OidcGrantConfig, OpenSandboxExecutionProviderConfig, ReapiProviderConfig,
-    RunloopExecutionProviderConfig, SpritesProviderConfig, TogetherExecutionProviderConfig,
-    TuistCacheProviderConfig, VercelExecutionProviderConfig, DEFAULT_TUIST_URL,
+    RunloopExecutionProviderConfig, RuntimeInfrastructure, SpritesProviderConfig,
+    TogetherExecutionProviderConfig, TuistCacheProviderConfig, VercelExecutionProviderConfig,
+    DEFAULT_TUIST_URL,
 };
 pub use cache_resolution::{
     bind_execution_environment, configured_execution_provider, resolve_cache_provider,

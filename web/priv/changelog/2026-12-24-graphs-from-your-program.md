@@ -13,6 +13,10 @@ The new [Elixir SDK](/guide/sdk/elixir) does the same for Elixir services. It sh
 library, so you don't need Rust. Builds never block the schedulers of the virtual machine, and one
 stops when the process that started it exits.
 
+A program can also [pass its infrastructure while it runs](/reference/sdk#infrastructure-at-run-time):
+the address of a server, its credentials, and which provider caches results or runs commands. It
+overrides what the project declares, so one service can use a different server or token for each customer.
+
 Every SDK outside the browser can also shrink its local cache now. Ruby and Swift gained remote commands
 and directory storage, and the storage methods of the JavaScript package no longer block the event
 loop in Node.js.

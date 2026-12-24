@@ -19,6 +19,15 @@ extern "C" {
 // {"status":"error","kind":...,"message":...}. React to "kind", such as
 // "not_found" or "unavailable"; the message is written for people.
 //
+// Requests that use a cache take "local_cache_root" to keep local entries in a
+// directory, or "workspace_root" to use the cache of a workspace. Beside either,
+// or alone, "infrastructure" overrides the providers the workspace and the
+// environment choose: {"providers":{"farm":{"kind":"reapi","url":...}},
+// "cache":"farm","execution":"farm","credentials":{"FARM_TOKEN":...}}.
+// "providers" takes the arguments of infrastructure(...) in struo.star, and
+// "credentials" the values of environment variables that providers read, for
+// this request only.
+//
 // struo_digest_bytes accepts a null data pointer only when len is zero. That
 // combination is treated as an empty byte buffer.
 
@@ -77,10 +86,10 @@ char *struo_compute_submit_json(const char *request_json);
 // "select":[...],"remote":...,"config":{...},"memory_limit":...}} and starts
 // building a graph. Each entry of "targets" has a "kind", a "name", and the
 // arguments the kind takes in struo.star; leave "targets" out to build the
-// workspace in "root". "select" names what to build, "remote" is true for the
-// workspace's provider, the name of one, or a provider object, and
-// "local_cache_root" or "workspace_root" beside "build" picks a cache other
-// than the one "root" configures. A wait returns early with "events" when the
+// workspace in "root". "select" names what to build, and "remote" is true for
+// the provider the infrastructure or the workspace chooses, the name of one,
+// or a provider object. The fields that choose a cache go beside "build", to
+// use another than the one "root" configures. A wait returns early with "events" when the
 // build has something to report. It ends with state "built" and "targets", or
 // state "failed" and "failure" (kind, message, code, target, attribute,
 // repairs).

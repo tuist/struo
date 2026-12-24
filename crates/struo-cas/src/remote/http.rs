@@ -196,8 +196,9 @@ impl HttpCacheRemote {
         auth: Option<RemoteAuth<'_>>,
     ) -> Result<Self> {
         let base = base_url(url, auth.is_some())?;
-        let (static_auth, oidc) =
-            HttpCacheAuth::resolve(base.as_str(), auth, |name| std::env::var(name).ok())?;
+        let (static_auth, oidc) = HttpCacheAuth::resolve(base.as_str(), auth, |name| {
+            crate::credentials::var(name).ok()
+        })?;
         let mut remote = Self::new(base.as_str(), key_prefix, static_auth)?;
         if let Some(credential) = oidc {
             remote = remote.with_oidc(credential)?;

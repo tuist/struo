@@ -17,13 +17,13 @@ pub(super) struct Config {
 impl Config {
     pub(super) fn from_env() -> Result<Self> {
         Ok(Self {
-            control_url: std::env::var("STRUO_DAYTONA_CONTROL_URL")
+            control_url: struo_cas::credentials::var("STRUO_DAYTONA_CONTROL_URL")
                 .unwrap_or_else(|_| "https://app.daytona.io/api".to_string()),
-            toolbox_url: std::env::var("STRUO_DAYTONA_TOOLBOX_URL")
-                .or_else(|_| std::env::var("STRUO_DAYTONA_API_URL"))
+            toolbox_url: struo_cas::credentials::var("STRUO_DAYTONA_TOOLBOX_URL")
+                .or_else(|_| struo_cas::credentials::var("STRUO_DAYTONA_API_URL"))
                 .unwrap_or_else(|_| "https://proxy.app.daytona.io/toolbox".to_string()),
-            api_key: std::env::var("STRUO_DAYTONA_API_KEY")
-                .or_else(|_| std::env::var("DAYTONA_API_KEY"))
+            api_key: struo_cas::credentials::var("STRUO_DAYTONA_API_KEY")
+                .or_else(|_| struo_cas::credentials::var("DAYTONA_API_KEY"))
                 .map_err(|_| Error::RemoteProviderConfig {
                     provider: "daytona".to_string(),
                     message: "set STRUO_DAYTONA_API_KEY or DAYTONA_API_KEY".to_string(),

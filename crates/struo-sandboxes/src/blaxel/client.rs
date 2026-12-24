@@ -17,8 +17,8 @@ pub(super) struct Config {
 impl Config {
     pub(super) fn from_env(remote: &RemoteExecution) -> Result<Self> {
         let required = |primary, fallback| {
-            std::env::var(primary)
-                .or_else(|_| std::env::var(fallback))
+            struo_cas::credentials::var(primary)
+                .or_else(|_| struo_cas::credentials::var(fallback))
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| Error::RemoteProviderConfig {
@@ -27,9 +27,9 @@ impl Config {
                 })
         };
         Ok(Self {
-            control_url: std::env::var("STRUO_BLAXEL_CONTROL_URL")
+            control_url: struo_cas::credentials::var("STRUO_BLAXEL_CONTROL_URL")
                 .unwrap_or_else(|_| "https://api.blaxel.ai/v0".into()),
-            run_url: std::env::var("STRUO_BLAXEL_RUN_URL")
+            run_url: struo_cas::credentials::var("STRUO_BLAXEL_RUN_URL")
                 .unwrap_or_else(|_| "https://run.blaxel.ai".into()),
             workspace: remote
                 .properties
@@ -42,7 +42,7 @@ impl Config {
                 })?
                 .into(),
             api_key: required("STRUO_BLAXEL_API_KEY", "BL_API_KEY")?,
-            region: std::env::var("BL_REGION")
+            region: struo_cas::credentials::var("BL_REGION")
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
         })

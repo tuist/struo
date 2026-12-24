@@ -55,8 +55,9 @@ pub fn resolve_execution(
     explicit_provider: Option<&str>,
 ) -> Result<RemoteExecution> {
     let binding = resolve_execution_unresolved(workspace, xdg, explicit_provider)?;
-    let binding =
-        struo_frontend::bind_execution_environment(binding, |name| std::env::var(name).ok());
+    let binding = struo_frontend::bind_execution_environment(binding, |name| {
+        struo_cas::credentials::var(name).ok()
+    });
     worker_pool::bind(workspace, binding)
 }
 

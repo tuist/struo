@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use rustler::{Binary, Encoder, Env, NewBinary, NifMap, Resource, ResourceArc, Term};
-use struo::{ActionKeyBuilder, ActionResult, Cache, Digest};
+use struo::{ActionKeyBuilder, ActionResult, Cache, CacheOptions, Digest, Infrastructure};
 
 use crate::error::Failure;
 use crate::operation::{start, Operation};
+use crate::term::json;
 
 pub(crate) struct CacheHandle(pub(crate) Cache);
 
@@ -85,25 +86,35 @@ struct GarbageMap {
     removed: u64,
 }
 
-#[rustler::nif]
+// Reading the infrastructure takes time proportional to its size.
+#[rustler::nif(schedule = "DirtyCpu")]
 fn cache_open<'a>(
     env: Env<'a>,
     reference: Term<'a>,
     root: Option<String>,
     workspace: Option<String>,
+    infrastructure: Term<'a>,
 ) -> Started {
+    // The error for a value that isn't JSON prints it, and this holds secrets.
+    let infrastructure = json(infrastructure).map_err(|_| {
+        Failure::invalid(
+            "infrastructure can only hold maps, lists, strings, atoms, numbers, and booleans",
+        )
+    });
     start(env, reference, async move {
-        let cache = match (root, workspace) {
-            (Some(root), None) => Cache::local(root),
-            (None, Some(workspace)) => Cache::from_workspace(workspace)?,
-            (None, None) => Cache::new(),
-            (Some(_), Some(_)) => {
-                return Err(Failure::invalid(
-                    "pass either :root or :workspace, not both",
-                ))
-            }
-        };
-        Ok(ResourceArc::new(CacheHandle(cache)))
+        let mut options = CacheOptions::new();
+        if let Some(root) = root {
+            options = options.root(root);
+        }
+        if let Some(workspace) = workspace {
+            options = options.workspace(workspace);
+        }
+        let infrastructure = serde_json::from_value::<Option<Infrastructure>>(infrastructure?)
+            .map_err(|error| Failure::invalid(error.to_string()))?;
+        if let Some(infrastructure) = infrastructure {
+            options = options.infrastructure(infrastructure);
+        }
+        Ok(ResourceArc::new(CacheHandle(options.open()?)))
     })
 }
 

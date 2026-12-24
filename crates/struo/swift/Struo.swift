@@ -13,9 +13,49 @@ public enum StruoError: Error, Equatable, LocalizedError {
     }
 }
 
+/// Cache and execution providers that override the ones a workspace and the user's
+/// configuration declare.
+public struct StruoInfrastructure: Encodable, Sendable, CustomStringConvertible,
+    CustomDebugStringConvertible, CustomReflectable
+{
+    /// By name, the arguments `infrastructure(...)` takes in `struo.star`, with its `kind`.
+    public var providers: [String: [String: StruoValue]]
+    /// A provider's name, or a dictionary as `use_infrastructure(cache = ...)` takes.
+    public var cache: StruoValue?
+    /// A provider's name, or a dictionary as `use_infrastructure(execution = ...)` takes.
+    public var execution: StruoValue?
+    /// Values for environment variables that providers read. They replace the variables of this
+    /// process, for one cache only.
+    public var credentials: [String: String]
+
+    public init(
+        providers: [String: [String: StruoValue]] = [:],
+        cache: StruoValue? = nil,
+        execution: StruoValue? = nil,
+        credentials: [String: String] = [:]
+    ) {
+        self.providers = providers
+        self.cache = cache
+        self.execution = execution
+        self.credentials = credentials
+    }
+
+    /// Names the providers and leaves out the credentials.
+    public var description: String {
+        "StruoInfrastructure(providers: \(providers.keys.sorted()))"
+    }
+
+    public var debugDescription: String { description }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: ["providers": providers.keys.sorted()])
+    }
+}
+
 public struct StruoCache: Sendable {
     private let localCacheRoot: String?
     private let workspaceRoot: String?
+    private let infrastructure: StruoInfrastructure?
 
     /// Creates a cache client backed by the default base-directory cache location.
     ///
@@ -24,18 +64,42 @@ public struct StruoCache: Sendable {
     public init() {
         self.localCacheRoot = nil
         self.workspaceRoot = nil
+        self.infrastructure = nil
     }
 
     /// Creates a cache client backed by a caller-owned local root.
     public init(localCacheRoot: URL) {
         self.localCacheRoot = localCacheRoot.path
         self.workspaceRoot = nil
+        self.infrastructure = nil
     }
 
     /// Creates a cache client using the effective provider for a workspace.
     public init(workspaceRoot: URL) {
         self.localCacheRoot = nil
         self.workspaceRoot = workspaceRoot.path
+        self.infrastructure = nil
+    }
+
+    /// Creates a cache client whose providers the program chooses.
+    ///
+    /// Builds and commands that use this cache find the providers too.
+    ///
+    /// - Parameters:
+    ///   - infrastructure: The providers and their credentials.
+    ///   - localCacheRoot: Where local entries are kept, instead of the default location.
+    public init(infrastructure: StruoInfrastructure, localCacheRoot: URL? = nil) {
+        self.localCacheRoot = localCacheRoot?.path
+        self.workspaceRoot = nil
+        self.infrastructure = infrastructure
+    }
+
+    /// Creates a cache client for a workspace, with infrastructure that overrides what the
+    /// workspace and the environment choose.
+    public init(workspaceRoot: URL, infrastructure: StruoInfrastructure) {
+        self.localCacheRoot = nil
+        self.workspaceRoot = workspaceRoot.path
+        self.infrastructure = infrastructure
     }
 
     /// Returns the linked Struo version.
@@ -68,6 +132,7 @@ public struct StruoCache: Sendable {
         let request = BlobPutRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             bytes: Array(bytes)
         )
         return try await decodeRequestAsync(request, with: struo_cache_put_blob_json, as: String.self)
@@ -79,6 +144,7 @@ public struct StruoCache: Sendable {
         let request = FilePutRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             path: url.path
         )
         return try await decodeRequestAsync(request, with: struo_cache_put_file_json, as: String.self)
@@ -89,6 +155,7 @@ public struct StruoCache: Sendable {
         let request = DigestRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             digest: digest
         )
         let response = try await decodeRequestAsync(request, with: struo_cache_get_blob_json, as: BlobResponse.self)
@@ -101,6 +168,7 @@ public struct StruoCache: Sendable {
         let request = BlobFileRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             digest: digest,
             path: url.path
         )
@@ -117,6 +185,7 @@ public struct StruoCache: Sendable {
         let request = FilePutRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             path: url.path
         )
         return try await decodeRequestAsync(request, with: struo_cache_put_tree_json, as: String.self)
@@ -127,6 +196,7 @@ public struct StruoCache: Sendable {
         let request = BlobFileRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             digest: digest,
             path: url.path
         )
@@ -138,6 +208,7 @@ public struct StruoCache: Sendable {
         let request = DigestRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             digest: digest
         )
         return try await decodeRequestAsync(request, with: struo_cache_has_blob_json, as: Bool.self)
@@ -149,6 +220,7 @@ public struct StruoCache: Sendable {
         let request = ActionResultPutRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             actionDigest: actionDigest,
             result: result
         )
@@ -160,6 +232,7 @@ public struct StruoCache: Sendable {
         let request = ActionDigestRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             actionDigest: actionDigest
         )
         return try await decodeRequestAsync(
@@ -175,6 +248,7 @@ public struct StruoCache: Sendable {
         let request = ActionDigestRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             actionDigest: actionDigest
         )
         return try await decodeRequestAsync(request, with: struo_cache_forget_action_json, as: Bool.self)
@@ -184,7 +258,8 @@ public struct StruoCache: Sendable {
     public func stats() async throws -> StruoCacheStats {
         let request = CacheRequest(
             localCacheRoot: localCacheRoot,
-            workspaceRoot: workspaceRoot
+            workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure
         )
         return try await decodeRequestAsync(request, with: struo_cache_stats_json, as: StruoCacheStats.self)
     }
@@ -197,6 +272,7 @@ public struct StruoCache: Sendable {
         let request = CollectGarbageRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             maxBytes: maxBytes
         )
         return try await decodeRequestAsync(
@@ -207,13 +283,19 @@ public struct StruoCache: Sendable {
     }
 
     fileprivate func submission(_ build: BuildRequest) -> SubmitBuildRequest {
-        SubmitBuildRequest(localCacheRoot: localCacheRoot, workspaceRoot: workspaceRoot, build: build)
+        SubmitBuildRequest(
+            localCacheRoot: localCacheRoot,
+            workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
+            build: build
+        )
     }
 
     fileprivate func submission(_ action: StruoAction, on compute: StruoCompute) -> SubmitRequest {
         SubmitRequest(
             localCacheRoot: localCacheRoot,
             workspaceRoot: workspaceRoot,
+            infrastructure: infrastructure,
             provider: compute.provider,
             pool: compute.pool,
             stateRoot: compute.stateRoot?.path,
@@ -231,8 +313,8 @@ public struct StruoCompute: Sendable {
     fileprivate let pool: [StruoProvider]
     fileprivate let stateRoot: URL?
 
-    /// Uses the execution provider the command line uses for the cache's
-    /// workspace, or the infrastructure named `provider` in it.
+    /// Uses the execution provider chosen by the cache's infrastructure or workspace,
+    /// or the one named `provider` there.
     public init(provider: String? = nil, stateRoot: URL? = nil) {
         self.provider = provider
         self.pool = []
@@ -271,9 +353,9 @@ public struct StruoGraph: Sendable {
     public enum Execution: Sendable {
         /// This machine.
         case local
-        /// The provider the workspace chooses.
+        /// The provider the cache's infrastructure chooses, or else the workspace.
         case workspaceProvider
-        /// The infrastructure with this name in the workspace.
+        /// The infrastructure with this name in either.
         case infrastructure(String)
         /// This provider.
         case provider(StruoProvider)
@@ -339,7 +421,12 @@ public struct StruoGraph: Sendable {
             memoryLimit: memoryLimit
         )
         let submitted = try await decodeRequestAsync(
-            cache?.submission(build) ?? SubmitBuildRequest(localCacheRoot: nil, workspaceRoot: nil, build: build),
+            cache?.submission(build) ?? SubmitBuildRequest(
+                    localCacheRoot: nil,
+                    workspaceRoot: nil,
+                    infrastructure: nil,
+                    build: build
+                ),
             with: struo_build_submit_json,
             as: SubmittedOperation.self
         )
@@ -731,17 +818,20 @@ private typealias CJSONFunction = @convention(c) (UnsafePointer<CChar>?) -> Unsa
 private struct CacheRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
 }
 
 private struct BlobPutRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let bytes: [UInt8]
 }
 
 private struct FilePutRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let path: String
 }
 
@@ -752,12 +842,14 @@ private struct BlobResponse: Decodable, Sendable {
 private struct DigestRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let digest: String
 }
 
 private struct BlobFileRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let digest: String
     let path: String
 }
@@ -765,6 +857,7 @@ private struct BlobFileRequest: Encodable, Sendable {
 private struct ActionResultPutRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let actionDigest: String
     let result: StruoActionResult
 }
@@ -772,18 +865,21 @@ private struct ActionResultPutRequest: Encodable, Sendable {
 private struct ActionDigestRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let actionDigest: String
 }
 
 private struct CollectGarbageRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let maxBytes: UInt64
 }
 
 private struct SubmitRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let provider: String?
     let pool: [StruoProvider]
     let stateRoot: String?
@@ -801,6 +897,7 @@ private struct OperationRequest: Encodable, Sendable {
 private struct SubmitBuildRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
+    let infrastructure: StruoInfrastructure?
     let build: BuildRequest
 }
 

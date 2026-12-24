@@ -324,6 +324,10 @@ impl RemoteCache {
         &self.local
     }
 
+    pub(crate) fn local_mut(&mut self) -> &mut Cas {
+        &mut self.local
+    }
+
     /// The remote store.
     pub fn store(&self) -> &Arc<dyn RemoteStore> {
         &self.store
