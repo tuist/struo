@@ -3,6 +3,7 @@
 #USAGE flag "--target <target>" help="Rust target triple to compile"
 #USAGE flag "--version <version>" help="Version number to embed in final artifacts"
 #USAGE flag "--bootstrap" help="Generate bootstrap targets that optimize dependencies but not Struo's own crates"
+#USAGE flag "--nif" help="Generate targets for the Erlang library, which must unwind so a panic cannot stop its host"
 #USAGE flag "--clear" help="Remove generated release targets"
 set -euo pipefail
 
@@ -10,6 +11,7 @@ target=""
 version="0.0.0"
 clear=false
 bootstrap=false
+nif=false
 while (($# > 0)); do
   case "$1" in
     --target)
@@ -26,6 +28,10 @@ while (($# > 0)); do
       ;;
     --bootstrap)
       bootstrap=true
+      shift
+      ;;
+    --nif)
+      nif=true
       shift
       ;;
     *)
@@ -79,6 +85,10 @@ case "${target}" in
     release_flags='["-C", "opt-level=3", "-C", "codegen-units=1", "-C", "panic=abort", "-C", "debuginfo=0"]'
     ;;
 esac
+if [[ "${nif}" == true ]]; then
+  suffix="nif_${suffix}"
+  release_flags='["-C", "opt-level=3", "-C", "codegen-units=1", "-C", "debuginfo=0", "-C", "strip=symbols"]'
+fi
 dependency_flags="${release_flags}"
 crate_flags="${release_flags}"
 
@@ -227,7 +237,7 @@ directory(
 )
 
 def release_sdk():
-    for crate_type in ["cdylib", "staticlib"]:
+    for crate_type in ["cdylib", "staticlib", "rlib"]:
         release_target(
             rust_library,
             "struo_" + crate_type,
@@ -250,6 +260,20 @@ def release_sdk():
         )
 
 directory("crates/struo", release_sdk)
+
+directory(
+    "crates/struo-nif",
+    release_target,
+    rust_library,
+    "struo_nif",
+    "struo_nif",
+    deps = ["struo/struo_rlib"],
+    srcs = ["src/**/*.rs", "build.rs"],
+    build_script = "build.rs",
+    crate_type = "cdylib",
+    # Rustler names the library's entry point from these, which Cargo sets.
+    rustc_env = {"CARGO_CRATE_NAME": "struo_nif", "CARGO_PRIMARY_PACKAGE": "1"},
+)
 
 directory(
     "crates/struo-session",

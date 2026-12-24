@@ -138,6 +138,35 @@ jobs:
       - run: npm run test:browser && npm run test:types
         working-directory: packages/js
 
+  native-sdks:
+    name: native SDKs
+    runs-on: tuist-linux-large
+    env:
+      MISE_EXEC_AUTO_INSTALL: "false"
+      STRUO_LIBRARY_PATH: ${{ github.workspace }}/target/debug/libstruo.so
+      STRUO_NIF_PATH: ${{ github.workspace }}/target/debug/libstruo_nif.so
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.12.14"
+          install_args: "rust node ruby erlang elixir"
+      - run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-sdks
+          cache-on-failure: true
+          cache-bin: false
+      - run: mise exec -- cargo build --locked -p struo -p struo-nif
+      - name: Node.js
+        run: mise exec -- npm ci && mise exec -- npm test
+        working-directory: packages/js
+      - name: Ruby
+        run: mise exec -- gem install ffi && mise exec -- ruby packages/ruby/test.rb
+      - name: Elixir
+        run: mise exec -- mix deps.get && mise exec -- mix format --check-formatted && mise exec -- mix test
+        working-directory: packages/elixir
+
   fmt:
     name: fmt
     needs: changes
@@ -877,10 +906,11 @@ jobs:
           cache-on-failure: true
           cache-bin: false
       - run: |
-          # Build the SDK crate separately to avoid a Windows PDB name collision
-          # between the `struo` cdylib and the CLI binary.
-          cargo build --workspace --all-targets --exclude struo
-          cargo build --package struo --all-targets
+          # Build the SDK crate, and struo-nif which depends on it, separately to
+          # avoid a Windows PDB name collision between the `struo` cdylib and the
+          # CLI binary.
+          cargo build --workspace --all-targets --exclude struo --exclude struo-nif
+          cargo build --package struo --package struo-nif --all-targets
       - run: cargo test -p struo-engine --lib -- a_restored_snapshot an_output_overwritten
 
   windows-release-build:

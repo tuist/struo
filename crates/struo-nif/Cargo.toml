@@ -1,0 +1,29 @@
+[package]
+name = "struo-nif"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Erlang native functions behind the Struo Elixir package"
+publish = false
+
+[lib]
+name = "struo_nif"
+crate-type = ["cdylib"]
+# The Erlang functions exist only inside the BEAM, so a test binary cannot link.
+test = false
+doctest = false
+
+[dependencies]
+struo = { version = "0.0.0", path = "../struo" }
+struo-core.workspace = true
+
+futures.workspace = true
+rustler = "0.39"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
