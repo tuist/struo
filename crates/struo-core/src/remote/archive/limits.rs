@@ -6,14 +6,14 @@ use crate::{Error, Result};
 #[error("archive exceeds staging limit")]
 struct LimitExceeded(u64);
 
-pub(super) struct LimitedWriter<W> {
+pub struct LimitedWriter<W> {
     inner: W,
     written: u64,
     limit: u64,
 }
 
 impl<W> LimitedWriter<W> {
-    pub(super) fn new(inner: W, limit: u64) -> Self {
+    pub fn new(inner: W, limit: u64) -> Self {
         Self {
             inner,
             written: 0,
@@ -21,7 +21,7 @@ impl<W> LimitedWriter<W> {
         }
     }
 
-    pub(super) fn into_inner(self) -> W {
+    pub fn into_inner(self) -> W {
         self.inner
     }
 }
@@ -41,7 +41,7 @@ impl<W: Write> Write for LimitedWriter<W> {
     }
 }
 
-pub(super) fn limit_error(provider: &'static str, source: &io::Error) -> Option<Error> {
+pub fn limit_error(provider: &'static str, source: &io::Error) -> Option<Error> {
     let limit = source.get_ref()?.downcast_ref::<LimitExceeded>()?;
     Some(Error::ExecutorResourceLimit {
         executor: provider.to_string(),
@@ -50,7 +50,7 @@ pub(super) fn limit_error(provider: &'static str, source: &io::Error) -> Option<
     })
 }
 
-pub(super) fn check_entries(count: usize, limit: usize, provider: &'static str) -> Result<()> {
+pub fn check_entries(count: usize, limit: usize, provider: &'static str) -> Result<()> {
     super::super::http::check_size(count as u64, limit as u64, provider, "archive entries")
 }
 

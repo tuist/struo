@@ -138,7 +138,7 @@ impl Executor {
         Ok(executor)
     }
 
-    pub(crate) fn unsupported(self, requirement: &'static str) -> Error {
+    pub fn unsupported(self, requirement: &'static str) -> Error {
         Error::UnsupportedExecutorRequirement {
             executor: self.name().to_string(),
             requirement,

@@ -86,11 +86,25 @@ mod runner;
 mod secrets;
 mod source_transaction;
 mod store;
-mod stream;
+#[doc(hidden)]
+pub mod stream;
 mod test_manifest;
 mod test_plan;
 mod test_results;
 mod test_schedule;
+/// What `struo-sandboxes` builds its executors from. Not a stable API.
+#[doc(hidden)]
+pub mod sandbox_support {
+    pub use crate::env::asset_for;
+    pub use crate::executor::staging::CapturePermit;
+    pub use crate::local::Redirect;
+    pub use crate::remote::{
+        archive, http, install_sandboxes, join_path, output_install, path, phase, phase_permit,
+        CommandFilesystemSetup, PhasePermit, PreparedCommand, Sandboxes,
+    };
+    pub use crate::resources::DEFAULT_ACTION_MEMORY_BYTES;
+    pub use crate::stream;
+}
 pub mod toolchain_path;
 pub use struo_toolchain_guard as toolchain_guard;
 pub mod worker;

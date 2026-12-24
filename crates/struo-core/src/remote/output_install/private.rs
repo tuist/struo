@@ -9,7 +9,7 @@ use super::{host_error, CleanupFailure, OutputStaging};
 use crate::remote::path::Directory;
 use crate::{ExecutionPermit, RemoteIoLimits, Result, WorkspacePath};
 
-pub(crate) async fn import(
+pub async fn import(
     scratch: Arc<tempfile::TempDir>,
     outputs: &[WorkspacePath],
     workspace: &Path,
@@ -22,7 +22,7 @@ pub(crate) async fn import(
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) async fn import_before(
+pub async fn import_before(
     scratch: Arc<tempfile::TempDir>,
     outputs: &[WorkspacePath],
     workspace: &Path,
@@ -44,7 +44,7 @@ pub(crate) async fn import_before(
     .map(|_| ())
 }
 
-pub(crate) async fn import_with_receipts(
+pub async fn import_with_receipts(
     scratch: Arc<tempfile::TempDir>,
     outputs: &[WorkspacePath],
     workspace: &Path,

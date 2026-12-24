@@ -17,7 +17,7 @@ mod mise_runtime;
 mod path;
 mod worker;
 
-pub(crate) use mise_runtime::asset_for;
+pub use mise_runtime::asset_for;
 pub use worker::WorkerPoolSpec;
 
 pub use mise::{
