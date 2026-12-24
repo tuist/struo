@@ -876,6 +876,7 @@ mod tests {
     /// A cached command recorded under another inherited environment is asked
     /// again instead of invalidating the receipt, and only an answer that
     /// changed costs the build its fast path.
+    #[cfg(unix)]
     #[tokio::test]
     async fn receipt_asks_cached_commands_again_under_another_environment() {
         use std::os::unix::fs::PermissionsExt as _;
