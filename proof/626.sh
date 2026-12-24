@@ -12,7 +12,7 @@ printf 'import CoreA\nimport CoreB\npublic struct Top { public init() {}; public
 for m in CoreA CoreB Top; do
   f="fw/$m.framework"; mkdir -p "$f/Modules/$m.swiftmodule"
   extra=(); [ "$m" = Top ] && extra=(-F fw -framework CoreA -framework CoreB)
-  xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator -module-name "$m" -enable-library-evolution \
+  xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator -module-name "$m" -swift-version 5 -enable-library-evolution \
     -emit-library -emit-module -emit-module-path "$f/Modules/$m.swiftmodule/arm64-apple-ios-simulator.swiftmodule" \
     -emit-module-interface-path "$f/Modules/$m.swiftmodule/arm64-apple-ios-simulator.swiftinterface" \
     -Xlinker -install_name -Xlinker "@rpath/$m.framework/$m" ${extra[@]+"${extra[@]}"} -o "$f/$m" "src/$m.swift" || exit 1
