@@ -106,6 +106,8 @@ def _genrule_expand(ctx, cmd, sources, outs, by_label):
             out.append("$")
             i += 2
         elif nxt == "<":
+            if not sources and ctx["srcs"]:
+                fail(ctx["label"]["id"] + ": `cmd` uses `$<`, but no file matches `srcs`: " + ", ".join(["`" + entry + "`" for entry in ctx["srcs"]]))
             out.append(_genrule_single(ctx, "$<", sources))
             i += 2
         elif nxt == "@":

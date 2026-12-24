@@ -1,6 +1,6 @@
 //! Disk-side loaders for single manifests and recursive workspace scans.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -179,6 +179,124 @@ pub fn load_declared_targets(root: &Path) -> Result<Vec<Target>> {
     let mut loading = crate::LoadingInputs::default();
     let configuration = crate::manifest::load_workspace_configuration_recorded(root, &mut loading)?;
     declared_targets(root, &configuration, &mut loading)
+}
+
+/// Targets a program declares instead of a `struo.star`, converted exactly as
+/// the file's would be so both produce the same cache keys.
+///
+/// Each declaration holds the target's `kind` and the arguments its call takes
+/// in `struo.star`. The part of `name` before its last `/` is the directory
+/// that owns the target, which `directory()` names in the file.
+pub fn targets_from_declarations(
+    root: &Path,
+    configuration: &BuildConfiguration,
+    declarations: Vec<serde_json::Map<String, serde_json::Value>>,
+    loading: &mut crate::LoadingInputs,
+) -> Result<Vec<Target>> {
+    let schemas = crate::graph::target_kind_schemas_for_workspace_recorded(root, loading)?;
+    let mut seen = BTreeSet::new();
+    let mut packages = BTreeMap::<String, Vec<toml::Value>>::new();
+    for declaration in declarations {
+        let (package, target) = declared_table(declaration, &schemas)?;
+        let id = crate::target_id(&package, target["name"].as_str().unwrap_or_default());
+        if !seen.insert(id.clone()) {
+            return Err(declaration_error(
+                "duplicate_target",
+                format!("target `{id}` is declared more than once"),
+                Some(id),
+                "Rename or remove one duplicate target declaration",
+            ));
+        }
+        packages
+            .entry(package)
+            .or_default()
+            .push(toml::Value::Table(target));
+    }
+    let mut targets = Vec::new();
+    for (package, declared) in packages {
+        let document =
+            toml::Table::from_iter([("target".to_owned(), toml::Value::Array(declared))]);
+        targets.extend(load_toml_with_configuration(
+            "graph",
+            &document.to_string(),
+            root,
+            &package,
+            configuration,
+        )?);
+    }
+    crate::target_references::link_target_references(root, &mut targets, &schemas, loading)?;
+    loading.validate_current()?;
+    Ok(targets)
+}
+
+/// The directory and the manifest table of one declaration.
+fn declared_table(
+    mut declaration: serde_json::Map<String, serde_json::Value>,
+    schemas: &[crate::TargetKindSchema],
+) -> Result<(String, toml::Table)> {
+    let mut text = |key: &str| match declaration.remove(key) {
+        Some(serde_json::Value::String(text)) if !text.is_empty() => Ok(text),
+        _ => Err(declaration_error(
+            "invalid_target",
+            format!("a target needs a `{key}`"),
+            None,
+            "Give every target a `kind` and a `name`",
+        )),
+    };
+    let id = text("name")?;
+    let kind = text("kind")?;
+    let (package, name) = id.rsplit_once('/').unwrap_or(("", &id));
+    if !package.is_empty()
+        && package
+            .split('/')
+            .any(|part| matches!(part, "" | "." | "..") || part.contains(['\\', ':']))
+    {
+        return Err(declaration_error(
+            "invalid_target",
+            format!("target name `{id}` must be a path below the graph's root"),
+            Some(id.clone()),
+            "Use a name such as `app` or `services/app`",
+        ));
+    }
+    if !schemas.iter().any(|schema| schema.kind == kind) {
+        let mut nearby = schemas
+            .iter()
+            .map(|schema| schema.kind.as_str())
+            .filter(|known| known.contains(&kind) || kind.contains(known))
+            .collect::<Vec<_>>();
+        nearby.truncate(5);
+        let repair = if nearby.is_empty() {
+            "List the available kinds with `struo query target-kinds`".to_owned()
+        } else {
+            format!("Use one of `{}`", nearby.join("`, `"))
+        };
+        return Err(declaration_error(
+            "unknown_target_kind",
+            format!("target `{id}` has the unknown kind `{kind}`"),
+            Some(id.clone()),
+            &repair,
+        ));
+    }
+    declaration.insert("name".into(), name.into());
+    let table = crate::starlark_manifest::json_to_toml(declaration.into())
+        .and_then(|fields| crate::starlark_manifest::target_table(&kind, fields))
+        .map_err(|error| {
+            declaration_error(
+                "invalid_target",
+                format!("target `{id}`: {error}"),
+                Some(id.clone()),
+                "Pass the arguments the kind takes in `struo.star`",
+            )
+        })?;
+    Ok((package.to_owned(), table))
+}
+
+fn declaration_error(code: &str, message: String, target: Option<String>, repair: &str) -> Error {
+    let mut diagnostic = crate::Diagnostic::new(code, message).with_repair(repair);
+    diagnostic.target = target;
+    Error::Analysis {
+        source: Box::new(crate::analysis::AnalysisFailure { diagnostic }),
+    }
 }
 
 fn declared_targets(

@@ -359,10 +359,13 @@ impl DeclaredActionContext<'_> {
     }
 }
 
+/// A command that ran and exited with a status that is not a success.
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
-struct ActionExecutionFailure {
+pub struct ActionExecutionFailure {
     message: String,
+    /// The target the command belongs to.
+    pub target: String,
     exit_code: i32,
     was_cached: bool,
 }
@@ -1397,6 +1400,7 @@ async fn run_cacheable_declared_action(
         }
         return Err(ActionExecutionFailure {
             message,
+            target: context.target_id.to_owned(),
             exit_code,
             was_cached: matches!(outcome.cache, struo_core::CacheState::Hit),
         }
@@ -2352,6 +2356,7 @@ async fn uncacheable_action_failure(
     }
     ActionExecutionFailure {
         message,
+        target: context.target_id.to_owned(),
         exit_code: result.exit_code,
         was_cached: false,
     }

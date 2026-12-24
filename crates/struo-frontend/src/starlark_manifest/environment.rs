@@ -487,7 +487,7 @@ pub(super) fn freeze(name: &str, source: String) -> Result<FrozenModule, String>
 }
 
 /// One `[[target]]` table from a target kind call's keyword arguments.
-fn target_table(kind: &str, fields: toml::Value) -> anyhow::Result<toml::Table> {
+pub(crate) fn target_table(kind: &str, fields: toml::Value) -> anyhow::Result<toml::Table> {
     let toml::Value::Table(fields) = fields else {
         bail!("`{kind}(...)` takes keyword arguments");
     };
@@ -582,7 +582,7 @@ fn to_toml(value: Value<'_>) -> anyhow::Result<toml::Value> {
     json_to_toml(value.to_json_value()?)
 }
 
-fn json_to_toml(value: serde_json::Value) -> anyhow::Result<toml::Value> {
+pub(crate) fn json_to_toml(value: serde_json::Value) -> anyhow::Result<toml::Value> {
     Ok(match value {
         serde_json::Value::Null => {
             bail!("`None` is only allowed as a keyword argument or dict value")

@@ -27,6 +27,19 @@ pub fn resolve_execution_provider(
     user_config_path: &Path,
     explicit_provider: Option<&str>,
 ) -> Result<RemoteExecution> {
+    Ok(
+        configured_execution_provider(workspace, user_config_path, explicit_provider)?
+            .unwrap_or_else(|| RemoteExecution::provider(DEFAULT_EXECUTION_PROVIDER)),
+    )
+}
+
+/// Like [`resolve_execution_provider`], but `None` when nothing chooses a
+/// provider, for callers that cannot run the default one.
+pub fn configured_execution_provider(
+    workspace: &Path,
+    user_config_path: &Path,
+    explicit_provider: Option<&str>,
+) -> Result<Option<RemoteExecution>> {
     let workspace_config = load_infrastructure_config(workspace)?;
     if let Some(provider) = explicit_provider
         .map(str::trim)
@@ -44,10 +57,10 @@ pub fn resolve_execution_provider(
                 project: None,
                 properties: BTreeMap::new(),
             });
-        return resolve_binding(user_config_path, &workspace_config, binding);
+        return resolve_binding(user_config_path, &workspace_config, binding).map(Some);
     }
     if let Some(binding) = workspace_config.execution.clone() {
-        return resolve_binding(user_config_path, &workspace_config, binding);
+        return resolve_binding(user_config_path, &workspace_config, binding).map(Some);
     }
     if let Some(config) = maybe_load_user_config(user_config_path)? {
         if let Some(binding) = config
@@ -57,10 +70,10 @@ pub fn resolve_execution_provider(
             .transpose()?
             .flatten()
         {
-            return resolve_user_binding(user_config_path, binding, config);
+            return resolve_user_binding(user_config_path, binding, config).map(Some);
         }
     }
-    Ok(RemoteExecution::provider(DEFAULT_EXECUTION_PROVIDER))
+    Ok(None)
 }
 
 /// Fill execution fields that adapters read from the environment when the

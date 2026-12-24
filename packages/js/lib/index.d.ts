@@ -1,7 +1,42 @@
 export type { ActionResult, CacheStats } from "./types";
 import type { ActionResult, CacheStats } from "./types";
 
-export class StruoError extends Error {}
+/** What went wrong, for a program to react to. A later version can add kinds. */
+export type ErrorKind =
+  /** The content is not cached. */
+  | "notFound"
+  /** A cache or provider did not answer. Trying again may work. */
+  | "unavailable"
+  /** Credentials were rejected. */
+  | "refused"
+  /** Credentials are missing. */
+  | "unauthenticated"
+  /** The workspace or the choice of provider needs fixing. */
+  | "misconfigured"
+  /** The graph, or the choice of what to build, needs fixing. */
+  | "invalidGraph"
+  /** A target of a valid graph did not build. */
+  | "buildFailed"
+  /** No provider in the pool can run the command. */
+  | "unplaceable"
+  /** Struo could not start, run or capture the command. */
+  | "execution"
+  | "cancelled"
+  | "invalidArgument"
+  | "invalidDigest"
+  | "invalidPath"
+  | "corrupt"
+  | "protocol"
+  | "exhausted"
+  | "io"
+  | "internal"
+  | "other"
+  | (string & {});
+
+export class StruoError extends Error {
+  /** React to this instead of the message, which is written for people. */
+  readonly kind: ErrorKind;
+}
 
 export interface CacheOptions {
   localCacheRoot?: string;
@@ -34,6 +69,17 @@ export class Cache {
   getActionResult(actionDigest: string): Promise<ActionResult | null>;
   forgetAction(actionDigest: string): Promise<boolean>;
   stats(): Promise<CacheStats>;
+  /**
+   * Removes the least recently used local entries until the cache holds at
+   * most `maxBytes`. Entries used within the last hour are kept.
+   */
+  collectGarbage(options: { maxBytes: number }): Promise<GarbageReport>;
+}
+
+export interface GarbageReport {
+  bytesBefore: number;
+  bytesAfter: number;
+  removed: number;
 }
 
 /**
@@ -90,6 +136,110 @@ export class Compute {
    * returns its cached result. Aborting `signal` cancels the action.
    */
   run(cache: Cache, action: RemoteAction, options?: { signal?: AbortSignal }): Promise<Run>;
+}
+
+/** A value a target's argument takes in `struo.star`. */
+export type TargetArgument =
+  | string
+  | number
+  | boolean
+  | null
+  | TargetArgument[]
+  | { [key: string]: TargetArgument };
+
+/**
+ * Targets to build and how they depend on each other. A target has the same
+ * cache key as the same one in `struo.star`, so programs and the command line
+ * reuse each other's results.
+ */
+export class Graph {
+  /**
+   * An empty graph whose targets read their files below `root`. If `root` holds
+   * a `struo.star`, its settings and target kinds apply, but not its targets.
+   */
+  constructor(root: string);
+  /** The graph `struo build` loads in `root`. Name what to build in `targets`. */
+  static fromWorkspace(root: string): Graph;
+  /**
+   * Adds a target with the arguments its kind takes in `struo.star`. The part of
+   * `name` before its last `/` is the directory its files are relative to.
+   */
+  target(kind: string, name: string, args?: Record<string, TargetArgument>): this;
+  /** Builds targets. Throws a `BuildError` when the graph cannot be built. */
+  build(options?: BuildOptions): Promise<BuildResult>;
+}
+
+export interface BuildOptions {
+  /** What to build, with its dependencies. By default, every target added to the graph. */
+  targets?: string[];
+  /**
+   * Where commands run: `true` for the provider the workspace chooses, the name
+   * of one it declares, or a provider. By default, this machine.
+   */
+  remote?: boolean | string | ExecutionProvider;
+  /** Used instead of the cache the graph's root configures. */
+  cache?: Cache;
+  /** Build settings, as `--config` takes. */
+  config?: Record<string, string>;
+  /**
+   * Bytes of memory to reserve for this build's work on this machine. Builds
+   * share two thirds of the machine's memory, and one waits until its part is
+   * free. By default a quarter of that, and at least 1 GiB, with `remote`, and
+   * all of it without.
+   */
+  memoryLimit?: number;
+  /** Called with progress. A build stops when this throws. */
+  onEvent?: (event: BuildEvent) => void;
+  /** Aborting stops the build. A provider may finish a command it has started. */
+  signal?: AbortSignal;
+}
+
+export type BuildEvent =
+  | { type: "planned"; count: number }
+  | { type: "targetStarted"; target: string }
+  | {
+      type: "actionFinished";
+      target: string;
+      name: string;
+      succeeded: boolean;
+      cached: boolean;
+      exitCode: number;
+      durationMs: number;
+    }
+  | {
+      type: "targetFinished";
+      target: string;
+      succeeded: boolean;
+      cached: boolean;
+      durationMs: number;
+    }
+  | { type: "log"; stream: "stdout" | "stderr"; text: string }
+  /** Events were lost because they came faster than they were read. */
+  | { type: "dropped"; count: number };
+
+export interface BuildResult {
+  /** The requested targets by name. */
+  targets: Record<string, BuiltTarget>;
+}
+
+export interface BuiltTarget {
+  kind: string;
+  cached: boolean;
+  actionDigest: string;
+  /**
+   * Output paths relative to the graph's root, with the digest that
+   * `Cache#getTree` restores each from, or `null` when it is not in the cache.
+   */
+  outputs: Record<string, string | null>;
+}
+
+export class BuildError extends StruoError {
+  /** Names the mistake in a graph, such as `unknown_target_kind`. */
+  code: string | null;
+  /** The target at fault, when it is known. */
+  target: string | null;
+  attribute: string | null;
+  repairs: string[];
 }
 
 export class ActionKey {

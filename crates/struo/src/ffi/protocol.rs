@@ -85,9 +85,23 @@ pub(super) struct StatsResponse {
     pub(super) action_bytes: u64,
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct CollectGarbageRequest {
+    #[serde(flatten)]
+    pub(super) cache: CacheSelection,
+    pub(super) max_bytes: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct CollectGarbageResponse {
+    pub(super) bytes_before: u64,
+    pub(super) bytes_after: u64,
+    pub(super) removed: u64,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(super) enum FfiResponse<T> {
     Ok { value: T },
-    Error { message: String },
+    Error { kind: &'static str, message: String },
 }

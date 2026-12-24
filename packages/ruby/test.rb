@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "timeout"
 require "tmpdir"
 require "open3"
 
@@ -58,6 +59,13 @@ Dir.mktmpdir("struo-ruby-") do |dir|
   assert_raises_struo_error { cache.get_blob("not-a-digest") }
   assert_raises_struo_error { cache.has_blob?("not-a-digest") }
 
+  begin
+    cache.get_blob(Struo.digest("absent"))
+    raise "expected missing content to fail"
+  rescue Struo::Error => e
+    raise "missing content has the wrong kind: #{e.kind}" unless e.kind == :not_found
+  end
+
   action_digest = Struo.digest("action")
   result = Struo::ActionResult.new(
     exit_code: 0,
@@ -77,6 +85,98 @@ Dir.mktmpdir("struo-ruby-") do |dir|
   raise "stats failed" unless cache.stats.blob_count.is_a?(Integer)
 
   %w[one two three].map { |value| Thread.new { cache.put_blob(value) } }.each(&:value)
+
+  compute_cache = Struo::Cache.new(local_cache_root: File.join(dir, "compute-cache"))
+  source = File.join(dir, "source")
+  Dir.mkdir(source)
+  File.write(File.join(source, "input.txt"), "hello\n")
+  compute = Struo::Compute.new(
+    pool: [{ provider: "here", executor: "local" }],
+    state_root: File.join(dir, "compute-state"),
+  )
+  uppercase = lambda do |**options|
+    compute.run(
+      compute_cache,
+      ["/bin/sh", "-c", "tr a-z A-Z < src/input.txt > result.txt"],
+      env: { "PATH" => "/usr/bin:/bin" },
+      inputs: { "src" => compute_cache.put_tree(source) },
+      outputs: ["result.txt"],
+      timeout: 60,
+      **options,
+    )
+  end
+  first = uppercase.call
+  raise "action failed" unless first.success? && first.placement == "here" && !first.cached?
+  restored = File.join(dir, "restored", "result.txt")
+  compute_cache.get_tree(first.result.outputs.fetch("result.txt"), restored)
+  raise "action output mismatch" unless File.read(restored) == "HELLO\n"
+  second = uppercase.call
+  raise "unchanged action ran again" unless second.cached? && second.action_digest == first.action_digest
+  raise "cache_policy: :off reused a result" if uppercase.call(cache_policy: :off).cached?
+  assert_raises_struo_error { uppercase.call(cpus: 1_000_000) }
+
+  ticks = 0
+  ticker = Thread.new { loop { sleep 0.02; ticks += 1 } }
+  marker = File.join(dir, "marker")
+  begin
+    Timeout.timeout(1) do
+      compute.run(
+        compute_cache,
+        ["/bin/sh", "-c", "sleep 3; touch #{marker}"],
+        env: { "PATH" => "/usr/bin:/bin" },
+        cache_policy: :off,
+      )
+    end
+    raise "a slow command was not interrupted"
+  rescue Timeout::Error
+  end
+  ticker.kill
+  raise "a running command blocked other threads (#{ticks} ticks)" if ticks < 20
+  sleep 3
+  raise "an interrupted command kept running" if File.exist?(marker)
+
+  root = File.join(dir, "graph")
+  Dir.mkdir(root)
+  File.write(File.join(root, "words.txt"), "pear\nfig\n")
+  graph = Struo::Graph.new(root)
+                     .target(:genrule, "words", srcs: ["words.txt"], outs: ["sorted.txt"], cmd: "sort $< > $@; echo sorted")
+                     .target(:genrule, "count", srcs: ["./words"], outs: ["count.txt"], cmd: "grep -c . $< > $@")
+  events = []
+  built = graph.build(targets: ["count"], cache: compute_cache) { |event| events << event }
+  path, digest = built.fetch("count").outputs.first
+  raise "graph output mismatch" unless File.read(File.join(root, path)) == "2\n" && compute_cache.has_blob?(digest)
+  raise "graph was cached" if built.fetch("count").cached?
+  finished = events.filter_map { |event| event[:target] if event[:event] == :target_finished }
+  raise "graph events mismatch: #{events}" unless finished == %w[words count]
+  log = events.filter_map { |event| event[:text] if event in { event: :log, stream: :stdout } }.join
+  raise "graph log mismatch: #{log}" unless log.include?("sorted\n")
+  rebuilt = graph.build(cache: compute_cache)
+  raise "graph was not cached" unless rebuilt.keys == %w[words count] && rebuilt.values.all?(&:cached?)
+  begin
+    Struo::Graph.new(root).target(:genrul, "typo").build(cache: compute_cache)
+    raise "expected a wrong kind to fail"
+  rescue Struo::BuildError => e
+    raise "build error lacks its target" unless e.kind == :invalid_graph && e.target == "typo" && !e.repairs.empty?
+  end
+  begin
+    Struo::Graph.new(root).target(:genrule, "bad", outs: ["o"], cmd: "exit 3").build(cache: compute_cache)
+    raise "expected a failing command to fail"
+  rescue Struo::BuildError => e
+    raise "a failed command lacks its target" unless e.kind == :build_failed && e.target == "bad"
+  end
+  marker = File.join(dir, "graph-marker")
+  slow = Struo::Graph.new(root).target(:genrule, "slow", outs: ["slow.txt"], cmd: "echo started; sleep 2; touch #{marker}; touch $@")
+  begin
+    slow.build(cache: compute_cache) { |event| raise "enough" if event[:text]&.include?("started\n") }
+    raise "expected the block to stop the build"
+  rescue RuntimeError => e
+    raise unless e.message == "enough"
+  end
+  sleep 2.5
+  raise "a stopped build kept running" if File.exist?(marker)
+
+  report = compute_cache.collect_garbage(max_bytes: 0)
+  raise "recently used entries were collected" unless report.removed.zero? && report.bytes_after.positive?
 
   assert_command_fails(
     [

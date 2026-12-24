@@ -1,7 +1,9 @@
 //! Run one action on a remote execution provider from an embedding program.
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -181,11 +183,7 @@ impl Compute {
     /// `workspace`, or the infrastructure named `provider` in it.
     pub fn from_workspace(workspace: impl AsRef<Path>, provider: Option<&str>) -> Result<Self> {
         let xdg = struo_core::Xdg::from_env();
-        let binding = struo_frontend::resolve_execution_provider(
-            workspace.as_ref(),
-            &xdg.config_home.join("struo").join("config.toml"),
-            provider,
-        )?;
+        let binding = configured_provider(workspace.as_ref(), &xdg, provider)?;
         if binding.properties.contains_key("worker_pool") {
             return Err(Error::Configuration(
                 format!(
@@ -226,11 +224,14 @@ impl Compute {
     /// Inputs are restored from `cache`, outputs are stored in it, and the
     /// result refers to them by digest. Each call has its own retry budget.
     pub async fn run(&self, cache: &Cache, action: RemoteAction) -> Result<Run> {
-        struo_sandboxes::install();
-        let state_root = self.state_root.clone();
+        prepare_host()?;
+        // Erasing the type proves it is `Send` here, so an embedder can spawn
+        // this future without raising its own crate's recursion limit.
+        let run: Pin<Box<dyn Future<Output = Result<Run>> + Send + '_>> =
+            Box::pin(self.run_scoped(cache.provider(), action));
         struo_core::with_operation_supervision(struo_core::with_state_root(
-            state_root,
-            Box::pin(self.run_scoped(cache.provider(), action)),
+            self.state_root.clone(),
+            run,
         ))
         .await
     }
@@ -441,9 +442,42 @@ async fn complete_cached_result(
     Ok(Some(hit.result))
 }
 
+/// Set up what the engine needs from the program that hosts it, before it runs
+/// any command.
+pub(crate) fn prepare_host() -> Result<()> {
+    struo_host_tree::program::embed();
+    struo_sandboxes::install();
+    struo_core::prepare_embedding().map_err(|error| Error::Execution(error.into()))
+}
+
+/// The provider `workspace` or the user's configuration chooses. The command
+/// line falls back to a virtual machine it bundles, which an embedding program
+/// does not have.
+pub(crate) fn configured_provider(
+    workspace: &Path,
+    xdg: &struo_core::Xdg,
+    provider: Option<&str>,
+) -> Result<RemoteExecution> {
+    struo_frontend::configured_execution_provider(
+        workspace,
+        &xdg.config_home.join("struo").join("config.toml"),
+        provider,
+    )?
+    .ok_or_else(|| {
+        Error::Configuration(
+            format!(
+                "`{}` does not choose an execution provider; name one in its struo.star, such as \
+                 `use_infrastructure(execution = {{\"provider\": \"farm\"}})`, or pass a provider",
+                workspace.display()
+            )
+            .into(),
+        )
+    })
+}
+
 /// One memory budget for every `Compute` in the process, so two handles do
 /// not each admit work against the whole machine.
-fn shared_resources() -> &'static ExecutorResources {
+pub(crate) fn shared_resources() -> &'static ExecutorResources {
     static RESOURCES: OnceLock<ExecutorResources> = OnceLock::new();
     RESOURCES.get_or_init(|| {
         ExecutorResources::new(Arc::new(ResourcePool::new(ResourceLimits::default())))
