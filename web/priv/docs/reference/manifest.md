@@ -426,7 +426,7 @@ Environment variables:
 | `TUIST_OIDC_ACCOUNT` | The Tuist account to use when the identity is connected to several. |
 | `TUIST_CACHE_ENDPOINT` | Replaces the shared cache address, for a machine that reaches Tuist through another one. Remote workers must read from the same cache. |
 | `TUIST_EXECUTION_ENDPOINT` | Replaces the remote execution address. |
-| `STRUO_ORCHESTRATOR_BINARY` | The `linux/x86_64` Struo that is sent to the orchestrator. Needed when your computer runs another platform. |
+| `STRUO_ORCHESTRATOR_BINARY` | The `linux/x86_64` Struo that is sent to the orchestrator, with the toolchain guards beside it. By default Struo sends itself, or on another platform downloads that build of its own release. Needed there for a Struo you built from source. |
 | `STRUO_WORKER_TOOLCHAIN_GUARD` | Only for a Struo you built from source: an Apple silicon build of its toolchain guard, which macOS sandboxes need. |
 
 Rules for remote actions:

@@ -174,8 +174,10 @@ The default sandbox has 4 GB of memory and lives for two hours. The
 [settings reference](/reference/manifest#tuist-settings) lists what you can change.
 Tuist pauses a sandbox soon after its last command, and the next run wakes it.
 
-Sandboxes run `linux/x86_64`. On another platform, set `STRUO_ORCHESTRATOR_BINARY`
-to the `linux/x86_64` build of the Struo release you use.
+Sandboxes run `linux/x86_64`. On another platform, such as a Mac, Struo downloads
+the `linux/x86_64` build of the release you use from GitHub, checks its SHA-256, and
+keeps it for later runs. If you built Struo from source or can't reach GitHub, set
+`STRUO_ORCHESTRATOR_BINARY` to a `linux/x86_64` build of the same version.
 
 ### Publish application previews
 

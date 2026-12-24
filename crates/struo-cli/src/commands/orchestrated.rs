@@ -23,6 +23,7 @@ use struo_core::{ActionOutputStream, Orchestrator, OrchestratorCommand, Orchestr
 use crate::cli::{exit_from, Output};
 use crate::termination::{SignalWatcher, Termination};
 
+mod build;
 mod forward;
 mod provider;
 mod receive;
@@ -51,10 +52,6 @@ const ORCHESTRATED: &str = "STRUO_ORCHESTRATED";
 
 /// Where a build leaves its outputs, relative to the workspace.
 const OUTPUTS: &str = ".struo/out";
-
-/// Unpack the Struo build on first use, then become it. Another run may be
-/// doing the same, so the finished file is moved into place.
-const START_STRUO: &str = r#"[ -x "$0" ] || { zstd -dqfo "$0.$$" "$0.zst" && chmod +x "$0.$$" && mv -f "$0.$$" "$0" && rm -f "$0.zst"; } && exec "$0" "$@""#;
 
 /// Inputs to [`run`].
 pub(crate) struct OrchestratedArgs {
@@ -111,6 +108,7 @@ pub(crate) async fn run(
         orchestrators,
         output,
         memory,
+        builds: xdg.cache_home.join("struo/orchestrator"),
     };
     let outcome = session.take_turn(&args, &mut signals).await;
     if let Some(caught) = signals.and_then(SignalWatcher::restore) {
@@ -124,6 +122,8 @@ struct Session<'a> {
     orchestrators: &'a dyn Orchestrators,
     output: Output,
     memory: PathBuf,
+    /// Keeps the released Struo builds that were downloaded for orchestrators.
+    builds: PathBuf,
 }
 
 enum Ended {
@@ -175,11 +175,8 @@ impl Session<'_> {
         args: &OrchestratedArgs,
         signals: &mut Option<SignalWatcher>,
     ) -> Result<ExitCode> {
-        let struo = orchestrator_binary()?;
-        let build = {
-            let struo = struo.clone();
-            tokio::task::spawn_blocking(move || worktree::digest(&struo)).await??
-        };
+        let locating = build::locate(&self.builds, self.output);
+        let build = unless_interrupted(signals, locating).await??;
         let remembered = std::fs::read(&self.memory)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Remembered>(&bytes).ok());
@@ -189,15 +186,14 @@ impl Session<'_> {
                 let base = Some(&remembered.snapshot);
                 // After an upgrade the orchestrator keeps its files and gets the new
                 // build.
-                let sent = if remembered.struo == build {
+                let sent = if remembered.struo == build.id {
                     Ok(())
                 } else {
-                    let sent = send_struo(&*orchestrator, &struo, &build);
-                    unless_interrupted(signals, sent).await?
+                    unless_interrupted(signals, build.send(&*orchestrator)).await?
                 };
                 let ended = match sent {
                     Ok(()) => {
-                        self.command(&*orchestrator, &build, snapshot, base, args, signals)
+                        self.command(&*orchestrator, &build.id, snapshot, base, args, signals)
                             .await?
                     }
                     Err(error) => gone_or(&*orchestrator, error).await?,
@@ -223,15 +219,14 @@ impl Session<'_> {
             ));
             let first_run = async {
                 let started = Instant::now();
-                let sent = send_struo(&*orchestrator, &struo, &build);
-                unless_interrupted(signals, sent)
+                unless_interrupted(signals, build.send(&*orchestrator))
                     .await?
                     .context("sending Struo to the sandbox")?;
                 tracing::debug!(
                     elapsed_ms = started.elapsed().as_millis(),
                     "sent Struo to the orchestrator"
                 );
-                self.command(&*orchestrator, &build, snapshot, None, args, signals)
+                self.command(&*orchestrator, &build.id, snapshot, None, args, signals)
                     .await
             }
             .await;
@@ -248,7 +243,7 @@ impl Session<'_> {
         let (orchestrator, mut ended) = attempt.expect("an orchestrator ran the command");
         if matches!(ended, Ended::Stale) {
             ended = self
-                .command(&*orchestrator, &build, snapshot, None, args, signals)
+                .command(&*orchestrator, &build.id, snapshot, None, args, signals)
                 .await?;
         }
         let (exit, interrupted) = match ended {
@@ -258,9 +253,15 @@ impl Session<'_> {
                 bail!("the sandbox's copy of the worktree kept changing; run the command again")
             }
         };
-        self.remember(&*orchestrator, build.clone(), snapshot)?;
-        self.finish(&*orchestrator, &build, (exit, interrupted), args, signals)
-            .await
+        self.remember(&*orchestrator, build.id.clone(), snapshot)?;
+        self.finish(
+            &*orchestrator,
+            &build.id,
+            (exit, interrupted),
+            args,
+            signals,
+        )
+        .await
     }
 
     /// Bring files back, delete the machine if asked to, and turn how the
@@ -397,8 +398,8 @@ impl Session<'_> {
         let mut launch = vec![
             "/bin/sh".to_owned(),
             "-c".to_owned(),
-            START_STRUO.to_owned(),
-            orchestrator_struo(build),
+            build::START.to_owned(),
+            build::remote_struo(build),
             "__orchestrator-receive".to_owned(),
             "--root".to_owned(),
             orchestrator_worktree(),
@@ -503,7 +504,7 @@ impl Session<'_> {
             tokio::task::spawn_blocking(move || Snapshot::still_held(&outputs, &state)).await?
         };
         let mut argv = vec![
-            orchestrator_struo(build),
+            build::remote_struo(build),
             "__orchestrator-collect".to_owned(),
             "--root".to_owned(),
             orchestrator_worktree(),
@@ -598,35 +599,6 @@ async fn capture(orchestrator: &dyn Orchestrator, argv: Vec<String>) -> Result<S
     Ok(String::from_utf8(printed)?)
 }
 
-/// Send the Struo build at `local`, compressed to about a third of its size.
-async fn send_struo(
-    orchestrator: &dyn Orchestrator,
-    local: &Path,
-    build: &str,
-) -> struo_core::Result<()> {
-    let failed = |source| struo_core::Error::FileAction {
-        action: "compress",
-        path: local.display().to_string(),
-        source,
-    };
-    let compressed = tempfile::NamedTempFile::new().map_err(failed)?;
-    let (input, output) = (local.to_path_buf(), compressed.reopen().map_err(failed)?);
-    tokio::task::spawn_blocking(move || {
-        let mut encoder = zstd::Encoder::new(output, 3)?;
-        std::io::copy(&mut std::fs::File::open(input)?, &mut encoder)?;
-        encoder.finish()?.flush()
-    })
-    .await
-    .map_err(|error| failed(std::io::Error::other(error)))?
-    .map_err(failed)?;
-    orchestrator
-        .upload(
-            compressed.path(),
-            &format!("{}.zst", orchestrator_struo(build)),
-        )
-        .await
-}
-
 /// [`Ended::Gone`] when `orchestrator` no longer exists, or else `error`. Only for
 /// failures before the command started, which can safely run elsewhere.
 async fn gone_or(orchestrator: &dyn Orchestrator, error: struo_core::Error) -> Result<Ended> {
@@ -655,29 +627,6 @@ async fn interrupted(signals: &mut Option<SignalWatcher>) {
         }
         None => std::future::pending().await,
     }
-}
-
-/// The Struo build an orchestrator runs: `STRUO_ORCHESTRATOR_BINARY`, or this one when it runs
-/// on the orchestrators' platform too.
-fn orchestrator_binary() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("STRUO_ORCHESTRATOR_BINARY") {
-        let path = PathBuf::from(path);
-        ensure!(
-            path.is_file(),
-            "STRUO_ORCHESTRATOR_BINARY names `{}`, which is not a file",
-            path.display()
-        );
-        return Ok(path);
-    }
-    ensure!(
-        cfg!(all(target_os = "linux", target_arch = "x86_64")),
-        "sandboxes run linux/x86_64, which this Struo build does not; set STRUO_ORCHESTRATOR_BINARY to the linux/x86_64 build of the same release, or pass `--no-orchestrator` to build or test from this computer"
-    );
-    std::env::current_exe().context("finding this Struo binary")
-}
-
-fn orchestrator_struo(build: &str) -> String {
-    format!("{ROOT}/struo-{}", &build[..16])
 }
 
 /// One fixed path, so tools that key their state by directory find it again.

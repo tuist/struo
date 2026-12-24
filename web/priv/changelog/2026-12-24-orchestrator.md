@@ -16,6 +16,9 @@ files as they are on your disk, including uncommitted ones, and later runs send 
 what changed. Output, exit codes and Ctrl-C work as before, and the outputs that
 changed come back to `.struo/out`.
 
+The orchestrator runs Linux. On a Mac, Struo downloads the matching Linux build of
+its own release the first time and keeps it for later runs.
+
 Add `--no-orchestrator` to run one build from your computer, and use
 `struo exec --orchestrator` to run any other command on the same machine.
 

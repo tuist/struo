@@ -175,6 +175,7 @@ impl Setup {
             orchestrators: &self.fake,
             output: Output::new(Format::Human, true),
             memory: self.memory.clone(),
+            builds: self.fake.root.join("builds"),
         }
         .take_turn(&args, &mut None)
         .await?;
