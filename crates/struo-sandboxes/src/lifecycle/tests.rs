@@ -752,7 +752,7 @@ fn a_durable_intent_survives_an_exited_process_and_is_repaired() {
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "remote::lifecycle::tests::a_durable_intent_survives_an_exited_process_and_is_repaired",
+            "lifecycle::tests::a_durable_intent_survives_an_exited_process_and_is_repaired",
             "--test-threads=1",
         ])
         .env(CRASH_CHILD, workspace.path())
