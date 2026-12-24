@@ -283,3 +283,82 @@ fn swiftpm_configuration_is_captured_without_a_host_swift() {
     .unwrap_err();
     assert!(alias.contains("aliases are unsupported"), "{alias}");
 }
+
+#[test]
+fn xcframeworks_that_import_several_others_load_a_valid_graph() {
+    let workspace = workspace();
+    let write = |path: &str, text: &str| {
+        let path = workspace.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    for (name, imports) in [
+        ("CoreA", ""),
+        ("CoreB", "import CoreA\n"),
+        ("Top", "import CoreA\nimport CoreB\n"),
+    ] {
+        let slice = format!("{name}.xcframework/simulator");
+        write(
+            &format!("{name}.xcframework/Info.plist"),
+            &format!(
+                "<plist version=\"1.0\"><dict><key>AvailableLibraries</key><array><dict><key>LibraryIdentifier</key><string>simulator</string><key>LibraryPath</key><string>{name}.framework</string><key>SupportedArchitectures</key><array><string>arm64</string><string>x86_64</string></array><key>SupportedPlatform</key><string>ios</string><key>SupportedPlatformVariant</key><string>simulator</string></dict></array></dict></plist>"
+            ),
+        );
+        write(&format!("{slice}/{name}.framework/{name}"), "");
+        for arch in ["arm64", "x86_64"] {
+            write(
+                &format!("{slice}/{name}.framework/Modules/{name}.swiftmodule/{arch}-apple-ios-simulator.swiftinterface"),
+                &format!("// swift-interface-format-version: 1.0\nimport Swift\n{imports}"),
+            );
+        }
+    }
+    write("App.swift", "import Top\n");
+    write(
+        "App.xcodeproj/project.pbxproj",
+        r#"// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    PROJECT = {isa = PBXProject; buildConfigurationList = PROJECT_CONFIGS; mainGroup = ROOT; targets = (APP); };
+    PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+    PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; }; };
+    ROOT = {isa = PBXGroup; children = (SOURCE, CORE_A, CORE_B, TOP); sourceTree = "<group>"; };
+    SOURCE = {isa = PBXFileReference; path = App.swift; sourceTree = "<group>"; };
+    CORE_A = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = CoreA.xcframework; sourceTree = "<group>"; };
+    CORE_B = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = CoreB.xcframework; sourceTree = "<group>"; };
+    TOP = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Top.xcframework; sourceTree = "<group>"; };
+    SOURCE_BUILD = {isa = PBXBuildFile; fileRef = SOURCE; };
+    CORE_A_BUILD = {isa = PBXBuildFile; fileRef = CORE_A; };
+    CORE_B_BUILD = {isa = PBXBuildFile; fileRef = CORE_B; };
+    TOP_BUILD = {isa = PBXBuildFile; fileRef = TOP; };
+    SOURCES = {isa = PBXSourcesBuildPhase; files = (SOURCE_BUILD); };
+    FRAMEWORKS = {isa = PBXFrameworksBuildPhase; files = (CORE_A_BUILD, CORE_B_BUILD, TOP_BUILD); };
+    APP_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (APP_DEBUG); defaultConfigurationName = Debug; };
+    APP_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = App; PRODUCT_BUNDLE_IDENTIFIER = com.example.app; }; };
+    APP = {isa = PBXNativeTarget; buildConfigurationList = APP_CONFIGS; buildPhases = (SOURCES, FRAMEWORKS); dependencies = (); name = App; productName = App; productType = "com.apple.product-type.application"; };
+  };
+  rootObject = PROJECT;
+}
+"#,
+    );
+    let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+    let diagnostics = struo_frontend::validate_workspace_graph(workspace.path(), &graph).unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let deps = |id: &str| {
+        let target = graph.iter().find(|target| target.label.id == id).unwrap();
+        target.deps.iter().map(String::as_str).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        deps("XCFramework_Top.xcframework"),
+        [
+            "XCFramework_CoreA.xcframework",
+            "XCFramework_CoreB.xcframework"
+        ]
+    );
+    assert_eq!(
+        deps("XCFramework_CoreB.xcframework"),
+        ["XCFramework_CoreA.xcframework"]
+    );
+}
