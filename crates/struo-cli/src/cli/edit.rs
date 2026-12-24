@@ -53,6 +53,10 @@ pub enum EditCmd {
     /// rewritten and the resolved path is printed. On failure,
     /// structured diagnostics are emitted and the manifest is left
     /// untouched.
+    ///
+    /// Commands that change `struo.star` wait for each other, so edits
+    /// made at the same time are all kept. If an editor saves the file
+    /// during an edit, the command fails without writing; run it again.
     Apply {
         /// Path to a JSON file. When omitted, the JSON document is read from stdin.
         #[usage(long, value_name = "PATH")]

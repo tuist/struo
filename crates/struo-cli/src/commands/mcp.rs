@@ -834,28 +834,12 @@ fn apply_edit_to_package(
     operations: &[struo_frontend::EditOperation],
 ) -> Result<Value> {
     let package_dir = crate::commands::edit::resolve_package_dir(workspace, package)?;
-    let manifest = struo_frontend::EditableManifest::open(workspace, package)?;
-    let manifest_path = &manifest.path;
-    let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)
-        .context("loading target kind schemas")?;
-    match manifest.apply(operations, &schemas) {
-        Ok(new_src) => {
-            let changed = new_src != manifest.source;
-            if changed {
-                std::fs::create_dir_all(&package_dir).with_context(|| {
-                    format!("creating package directory `{}`", package_dir.display())
-                })?;
-                std::fs::write(manifest_path, &new_src)
-                    .with_context(|| format!("writing `{}`", manifest_path.display()))?;
-            }
-            Ok(json!({
-                "applied": true,
-                "changed": changed,
-                "path": manifest_path.to_string_lossy(),
-            }))
-        }
-        Err(diagnostics) => Ok(json!({ "applied": false, "diagnostics": diagnostics })),
+    let result = crate::commands::edit::apply_operations(workspace, package, operations)?;
+    if let crate::commands::edit::ApplyResult::Applied { changed: true, .. } = &result {
+        std::fs::create_dir_all(&package_dir)
+            .with_context(|| format!("creating package directory `{}`", package_dir.display()))?;
     }
+    Ok(serde_json::to_value(result)?)
 }
 
 fn run_async_result<T, F>(future: F) -> Result<T>

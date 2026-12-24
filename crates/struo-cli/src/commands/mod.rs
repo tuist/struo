@@ -16,6 +16,7 @@ pub mod exec;
 pub mod fingerprint;
 pub mod graph;
 pub(crate) mod loops;
+pub(crate) mod manifest_file;
 pub mod mcp;
 pub(crate) mod orchestrated;
 pub mod query;

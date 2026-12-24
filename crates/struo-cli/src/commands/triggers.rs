@@ -14,6 +14,7 @@ use struo_frontend::{TriggerEditOperation, TriggerSpec};
 use tokio::io::AsyncWriteExt;
 
 use crate::cli::{Format, Output};
+use crate::commands::manifest_file::ManifestLock;
 
 pub(crate) use registration::{activate, plan, Observation};
 pub(crate) use storage::read as read_file;
@@ -72,16 +73,14 @@ pub(crate) fn edit(workspace: &Path, value: Value) -> Result<Value> {
     let _guard = lock
         .try_write()
         .context("another trigger operation owns this workspace")?;
+    let manifest_lock = ManifestLock::acquire(workspace)?;
     let manifest = struo_frontend::EditableManifest::open(workspace, "")?;
     let path = &manifest.path;
     match struo_frontend::apply_trigger_operations(&manifest.as_toml()?, &input.operations)
         .and_then(|updated| manifest.update(&updated))
     {
         Ok(updated) => {
-            let changed = updated != manifest.source;
-            if changed {
-                storage::atomic_write(path, updated.as_bytes())?;
-            }
+            let changed = manifest_lock.replace(&manifest.source, &updated)?;
             Ok(json!({"applied": true, "changed": changed, "path": path}))
         }
         Err(diagnostics) => Ok(json!({"applied": false, "diagnostics": diagnostics})),

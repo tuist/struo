@@ -268,16 +268,6 @@ impl Drop for RefreshSession {
     }
 }
 
-/// Write `bytes` to `path` through a temporary file in the same directory.
-pub(super) fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let parent = path.parent().unwrap_or(Path::new("."));
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(bytes)?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(path)?;
-    Ok(())
-}
-
 /// Complete the producer's record with the instance's fields, its sidecar
 /// list and its digest. Returns the record and each sidecar's file name and
 /// bytes, sorted by name.

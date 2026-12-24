@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
 use crate::cli::{Format, Output};
+use crate::commands::manifest_file::ManifestLock;
 use crate::commands::query;
 use crate::render;
 
@@ -23,7 +24,7 @@ struct ApplyInput {
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
-enum ApplyResult {
+pub(crate) enum ApplyResult {
     Applied {
         applied: bool,
         changed: bool,
@@ -43,30 +44,31 @@ pub async fn apply(workspace: &Path, output: Output, file: Option<PathBuf>) -> R
             struo_frontend::EDIT_ATTRS_HINT
         )
     })?;
-    resolve_package_dir(workspace, &input.package)?;
-    let manifest = struo_frontend::EditableManifest::open(workspace, &input.package)?;
-    let manifest_path = &manifest.path;
+    let result = apply_operations(workspace, &input.package, &input.operations)?;
+    write_body(output, || render_apply_human(&result), &result).await
+}
+
+pub(crate) fn apply_operations(
+    workspace: &Path,
+    package: &str,
+    operations: &[struo_frontend::EditOperation],
+) -> Result<ApplyResult> {
+    resolve_package_dir(workspace, package)?;
+    let lock = ManifestLock::acquire(workspace)?;
+    let manifest = struo_frontend::EditableManifest::open(workspace, package)?;
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)
         .context("loading target kind schemas")?;
-    let result = match manifest.apply(&input.operations, &schemas) {
-        Ok(new_src) => {
-            let changed = new_src != manifest.source;
-            if changed {
-                std::fs::write(manifest_path, &new_src)
-                    .with_context(|| format!("writing `{}`", manifest_path.display()))?;
-            }
-            ApplyResult::Applied {
-                applied: true,
-                changed,
-                path: manifest_path.to_string_lossy().into_owned(),
-            }
-        }
+    Ok(match manifest.apply(operations, &schemas) {
+        Ok(updated) => ApplyResult::Applied {
+            applied: true,
+            changed: lock.replace(&manifest.source, &updated)?,
+            path: manifest.path.to_string_lossy().into_owned(),
+        },
         Err(diagnostics) => ApplyResult::Rejected {
             applied: false,
             diagnostics,
         },
-    };
-    write_body(output, || render_apply_human(&result), &result).await
+    })
 }
 
 pub(crate) fn resolve_package_dir(workspace: &Path, package: &str) -> Result<PathBuf> {

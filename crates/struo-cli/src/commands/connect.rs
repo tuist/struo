@@ -6,7 +6,6 @@
 //! live behind [`crate::provision`]. This is the human-facing surface; the same
 //! binding write can be reproduced by hand from the resulting `struo.star`.
 
-use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -16,6 +15,7 @@ use struo_frontend::{apply_infrastructure_binding, InfrastructureBinding};
 use tokio::io::AsyncWriteExt;
 
 use crate::cli::{Format, Output};
+use crate::commands::manifest_file::ManifestLock;
 use crate::provision::{self, CreateProjectError, ProjectRef};
 use crate::render;
 
@@ -113,26 +113,16 @@ pub async fn connect(workspace: &Path, xdg: &Xdg, output: Output, args: ConnectA
     let selected = select_project(&provisioner, workspace, &args).await?;
     let binding = binding_for(&provisioner, &selected);
 
-    // Optimistic concurrency: refuse to clobber a manifest edited while the
-    // provider call was in flight.
-    let current = read_manifest(&manifest_path)?;
-    if current != existing {
-        bail!(
-            "`{}` changed while connecting; re-run `struo connect` to apply the binding",
-            manifest_path.display()
-        );
-    }
     let updated = plan_write(&manifest, &binding)?;
-    let changed = updated != existing;
-    if changed {
-        write_atomic(&manifest_path, &updated).with_context(|| {
+    let changed = ManifestLock::acquire(workspace)
+        .and_then(|lock| lock.replace(&existing, &updated))
+        .with_context(|| {
             format!(
                 "the provider project `{}` was created but the binding could not be written; \
                  re-run `struo connect` to record it",
                 selected.full_handle()
             )
         })?;
-    }
     finish(output, &provisioner, selected, manifest_path, changed).await
 }
 
@@ -369,32 +359,6 @@ fn plan_write(
     manifest
         .update(&updated)
         .map_err(|diagnostics| diagnostics_error(&diagnostics))
-}
-
-fn read_manifest(path: &Path) -> Result<String> {
-    match std::fs::read_to_string(path) {
-        Ok(source) => Ok(source),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(error).with_context(|| format!("reading `{}`", path.display())),
-    }
-}
-
-fn write_atomic(path: &Path, body: &str) -> Result<()> {
-    let directory = path
-        .parent()
-        .context("`struo.star` path had no parent directory")?;
-    let mut temp = tempfile::NamedTempFile::new_in(directory)
-        .with_context(|| format!("creating a temporary file next to `{}`", path.display()))?;
-    temp.write_all(body.as_bytes())
-        .with_context(|| format!("writing `{}`", path.display()))?;
-    // Preserve the existing file mode when replacing it.
-    if let Ok(metadata) = std::fs::metadata(path) {
-        let _ = temp.as_file().set_permissions(metadata.permissions());
-    }
-    temp.persist(path)
-        .map_err(|error| error.error)
-        .with_context(|| format!("replacing `{}`", path.display()))?;
-    Ok(())
 }
 
 fn diagnostics_error(diagnostics: &[struo_frontend::Diagnostic]) -> anyhow::Error {

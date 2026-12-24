@@ -17,6 +17,8 @@ use struo_frontend::{
 
 use sources::{Opened, Source};
 
+use crate::commands::manifest_file::ManifestLock;
+
 mod actions;
 mod commit;
 mod executor;
@@ -187,18 +189,15 @@ pub(crate) fn status_value(workspace: &Path, instance: Option<&str>) -> Result<V
 
 /// `struo edit toolchain`: add, change or remove one `toolchain(...)`.
 pub(crate) fn edit_value(workspace: &Path, edit: &ToolchainEdit) -> Result<Value> {
+    let lock = ManifestLock::acquire(workspace)?;
     let manifest = struo_frontend::EditableManifest::open(workspace, "")?;
     let path = &manifest.path;
-    let existing = &manifest.source;
     Ok(
         match struo_frontend::apply_toolchain_edit(&manifest.as_toml()?, edit)
             .and_then(|updated| manifest.update(&updated))
         {
             Ok(updated) => {
-                let changed = &updated != existing;
-                if changed {
-                    commit::write_atomically(path, updated.as_bytes())?;
-                }
+                let changed = lock.replace(&manifest.source, &updated)?;
                 json!({"ok": true, "applied": true, "changed": changed, "path": path})
             }
             Err(diagnostics) => json!({"ok": false, "applied": false, "diagnostics": diagnostics}),
