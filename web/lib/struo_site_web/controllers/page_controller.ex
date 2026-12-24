@@ -62,7 +62,7 @@ defmodule StruoSiteWeb.PageController do
                    Map.new(
                      @removed_lint_kinds,
                      &{"/docs/reference/prelude/#{&1}",
-                       "/docs/guide/graph/linting#use-another-linter"}
+                      "/docs/guide/graph/linting#use-another-linter"}
                    )
                  )
                )
