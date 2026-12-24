@@ -122,7 +122,7 @@ cargo_dependencies(
     dep_rustc_flags = ${dependency_flags},
 )
 
-def release_target(kind, name, crate_name, deps = [], srcs = ["src/**/*.rs"], crate_root = "src/lib.rs", rustc_env = {}, **attrs):
+def release_target(kind, name, crate_name, deps = [], srcs = ["src/**/*.rs"], crate_root = "src/lib.rs", rustc_env = {}, rustc_flags = [], **attrs):
     package = package_name().split("/")[-1]
     env = {
         "CARGO_MANIFEST_DIR": package_name(),
@@ -138,7 +138,7 @@ def release_target(kind, name, crate_name, deps = [], srcs = ["src/**/*.rs"], cr
         crate_root = crate_root,
         edition = "2021",
         target = "${target}",
-        rustc_flags = ${crate_flags},
+        rustc_flags = ${crate_flags} + rustc_flags,
         cargo_package = package,
         rustc_env = env,
         **attrs
@@ -238,10 +238,15 @@ def release_sdk():
                 "struo-host-tree/struo_host_tree",
                 "struo-core/struo_core",
                 "struo-frontend/struo_frontend",
+                "struo-session/struo_session",
+                "struo-engine/struo_engine",
                 "struo-sandboxes/struo_sandboxes",
             ],
             srcs = ["src/**/*.rs", "include/**/*", "swift/**/*.swift"],
             crate_type = crate_type,
+            # The npm package carries one shared library per platform, and npm
+            # rejects oversized packages. Exported symbols survive stripping.
+            rustc_flags = ["-C", "strip=symbols"] if crate_type == "cdylib" else [],
         )
 
 directory("crates/struo", release_sdk)

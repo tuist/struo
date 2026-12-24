@@ -1,9 +1,16 @@
 import Foundation
 import Struo
 
-public enum StruoError: Error, Equatable {
+public enum StruoError: Error, Equatable, LocalizedError {
     case invalidUTF8
     case api(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidUTF8: return "the text exchanged with Struo is not valid UTF-8"
+        case let .api(message): return message
+        }
+    }
 }
 
 public struct StruoCache: Sendable {
@@ -104,6 +111,28 @@ public struct StruoCache: Sendable {
         )
     }
 
+    /// Stores a file or a whole directory and returns the digest an action input takes.
+    @discardableResult
+    public func putTree(at url: URL) async throws -> String {
+        let request = FilePutRequest(
+            localCacheRoot: localCacheRoot,
+            workspaceRoot: workspaceRoot,
+            path: url.path
+        )
+        return try await decodeRequestAsync(request, with: struo_cache_put_tree_json, as: String.self)
+    }
+
+    /// Restores a stored file or directory, such as an action output, at a file location.
+    public func getTree(_ digest: String, writeTo url: URL) async throws {
+        let request = BlobFileRequest(
+            localCacheRoot: localCacheRoot,
+            workspaceRoot: workspaceRoot,
+            digest: digest,
+            path: url.path
+        )
+        _ = try await decodeRequestAsync(request, with: struo_cache_get_tree_json, as: Bool.self)
+    }
+
     /// Returns whether a blob exists.
     public func hasBlob(_ digest: String) async throws -> Bool {
         let request = DigestRequest(
@@ -159,6 +188,470 @@ public struct StruoCache: Sendable {
         )
         return try await decodeRequestAsync(request, with: struo_cache_stats_json, as: StruoCacheStats.self)
     }
+
+    /// Removes the least recently used local entries until the cache holds at most `maxBytes`.
+    ///
+    /// Entries used within the last hour are kept.
+    @discardableResult
+    public func collectGarbage(maxBytes: UInt64) async throws -> StruoGarbageReport {
+        let request = CollectGarbageRequest(
+            localCacheRoot: localCacheRoot,
+            workspaceRoot: workspaceRoot,
+            maxBytes: maxBytes
+        )
+        return try await decodeRequestAsync(
+            request,
+            with: struo_cache_collect_garbage_json,
+            as: StruoGarbageReport.self
+        )
+    }
+
+    fileprivate func submission(_ build: BuildRequest) -> SubmitBuildRequest {
+        SubmitBuildRequest(localCacheRoot: localCacheRoot, workspaceRoot: workspaceRoot, build: build)
+    }
+
+    fileprivate func submission(_ action: StruoAction, on compute: StruoCompute) -> SubmitRequest {
+        SubmitRequest(
+            localCacheRoot: localCacheRoot,
+            workspaceRoot: workspaceRoot,
+            provider: compute.provider,
+            pool: compute.pool,
+            stateRoot: compute.stateRoot?.path,
+            action: action
+        )
+    }
+}
+
+/// Runs commands on a remote execution provider, with results cached.
+///
+/// `stateRoot` keeps cleanup records for remote sandboxes in a directory of your
+/// choice instead of the user's data directory.
+public struct StruoCompute: Sendable {
+    fileprivate let provider: String?
+    fileprivate let pool: [StruoProvider]
+    fileprivate let stateRoot: URL?
+
+    /// Uses the execution provider the command line uses for the cache's
+    /// workspace, or the infrastructure named `provider` in it.
+    public init(provider: String? = nil, stateRoot: URL? = nil) {
+        self.provider = provider
+        self.pool = []
+        self.stateRoot = stateRoot
+    }
+
+    /// Uses these providers, in order of preference, without a workspace.
+    public init(pool: [StruoProvider], stateRoot: URL? = nil) {
+        self.provider = nil
+        self.pool = pool
+        self.stateRoot = stateRoot
+    }
+
+    /// Runs a command, or returns its cached result.
+    ///
+    /// Cancelling the surrounding task stops the command and throws `CancellationError`.
+    public func run(_ action: StruoAction, cache: StruoCache) async throws -> StruoRun {
+        let submitted = try await decodeRequestAsync(
+            cache.submission(action, on: self),
+            with: struo_compute_submit_json,
+            as: SubmittedOperation.self
+        )
+        guard case let .done(run) = try await finish(submitted) else {
+            throw CancellationError()
+        }
+        return run
+    }
+}
+
+/// Targets to build and how they depend on each other.
+///
+/// A target has the same cache key as the same one in `struo.star`, so programs
+/// and the command line reuse each other's results.
+public struct StruoGraph: Sendable {
+    /// Where a build runs its commands.
+    public enum Execution: Sendable {
+        /// This machine.
+        case local
+        /// The provider the workspace chooses.
+        case workspaceProvider
+        /// The infrastructure with this name in the workspace.
+        case infrastructure(String)
+        /// This provider.
+        case provider(StruoProvider)
+    }
+
+    private let root: URL
+    private var targets: [[String: StruoValue]]?
+
+    /// An empty graph whose targets read their files below `root`.
+    ///
+    /// If `root` holds a `struo.star`, its settings and target kinds apply, but not its targets.
+    public init(root: URL) {
+        self.root = root
+        self.targets = []
+    }
+
+    /// The graph `struo build` loads in `workspaceRoot`. Name what to build when you build it.
+    public init(workspaceRoot: URL) {
+        self.root = workspaceRoot
+        self.targets = nil
+    }
+
+    /// Adds a target with the arguments its kind takes in `struo.star`.
+    ///
+    /// The part of `name` before its last `/` is the directory its files are relative to.
+    /// The targets of a graph from a workspace come from its `struo.star`, so it takes no more.
+    public mutating func add(_ kind: String, _ name: String, _ arguments: [String: StruoValue] = [:]) {
+        precondition(targets != nil, "the targets of a workspace are declared in its struo.star")
+        var target = arguments
+        target["kind"] = .string(kind)
+        target["name"] = .string(name)
+        targets = (targets ?? []) + [target]
+    }
+
+    /// Builds targets and returns them by name, or throws a `StruoBuildFailure`.
+    ///
+    /// Cancelling the surrounding task stops the build and throws `CancellationError`. A provider may
+    /// finish a command it has already started.
+    ///
+    /// - Parameters:
+    ///   - names: What to build, with its dependencies. By default, every target added to the graph.
+    ///   - cache: Used instead of the cache the graph's root configures.
+    ///   - config: Build settings, as `--config` takes.
+    ///   - memoryLimit: Bytes of memory to reserve for work on this machine. Builds share two thirds
+    ///     of its memory, and one waits until its part is free. The default is a quarter of that, and
+    ///     at least 1 GiB, on a provider, and all of it on this machine.
+    ///   - onEvent: Called with progress. The build stops when this throws.
+    @discardableResult
+    public func build(
+        _ names: [String] = [],
+        on execution: Execution = .local,
+        cache: StruoCache? = nil,
+        config: [String: String] = [:],
+        memoryLimit: UInt64? = nil,
+        onEvent: @Sendable (StruoBuildEvent) throws -> Void = { _ in }
+    ) async throws -> [String: StruoBuiltTarget] {
+        let build = BuildRequest(
+            root: root.path,
+            targets: targets,
+            select: names,
+            remote: execution,
+            config: config,
+            memoryLimit: memoryLimit
+        )
+        let submitted = try await decodeRequestAsync(
+            cache?.submission(build) ?? SubmitBuildRequest(localCacheRoot: nil, workspaceRoot: nil, build: build),
+            with: struo_build_submit_json,
+            as: SubmittedOperation.self
+        )
+        switch try await finish(submitted, onEvent: onEvent) {
+        case let .built(targets):
+            return Dictionary(targets.map { ($0.target, $0) }) { first, _ in first }
+        case let .failed(failure):
+            throw failure
+        case .running, .done, .cancelled:
+            throw CancellationError()
+        }
+    }
+}
+
+/// Something that happened during `StruoGraph.build`.
+public enum StruoBuildEvent: Decodable, Sendable, Equatable {
+    public enum Stream: String, Decodable, Sendable {
+        case stdout, stderr
+    }
+
+    /// The build found `count` more targets to build, dependencies included.
+    case planned(count: Int)
+    case targetStarted(target: String)
+    case actionFinished(
+        target: String, name: String, succeeded: Bool, cached: Bool, exitCode: Int32, duration: TimeInterval
+    )
+    case targetFinished(target: String, succeeded: Bool, cached: Bool, duration: TimeInterval)
+    /// Text the running commands printed. Commands that run at the same time share one log.
+    case log(stream: Stream, text: String)
+    /// Events were lost because they came faster than they were read.
+    case dropped(count: Int)
+    /// An event this version of the package does not know.
+    case unknown(String)
+
+    private enum CodingKeys: String, CodingKey {
+        case event, count, target, name, succeeded, cached, exitCode, durationMs, stream, text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        func target() throws -> String { try fields.decode(String.self, forKey: .target) }
+        func flag(_ key: CodingKeys) throws -> Bool { try fields.decode(Bool.self, forKey: key) }
+        func duration() throws -> TimeInterval { try fields.decode(Double.self, forKey: .durationMs) / 1000 }
+        let event = try fields.decode(String.self, forKey: .event)
+        switch event {
+        case "planned":
+            self = .planned(count: try fields.decode(Int.self, forKey: .count))
+        case "target_started":
+            self = .targetStarted(target: try target())
+        case "action_finished":
+            self = .actionFinished(
+                target: try target(),
+                name: try fields.decode(String.self, forKey: .name),
+                succeeded: try flag(.succeeded),
+                cached: try flag(.cached),
+                exitCode: try fields.decode(Int32.self, forKey: .exitCode),
+                duration: try duration()
+            )
+        case "target_finished":
+            self = .targetFinished(
+                target: try target(),
+                succeeded: try flag(.succeeded),
+                cached: try flag(.cached),
+                duration: try duration()
+            )
+        case "log":
+            self = .log(
+                stream: try fields.decode(Stream.self, forKey: .stream),
+                text: try fields.decode(String.self, forKey: .text)
+            )
+        case "dropped":
+            self = .dropped(count: try fields.decode(Int.self, forKey: .count))
+        default:
+            self = .unknown(event)
+        }
+    }
+}
+
+/// A target that `StruoGraph.build` built.
+public struct StruoBuiltTarget: Decodable, Sendable, Equatable {
+    public let target: String
+    public let kind: String
+    public let cached: Bool
+    public let actionDigest: String
+    /// Output paths relative to the graph's root, with the digest `StruoCache.getTree` restores each
+    /// from, or `nil` when it is not in the cache.
+    public let outputs: [String: String?]
+}
+
+/// Why a graph could not be built.
+public struct StruoBuildFailure: Error, Decodable, Sendable, Equatable, LocalizedError {
+    /// What to react to, such as `.unavailable`. A later version can add kinds.
+    public struct Kind: RawRepresentable, Decodable, Sendable, Hashable {
+        public let rawValue: String
+
+        public init(rawValue: String) { self.rawValue = rawValue }
+
+        /// The graph, or the choice of what to build, needs fixing.
+        public static let invalidGraph = Kind(rawValue: "invalid_graph")
+        /// A target of a valid graph did not build.
+        public static let buildFailed = Kind(rawValue: "build_failed")
+        /// The cache or the provider did not answer. Trying again may work.
+        public static let unavailable = Kind(rawValue: "unavailable")
+        /// Credentials were rejected.
+        public static let refused = Kind(rawValue: "refused")
+        /// Credentials are missing.
+        public static let unauthenticated = Kind(rawValue: "unauthenticated")
+        /// The workspace or the choice of provider needs fixing.
+        public static let misconfigured = Kind(rawValue: "misconfigured")
+    }
+
+    public let kind: Kind
+    /// Written for people, with the output of a command that failed.
+    public let message: String
+    /// Names the mistake in a graph, such as `unknown_target_kind`.
+    public let code: String?
+    /// The target at fault, when it is known.
+    public let target: String?
+    public let attribute: String?
+    public let repairs: [String]
+
+    public var errorDescription: String? { message }
+}
+
+/// Waits for an operation, and cancels it when the surrounding task is cancelled or `onEvent` throws.
+///
+/// Polls without waiting in the library, because a wait there would hold one of the few threads Swift
+/// runs every task on.
+private func finish(
+    _ submitted: SubmittedOperation,
+    onEvent: @Sendable (StruoBuildEvent) throws -> Void = { _ in }
+) async throws -> OperationState {
+    let request = OperationRequest(operation: submitted.operation)
+    var delay: UInt64 = 2_000_000
+    while true {
+        let update = try decodeRequest(request, with: struo_operation_wait_json, as: OperationUpdate.self)
+        do {
+            try update.events.forEach(onEvent)
+            guard case .running = update.state else {
+                return update.state
+            }
+            try await Task.sleep(nanoseconds: delay)
+        } catch {
+            // Reports an unknown operation when it had already ended.
+            _ = try? decodeRequest(request, with: struo_operation_cancel_json, as: OperationUpdate.self)
+            throw error
+        }
+        delay = update.events.isEmpty ? min(delay * 2, 100_000_000) : 2_000_000
+    }
+}
+
+/// An execution provider: its name, the kind of service, and what that kind needs.
+public struct StruoProvider: Encodable, Sendable {
+    public var provider: String
+    public var executor: String?
+    public var environment: String?
+    public var account: String?
+    public var project: String?
+    public var properties: [String: StruoValue]
+
+    public init(
+        _ provider: String,
+        executor: String? = nil,
+        environment: String? = nil,
+        account: String? = nil,
+        project: String? = nil,
+        properties: [String: StruoValue] = [:]
+    ) {
+        self.provider = provider
+        self.executor = executor
+        self.environment = environment
+        self.account = account
+        self.project = project
+        self.properties = properties
+    }
+}
+
+/// An argument of a target or a property of a provider, written as a Swift literal.
+public enum StruoValue: Encodable, Sendable, Equatable {
+    case string(String)
+    case integer(Int64)
+    case double(Double)
+    case bool(Bool)
+    case array([StruoValue])
+    case dictionary([String: StruoValue])
+    case null
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case let .string(value): try container.encode(value)
+        case let .integer(value): try container.encode(value)
+        case let .double(value): try container.encode(value)
+        case let .bool(value): try container.encode(value)
+        case let .array(value): try container.encode(value)
+        case let .dictionary(value): try container.encode(value)
+        case .null: try container.encodeNil()
+        }
+    }
+}
+
+extension StruoValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral,
+    ExpressibleByBooleanLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral
+{
+    public init(stringLiteral value: String) { self = .string(value) }
+    public init(integerLiteral value: Int64) { self = .integer(value) }
+    public init(floatLiteral value: Double) { self = .double(value) }
+    public init(booleanLiteral value: Bool) { self = .bool(value) }
+    public init(arrayLiteral elements: StruoValue...) { self = .array(elements) }
+    public init(dictionaryLiteral elements: (String, StruoValue)...) {
+        self = .dictionary(Dictionary(elements) { _, last in last })
+    }
+}
+
+/// One command, its inputs by content digest, and the outputs it declares.
+public struct StruoAction: Encodable, Sendable {
+    public enum CachePolicy: String, Encodable, Sendable {
+        /// Return a cached result when one exists and store a new successful one.
+        case readWrite = "read_write"
+        /// Always run, then store a successful result.
+        case writeOnly = "write_only"
+        /// Always run and store no result.
+        case off
+    }
+
+    /// The program and its separate arguments.
+    public var argv: [String]
+    /// Nothing else from your process's environment reaches the command.
+    public var env: [String: String]
+    /// Directory to run in, relative to the action root.
+    public var cwd: String?
+    /// Paths relative to the action root, mapped to digests from `putTree(at:)`.
+    public var inputs: [String: String]
+    /// Files and directories the command produces.
+    public var outputs: [String]
+    /// Providers that cannot supply the CPUs or memory are skipped.
+    public var cpus: Int?
+    public var memoryBytes: UInt64?
+    /// Seconds after which the command is stopped.
+    public var timeout: TimeInterval?
+    /// Such as `linux/aarch64`.
+    public var platform: String?
+    public var cachePolicy: CachePolicy
+    /// Also use providers that do not declare their machine size.
+    public var acceptUndeclaredSize: Bool
+
+    public init(
+        _ argv: [String],
+        env: [String: String] = [:],
+        cwd: String? = nil,
+        inputs: [String: String] = [:],
+        outputs: [String] = [],
+        cpus: Int? = nil,
+        memoryBytes: UInt64? = nil,
+        timeout: TimeInterval? = nil,
+        platform: String? = nil,
+        cachePolicy: CachePolicy = .readWrite,
+        acceptUndeclaredSize: Bool = false
+    ) {
+        self.argv = argv
+        self.env = env
+        self.cwd = cwd
+        self.inputs = inputs
+        self.outputs = outputs
+        self.cpus = cpus
+        self.memoryBytes = memoryBytes
+        self.timeout = timeout
+        self.platform = platform
+        self.cachePolicy = cachePolicy
+        self.acceptUndeclaredSize = acceptUndeclaredSize
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case argv, env, cwd, inputs, outputs, cpus, memoryBytes, platform, cachePolicy, acceptUndeclaredSize
+        case timeout = "timeoutMs"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        let milliseconds = try timeout.map { seconds in
+            guard seconds > 0, let milliseconds = UInt64(exactly: (seconds * 1000).rounded(.up)) else {
+                throw StruoError.api("timeout must be a positive number of seconds, but it is \(seconds)")
+            }
+            return milliseconds
+        }
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(argv, forKey: .argv)
+        try container.encode(env, forKey: .env)
+        try container.encodeIfPresent(cwd, forKey: .cwd)
+        try container.encode(inputs, forKey: .inputs)
+        try container.encode(outputs, forKey: .outputs)
+        try container.encodeIfPresent(cpus, forKey: .cpus)
+        try container.encodeIfPresent(memoryBytes, forKey: .memoryBytes)
+        try container.encodeIfPresent(milliseconds, forKey: .timeout)
+        try container.encodeIfPresent(platform, forKey: .platform)
+        try container.encode(cachePolicy, forKey: .cachePolicy)
+        try container.encode(acceptUndeclaredSize, forKey: .acceptUndeclaredSize)
+    }
+}
+
+/// The outcome of `StruoCompute.run(_:cache:)`.
+public struct StruoRun: Decodable, Sendable, Equatable {
+    public let actionDigest: String
+    /// Name of the infrastructure that ran the command or held its result.
+    public let placement: String
+    public let cached: Bool
+    public let result: StruoActionResult
+}
+
+public struct StruoGarbageReport: Decodable, Sendable, Equatable {
+    public let bytesBefore: UInt64
+    public let bytesAfter: UInt64
+    public let removed: UInt64
 }
 
 public struct StruoActionKey: Sendable {
@@ -214,6 +707,15 @@ public struct StruoActionResult: Codable, Sendable, Equatable {
         self.stdout = stdout
         self.stderr = stderr
         self.outputs = outputs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        exitCode = try fields.decode(Int32.self, forKey: .exitCode)
+        stdout = try fields.decodeIfPresent(String.self, forKey: .stdout)
+        stderr = try fields.decodeIfPresent(String.self, forKey: .stderr)
+        // Struo leaves out empty outputs.
+        outputs = try fields.decodeIfPresent([String: String].self, forKey: .outputs) ?? [:]
     }
 }
 
@@ -271,6 +773,89 @@ private struct ActionDigestRequest: Encodable, Sendable {
     let localCacheRoot: String?
     let workspaceRoot: String?
     let actionDigest: String
+}
+
+private struct CollectGarbageRequest: Encodable, Sendable {
+    let localCacheRoot: String?
+    let workspaceRoot: String?
+    let maxBytes: UInt64
+}
+
+private struct SubmitRequest: Encodable, Sendable {
+    let localCacheRoot: String?
+    let workspaceRoot: String?
+    let provider: String?
+    let pool: [StruoProvider]
+    let stateRoot: String?
+    let action: StruoAction
+}
+
+private struct SubmittedOperation: Decodable, Sendable {
+    let operation: UInt64
+}
+
+private struct OperationRequest: Encodable, Sendable {
+    let operation: UInt64
+}
+
+private struct SubmitBuildRequest: Encodable, Sendable {
+    let localCacheRoot: String?
+    let workspaceRoot: String?
+    let build: BuildRequest
+}
+
+private struct BuildRequest: Encodable, Sendable {
+    let root: String
+    let targets: [[String: StruoValue]]?
+    let select: [String]
+    let remote: StruoGraph.Execution
+    let config: [String: String]
+    let memoryLimit: UInt64?
+}
+
+extension StruoGraph.Execution: Encodable {
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .local: try container.encode(false)
+        case .workspaceProvider: try container.encode(true)
+        case let .infrastructure(name): try container.encode(name)
+        case let .provider(provider): try container.encode(provider)
+        }
+    }
+}
+
+private enum OperationState: Sendable {
+    case running
+    case done(StruoRun)
+    case built([StruoBuiltTarget])
+    case failed(StruoBuildFailure)
+    case cancelled
+}
+
+private struct OperationUpdate: Decodable, Sendable {
+    let state: OperationState
+    let events: [StruoBuildEvent]
+
+    private enum CodingKeys: String, CodingKey {
+        case state, events, targets, failure
+    }
+
+    private enum State: String, Decodable {
+        case running, done, built, failed, cancelled
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        events = try fields.decodeIfPresent([StruoBuildEvent].self, forKey: .events) ?? []
+        switch try fields.decode(State.self, forKey: .state) {
+        case .running: state = .running
+        case .cancelled: state = .cancelled
+        case .done: state = .done(try StruoRun(from: decoder))
+        case .built: state = .built(try fields.decode([StruoBuiltTarget].self, forKey: .targets))
+        case .failed: state = .failed(try fields.decode(StruoBuildFailure.self, forKey: .failure))
+        }
+    }
 }
 
 private struct ActionKeyRequest: Encodable, Sendable {

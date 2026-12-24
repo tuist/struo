@@ -76,10 +76,10 @@ pub use cache_provider::{
     TuistCacheProviderConfig, VercelExecutionProviderConfig, DEFAULT_TUIST_URL,
 };
 pub use cache_resolution::{
-    bind_execution_environment, resolve_cache_provider, resolve_execution_provider,
-    user_secret_sources, ResolvedCacheProviderConfig, ResolvedHttpCacheProviderConfig,
-    ResolvedObjectStoreCacheProviderConfig, ResolvedReapiProviderConfig,
-    ResolvedTuistCacheProviderConfig,
+    bind_execution_environment, configured_execution_provider, resolve_cache_provider,
+    resolve_execution_provider, user_secret_sources, ResolvedCacheProviderConfig,
+    ResolvedHttpCacheProviderConfig, ResolvedObjectStoreCacheProviderConfig,
+    ResolvedReapiProviderConfig, ResolvedTuistCacheProviderConfig,
 };
 pub use error::{CacheProviderError, Error, ManifestSchemaError, Result, ScriptHeaderError};
 pub use examples::{load_example_bundle, load_target_kind_example};
@@ -137,6 +137,7 @@ pub use workspace::{
     load_infrastructure_config, load_local_cache_max_size, load_secret_fingerprint_key_env,
     load_secret_providers, load_workspace, load_workspace_with_configuration,
     load_workspace_with_configuration_recorded, load_workspace_with_native_seeds,
+    targets_from_declarations,
 };
 pub use workspace_validator::{
     edit_distance, missing_dependency_diagnostic, nearest_name, validate_workspace,

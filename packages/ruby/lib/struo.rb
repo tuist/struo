@@ -1,11 +1,24 @@
 # frozen_string_literal: true
 
-require "json"
 require "struo/native"
 
 module Struo
-  class Error < StandardError; end
+  # A failure Struo reports. React to `kind`, such as :unavailable or :not_found,
+  # instead of the message, which is written for people.
+  class Error < StandardError
+    attr_reader :kind
 
+    def initialize(message = nil, kind: :other)
+      super(message)
+      @kind = kind
+    end
+  end
+end
+
+require "struo/compute"
+require "struo/graph"
+
+module Struo
   ActionResult = Struct.new(:exit_code, :stdout, :stderr, :outputs, keyword_init: true) do
     def initialize(exit_code:, stdout: nil, stderr: nil, outputs: {})
       outputs ||= {}
@@ -20,7 +33,19 @@ module Struo
         outputs: outputs || {},
       }
     end
+
+    # @api private
+    def self.from_native(result)
+      new(
+        exit_code: result.fetch("exit_code"),
+        stdout: result["stdout"],
+        stderr: result["stderr"],
+        outputs: result.fetch("outputs", {}),
+      )
+    end
   end
+
+  GarbageReport = Struct.new(:bytes_before, :bytes_after, :removed, keyword_init: true)
 
   CacheStats = Struct.new(:blob_count, :blob_bytes, :action_count, :action_bytes, keyword_init: true)
 
@@ -43,7 +68,7 @@ module Struo
     def digest(bytes)
       buffer = bytes.to_s.b
       pointer = memory_pointer(buffer)
-      decode_response(Native.struo_digest_bytes(pointer, buffer.bytesize))
+      Native.decode(Native.struo_digest_bytes(pointer, buffer.bytesize))
     end
 
     def put_blob(bytes)
@@ -53,6 +78,17 @@ module Struo
 
     def put_file(path)
       decode_request(:struo_cache_put_file_json, selection(path: path.to_s))
+    end
+
+    # Stores a file or a whole directory and returns the digest an action
+    # input takes.
+    def put_tree(path)
+      decode_request(:struo_cache_put_tree_json, selection(path: path.to_s))
+    end
+
+    # Restores a stored file or directory, such as an action output, at `path`.
+    def get_tree(digest, path)
+      decode_request(:struo_cache_get_tree_json, selection(digest: digest, path: path.to_s))
     end
 
     def get_blob(digest)
@@ -86,7 +122,7 @@ module Struo
         :struo_cache_get_action_result_json,
         selection(action_digest: action_digest),
       )
-      response && action_result_from_native(response)
+      response && ActionResult.from_native(response)
     end
 
     def forget_action(action_digest)
@@ -106,14 +142,22 @@ module Struo
       )
     end
 
-    private
+    # Removes the least recently used local entries until the cache holds at
+    # most `max_bytes`. Entries used within the last hour are kept.
+    def collect_garbage(max_bytes:)
+      report = decode_request(:struo_cache_collect_garbage_json, selection(max_bytes: max_bytes))
+      GarbageReport.new(**report.transform_keys(&:to_sym))
+    end
 
+    # @api private
     def selection(request)
       @selection.merge(request)
     end
 
+    private
+
     def decode_request(function, request)
-      decode_response(Native.public_send(function, JSON.generate(request)))
+      Native.call(function, request)
     end
 
     def memory_pointer(buffer)
@@ -122,25 +166,12 @@ module Struo
       pointer
     end
 
-    def decode_response(pointer)
-      raise Error, "native Struo function returned null" if pointer.null?
-
-      response = JSON.parse(read_native_string(pointer, free: false))
-      return response.fetch("value") if response.fetch("status") == "ok"
-
-      raise Error, response.fetch("message")
-    rescue JSON::ParserError, KeyError => e
-      raise Error, e.message
-    ensure
-      Native.struo_string_free(pointer) if pointer && !pointer.null?
-    end
-
-    def read_native_string(pointer, free: true)
+    def read_native_string(pointer)
       raise Error, "native Struo function returned null" if pointer.null?
 
       pointer.read_string
     ensure
-      Native.struo_string_free(pointer) if free && pointer && !pointer.null?
+      Native.struo_string_free(pointer) if pointer && !pointer.null?
     end
 
     def normalize_action_result(result)
@@ -151,15 +182,6 @@ module Struo
         stderr: result[:stderr] || result["stderr"],
         outputs: result[:outputs] || result["outputs"] || {},
       }
-    end
-
-    def action_result_from_native(result)
-      ActionResult.new(
-        exit_code: result.fetch("exit_code"),
-        stdout: result["stdout"],
-        stderr: result["stderr"],
-        outputs: result.fetch("outputs", {}),
-      )
     end
   end
 
@@ -184,19 +206,7 @@ module Struo
     end
 
     def digest
-      pointer = Native.struo_action_key_json(
-        JSON.generate(namespace: @namespace, inputs: @inputs),
-      )
-      raise Error, "native Struo function returned null" if pointer.null?
-
-      response = JSON.parse(pointer.read_string)
-      return response.fetch("value") if response.fetch("status") == "ok"
-
-      raise Error, response.fetch("message")
-    rescue JSON::ParserError, KeyError => e
-      raise Error, e.message
-    ensure
-      Native.struo_string_free(pointer) if pointer && !pointer.null?
+      Native.call(:struo_action_key_json, { namespace: @namespace, inputs: @inputs })
     end
 
     private

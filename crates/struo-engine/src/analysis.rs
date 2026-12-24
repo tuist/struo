@@ -59,6 +59,7 @@ use struo_frontend::analysis::{
 use struo_frontend::ConfigurationOverrides;
 use struo_frontend::GraphTarget;
 
+pub use self::actions::ActionExecutionFailure;
 use self::actions::{
     run_declared_actions_with, validate_declared_actions, DeclaredActionValidation, Producers,
     Repair,
