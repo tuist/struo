@@ -48,12 +48,6 @@ test ran. With it, Struo can run only the tests that ran the code you changed.
 The result is an estimate based on earlier runs. Keep running all your tests on
 the default branch, both to catch what it misses and to record fresh coverage.
 
-::: info Needs a provider
-An [infrastructure provider](/guide/infrastructure/#available-providers) keeps the
-coverage from earlier runs. [Tuist](/guide/infrastructure/tuist#create-and-connect-a-project)
-is the only one that supports this today.
-:::
-
 ### Record what each test covers
 
 Turn it on for a test target:

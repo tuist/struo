@@ -42,13 +42,8 @@ change.
 ## Let a provider hand out the parts
 
 A provider can keep the plan and give each job its part, called a shard. You don't
-pass a file between jobs or choose batches.
-
-::: info Needs a provider
-[Tuist](/guide/infrastructure/tuist#create-and-connect-a-project) is the only
-[infrastructure provider](/guide/infrastructure/#available-providers) that supports
-this today.
-:::
+pass a file between jobs or choose batches. This needs an
+[infrastructure provider](/guide/infrastructure/#available-providers) that supports it.
 
 After a full test run, make the plan in one job:
 
