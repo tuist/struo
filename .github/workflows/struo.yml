@@ -628,6 +628,9 @@ jobs:
         run: mise exec -- shellspec --dry-run --format null --output junit --reportdir report/shellspec-inventory
       - name: Run ShellSpec with the pinned Bazel bridge
         shell: bash
+        env:
+          # Raises GitHub's request limit for specs that run `struo lock`.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           scratch=$(mktemp -d)

@@ -15,10 +15,11 @@ Describe 'Native container images'
   stage_example() {
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/oci-pull-and-extend/." "$WORKSPACE/"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
+    struo lock >/dev/null
   }
 
   pull_extend_and_run() {
-    stage_example
+    stage_example || return
     struo --format json build hello_image | jq -e '.status == "completed"' >/dev/null || return
     struo run hello_load >/dev/null || return
     output="$(docker run --rm struo-hello:latest /usr/local/bin/hello)" || return
@@ -34,7 +35,7 @@ Describe 'Native container images'
   End
 
   push_matches_the_local_digest() {
-    stage_example
+    stage_example || return
     sed -i.bak "s#registry.example.com/team/hello#${STRUO_TEST_REGISTRY}/team/hello#; s#remote_tags = .*#remote_tags = [\"v1\", \"latest\"], insecure = True,#" "$WORKSPACE/struo.star"
     struo --format json build hello_image | jq -e '.status == "completed"' >/dev/null || return
     local_digest="$(jq -r '.manifests[0].digest' "$WORKSPACE/.struo/out/hello_image/hello_image.oci/index.json")" || return
