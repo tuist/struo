@@ -40,6 +40,8 @@ dependency guide for your ecosystem to choose which target to declare.
   [registry metadata](/reference/prelude/cargo_registry_metadata),
   [source](/reference/prelude/cargo_source), and
   [source set](/reference/prelude/cargo_source_set).
+- GitHub releases: [release metadata](/reference/prelude/github_release_metadata) and
+  [release file](/reference/prelude/github_release_asset).
 - Gradle: [declarations](/reference/prelude/gradle_declarations).
 - Mix: [Hex metadata](/reference/prelude/mix_hex_metadata),
   [Hex source](/reference/prelude/mix_hex_source),
@@ -58,20 +60,12 @@ dependency guide for your ecosystem to choose which target to declare.
 
 ## Lint target kinds
 
-- [`ruff_lint`](/reference/prelude/ruff_lint): Python analysis with Ruff
-- [`eslint_lint`](/reference/prelude/eslint_lint): JavaScript and TypeScript
-  analysis with ESLint
-- [`golangci_lint`](/reference/prelude/golangci_lint): Go analysis with
-  golangci-lint
-- [`swiftlint_lint`](/reference/prelude/swiftlint_lint): Swift analysis with
-  SwiftLint
-- [`detekt_lint`](/reference/prelude/detekt_lint): Kotlin analysis with detekt
-- [`credo_lint`](/reference/prelude/credo_lint): Elixir analysis with Credo
-- [`rubocop_lint`](/reference/prelude/rubocop_lint): Ruby analysis with RuboCop
+- [`sarif_lint`](/reference/prelude/sarif_lint): run any linter that writes a SARIF
+  report
 
-See [Linting](/guide/graph/linting) for the shared result and failure-policy
-contract. Use [Custom lint target kinds](/reference/modules/linting) when the
-required analyzer is not built in.
+See [Linting](/guide/graph/linting) for the commands of common linters. Use
+[Custom lint target kinds](/reference/modules/linting) for a linter that can't write
+SARIF.
 
 ## Container target kinds
 
@@ -123,6 +117,8 @@ through the generic test verb with normalized results.
 - [`script`](/reference/prelude/script): adapter for annotated executable automation.
 - [`archive_download`](/reference/prelude/archive_download): checksum-pinned
   compressed archive materialized as a cacheable directory
+- [`github_release`](/reference/prelude/github_release): program from the files of
+  a GitHub release, pinned for each platform
 - [`loop`](/reference/prelude/loop): agent loop whose steps change code, check
   it, and act on the result once checks and approvals pass
 

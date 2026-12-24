@@ -1613,6 +1613,7 @@ consumer = target_kind(
                 has_resolver: false,
                 resolver_metadata_only: false,
                 lock: None,
+                lock_per_target: false,
                 has_impl: false,
                 accepts_ready_dependencies: false,
                 deps: vec![crate::DepSchema {
@@ -1642,6 +1643,7 @@ consumer = target_kind(
                 has_resolver: false,
                 resolver_metadata_only: false,
                 lock: None,
+                lock_per_target: false,
                 has_impl: false,
                 accepts_ready_dependencies: false,
                 deps: Vec::new(),

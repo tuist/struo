@@ -89,6 +89,15 @@ async fn captured_statuses_distinguish_absence_failure_and_auth_refusal() {
         );
         assert!(!workspace.path().join("response").exists());
     }
+    // A 403 for a used up allowance is a 429 by another name.
+    let workspace = tempfile::tempdir().unwrap();
+    let url =
+        serve(b"HTTP/1.1 403 Limit\r\nX-RateLimit-Remaining: 0\r\nContent-Length: 0\r\n\r\n").await;
+    execute(&policy(url, true, false), workspace.path(), &permit)
+        .await
+        .unwrap();
+    assert_eq!(metadata(workspace.path())["status"], "error");
+    assert_eq!(metadata(workspace.path())["http_status"], 403);
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use struo_cas::{ActionResult, CacheProvider};
 
 mod download;
 use download::extract_local_zip;
-pub use download::unpack_nar_member;
+pub use download::{unpack_nar_member, validate_executables as validate_download_executables};
 mod extract;
 mod fetch_response;
 mod fs;
@@ -586,7 +586,9 @@ async fn execute_portable_action(
             integrity,
             extract,
             strip_components,
+            executables,
             destination,
+            request_headers,
             authorization_env,
             ..
         } => {
@@ -596,7 +598,9 @@ async fn execute_portable_action(
                     integrity,
                     extract: *extract,
                     strip_components: *strip_components,
+                    executables,
                     destination,
+                    request_headers,
                     authorization_env: authorization_env.as_deref(),
                 },
                 workspace_root,

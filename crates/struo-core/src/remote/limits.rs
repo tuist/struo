@@ -148,17 +148,18 @@ pub fn static_executor_limits(remote: &RemoteExecution) -> Result<ExecutorLimits
             platforms: Some(vec![Platform::new("linux", "x86_64")]),
             ..ExecutorLimits::default()
         },
-        Executor::Reapi => ExecutorLimits {
-            platforms: reapi_platform(remote).map(|platform| vec![platform]),
+        // Other adapters run whatever their image or service provides, so only
+        // the project can say what that is.
+        _ => ExecutorLimits {
+            platforms: declared_platform(remote).map(|platform| vec![platform]),
             ..ExecutorLimits::default()
         },
-        _ => ExecutorLimits::default(),
     })
 }
 
-/// The platform a REAPI infrastructure's `OSFamily` and `Arch` properties
-/// request, the property names REAPI defines for this.
-fn reapi_platform(remote: &RemoteExecution) -> Option<Platform> {
+/// The platform the binding's `platform` property names, with the `OSFamily`
+/// and `Arch` keys that REAPI defines for this.
+fn declared_platform(remote: &RemoteExecution) -> Option<Platform> {
     let properties = remote.properties.get("platform")?.as_object()?;
     let lookup = |name: &str| {
         properties
@@ -288,5 +289,18 @@ mod tests {
             static_executor_limits(&generic).unwrap(),
             ExecutorLimits::default()
         );
+        // Any provider can say what its machines are.
+        for executor in ["reapi", "e2b"] {
+            generic.executor = Some(executor.into());
+            generic.properties.insert(
+                "platform".into(),
+                serde_json::json!({"OSFamily": "linux", "Arch": "aarch64"}),
+            );
+            assert_eq!(
+                static_executor_limits(&generic).unwrap().platforms,
+                Some(vec![Platform::new("linux", "aarch64")]),
+                "{executor}"
+            );
+        }
     }
 }

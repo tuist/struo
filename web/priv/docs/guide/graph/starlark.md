@@ -371,9 +371,10 @@ use_infrastructure(cache = {"provider": "remote"})
 
 The [manifest reference](/reference/manifest#settings) lists every setting. Call them
 outside `directory(...)`, and each one except those with a `name` and `trigger` at
-most once. An empty `struo.star` is valid. Tool versions, such as the Rust compiler,
-come from the workspace `mise.toml`; see
-[Tool Requirements](/reference/modules/#tool-requirements).
+most once. An empty `struo.star` is valid. Declare the
+[tools your targets use](/guide/graph/system-dependencies) in the same file. If your
+project already has a `mise.toml`, Struo uses the versions in it for the tools you
+don't declare; see [Tool Requirements](/reference/modules/#tool-requirements).
 
 ## Edit the file from a tool
 

@@ -837,9 +837,9 @@ pub enum Cmd {
         cmd: Option<RuntimeCmd>,
     },
 
-    /// Pin the dependencies of every project in the workspace.
+    /// Pin the dependencies and tools of every project in the workspace.
     ///
-    /// Writes one small file per package under `struo.lock/`. Builds then use
+    /// Writes one small file per package or tool under `struo.lock/`. Builds then use
     /// only those versions, and stop when the manifests ask for something else.
     /// Without options, `struo lock` keeps every pin the manifests still
     /// accept, adds what is missing, removes what is unused, and prints each
@@ -855,7 +855,7 @@ pub enum Cmd {
         #[usage(long)]
         check: bool,
 
-        /// Packages to update, such as `serde` or `serde@1.0.228`.
+        /// Packages or tools to update, such as `serde` or `serde@1.0.228`.
         #[usage(value_name = "NAME[@VERSION]", requires = "update")]
         packages: Vec<String>,
     },

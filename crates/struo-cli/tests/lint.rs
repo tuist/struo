@@ -5,64 +5,89 @@ use std::process::Command;
 
 use serde_json::Value;
 
-#[test]
-fn lint_returns_normalized_findings_from_an_accepted_exit_code() {
-    let workspace = tempfile::tempdir().unwrap();
-    let fake_ruff = workspace.path().join("fake-ruff");
-    std::fs::write(
-        &fake_ruff,
-        r#"#!/usr/bin/env bash
-if [[ "$1" == "--version" ]]; then
-  printf 'ruff 1.0.0\n'
-  exit 0
-fi
-report=''
-previous=''
-for argument in "$@"; do
-  if [[ "$previous" == "--output-file" ]]; then
-    report="$argument"
-  fi
-  previous="$argument"
-done
-mkdir -p "$(dirname "$report")"
-printf '%s\n' '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Ruff","rules":[]}},"results":[{"ruleId":"F401","level":"warning","message":{"text":"imported but unused"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"main.py"},"region":{"startLine":1,"startColumn":1}}}]}]}]}' > "$report"
+// Each run adds a line to `runs`, which tells a new analysis from a saved one.
+const LINTER: &str = r#"#!/bin/sh
+echo run >> "$1"
+printf '%s\n' '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Ruff","rules":[]}},"results":[{"ruleId":"F401","level":"warning","message":{"text":"imported but unused"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"main.py"},"region":{"startLine":1,"startColumn":1}}}]}]}]}'
 exit 1
-"#,
-    )
-    .unwrap();
-    let mut permissions = std::fs::metadata(&fake_ruff).unwrap().permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&fake_ruff, permissions).unwrap();
+"#;
 
-    std::fs::write(workspace.path().join("main.py"), "import os\n").unwrap();
-    std::fs::write(
-        workspace.path().join("struo.star"),
-        format!(
-            "ruff_lint(name = 'lint', srcs = ['*.py'], ruff = {:?})\n",
-            fake_ruff.to_string_lossy()
-        ),
-    )
-    .unwrap();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+fn lint(workspace: &std::path::Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_struo"))
         .arg("-C")
-        .arg(workspace.path())
-        .arg("--format")
-        .arg("json")
-        .arg("lint")
-        .arg("lint")
+        .arg(workspace)
+        .args(["--format", "json", "lint", "lint"])
+        .env("XDG_CACHE_HOME", workspace.join("cache"))
+        .env("STRUO_CACHE_PROVIDER", "local")
         .output()
+        .unwrap()
+}
+
+#[test]
+fn any_linter_reports_findings_and_only_a_declared_one_is_cached() {
+    for (declared, expected_runs) in [(true, 1), (false, 2)] {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let linter = root.join("linter.sh");
+        std::fs::write(&linter, LINTER).unwrap();
+        std::fs::set_permissions(&linter, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(root.join("main.py"), "import os\n").unwrap();
+        let runs = root.join("runs");
+        let (program, tools) = if declared {
+            ("linter", "['./linter']")
+        } else {
+            ("./linter.sh", "[]")
+        };
+        std::fs::write(
+            root.join("struo.star"),
+            format!(
+                "genrule(name = 'linter', srcs = ['linter.sh'], outs = ['linter'], cmd = 'cat $< > $@', executable = True)
+sarif_lint(name = 'lint', srcs = ['*.py'], command = [{program:?}, {:?}, '$(SRCS)'], tools = {tools})
+",
+                runs.to_str().unwrap()
+            ),
+        )
         .unwrap();
 
-    assert_eq!(output.status.code(), Some(1));
-    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(record["schema"], "struo.lint_results.v1");
-    assert_eq!(record["summary"]["warnings"], 1);
-    assert_eq!(record["findings"][0]["rule_id"], "F401");
-    assert_eq!(
-        record["findings"][0]["location"]["path"],
-        Value::String("main.py".to_string())
-    );
+        for _ in 0..2 {
+            let output = lint(root);
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(record["schema"], "struo.lint_results.v1");
+            assert_eq!(record["summary"]["warnings"], 1);
+            assert_eq!(record["findings"][0]["rule_id"], "F401");
+            assert_eq!(record["findings"][0]["location"]["path"], "main.py");
+        }
+        let count = std::fs::read_to_string(&runs).unwrap().lines().count();
+        assert_eq!(count, expected_runs, "declared: {declared}");
+    }
+}
+
+#[test]
+fn a_linter_that_writes_no_report_fails_with_its_own_message() {
+    for (program, tools) in [("linter", "['./linter']"), ("./linter.sh", "[]")] {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let linter = root.join("linter.sh");
+        std::fs::write(&linter, "#!/bin/sh\necho 'no such rule: X1' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&linter, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(root.join("main.py"), "").unwrap();
+        std::fs::write(
+            root.join("struo.star"),
+            format!(
+                "genrule(name = 'linter', srcs = ['linter.sh'], outs = ['linter'], cmd = 'cat $< > $@', executable = True)
+sarif_lint(name = 'lint', srcs = ['*.py'], command = [{program:?}, '$(REPORT)'], tools = {tools})
+"
+            ),
+        )
+        .unwrap();
+
+        let output = lint(root);
+
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("no such rule: X1"), "{stderr}");
+    }
 }
 
 #[test]

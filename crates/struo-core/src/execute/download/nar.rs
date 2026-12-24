@@ -89,7 +89,7 @@ fn unpack(
 
 /// Decode by the stream's own signature, because a mirror can recompress an
 /// archive without changing its content. Decoder memory stays within `memory`.
-fn decompress(mut input: BufReader<File>, memory: u64) -> io::Result<Box<dyn io::Read>> {
+pub(super) fn decompress(mut input: BufReader<File>, memory: u64) -> io::Result<Box<dyn io::Read>> {
     let head = input.fill_buf()?;
     if head.starts_with(b"\xfd7zXZ\0") {
         let stream =

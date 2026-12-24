@@ -60,8 +60,24 @@ type Files = BTreeMap<String, String>;
 struct Project {
     target: Target,
     path: String,
+    /// The one file this target owns in `path`, or `None` for all of them.
+    file: Option<String>,
     ecosystem: String,
     previous: Files,
+}
+
+impl Project {
+    fn owns(&self, path: &str, file: &str) -> bool {
+        self.path == path && self.file.as_deref().is_none_or(|own| own == file)
+    }
+
+    /// Where the pins are, for people.
+    fn location(&self) -> String {
+        match &self.file {
+            Some(file) => format!("{}/{file}", self.path),
+            None => self.path.clone(),
+        }
+    }
 }
 
 pub(crate) async fn run(
@@ -83,7 +99,7 @@ pub(crate) async fn run(
         Vec::new()
     };
     if projects.is_empty() && abandoned.is_empty() {
-        bail!("no project here has dependencies that `struo lock` can pin; it supports Cargo workspaces so far");
+        bail!("nothing here has versions that `struo lock` can pin; it pins the crates of Cargo workspaces and the tools that `struo.star` declares");
     }
     let selected = select(&mut projects, request)?;
     resolved.native_targets = Some(
@@ -108,6 +124,13 @@ pub(crate) async fn run(
         let (next, notes) = proposals
             .get(&project.target.id())
             .with_context(|| format!("`{}` proposed no pins", project.target.id()))?;
+        if let Some(file) = next.keys().find(|file| !project.owns(&project.path, file)) {
+            bail!(
+                "`{}` proposed `{file}`, but owns only `{}`",
+                project.target.id(),
+                project.location()
+            );
+        }
         let changed = project.previous != *next;
         if changed && !request.check {
             write(&workspace.join(&project.path), &project.previous, next)?;
@@ -115,7 +138,7 @@ pub(crate) async fn run(
         let before = versions(&project.ecosystem, &project.path, &project.previous)?;
         let after = versions(&project.ecosystem, &project.path, next)?;
         reports.push(ProjectReport {
-            path: project.path.clone(),
+            path: project.location(),
             changed,
             packages: after.values().map(BTreeSet::len).sum(),
             changes: changes(&before, &after),
@@ -158,12 +181,12 @@ fn projects(
 ) -> Result<(Vec<Project>, struo_frontend::LoadingInputs)> {
     let ecosystems = struo_frontend::target_kind_schemas_for_workspace(workspace)?
         .into_iter()
-        .filter_map(|schema| Some((schema.kind, schema.lock?)))
+        .filter_map(|schema| Some((schema.kind, (schema.lock?, schema.lock_per_target))))
         .collect::<BTreeMap<_, _>>();
     let (targets, loading) = resolved.workspace_targets_recorded(workspace)?;
     let mut projects = Vec::<Project>::new();
     for target in targets {
-        let Some(ecosystem) = ecosystems.get(&target.kind) else {
+        let Some((ecosystem, per_target)) = ecosystems.get(&target.kind) else {
             continue;
         };
         let path = [LOCK_DIRECTORY, ecosystem, &target.package]
@@ -171,17 +194,23 @@ fn projects(
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("/");
-        if let Some(other) = projects.iter().find(|project| project.path == path) {
+        let file = per_target.then(|| format!("{}.toml", target.name));
+        if let Some(other) = projects
+            .iter()
+            .find(|project| project.path == path && (project.file.is_none() || file.is_none()))
+        {
             bail!(
                 "`{}` and `{}` would both write `{path}`; move one to its own package",
                 other.target.id(),
                 target.id()
             );
         }
-        let previous = read(&workspace.join(&path))?;
+        let mut previous = read(&workspace.join(&path))?;
+        previous.retain(|name, _| file.as_ref().is_none_or(|file| file == name));
         projects.push(Project {
             target,
             path,
+            file,
             ecosystem: ecosystem.clone(),
             previous,
         });
@@ -189,7 +218,7 @@ fn projects(
     Ok((projects, loading))
 }
 
-/// Pins of projects that no longer exist, as ecosystem, directory and files.
+/// Pins that no project owns any more, as ecosystem, directory and files.
 /// Only ecosystems this Struo can lock are looked at.
 fn abandoned(workspace: &Path, projects: &[Project]) -> Result<Vec<(String, String, Files)>> {
     let ecosystems = struo_frontend::target_kind_schemas_for_workspace(workspace)?
@@ -212,10 +241,8 @@ fn abandoned(workspace: &Path, projects: &[Project]) -> Result<Vec<(String, Stri
                     pending.push(format!("{path}/{}", entry.file_name().to_string_lossy()));
                 }
             }
-            if projects.iter().any(|project| project.path == path) {
-                continue;
-            }
-            let files = read(&directory)?;
+            let mut files = read(&directory)?;
+            files.retain(|file, _| !projects.iter().any(|project| project.owns(&path, file)));
             if !files.is_empty() {
                 found.push((ecosystem.clone(), path, files));
             }

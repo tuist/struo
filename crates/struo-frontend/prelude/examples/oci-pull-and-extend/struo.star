@@ -1,7 +1,10 @@
+github_release(name = "crane", repository = "google/go-containerregistry")
+
 oci_pull(
     name = "alpine",
     digest = "sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659",
     image = "docker.io/library/alpine",
+    tools = ["./crane"],
 )
 
 go_binary(
@@ -33,6 +36,7 @@ oci_push(
     dependencies = {"image": ["hello_image"]},
     remote_tags = ["latest"],
     repository = "registry.example.com/team/hello",
+    tools = ["./crane"],
 )
 
 oci_index(

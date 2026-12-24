@@ -1,18 +1,14 @@
 # Custom Lint Target Kinds
 
-Use a project-local lint target kind when no built-in integration covers an
-analyzer. The module owns tool-specific command behavior and report
+Use a project-local lint target kind for an analyzer that can't write a SARIF
+report, or to give one name to a command that many targets repeat. For any
+other analyzer, [`sarif_lint`](/reference/prelude/sarif_lint) is enough. The
+module owns tool-specific command behavior and report
 conversion. Struo provides generic action execution, caching, normalized
 findings, failure policy, and evidence.
 
-Start by checking whether a built-in integration already exists:
-
-```sh
-struo query target-kinds
-```
-
-The [Linting guide](/guide/graph/linting) introduces the built-in analyzers and
-the `struo lint` workflow.
+The [Linting guide](/guide/graph/linting) introduces `sarif_lint` and the
+`struo lint` workflow.
 
 ## Choose an integration shape
 
@@ -60,14 +56,9 @@ def _scripted_lint_impl(ctx):
     config = glob(ctx["attr"].get("config") or [])
     data = glob(ctx["attr"].get("data") or [])
     program = _package_path(ctx, ctx["attr"]["program"])
-    python = host_which(ctx["attr"].get("python") or "python3")
-    identity = (
-        "scripted_lint.v1\x00" +
-        python + "\x00" +
-        host_command([python, "--version"], merge_stderr = True).strip()
-    )
+    python = ctx["deps_by_role"]["python"][0]["executable"]
     argv = [
-        python,
+        execution_path(python["path"]),
         program,
         "--report", execution_path(report),
         "--analyzer", ctx["attr"]["analyzer"],
@@ -83,12 +74,12 @@ def _scripted_lint_impl(ctx):
     if ctx["verb"] == "lint":
         run_action(
             argv = argv,
-            inputs = inputs,
+            inputs = inputs + [python["path"]] + python["runtime_files"],
             outputs = [report],
             clean_paths = [report],
             create_dirs = [lint_dir],
             success_exit_codes = success_codes,
-            toolchain_identity = identity,
+            toolchain_identity = "scripted_lint.v2",
             identifier = "scripted_lint:" + ctx["label"]["id"],
         )
 
@@ -125,15 +116,14 @@ scripted_lint = target_kind(
     attrs = [
         attr("analyzer", "string", required = True, configurable = False),
         attr("program", "string", required = True, configurable = False),
-        attr("python", "string", default = "\"python3\"", configurable = False),
         attr("config", "list<string>", default = "[]", configurable = False),
         attr("data", "list<string>", default = "[]", configurable = False),
         attr("args", "list<string>", default = "[]", configurable = False),
         attr("findings_exit_code", "int", default = "1", configurable = False),
     ],
+    deps = [dep("python", ["struo_executable"], "Python that runs the adapter.", host = True)],
     providers = ["struo_lint_info"],
     verbs = [verb("lint", ["default", "lint_results"])],
-    tools = [tool("python", executables = ["python3", "python"])],
     impl = _scripted_lint_impl,
 )
 ```
@@ -142,8 +132,9 @@ Important parts of this contract:
 
 - `inputs` includes sources, native configuration, additional data, and the
   adapter itself.
-- `toolchain_identity` includes the executable and version, so analyzer
-  upgrades cannot reuse an older report.
+- `inputs` also includes the declared Python and its files, so a new version
+  cannot reuse an older report. A program that is installed on the computer
+  instead needs its path and version in `toolchain_identity`.
 - `execution_path(report)` gives the process an absolute path for local,
   sandboxed, or remote execution without embedding a host path in the action
   identity.
@@ -162,19 +153,27 @@ Load the kind in `struo.star` and declare the target:
 ```starlark
 load("modules/scripted_lint.star", "scripted_lint")
 
+github_release(
+    name = "python",
+    repository = "astral-sh/python-build-standalone",
+    assets = {"*": "cpython-3.14.*-install_only_stripped.tar.gz"},
+)
+
 scripted_lint(
     name = "lint",
     srcs = ["src/**/*.txt"],
+    dependencies = {"python": ["python"]},
     analyzer = "TODO checker",
     program = "tools/lint_adapter.py",
     findings_exit_code = 1,
 )
 ```
 
-Pin the adapter runtime in the repository:
+[`github_release`](/reference/prelude/github_release) downloads Python, so nobody has
+to install it. Pin its version, and commit the `struo.lock` directory:
 
 ```sh
-mise use python@latest
+struo lock
 ```
 
 The `lint_adapter_starter` returned by `struo query module-contract` is a

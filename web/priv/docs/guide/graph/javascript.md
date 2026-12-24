@@ -115,9 +115,8 @@ leave a file out, changing it restores the old `dist/`.
 you missed. The lockfile stands for the installed packages, so install them
 before you run the script.
 
-The same pattern works for type checking and code generation. For ESLint, use an
-[`eslint_lint`](/reference/prelude/eslint_lint) target to get its findings as
-data.
+The same pattern works for type checking and code generation. To get ESLint's
+findings as data, [run it as a lint target](/guide/graph/linting#use-another-linter).
 
 ## Read a pnpm workspace
 

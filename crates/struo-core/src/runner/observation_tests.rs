@@ -18,6 +18,7 @@ fn observation(url: String) -> Action {
         follow_redirects: false,
         cache_only: false,
         integrity: None,
+        record_sha256: false,
         authorization_env: None,
         input_digest: None,
         resources: crate::ResourceRequest::network(0),

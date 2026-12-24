@@ -2471,6 +2471,8 @@ fn download_and_extract_records_a_checksum_pinned_operation() {
             .unwrap(),
             extract: Some(struo_core::ExtractFormat::Zip),
             strip_components: 0,
+            executables: Vec::new(),
+            request_headers: BTreeMap::new(),
             destination: ".struo/out/p/archive".to_string(),
             authorization_env: Some("VENDOR_AUTHORIZATION".to_string()),
         })
@@ -2508,6 +2510,8 @@ fn download_records_mirrors_and_an_sri_pin() {
             .unwrap(),
             extract: Some(struo_core::ExtractFormat::TarGz),
             strip_components: 1,
+            executables: Vec::new(),
+            request_headers: BTreeMap::new(),
             destination: ".struo/out/p/left-pad".to_string(),
             authorization_env: None,
         })
@@ -3790,6 +3794,48 @@ fn walk_symlinks_lists_each_link_with_its_target() {
 #[test]
 fn selected_execution_context_is_absent_outside_analysis() {
     assert!(eval_bool("value = execution_context() == None").unwrap());
+}
+
+#[test]
+fn execution_platform_follows_the_provider_that_runs_commands() {
+    let workspace = TempDir::new().unwrap();
+    let source = r#"
+def impl(ctx):
+    host = {"os": host_os(), "arch": host_arch()}
+    return {"platform": execution_platform(), "is_host": execution_platform() == host}
+custom = {"_struo_target_kind": True, "kind": "custom", "impl": impl}
+"#;
+    let mut worker = struo_core::RemoteExecution::provider("workers");
+    worker.executor = Some("reapi".into());
+    let mut declared = worker.clone();
+    declared.properties.insert(
+        "platform".into(),
+        serde_json::json!({"OSFamily": "linux", "Arch": "aarch64"}),
+    );
+    for (execution, expected) in [
+        (None, None),
+        (Some(worker), Some(serde_json::Value::Null)),
+        (
+            Some(declared),
+            Some(serde_json::json!({"os": "linux", "arch": "arm64"})),
+        ),
+    ] {
+        let provider = AnalysisEngine::from_source_with_options(
+            source,
+            AnalysisOptions {
+                execution,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .analyze_target(&target("custom"), workspace.path(), &[])
+        .unwrap()
+        .provider;
+        match expected {
+            Some(platform) => assert_eq!(provider["platform"], platform),
+            None => assert_eq!(provider["is_host"], true),
+        }
+    }
 }
 
 #[test]

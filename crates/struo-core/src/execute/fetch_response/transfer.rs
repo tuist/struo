@@ -138,11 +138,12 @@ pub(super) async fn http(
         return Ok(result);
     }
     if status != 200 {
-        if capture_errors && !matches!(status, 401 | 403 | 407) {
+        let limited = http_policy::request_limited(&response);
+        if capture_errors && (limited || !matches!(status, 401 | 403 | 407)) {
             result.error_kind = Some("http");
             return Ok(result);
         }
-        return Err(failed(format!("HTTP status {status}")));
+        return Err(http_policy::refusal(status, limited, authorization_env));
     }
     let declared = response.content_length();
     check_size(declared.unwrap_or(0), bound)?;

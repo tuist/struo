@@ -18,6 +18,7 @@ pub(crate) fn key(action: &Action) -> Result<Digest> {
         capture_errors,
         follow_redirects,
         integrity,
+        record_sha256,
         request_headers,
         response_headers,
         ..
@@ -54,6 +55,9 @@ pub(crate) fn key(action: &Action) -> Result<Digest> {
     if *capture_errors || *follow_redirects {
         digest.push_bytes(b"http-response-policy-v1");
         digest.push_bytes(&[u8::from(*capture_errors), u8::from(*follow_redirects)]);
+    }
+    if *record_sha256 {
+        digest.push_bytes(b"record-sha256-v1");
     }
     Ok(digest.finish())
 }

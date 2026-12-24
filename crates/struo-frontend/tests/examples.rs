@@ -65,7 +65,6 @@ fn main() -> std::process::ExitCode {
         every_schema_example_carries_meta,
         every_impl_backed_target_kind_has_a_schema_example,
         cargo_native_project_loads_without_a_struo_manifest,
-        eslint_starter_includes_a_flat_configuration,
         native_mobile_shared_code_example_wires_cross_platform_apps,
     ];
     #[cfg(unix)]
@@ -123,7 +122,7 @@ fn example_harness_preserves_filter_unions_and_skip() {
             "--list",
             "--exact",
             "every_schema_example_materializes",
-            "eslint_starter_includes_a_flat_configuration",
+            "every_schema_example_carries_meta",
             "--skip",
             "every_schema_example_materializes",
             "--test-threads",
@@ -134,7 +133,7 @@ fn example_harness_preserves_filter_unions_and_skip() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
-        "eslint_starter_includes_a_flat_configuration: test"
+        "every_schema_example_carries_meta: test"
     );
     let all = std::process::Command::new(std::env::current_exe().unwrap())
         .arg("--list")
@@ -1514,21 +1513,6 @@ fn mix_native_project_lints_in_the_development_environment() {
         lint.attrs.get("mix_env"),
         Some(&AttrValue::String("dev".to_string()))
     );
-}
-
-fn eslint_starter_includes_a_flat_configuration() {
-    let schemas = built_in_target_kind_schemas_result().expect("built-in target kind schemas load");
-    let schema = schemas
-        .iter()
-        .find(|schema| schema.kind == "eslint_lint")
-        .expect("eslint_lint schema");
-    let bundle =
-        load_target_kind_example(schema, "eslint-lint-minimal").expect("example materializes");
-
-    assert!(bundle
-        .files
-        .iter()
-        .any(|file| file.path == "eslint.config.mjs"));
 }
 
 fn native_mobile_shared_code_example_wires_cross_platform_apps() {

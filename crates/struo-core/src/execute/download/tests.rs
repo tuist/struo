@@ -588,6 +588,8 @@ async fn fetch(
             integrity,
             extract,
             strip_components,
+            executables: &[],
+            request_headers: &std::collections::BTreeMap::new(),
             destination: &WorkspacePath::try_from("vendor/out").unwrap(),
             authorization_env: None,
         },
@@ -948,6 +950,80 @@ async fn tar_entries_keep_their_executable_bit() {
     assert_eq!(mode("lib.js"), 0o644);
 }
 
+/// A release's program runs whatever its archive says about permissions, and
+/// a program that is not in an archive gets its name.
+#[cfg(unix)]
+#[tokio::test]
+async fn executables_are_marked_in_every_format_and_must_exist() {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::fs::PermissionsExt as _;
+    let lease = lease(RemoteIoLimits::default()).await;
+    let gz = tar_gz_of(&[("tool-1/bin/tool", b"run"), ("tool-1/README", b"read")]);
+    let mut plain = Vec::new();
+    flate2::read::GzDecoder::new(gz.as_slice())
+        .read_to_end(&mut plain)
+        .unwrap();
+    let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 1);
+    xz.write_all(&plain).unwrap();
+    let zst = zstd::encode_all(plain.as_slice(), 3).unwrap();
+    for (body, extract, strip_components, name, missing) in [
+        (gz.clone(), Some(ExtractFormat::TarGz), 1, "bin/tool", None),
+        (
+            xz.finish().unwrap(),
+            Some(ExtractFormat::TarXz),
+            1,
+            "bin/tool",
+            None,
+        ),
+        (zst, Some(ExtractFormat::TarZst), 1, "bin/tool", None),
+        (b"run".to_vec(), None, 0, "tool", None),
+        (
+            gz,
+            Some(ExtractFormat::TarGz),
+            1,
+            "tool",
+            Some("holds no file `tool`"),
+        ),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let integrity = sha256_integrity(&body);
+        let result = super::download(
+            super::DownloadRequest {
+                urls: &[serve_archive(body).await],
+                integrity: &integrity,
+                extract,
+                strip_components,
+                executables: &[name.to_string()],
+                request_headers: &std::collections::BTreeMap::new(),
+                destination: &WorkspacePath::try_from("out").unwrap(),
+                authorization_env: None,
+            },
+            workspace.path(),
+            Some(&lease),
+        )
+        .await;
+        let out = workspace.path().join("out");
+        if let Some(message) = missing {
+            assert!(result.unwrap_err().to_string().contains(message));
+            assert!(!out.exists());
+            continue;
+        }
+        result.unwrap();
+        assert_eq!(std::fs::read(out.join(name)).unwrap(), b"run");
+        let mode = |path| {
+            std::fs::metadata(out.join(path))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!(mode(name), 0o755);
+        if extract.is_some() {
+            assert_eq!(mode("README"), 0o644);
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_zip_honours_the_stripped_prefix_too() {
     let lease = lease(RemoteIoLimits::default()).await;
@@ -1226,6 +1302,8 @@ async fn fetch_nar(
             integrity,
             extract: Some(ExtractFormat::Nar),
             strip_components: 0,
+            executables: &[],
+            request_headers: &std::collections::BTreeMap::new(),
             destination: &WorkspacePath::try_from("unpacked").unwrap(),
             authorization_env: None,
         },

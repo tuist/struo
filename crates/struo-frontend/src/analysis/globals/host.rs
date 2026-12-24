@@ -76,6 +76,40 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         Ok(selected_execution_context(eval))
     }
 
+    /// Operating system and architecture of the machine that runs commands,
+    /// spelled like `host_os()` and `host_arch()`, or `None` outside analysis
+    /// and for a provider whose platform nothing declares.
+    fn execution_platform<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        if !analysis_active() {
+            return Ok(Value::new_none());
+        }
+        let remote = with_store(|store| store.and_then(|store| store.execution.clone()));
+        let (os, arch) = match remote {
+            Some(remote)
+                if struo_core::Executor::from_binding(&remote)? != struo_core::Executor::Local =>
+            {
+                let platforms = struo_core::static_executor_limits(&remote)?.platforms;
+                let Some(platform) = platforms.and_then(|platforms| platforms.into_iter().next())
+                else {
+                    return Ok(Value::new_none());
+                };
+                let arch = match platform.arch.as_str() {
+                    "aarch64" => "arm64".to_owned(),
+                    _ => platform.arch,
+                };
+                (platform.os, arch)
+            }
+            _ => {
+                observe_platform();
+                (host_os_str().to_owned(), host_arch_str().to_owned())
+            }
+        };
+        Ok(json_to_value(
+            eval.heap(),
+            &serde_json::json!({"os": os, "arch": arch}),
+        ))
+    }
+
     #[allow(clippy::unnecessary_wraps)]
     fn analysis_warning(message: &str) -> anyhow::Result<NoneType> {
         if analysis_active() {

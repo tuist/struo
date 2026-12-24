@@ -35,6 +35,7 @@ async fn missing_observation_content_never_reobserves_or_replaces_retained_ident
         follow_redirects: false,
         cache_only: false,
         integrity: None,
+        record_sha256: false,
         authorization_env: None,
         input_digest: None,
         resources: struo_core::ResourceRequest::network(0),

@@ -254,6 +254,10 @@ pub(super) fn target_kind_schema_from_value(
             .and_then(Value::unpack_bool)
             .unwrap_or(false),
         lock: optional_non_empty_field_string(value, path, "lock")?,
+        lock_per_target: DictRef::from_value(value)
+            .and_then(|dict| dict.get_str("lock_per_target"))
+            .and_then(Value::unpack_bool)
+            .unwrap_or(false),
         has_impl: DictRef::from_value(value)
             .and_then(|target_kind| target_kind.get_str("impl"))
             .is_some_and(|value| !value.is_none()),
@@ -635,6 +639,7 @@ pub(super) fn script_schema() -> TargetKindSchema {
         has_resolver: false,
         resolver_metadata_only: false,
         lock: None,
+        lock_per_target: false,
         has_impl: false,
         accepts_ready_dependencies: false,
         attrs: vec![

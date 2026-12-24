@@ -119,13 +119,15 @@ pub enum DeclaredActionOperation {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         follow_redirects: bool,
         integrity: Option<struo_core::Integrity>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        record_sha256: bool,
         authorization_env: Option<String>,
         #[serde(default)]
         cache_only: bool,
     },
-    /// A content-pinned fetch. `urls` and `authorization_env` choose where
-    /// the bytes come from, not what they are, so they stay out of the
-    /// action's cache key.
+    /// A content-pinned fetch. `urls`, `request_headers` and
+    /// `authorization_env` choose where the bytes come from, not what they
+    /// are, so they stay out of the action's cache key.
     Download {
         urls: Vec<String>,
         integrity: struo_core::Integrity,
@@ -133,7 +135,11 @@ pub enum DeclaredActionOperation {
         extract: Option<struo_core::ExtractFormat>,
         #[serde(default)]
         strip_components: u32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        executables: Vec<String>,
         destination: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        request_headers: BTreeMap<String, String>,
         authorization_env: Option<String>,
     },
     ExtractZip {

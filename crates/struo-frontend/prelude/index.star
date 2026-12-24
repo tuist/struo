@@ -17,6 +17,7 @@ PRELUDE_SOURCES = [
     "rust_distribution.star",
     "nix.star",
     "artifact.star",
+    "github_release.star",
     "lint.star",
     "general.star",
     "loop.star",
@@ -169,6 +170,7 @@ PRELUDE_SOURCES = [
 
 PRELUDE_DEPENDENCIES = {
     "nix.star": ["rust_distribution.star"],
+    "github_release.star": ["struo_lock.star"],
     "javascript_dependencies.star": ["javascript_resolution.star", "javascript_registry.star", "javascript_lifecycle.star"],
     "javascript_lifecycle.star": ["javascript_dependencies.star"],
     "javascript_registry.star": ["javascript_dependencies.star", "javascript_yarn_resolution.star", "javascript_npm_resolution.star", "javascript_bun_resolution.star", "javascript_berry.star"],
@@ -253,6 +255,7 @@ PRELUDE_TARGET_KINDS = {
     "javascript_berry.star": ["javascript_berry_package"],
     "archive.star": ["archive_download", "archive_extract"],
     "nix.star": ["system_dependency", "nix_closure", "nix_store_derivation"],
+    "github_release.star": ["github_release", "github_release_metadata", "github_release_asset"],
     "gradle.star": ["gradle_dependencies", "maven_artifact", "gradle_classpath"],
     "gradle_acquisition.star": ["gradle_metadata_response"],
     "gradle_publication.star": ["gradle_lock_update"],
@@ -260,15 +263,7 @@ PRELUDE_TARGET_KINDS = {
     "gradle_java.star": ["gradle_java_compile"],
     "gradle_project.star": ["gradle_workspace"],
     "artifact.star": ["artifact"],
-    "lint.star": [
-        "ruff_lint",
-        "golangci_lint",
-        "swiftlint_lint",
-        "detekt_lint",
-        "credo_lint",
-        "eslint_lint",
-        "rubocop_lint",
-    ],
+    "lint.star": ["sarif_lint"],
     "android.star": [
         "android_resource",
         "android_library",

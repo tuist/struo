@@ -592,9 +592,9 @@ fn push_spec(sign: bool) -> Value {
     json!({
         "label": "t", "layout": "layout", "view": ".struo/out/t/push/view",
         "repository": "registry.example.com/app", "tags": ["v1", "latest"],
-        "crane": "/tools/crane", "identity": "crane-id", "insecure": true, "env": {},
+        "crane": "/tools/crane", "crane_inputs": ["out/crane"], "identity": "crane-id", "insecure": true, "env": {},
         "digest_file": ".struo/out/t/push/digest.txt", "sign": sign,
-        "cosign": "/tools/cosign", "cosign_identity": "cosign-id", "cosign_key": "k.key",
+        "cosign": "/tools/cosign", "cosign_inputs": ["out/cosign"], "cosign_identity": "cosign-id", "cosign_key": "k.key",
         "cosign_args": ["--tlog-upload=false"], "signature": ".struo/out/t/push/signature.txt",
     })
 }
@@ -658,6 +658,15 @@ fn oci_push_plan_publishes_one_entry_view_and_tags_and_signs_by_digest() {
             format!("registry.example.com/app@{digest}")
         ]
     );
+    // Each step gets the files of the tool it runs.
+    for (step, tool) in [
+        ("t:oci-push", "out/crane"),
+        ("t:oci-tag:latest", "out/crane"),
+        ("t:oci-sign", "out/cosign"),
+    ] {
+        let inputs = &action_by_identifier(&store, step).inputs;
+        assert!(inputs.iter().any(|input| input == tool), "{step}");
+    }
     assert!(store.actions.iter().any(|action| matches!(
         action.operation,
         Some(DeclaredActionOperation::LinkPath { .. })

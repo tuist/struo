@@ -867,6 +867,7 @@ mod observation_completeness_tests {
     /// Globals whose answer comes from the host and is written into the
     /// observation ledger, so a replay can ask again and compare.
     const RECORDED: &[&str] = &[
+        "execution_platform",
         "execution_tool",
         "extract_zip",
         "host_arch",

@@ -704,14 +704,17 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
     /// serves it. `urls` are `http(s)://` or absolute `file://` mirrors,
     /// tried in order. `integrity` is an SRI string such as `sha512-<base64>`
     /// or a one-entry dict `{"sha256": hex}` (also sha1, sha384, sha512).
-    /// `extract` is `None` to keep the file, or `"zip"`, `"tar"`, `"tar.gz"`,
-    /// `"nar.xz"`, or `"nar"`; the NAR formats do not support
-    /// `strip_components`. With `"nar"` the integrity pins the uncompressed
-    /// archive, which may arrive as xz, zstd, or uncompressed.
-    /// `authorization_env` names an environment variable holding the whole
-    /// Authorization header value, read only when the action executes. The
-    /// cache key covers integrity, extract, `strip_components`, and
-    /// destination, never the URLs or the credential.
+    /// `extract` is `None` to keep the file, or an archive format; the NAR
+    /// formats do not support `strip_components`. With `"nar"` the integrity
+    /// pins the uncompressed archive, which may arrive as xz, zstd, or
+    /// uncompressed. `executables` marks files below the destination
+    /// executable; without `extract` its one entry names the file inside the
+    /// destination, which is then a directory. `authorization_env` names an
+    /// environment variable holding the whole Authorization header value, or
+    /// `SCHEME NAME` for one that holds only the credential, read only when
+    /// the action executes. The cache key covers integrity, extract,
+    /// `strip_components`, `executables`, and destination, never the URLs,
+    /// the headers, or the credential.
     #[allow(clippy::too_many_arguments)]
     fn download<'v>(
         #[starlark(require = named)] urls: Value<'v>,
@@ -719,6 +722,8 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] integrity: Value<'v>,
         #[starlark(require = named)] extract: Option<Value<'v>>,
         #[starlark(require = named)] strip_components: Option<i32>,
+        #[starlark(require = named)] executables: Option<Value<'v>>,
+        #[starlark(require = named)] request_headers: Option<Value<'v>>,
         #[starlark(require = named)] authorization_env: Option<String>,
         #[starlark(require = named)] memory_bytes: Option<i64>,
         #[starlark(require = named)] identifier: Option<String>,
@@ -735,18 +740,28 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         let extract = match extract.filter(|value| !value.is_none()) {
             None => None,
             Some(value) => Some(parse_extract_format(value.unpack_str().ok_or_else(
-                || anyhow!("download extract must be None, zip, tar, tar.gz, nar.xz, or nar"),
+                || anyhow!("download extract must be None, zip, tar, tar.gz, tar.xz, tar.zst, nar.xz, or nar"),
             )?)?),
         };
         let strip_components = u32::try_from(strip_components.unwrap_or(0))
             .map_err(|_| anyhow!("download strip_components must not be negative"))?;
+        let executables = executables
+            .map(|value| unpack_string_list(value, "executables"))
+            .transpose()?
+            .unwrap_or_default();
+        let request_headers = request_headers
+            .map(|value| unpack_string_dict(value, "request_headers"))
+            .transpose()?
+            .unwrap_or_default();
         record_download(
             DownloadDeclaration {
                 urls,
                 integrity,
                 extract,
                 strip_components,
+                executables,
                 destination,
+                request_headers,
                 authorization_env,
                 identifier,
                 cacheable: true,
@@ -913,7 +928,9 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
                 integrity,
                 extract: Some(struo_core::ExtractFormat::Zip),
                 strip_components: 0,
+                executables: Vec::new(),
                 destination,
+                request_headers: BTreeMap::new(),
                 authorization_env,
                 identifier,
                 cacheable: cacheable.unwrap_or(true),
@@ -931,7 +948,9 @@ struct DownloadDeclaration<'a> {
     integrity: struo_core::Integrity,
     extract: Option<struo_core::ExtractFormat>,
     strip_components: u32,
+    executables: Vec<String>,
     destination: &'a str,
+    request_headers: BTreeMap<String, String>,
     authorization_env: Option<String>,
     identifier: Option<String>,
     cacheable: bool,
@@ -969,12 +988,16 @@ fn record_download(
         integrity,
         extract,
         strip_components,
+        executables,
         destination,
+        request_headers,
         authorization_env,
         identifier,
         cacheable,
         memory_bytes,
     } = declaration;
+    struo_core::validate_download_executables(extract, &executables)
+        .map_err(|error| anyhow!(error))?;
     if urls.is_empty() || urls.iter().any(|url| url.trim().is_empty()) {
         return Err(anyhow!(
             "download urls must be a non-empty list of non-empty URLs"
@@ -1004,7 +1027,9 @@ fn record_download(
             integrity,
             extract,
             strip_components,
+            executables,
             destination: destination.to_string(),
+            request_headers,
             authorization_env,
         }),
         argv: Vec::new().into(),
@@ -1064,10 +1089,12 @@ pub(super) fn parse_extract_format(value: &str) -> anyhow::Result<struo_core::Ex
         "zip" => Ok(struo_core::ExtractFormat::Zip),
         "tar" => Ok(struo_core::ExtractFormat::Tar),
         "tar.gz" => Ok(struo_core::ExtractFormat::TarGz),
+        "tar.xz" => Ok(struo_core::ExtractFormat::TarXz),
+        "tar.zst" => Ok(struo_core::ExtractFormat::TarZst),
         "nar.xz" => Ok(struo_core::ExtractFormat::NarXz),
         "nar" => Ok(struo_core::ExtractFormat::Nar),
         other => Err(anyhow!(
-            "archive format must be zip, tar, tar.gz, nar.xz, or nar, got `{other}`"
+            "archive format must be zip, tar, tar.gz, tar.xz, tar.zst, nar.xz, or nar, got `{other}`"
         )),
     }
 }

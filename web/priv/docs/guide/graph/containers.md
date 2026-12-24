@@ -12,7 +12,7 @@ What you need depends on what you do:
 | --- | --- |
 | [Build a Dockerfile](#build-an-existing-dockerfile) | Docker with Buildx, running |
 | [Build an image without a Dockerfile](#build-a-native-image) | No container tools |
-| [Pin a base image](#pin-a-base-image) or [publish](#publish-an-image) | [`crane`](https://github.com/google/go-containerregistry/tree/main/cmd/crane), which `mise use crane` installs |
+| [Pin a base image](#pin-a-base-image) or [publish](#publish-an-image) | [`crane`](https://github.com/google/go-containerregistry/tree/main/cmd/crane), which Struo [downloads for you](#pin-a-base-image) |
 | [Load an image](#load-an-image) | Docker or Podman |
 
 ## Start from an existing project
@@ -171,8 +171,12 @@ oci_push(
     dependencies = {"image": ["hello_image"]},
     repository = "registry.example.com/team/hello",
     remote_tags = ["latest"],
+    tools = ["crane"],
 )
 ```
+
+`tools` names the target that provides `crane`, declared as for a
+[base image](#pin-a-base-image).
 
 ```sh
 struo run hello_push
@@ -183,8 +187,10 @@ Log in to the registry first, for example with `docker login` or
 
 Set `sign = true` to sign it with
 [cosign](https://docs.sigstore.dev/cosign/signing/overview/). `cosign_key` names a
-key, and without one cosign signs with your identity. Use `insecure = true` only for
-a registry without TLS that you trust.
+key, and without one cosign signs with your identity. To have Struo download cosign,
+declare `github_release(name = "cosign", repository = "sigstore/cosign")` and add
+`"cosign"` to `tools`. Use `insecure = true` only for a registry without TLS that you
+trust.
 
 ### Combine platforms into one index
 
@@ -205,15 +211,22 @@ only once.
 
 ### Pin a base image
 
-`oci_pull` downloads an image by digest, so it can't change under you:
+`oci_pull` downloads an image by digest, so it can't change under you. It uses
+`crane`, which the first line declares:
 
 ```starlark
+github_release(name = "crane", repository = "google/go-containerregistry")
+
 oci_pull(
     name = "alpine",
     image = "docker.io/library/alpine",
     digest = "sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659",
+    tools = ["crane"],
 )
 ```
+
+Run `struo lock` to pin the version of `crane`, and commit the `struo.lock` directory.
+Without `tools`, Struo uses the `crane` installed on your computer.
 
 To build on top of it, add it to the image's dependencies:
 

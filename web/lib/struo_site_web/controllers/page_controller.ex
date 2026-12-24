@@ -38,6 +38,9 @@ defmodule StruoSiteWeb.PageController do
   @removed_execution_providers ~w(blaxel boat cloudflare daytona docker e2b langsmith
     microsandbox northflank opensandbox runloop tensorlake together vercel)
 
+  @removed_lint_kinds ~w(ruff_lint eslint_lint golangci_lint swiftlint_lint detekt_lint
+    credo_lint rubocop_lint)
+
   @moved_pages Map.merge(
                  %{
                    "/docs/guide/infrastructure/connect" =>
@@ -54,6 +57,13 @@ defmodule StruoSiteWeb.PageController do
                    @removed_execution_providers,
                    &{"/docs/guide/infrastructure/#{&1}",
                     "/docs/guide/infrastructure/tuist#run-actions-on-tuist-workers"}
+                 )
+                 |> Map.merge(
+                   Map.new(
+                     @removed_lint_kinds,
+                     &{"/docs/reference/prelude/#{&1}",
+                       "/docs/guide/graph/linting#use-another-linter"}
+                   )
                  )
                )
 

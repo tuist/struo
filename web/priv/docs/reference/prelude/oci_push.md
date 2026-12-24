@@ -2,7 +2,9 @@
 
 Publishes a built image or multi-platform index to a registry while preserving
 its manifest digest. Invoke it with `struo run`: publication is a side effect,
-not a cached build result. The toolchain needs `crane`, not Docker.
+not a cached build result. It needs `crane`, not Docker. Name a target that provides
+it in `tools`, as the [guide](/guide/graph/containers#publish-an-image) shows, or
+install it.
 
 ## Destination and authentication
 
@@ -12,7 +14,7 @@ default is `["latest"]`. Authenticate with the registry before running the
 target. Avoid putting credentials in a manifest.
 
 `insecure` defaults to `false`. Optional signing uses `sign`, `cosign_args`,
-and `cosign_key`; a signing workflow also needs `cosign` and its credentials.
+and `cosign_key`; signing also needs `cosign`, from `tools` or installed, and its credentials.
 
 The target exposes `build` and `run` with no output groups. Build constructs
 the dependency closure; run uploads the layout and updates the requested tags.

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::failed;
-use crate::Result;
+use crate::{Error, Result};
 
 pub(super) struct Response {
     pub found: bool,
@@ -48,10 +48,12 @@ pub(super) fn authorization(
     let Some(name) = environment else {
         return Ok(None);
     };
-    let value = std::env::var(name)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| failed("authorization_env is unset or empty"))?;
+    let value = crate::execute::download::authorization_value(name).ok_or_else(|| {
+        failed(format!(
+            "authorization_env `{}` is unset or empty",
+            crate::execute::download::authorization_variable(name)
+        ))
+    })?;
     let mut header = reqwest::header::HeaderValue::from_str(&value)
         .map_err(|_| failed("authorization_env contains an invalid header"))?;
     header.set_sensitive(true);
@@ -85,6 +87,34 @@ pub(super) fn headers(
         }
     }
     Ok(headers)
+}
+
+/// Whether the server refused because the caller used up its request
+/// allowance. Some servers answer that with 403, which otherwise means the
+/// caller has no access.
+pub(super) fn request_limited(response: &reqwest::Response) -> bool {
+    let headers = response.headers();
+    match response.status().as_u16() {
+        429 => true,
+        403 => {
+            headers.contains_key(reqwest::header::RETRY_AFTER)
+                || headers
+                    .get("x-ratelimit-remaining")
+                    .is_some_and(|remaining| remaining == "0")
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn refusal(status: u16, limited: bool, authorization_env: Option<&str>) -> Error {
+    failed(match authorization_env {
+        _ if limited => format!("HTTP status {status}: the server's request limit is used up"),
+        Some(reference) if status == 401 => format!(
+            "HTTP status {status}: the server rejected the credential in `{}`",
+            crate::execute::download::authorization_variable(reference)
+        ),
+        _ => format!("HTTP status {status}"),
+    })
 }
 
 pub(super) fn redirect(

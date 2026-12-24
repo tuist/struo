@@ -249,6 +249,10 @@ pub struct TargetKindSchema {
     /// resolver proposes. Kinds without one are not locked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock: Option<String>,
+    /// Whether each target of this kind owns the one lock file named after
+    /// it, so several can share a package.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock_per_target: bool,
     /// Whether this target kind declares an analysis `impl`.
     #[serde(skip)]
     pub(crate) has_impl: bool,

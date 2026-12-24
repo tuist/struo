@@ -93,6 +93,7 @@ async fn git_reference_observation_retains_authority_across_ref_changes_and_evic
         follow_redirects: false,
         cache_only: false,
         integrity: None,
+        record_sha256: false,
         authorization_env: None,
         input_digest: None,
         resources: crate::ResourceRequest::network(0),

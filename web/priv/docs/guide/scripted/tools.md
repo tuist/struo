@@ -5,14 +5,19 @@ version without installing it.
 
 ## Use a tool from the graph
 
-This example assumes your `struo.star` declares a target named
-`tools/protoc`, a compiler for Protocol Buffers.
-[System Dependencies](/guide/graph/system-dependencies) shows how to declare one.
-Name it in a `tool` line:
+This example uses `protoc`, the compiler for Protocol Buffers. Declare it in
+`struo.star`, and run `struo lock` to pin its version:
+
+```starlark
+github_release(name = "protoc", repository = "protocolbuffers/protobuf")
+```
+
+[System Dependencies](/guide/graph/system-dependencies) explains the pin and shows
+how to declare a library. Name the target in a `tool` line:
 
 ```sh
 #!/usr/bin/env -S struo exec -- sh
-# struo tool "tools/protoc"
+# struo tool "protoc"
 # struo input "schema.proto"
 # struo output "schema.pb"
 
@@ -22,7 +27,8 @@ Name it in a `tool` line:
 Before the script starts, Struo gets the tool ready and sets `$PROTOC_ROOT` to
 its directory. A new version of the tool runs the script again.
 
-The target must provide a directory of files, as a system dependency does. A
+The target must provide a directory of files, as `github_release` and
+`system_dependency` do. A
 `genrule` doesn't, and Struo says that the tool `must provide an artifact root`.
 To use a file that a `genrule` writes, turn the script into a target that
 [depends on it](/guide/graph/#connect-targets-with-dependencies).

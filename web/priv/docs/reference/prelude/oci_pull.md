@@ -2,7 +2,8 @@
 
 Imports an image from a registry by content digest. It produces an Open
 Container Initiative layout that other targets can extend, copy from, load,
-or publish. The toolchain needs `crane`, not Docker.
+or publish. It needs `crane`, not Docker. Name a target that provides it in `tools`,
+as the [guide](/guide/graph/containers#pin-a-base-image) shows, or install it.
 
 ## Pin the input
 

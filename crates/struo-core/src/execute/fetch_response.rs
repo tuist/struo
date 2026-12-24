@@ -12,6 +12,13 @@ mod transfer;
 
 pub(super) use paths::validate_workspace;
 
+/// Checks request headers that another network action declares.
+pub(super) fn validate_request_headers(
+    request: &std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    transfer::validate_headers(request, &[])
+}
+
 use std::io::Write as _;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -59,6 +66,7 @@ pub(super) fn validate_request(action: &Action) -> Result<Option<&str>> {
         capture_errors,
         follow_redirects,
         integrity,
+        record_sha256,
         authorization_env,
         request_headers,
         response_headers,
@@ -94,8 +102,9 @@ pub(super) fn validate_request(action: &Action) -> Result<Option<&str>> {
                 "HTTP response policy is not supported for Git observations",
             ));
         }
-        if *allow_not_found || integrity.is_some() || authorization_env.is_some() {
-            return Err(failed("Git reference observations do not support allow_not_found, integrity or authorization_env"));
+        if *allow_not_found || integrity.is_some() || *record_sha256 || authorization_env.is_some()
+        {
+            return Err(failed("Git reference observations do not support allow_not_found, integrity, record_sha256 or authorization_env"));
         }
     }
     Ok(source)
@@ -189,6 +198,7 @@ pub(super) async fn fetch_response(
         capture_errors,
         follow_redirects,
         integrity,
+        record_sha256,
         authorization_env,
         request_headers,
         response_headers,
@@ -198,16 +208,20 @@ pub(super) async fn fetch_response(
         unreachable!("validated fetch_response action")
     };
     let limits = lease.map_or_else(RemoteIoLimits::default, ExecutionPermit::io_limits);
-    let bound = (*max_bytes).min(limits.max_response_bytes);
+    let bound = (*max_bytes).min(if *record_sha256 {
+        limits.max_archive_bytes
+    } else {
+        limits.max_response_bytes
+    });
     let absolute = destination.resolve(workspace);
     let parent = absolute
         .parent()
         .ok_or_else(|| failed("destination has no parent"))?
         .to_path_buf();
     let metadata_bound = if response_headers.is_empty() {
-        128
+        256
     } else {
-        transfer::MAX_HEADER_BYTES as u64 + 128
+        transfer::MAX_HEADER_BYTES as u64 + 256
     };
     let staged = stage_response(
         destination.as_str(),
@@ -286,11 +300,12 @@ pub(super) async fn fetch_response(
     let staged = Arc::clone(&staged);
     let label = destination.as_str().to_string();
     let retain_headers = !response_headers.is_empty();
+    let record_sha256 = *record_sha256;
     spawn_admitted(lease, move || {
         publish_response(
             &staged,
             response,
-            retain_headers,
+            (retain_headers, record_sha256),
             (&label, &absolute),
             deadline,
             limits,
@@ -330,7 +345,7 @@ async fn stage_response(
 fn publish_response(
     staged: &StagedResponse,
     response: http_policy::Response,
-    retain_headers: bool,
+    (retain_headers, record_sha256): (bool, bool),
     (label, absolute): (&str, &Path),
     deadline: tokio::time::Instant,
     limits: RemoteIoLimits,
@@ -358,8 +373,11 @@ fn publish_response(
         metadata["headers"] =
             serde_json::to_value(response.headers).expect("headers are serializable");
     }
+    if record_sha256 && response.found {
+        metadata["sha256"] = body_sha256(&staged.directory.path().join("body"))?.into();
+    }
     let metadata = metadata.to_string();
-    if metadata.len() > transfer::MAX_HEADER_BYTES + 128 {
+    if metadata.len() > transfer::MAX_HEADER_BYTES + 256 {
         return Err(failed("response metadata exceeds 64 KiB"));
     }
     std::fs::write(staged.directory.path().join("response.json"), metadata)
@@ -390,6 +408,20 @@ fn publish_response(
 fn failed(reason: impl Into<String>) -> Error {
     Error::FetchResponse {
         reason: reason.into(),
+    }
+}
+
+fn body_sha256(path: &Path) -> Result<String> {
+    let unreadable = |_| failed("hashing response body failed");
+    let mut body = std::fs::File::open(path).map_err(unreadable)?;
+    let mut hasher = IntegrityHasher::new(crate::IntegrityAlgorithm::Sha256);
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut body, &mut buffer).map_err(unreadable)?;
+        if read == 0 {
+            return Ok(hasher.finish());
+        }
+        hasher.update(&buffer[..read]);
     }
 }
 

@@ -541,6 +541,7 @@ pub(super) fn operation_to_action(
             capture_errors,
             follow_redirects,
             integrity,
+            record_sha256,
             authorization_env,
             cache_only,
         } => Action::FetchResponse {
@@ -557,6 +558,7 @@ pub(super) fn operation_to_action(
             capture_errors,
             follow_redirects,
             integrity,
+            record_sha256,
             authorization_env,
             cache_only,
             input_digest: Some(input_digest),
@@ -567,14 +569,18 @@ pub(super) fn operation_to_action(
             integrity,
             extract,
             strip_components,
+            executables,
             destination,
+            request_headers,
             authorization_env,
         } => Action::Download {
             urls,
             integrity,
             extract,
             strip_components,
+            executables,
             destination: workspace_path(&destination, "download destination")?,
+            request_headers,
             authorization_env,
             input_digest: Some(input_digest),
             resources: struo_core::ResourceRequest::network(0),
@@ -1013,11 +1019,13 @@ fn keyed_operation(operation: &DeclaredActionOperation) -> DeclaredActionOperati
     let mut keyed = operation.clone();
     if let DeclaredActionOperation::Download {
         urls,
+        request_headers,
         authorization_env,
         ..
     } = &mut keyed
     {
         urls.clear();
+        request_headers.clear();
         *authorization_env = None;
     }
     if let DeclaredActionOperation::FetchResponse {

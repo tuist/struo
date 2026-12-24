@@ -8,7 +8,7 @@ failures apart without watching the terminal.
 ```sh
 struo --sound build services/api/Api
 struo --sound test --all
-struo --sound exec -- mise install --yes
+struo --sound exec -- npm ci
 ```
 
 Sound is off unless you add the option. It works with `build`, `test`, `run`, `exec`, `lint`,

@@ -130,6 +130,7 @@ kind. `rule(...)` is another name for it and takes the same options.
 | `resolver` | function | `None` | Takes a [restricted `ctx`](#dependency-resolver-contract) and returns more targets while the graph loads |
 | `resolver_metadata_only` | bool | `False` | The resolver only returns `attrs`; see [below](#a-resolver-that-only-returns-attributes) |
 | `lock` | string | `None` | Directory name under `struo.lock` for the pins of this kind's resolver, such as `"crates"`; see [below](#pin-dependencies-with-struo-lock) |
+| `lock_per_target` | bool | `False` | Give each target its own pin file, so several can share a directory. Needs `lock` |
 | `accepts_ready_dependencies` | bool | `False` | Start before dependencies have finished; see [below](#start-before-dependencies-finish) |
 
 Modules written before `verb` existed keep working: `capabilities`,
@@ -311,8 +312,11 @@ files relative to each other: copy the sources under one directory at these path
 
 ## Tool Requirements
 
-`tool(name, executables = [], expose = [])` says that a kind needs a tool from the
-workspace `mise.toml`:
+`tool(name, executables = [], expose = [])` says that a kind needs a program that is
+installed on the computer or listed in the project's `mise.toml`. To let a project
+declare the program in `struo.star` instead, add a
+[dependency role](#dependency-roles) that accepts `struo_executable`, which
+[`github_release`](/reference/prelude/github_release) provides.
 
 ```starlark
 rust_binary = target_kind(
@@ -478,8 +482,11 @@ is the configured execution provider. The values are part of each action's cache
 key.
 
 `host_os()`, `host_arch()` and the other `host_*` functions still describe the
-computer that runs Struo. When commands run elsewhere, take tool paths from the
-properties.
+computer that runs Struo. `execution_platform()` returns the machine that runs the
+commands, such as `{"os": "linux", "arch": "x86_64"}` in the same spelling. It is
+`None` when nothing says what that machine is, and the project can then set
+`OSFamily` and `Arch` in the `platform` property. When commands run elsewhere, take
+tool paths from the properties.
 
 ### Report a failure
 
@@ -914,7 +921,7 @@ size rules of [`download`](#downloads) apply, based on the size of the file.
 
 ### Downloads
 
-`download(*, urls, destination, integrity, extract = None, strip_components = 0, authorization_env = None, memory_bytes = None, identifier = None)`
+`download(*, urls, destination, integrity, extract = None, strip_components = 0, executables = [], request_headers = {}, authorization_env = None, memory_bytes = None, identifier = None)`
 fetches content whose digest you know:
 
 ```starlark
@@ -931,13 +938,15 @@ download(
 | --- | --- |
 | `urls` | `http://`, `https://` or absolute `file://` addresses, tried in order until one serves the right bytes |
 | `integrity` | A string such as `"sha512-<base64>"`, or one entry such as `{"sha256": "<hex>"}`. Supports `sha1`, `sha256`, `sha384` and `sha512`. Two different values for the strongest algorithm are rejected |
-| `extract` | `None` keeps the file. `"zip"`, `"tar"`, `"tar.gz"`, `"nar.xz"` or `"nar"` writes a directory |
+| `extract` | `None` keeps the file. `"zip"`, `"tar"`, `"tar.gz"`, `"tar.xz"`, `"tar.zst"`, `"nar.xz"` or `"nar"` writes a directory |
 | `strip_components` | Leading path segments to drop from each entry |
-| `authorization_env` | Name of an environment variable that holds the whole `Authorization` header. Struo reads it when the action runs and never stores it |
+| `executables` | Files below the destination to make executable. A missing one fails. Without `extract`, its one entry names the downloaded file, and the destination becomes a directory |
+| `request_headers` | Extra headers with lowercase names. Never put a secret here |
+| `authorization_env` | Name of an environment variable that holds the whole `Authorization` header, or a scheme and a name, such as `Bearer API_TOKEN`, when the variable holds only the credential. Struo reads it when the action runs and never stores it |
 | `memory_bytes` | Memory to reserve. It decides how many downloads run at once, and an archive's entry list may use a quarter of it |
 
-The cache key holds the integrity, extraction and destination, not the addresses or
-credentials. Tar extraction skips hard links, keeps symbolic links that stay inside
+The cache key holds the integrity, extraction, `executables` and destination, not the
+addresses, headers or credentials. Tar extraction skips hard links, keeps symbolic links that stay inside
 the destination, and sets modes to 0755 or 0644. Tar paths and link targets hold at
 most 4096 bytes. Nar extraction needs a Unix system, a directory at the root of
 the archive and `strip_components = 0`. With `"nar"`, `integrity` is that of the
@@ -999,7 +1008,8 @@ fetch_response(
 | `refresh_identity` | | Change it to fetch again. Answers never expire by themselves |
 | `max_bytes` | | Largest accepted response |
 | `integrity` | `None` | Expected digest, as in `download` |
-| `authorization_env` | `None` | Environment variable that holds the `Authorization` header |
+| `record_sha256` | `False` | Add the SHA-256 digest of `body` to `response.json` as `sha256`. The body may then be as large as an archive |
+| `authorization_env` | `None` | Environment variable that holds the `Authorization` header, or `Bearer NAME`, as in `download` |
 | `request_headers` | `{}` | Extra headers with lowercase names. Never put a secret here |
 | `response_headers` | `[]` | Lowercase names of headers to keep in `response.json` |
 | `allow_not_found` | `False` | Return a 404 as an answer |
@@ -1017,7 +1027,8 @@ fetch_response(
 | `not_found` | 404 with `allow_not_found`; 404 or 410 with `capture_errors` | `http_status` with `capture_errors` |
 | `error` | Any other failure with `capture_errors` | `error_kind`: `http`, `transport` or `timeout`; `http_status` when there was a response |
 
-`body` is empty unless the status is `found`. Responses 401, 403 and 407, proxy
+`body` is empty unless the status is `found`. With `capture_errors`, a 403 that says
+the request limit is used up is an `error` too. Other 401, 403 and 407 responses, proxy
 refusals, invalid options, size limits and a wrong digest always fail. Header
 options hold at most 64 KiB and 128 names or values, with names up to 256 bytes.
 Credential, routing and transport headers are rejected. Addresses cannot contain
@@ -1030,8 +1041,8 @@ up to 4096 bytes, without spaces, options or path selectors. An expression that
 does not resolve fails. `git_object_prefix = True` requires the expression to start
 with 4 to 64 hexadecimal digits that match exactly one object, so a branch with
 such a name is never used. Git addresses do not accept header options,
-`allow_not_found`, `capture_errors`, `follow_redirects`, `integrity` or
-`authorization_env`.
+`allow_not_found`, `capture_errors`, `follow_redirects`, `integrity`,
+`record_sha256` or `authorization_env`.
 
 When several builds ask at once, one answer wins and all of them use it. This needs
 a cache that can create a record only if it does not exist yet. The local cache can.
@@ -2151,16 +2162,21 @@ resolver with a request, and the resolver returns or promises one
 that target's `files` to `struo.lock/<ecosystem>/<package>/` and removes files it
 no longer lists.
 
+With `lock_per_target = True`, a target may only write `<its name>.toml`, and
+`struo lock --update` also accepts the target's name.
+
 | Function | Returns |
 | --- | --- |
 | `struo_lock_request(ctx)` | `None` while building. During `struo lock`, `update` and `refresh`. `update` lists the packages to move as `name` or `name@version`, or `"*"` for all. `refresh` is an identity that makes registry observations new |
-| `struo_lock_read(ctx, ecosystem)` | The tables of every pinned package by package name, or `None` without pins |
+| `struo_lock_read(ctx, ecosystem, name = None)` | The tables of every pinned package by package name, or only those of `name`. `None` without pins |
 | `struo_lock_files(entries)` | File contents by file name, from a list of `(package, table, fields)` |
 | `struo_lock_stale(ctx, ecosystem, message)` | Doesn't return. Stops with `lock.stale` |
 
 In `struo_lock_files`, name a table by its version, or `member` for a package of
 the workspace itself. The fields are `source` and `sha256`, which are strings, and
-`uses`, a list of strings. While building, a resolver must use only these pins, and
+`uses`, a list of strings. A version whose files differ by platform has `platforms`
+instead: a dictionary by platform name with `asset`, `url`, `sha256`,
+`strip_components` and `executables`. While building, a resolver must use only these pins, and
 call `struo_lock_stale` when they don't satisfy the manifests.
 
 ## Native Project Discovery Contract
@@ -2748,6 +2764,10 @@ Return a `lint_info` record with `schema`, `target`, `analyzer`, `command`,
 actions write, `outputs.results` the file where Struo writes its own results, and
 `outputs.native_results` any reports in the tool's own format. Add the exit code that
 means "found problems" to `success_exit_codes`, so the report is kept.
+
+List the checked files, relative to the workspace, in `scope["requested"]`. When a cached
+report holds absolute paths from another computer, Struo uses this list to name your
+files.
 
 `struo query module-contract` returns a `lint_starter`, `lint_target_starter`,
 `lint_adapter_starter` and `normalized_lint_result_example`.

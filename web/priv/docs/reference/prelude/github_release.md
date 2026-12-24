@@ -1,0 +1,138 @@
+# `github_release`
+
+A program that a project publishes as files of a GitHub release. `struo lock`
+picks the file for each platform and records its checksum. Builds download exactly
+that file, and nothing is installed on your computer.
+
+```starlark
+github_release(name = "ruff", repository = "astral-sh/ruff")
+
+sarif_lint(
+    name = "lint",
+    srcs = ["src/**/*.py"],
+    command = ["ruff", "check", "--output-format", "sarif", "$(SRCS)"],
+    tools = ["ruff"],
+)
+```
+
+Run `struo lock` after you add one, and commit the `struo.lock` directory. The
+[System Dependencies guide](/guide/graph/system-dependencies#programs-from-github-releases)
+shows how to use the program in a lint target, a command and a script.
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `repository` | string | yes |  | Repository as `owner/name` |
+| `version` | string | no | newest when first locked | Tag of the release, with or without its leading `v`. `latest` is not accepted |
+| `executables` | list&lt;string&gt; | no | the target's name | Programs to use, without `.exe` |
+| `assets` | map&lt;string, string&gt; | no | `{}` | Release file for a platform. See [choose the file](#choose-the-file) |
+| `platforms` | list&lt;string&gt; | no | every one with a file | Platforms to pin: `linux-arm64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-arm64` and `windows-x86_64` |
+| `token_env` | string | no |  | Environment variable that holds a GitHub token, for a [private repository](#private-repositories) |
+| `api_url` | string | no | `https://api.github.com` | API address of a GitHub Enterprise server, such as `https://github.example.com/api/v3` |
+
+None of these attributes are configurable by platform select.
+
+## Pins
+
+Each target has one file, such as `struo.lock/tools/ruff.toml`, or
+`struo.lock/tools/ios/swiftlint.toml` for a target in `ios`:
+
+```toml
+["0.17.8"]
+source = "https://github.com/astral-sh/ruff"
+
+["0.17.8".platforms.linux-x86_64]
+asset = "ruff-x86_64-unknown-linux-gnu.tar.gz"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5"
+strip_components = 1
+executables = ["ruff"]
+```
+
+| Command | Effect |
+| --- | --- |
+| `struo lock` | Pins new and changed declarations |
+| `struo lock --update ruff` | Moves to the newest release |
+| `struo lock --update ruff@0.17.5` | Moves to that release |
+| `struo lock --check` | Fails when a pin is out of date, for CI |
+
+With `version` set, updating stays on that release.
+
+The checksum is the one GitHub publishes. For a file without one, `struo lock`
+downloads the file and computes it. If someone replaced a file that
+you pinned, updating fails with `lock.checksum`.
+
+## Choose the file
+
+Struo reads the operating system and architecture from the file names, and prefers
+a build for exactly that architecture. On Linux it prefers glibc over musl, and on
+Windows MSVC over MinGW. It accepts plain programs and `.tar.gz`, `.tar.xz`,
+`.tar.zst`, `.tar` and `.zip` archives. A release whose files name no system, such as a
+Java program, uses the same file everywhere.
+
+Set `assets` when Struo finds no file or several that fit. The key is a platform,
+or `*` to narrow the choice for all of them, and `*` in a file name matches anything:
+
+```starlark
+github_release(
+    name = "swiftlint",
+    repository = "realm/SwiftLint",
+    assets = {
+        "macos-arm64": "portable_swiftlint.zip",
+        "macos-x86_64": "portable_swiftlint.zip",
+    },
+)
+
+github_release(
+    name = "python",
+    repository = "astral-sh/python-build-standalone",
+    assets = {"*": "cpython-3.14.*-install_only_stripped.tar.gz"},
+)
+```
+
+## Private repositories
+
+Name the variable that holds a token with read access to the repository:
+
+```starlark
+github_release(name = "codegen", repository = "acme/codegen", token_env = "ACME_GITHUB_TOKEN")
+```
+
+`struo lock` and the first download read it. Struo sends it only to the API of that
+repository and never writes it to a pin or the cache. A build that finds the tool
+in the cache doesn't need the token.
+
+For a public repository, `struo lock` signs in with `GITHUB_TOKEN` or `GH_TOKEN`
+when one is set, because GitHub allows few requests without a token. Builds don't
+ask GitHub's API for public repositories.
+
+## Remote execution
+
+Struo downloads the file for the machine that runs the commands. If it doesn't know
+that platform, it asks you to declare it:
+
+```starlark
+use_infrastructure(
+    execution = {
+        "provider": "remote",
+        "properties": {"platform": {"OSFamily": "linux", "Arch": "x86_64"}},
+    },
+)
+```
+
+## Providers and verbs
+
+Providers: `artifact`, `struo_executable`.
+
+- `build`: `default`, `artifact`.
+
+A target uses the program by naming this one in `tools`, as
+[`sarif_lint`](/reference/prelude/sarif_lint), [`genrule`](/reference/prelude/genrule),
+[`oci_pull`](/reference/prelude/oci_pull) and [`oci_push`](/reference/prelude/oci_push)
+do. A script names it with `# struo tool`.
+
+```sh
+struo query schema github_release
+struo query example github_release github-release-minimal
+```

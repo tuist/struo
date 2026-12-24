@@ -8,48 +8,72 @@ You keep configuring each linter in its own file, as you do today.
 
 ## Run a complete example
 
-Start in a repository where Struo is installed. Pin Ruff so the analyzer
-version is part of the repository toolchain:
+This example checks a Python file with [Ruff](https://docs.astral.sh/ruff/). You only
+need Struo, which downloads Ruff for you. Create a directory with one file that has
+an unused import:
 
 ```sh
-mise use ruff@latest
+mkdir -p lint-demo/src
+cd lint-demo
+echo 'import os' > src/main.py
 ```
 
-Copy a small Python example into `quality/python`:
+Save this as `struo.star`. The first line declares Ruff. The lint
+[target](/guide/concepts#target) says how to run it, and `tools` gives it the program:
+
+```starlark
+github_release(name = "ruff", repository = "astral-sh/ruff")
+
+sarif_lint(
+    name = "lint",
+    srcs = ["src/**/*.py"],
+    command = ["ruff", "check", "--output-format", "sarif", "$(SRCS)"],
+    tools = ["ruff"],
+)
+```
+
+`$(SRCS)` stands for the files in `srcs`. The command asks Ruff for a report in
+[SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a format most
+linters can write and Struo reads.
+
+Choose the version of Ruff, then run the linter:
 
 ```sh
-struo edit materialize-example ruff_lint ruff-lint-minimal \
-  --destination quality/python
+struo lock
+struo lint lint
 ```
-
-It adds a target named `lint` to your `struo.star`, whose full name is
-`quality/python/lint`. Run it:
-
-```sh
-struo lint quality/python/lint
-```
-
-A clean starter prints:
 
 ```text
-struo: lint quality/python/lint complete, 0 errors, 0 warnings, 0 notes
+struo: lint lint complete, 1 errors, 0 warnings, 0 notes
+src/main.py:1:8: error[F401]: `os` imported but unused
 ```
 
-Run the same command again. Struo gives you the saved report without starting
-Ruff.
+`struo lock` writes the newest version and its checksums to
+`struo.lock/tools/ruff.toml`. Commit that file, so everyone runs the same Ruff on
+Linux, macOS and Windows. `struo lock --update ruff` moves to a newer one.
+
+Run `struo lint lint` again. Struo gives you the saved report without starting Ruff.
+Remove the import, and the report is clean:
+
+```text
+struo: lint lint complete, 0 errors, 0 warnings, 0 notes
+```
 
 ## Add linting to existing sources
 
-Declare a lint target for the directory that holds the sources it analyzes. For
+Declare a lint target for the directory that holds the sources it checks. For
 example, for sources in `python/`, add this to `struo.star`:
 
 ```starlark
+github_release(name = "ruff", repository = "astral-sh/ruff")
+
 def python():
-    ruff_lint(
+    sarif_lint(
         name = "lint",
         srcs = ["src/**/*.py", "tests/**/*.py"],
-        config = ["pyproject.toml"],
-        args = ["--select", "E,F,I"],
+        command = ["ruff", "check", "--output-format", "sarif", "$(SRCS)"],
+        tools = ["ruff"],
+        data = ["pyproject.toml"],
     )
 
 directory("python", python)
@@ -61,38 +85,110 @@ Its full name is the directory followed by its `name`:
 struo lint python/lint
 ```
 
-List the linter's configuration files in `config`. Struo checks the code again
-when a source file, one of these files, or the linter's version changes.
+List the linter's configuration files in `data`. Struo checks the code again when a
+source file, one of these files, the command, or the linter's version changes.
 
-## Choose a built-in analyzer
+## Use another linter
 
-| Ecosystem | Target kind | Analyzer |
-| --- | --- | --- |
-| Python | [`ruff_lint`](/reference/prelude/ruff_lint) | [Ruff](https://docs.astral.sh/ruff/linter/) |
-| JavaScript and TypeScript | [`eslint_lint`](/reference/prelude/eslint_lint) | [ESLint](https://eslint.org/docs/latest/use/command-line-interface) |
-| Go | [`golangci_lint`](/reference/prelude/golangci_lint) | [golangci-lint](https://golangci-lint.run/docs/) |
-| Swift | [`swiftlint_lint`](/reference/prelude/swiftlint_lint) | [SwiftLint](https://github.com/realm/SwiftLint) |
-| Kotlin | [`detekt_lint`](/reference/prelude/detekt_lint) | [detekt](https://detekt.dev/) |
-| Elixir | [`credo_lint`](/reference/prelude/credo_lint) | [Credo](https://hexdocs.pm/credo/) |
-| Ruby | [`rubocop_lint`](/reference/prelude/rubocop_lint) | [RuboCop](https://docs.rubocop.org/rubocop/) |
+Any linter that writes SARIF works the same way. Declare the program, and name that
+target after it.
 
-Each target-kind reference lists its attributes, default configuration inputs,
-tool resolution behavior, and starter slug. Use the native analyzer
-configuration rather than reproducing analyzer settings in Struo.
+SwiftLint exits with 2 when it finds problems, so set `findings_exit_code`. It is 1
+unless you change it:
+
+```starlark
+github_release(name = "swiftlint", repository = "realm/SwiftLint")
+
+sarif_lint(
+    name = "lint",
+    srcs = ["Sources/**/*.swift"],
+    command = ["swiftlint", "lint", "--reporter", "sarif", "$(SRCS)"],
+    tools = ["swiftlint"],
+    data = [".swiftlint.yml"],
+    findings_exit_code = 2,
+)
+```
+
+golangci-lint writes its report to a file, which `$(REPORT)` names. It also runs Go, so
+Go is in `tools` too:
+
+```starlark
+github_release(name = "golangci-lint", repository = "golangci/golangci-lint")
+github_release(name = "go", repository = "actions/go-versions")
+
+sarif_lint(
+    name = "lint",
+    srcs = ["**/*.go"],
+    command = [
+        "golangci-lint",
+        "run",
+        "--output.sarif.path=$(REPORT)",
+        "./...",
+    ],
+    tools = ["golangci-lint", "go"],
+    data = ["go.mod", "go.sum"],
+)
+```
+
+detekt checks the directory you give it, and runs Java:
+
+```starlark
+github_release(name = "detekt-cli", repository = "detekt/detekt")
+github_release(
+    name = "java",
+    repository = "adoptium/temurin21-binaries",
+    assets = {"*": "OpenJDK21U-jre_*"},
+)
+
+sarif_lint(
+    name = "lint",
+    srcs = ["src/**/*.kt"],
+    command = ["detekt-cli", "--input", "src", "--report", "sarif:$(REPORT)"],
+    tools = ["detekt-cli", "java"],
+    findings_exit_code = 2,
+)
+```
+
+ESLint comes from your `package.json`. Add its SARIF formatter,
+`@microsoft/eslint-formatter-sarif`, install your packages, and run it with Node.js:
+
+```starlark
+github_release(name = "node", repository = "actions/node-versions")
+
+sarif_lint(
+    name = "lint",
+    srcs = ["src/**/*.js"],
+    command = [
+        "node",
+        "node_modules/eslint/bin/eslint.js",
+        "--format",
+        "@microsoft/eslint-formatter-sarif",
+        "$(SRCS)",
+    ],
+    tools = ["node"],
+    data = ["eslint.config.mjs", "package.json", "package-lock.json"],
+)
+```
+
+You can also run a linter that is installed on your computer, by leaving out `tools`.
+Struo can't tell when that program changes, so it runs every time.
+
+[`sarif_lint`](/reference/prelude/sarif_lint) describes every option, and
+[`github_release`](/reference/prelude/github_release) how to choose a version or a file.
 
 ## Control the failure policy
 
 The default policy fails when warnings or errors exist:
 
 ```sh
-struo lint quality/python/lint
+struo lint lint
 ```
 
 Change the threshold without changing the analyzer configuration:
 
 ```sh
-struo lint quality/python/lint --fail-on error
-struo lint quality/python/lint --fail-on note
+struo lint lint --fail-on error
+struo lint lint --fail-on note
 ```
 
 `--fail-on error` reports warnings without failing. `--fail-on note` also
@@ -109,13 +205,11 @@ Every linter's findings have the same fields: the rule, the severity, the file,
 and the line. Ask for them as JSON:
 
 ```sh
-struo --format json lint quality/python/lint
+struo --format json lint lint
 ```
 
-The result also names a report file in
-[SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a
-format that code review tools read. Agents get the same data from the
-`struo_lint_target` [tool](/guide/harness).
+The result also names the SARIF report file, which code review tools read. Agents get
+the same data from the `struo_lint_target` [tool](/guide/harness).
 
 ## Lint the whole workspace
 
@@ -128,19 +222,18 @@ struo lint
 struo lint --all --fail-on error
 ```
 
-## Add another analyzer
+## Convert another report format
 
-When no built-in target kind covers a tool, define a project-local Starlark
-module. [Custom lint target kinds](/reference/modules/linting) includes a
-complete implementation, adapter patterns for portable and native reports, and
-a runnable starter returned by `struo query module-contract`.
+For a linter that can't write SARIF, define a target kind that converts its report.
+[Custom lint target kinds](/reference/modules/linting) has a complete one to start from.
 
 ## Next steps
 
+- [System Dependencies](/guide/graph/system-dependencies): give other targets and
+  scripts a pinned tool.
 - [`struo lint` reference](/reference/cli/lint): see every command option.
-- [Custom lint target kinds](/reference/modules/linting): wrap an analyzer
-  Struo does not ship.
+- [Custom lint target kinds](/reference/modules/linting): convert the report of a
+  linter that can't write SARIF.
 - [Run Tests](/guide/graph/testing): run tests beside your
   analyzers.
-- [Target kind index](/reference/prelude/): look up each analyzer kind's
-  attributes and starter.
+- [`sarif_lint`](/reference/prelude/sarif_lint): look up every attribute.

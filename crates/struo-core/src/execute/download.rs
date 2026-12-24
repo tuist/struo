@@ -41,7 +41,9 @@ pub(super) async fn download_file(
             integrity: &integrity,
             extract: None,
             strip_components: 0,
+            executables: &[],
             destination,
+            request_headers: &std::collections::BTreeMap::new(),
             authorization_env,
         },
         workspace_root,
@@ -65,7 +67,9 @@ pub(super) struct DownloadRequest<'a> {
     pub integrity: &'a Integrity,
     pub extract: Option<ExtractFormat>,
     pub strip_components: u32,
+    pub executables: &'a [String],
     pub destination: &'a WorkspacePath,
+    pub request_headers: &'a std::collections::BTreeMap<String, String>,
     pub authorization_env: Option<&'a str>,
 }
 
@@ -95,6 +99,8 @@ pub(super) async fn download(
     if request.extract.is_none() && request.strip_components > 0 {
         return Err(invalid("strip_components needs an archive to extract"));
     }
+    validate_executables(request.extract, request.executables).map_err(invalid)?;
+    super::fetch_response::validate_request_headers(request.request_headers)?;
     let absolute_destination = request.destination.resolve(workspace_root);
     let destination_parent = absolute_destination
         .parent()
@@ -148,6 +154,7 @@ async fn publish(
     let limits = lease.map_or_else(RemoteIoLimits::default, ExecutionPermit::io_limits);
     let extract = request.extract;
     let strip_components = request.strip_components;
+    let executables = request.executables.to_vec();
     spawn_admitted(lease, move || {
         // Owned here so the archive is deleted, and its staging released,
         // only after extraction stops.
@@ -159,9 +166,17 @@ async fn publish(
         let staged_output = staging.path().join("output");
         match extract {
             None => {
-                std::fs::copy(archive.file.path(), &staged_output)
-                    .map_err(|source| file_error(&staged_output, source))?;
-                set_mode(&staged_output, 0o644)?;
+                let file = match executables.first() {
+                    Some(name) => {
+                        std::fs::create_dir(&staged_output)
+                            .map_err(|source| file_error(&staged_output, source))?;
+                        staged_output.join(name)
+                    }
+                    None => staged_output.clone(),
+                };
+                std::fs::copy(archive.file.path(), &file)
+                    .map_err(|source| file_error(&file, source))?;
+                set_mode(&file, 0o644)?;
             }
             Some(ExtractFormat::Nar) if strip_components == 0 => nar::extract(
                 archive.file.path(),
@@ -178,6 +193,13 @@ async fn publish(
                 limits,
                 expansion_bound(declared, limits),
             )?,
+        }
+        for name in &executables {
+            let file = staged_output.join(name);
+            if !std::fs::metadata(&file).is_ok_and(|metadata| metadata.is_file()) {
+                return Err(invalid(format!("the download holds no file `{name}`")));
+            }
+            set_mode(&file, 0o755)?;
         }
         remove_path_blocking(&absolute_destination)
             .map_err(|source| file_error(&absolute_destination, source))?;
@@ -256,13 +278,69 @@ async fn fetch_verified(
     Ok((archive, declared))
 }
 
+/// Checks the names of a download's `executables`: normal relative paths, and
+/// without an archive the single name of the downloaded file.
+pub fn validate_executables(
+    extract: Option<ExtractFormat>,
+    executables: &[String],
+) -> std::result::Result<(), String> {
+    for name in executables {
+        let path = Path::new(name);
+        if name.is_empty()
+            || !path
+                .components()
+                .all(|component| matches!(component, Component::Normal(_)))
+        {
+            return Err(format!(
+                "download executables must be paths below the destination, got `{name}`"
+            ));
+        }
+        if extract.is_none() && path.components().count() != 1 {
+            return Err(format!(
+                "a download without extract names its file, got the path `{name}`"
+            ));
+        }
+    }
+    if extract.is_none() && executables.len() > 1 {
+        return Err("a download without extract holds one executable".into());
+    }
+    Ok(())
+}
+
+/// The environment variable an `authorization_env` names: `NAME`, which holds
+/// the whole header, or `SCHEME NAME`, which holds only the credential.
+pub(super) fn authorization_variable(reference: &str) -> &str {
+    reference
+        .split_once(' ')
+        .map_or(reference, |(_, name)| name.trim())
+}
+
+/// The Authorization header an `authorization_env` stands for, or `None` when
+/// its variable is unset or blank.
+pub(super) fn authorization_value(reference: &str) -> Option<String> {
+    let value = std::env::var(authorization_variable(reference))
+        .ok()
+        .filter(|value| !value.trim().is_empty())?;
+    Some(match reference.split_once(' ') {
+        Some((scheme, _)) => format!("{scheme} {}", value.trim()),
+        None => value,
+    })
+}
+
+/// The largest window HTTP/2 allows.
+const MAX_HTTP2_WINDOW: u32 = (1 << 31) - 1;
+
 fn http_client() -> Result<reqwest::Client> {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
+    // Downloads from one origin share an HTTP/2 connection, and an archive
+    // waiting for staging leaves its response unread. With the default window a
+    // few of those stall every other download on the connection.
     let client = reqwest::Client::builder()
         .referer(false)
+        .http2_initial_connection_window_size(MAX_HTTP2_WINDOW)
         .build()
         .map_err(|source| invalid(format!("creating HTTP client: {source}")))?;
     Ok(CLIENT.get_or_init(|| client).clone())
@@ -279,12 +357,13 @@ async fn download_http(
     let client = http_client()?;
     let origin = parsed.clone();
     let mut http = client.get(parsed);
-    if let Some(name) = request.authorization_env {
-        let value = std::env::var(name)
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| Error::DownloadAuthorizationMissing {
-                name: name.to_string(),
+    for (name, value) in request.request_headers {
+        http = http.header(name, value);
+    }
+    if let Some(reference) = request.authorization_env {
+        let value =
+            authorization_value(reference).ok_or_else(|| Error::DownloadAuthorizationMissing {
+                name: authorization_variable(reference).to_string(),
             })?;
         http = http.header(reqwest::header::AUTHORIZATION, value);
     }
@@ -915,7 +994,10 @@ pub(super) fn extract_archive_contents(
         ExtractFormat::Zip => {
             extract_zip_archive(archive, destination, strip_components, limits, expansion)
         }
-        ExtractFormat::Tar | ExtractFormat::TarGz => extract_tar_archive(
+        ExtractFormat::Tar
+        | ExtractFormat::TarGz
+        | ExtractFormat::TarXz
+        | ExtractFormat::TarZst => extract_tar_archive(
             archive,
             format,
             destination,
@@ -926,7 +1008,25 @@ pub(super) fn extract_archive_contents(
     }
 }
 
-/// Extract a tar, optionally gzip-compressed, into `destination`, writing at
+/// The uncompressed bytes of a tar archive.
+fn open_tar(
+    path: &Path,
+    format: ExtractFormat,
+    limits: RemoteIoLimits,
+) -> Result<Box<dyn std::io::Read>> {
+    let file = std::fs::File::open(path).map_err(|source| file_error(path, source))?;
+    let file = std::io::BufReader::new(file);
+    Ok(match format {
+        ExtractFormat::TarGz => Box::new(flate2::read::MultiGzDecoder::new(file)),
+        ExtractFormat::TarXz | ExtractFormat::TarZst => {
+            nar::decompress(file, limits.max_metadata_bytes)
+                .map_err(|source| invalid(format!("opening tar archive: {source}")))?
+        }
+        _ => Box::new(file),
+    })
+}
+
+/// Extract a tar, optionally compressed, into `destination`, writing at
 /// most `expansion` bytes of file contents.
 ///
 /// A preflight bounds metadata before the decoder buffers extension headers.
@@ -943,16 +1043,7 @@ pub(super) fn extract_tar_archive(
     expansion: u64,
 ) -> Result<()> {
     std::fs::create_dir_all(destination).map_err(|source| file_error(destination, source))?;
-    let open = || -> Result<Box<dyn std::io::Read>> {
-        let file =
-            std::fs::File::open(archive_path).map_err(|source| file_error(archive_path, source))?;
-        Ok(match format {
-            ExtractFormat::TarGz => Box::new(flate2::read::MultiGzDecoder::new(
-                std::io::BufReader::new(file),
-            )),
-            _ => Box::new(std::io::BufReader::new(file)),
-        })
-    };
+    let open = || open_tar(archive_path, format, limits);
     tar_preflight::check(open()?, limits, expansion)
         .map_err(|source| invalid(format!("checking tar archive: {source}")))?;
     let stream_bound = expansion

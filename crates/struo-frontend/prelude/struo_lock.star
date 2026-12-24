@@ -5,14 +5,19 @@
 # A file holds only facts about its own package, one table per pinned version,
 # so changes to different packages never touch the same file.
 
-_STRUO_LOCK_FIELDS = {"sha256": "string", "source": "string", "uses": "list"}
+_STRUO_LOCK_FIELDS = {"sha256": "string", "source": "string", "uses": "list", "platforms": "dict"}
+
+# What a version whose files differ by platform holds for each one, in a table
+# such as `["1.2.0".platforms.linux-x86_64]`.
+_STRUO_LOCK_PLATFORM_FIELDS = {"asset": "string", "url": "string", "sha256": "string", "strip_components": "int", "executables": "list"}
 
 def struo_lock_path(ctx, ecosystem):
     package = ctx["label"]["package"]
     return "struo.lock/" + ecosystem + ("/" + package if package else "")
 
-# The tables of every pinned package by package name, or None without pins.
-def struo_lock_read(ctx, ecosystem):
+# The tables of every pinned package by package name, or only those of `name`,
+# or None without pins.
+def struo_lock_read(ctx, ecosystem, name = None):
     directory = struo_lock_path(ctx, ecosystem)
     absolute = workspace_root().rstrip("/") + "/" + directory
     if not host_directory_exists(absolute):
@@ -22,7 +27,7 @@ def struo_lock_read(ctx, ecosystem):
         path = directory + "/" + file
 
         # A nested project may live in a directory called `name.toml`.
-        if not file.endswith(".toml") or not host_file_exists(absolute + "/" + file):
+        if not file.endswith(".toml") or (name != None and file != name + ".toml") or not host_file_exists(absolute + "/" + file):
             continue
         text = host_file_read(absolute + "/" + file)
         if "\n<<<<<<< " in "\n" + text:
@@ -30,7 +35,10 @@ def struo_lock_read(ctx, ecosystem):
         document = toml_decode(text)
         for key, fields in document.items():
             for field, value in (fields if type(fields) == "dict" else {"": None}).items():
-                if type(value) != _STRUO_LOCK_FIELDS.get(field):
+                known = type(value) == _STRUO_LOCK_FIELDS.get(field)
+                if known and type(value) == "dict":
+                    known = all([type(facts) == "dict" and all([type(fact) == _STRUO_LOCK_PLATFORM_FIELDS.get(name) for name, fact in facts.items()]) for facts in value.values()])
+                if not known:
                     _diagnostic_fail("lock.format", "lock", path + " holds `" + key + ("." + field if field else "") + "`, which this Struo does not understand", "Update Struo, or delete the file and run `struo lock`.")
         pins[file.removesuffix(".toml")] = document
     return pins or None
@@ -40,6 +48,9 @@ def struo_lock_request(ctx):
     request = (ctx.get("attrs") or ctx.get("attr") or {}).get("_lock") or {}
     return {"update": request.get("update") or [], "refresh": request["refresh"][0]} if request else None
 
+def _struo_lock_lines(fields):
+    return [field + " = " + ("[" + ", ".join([_json_string(item) for item in value]) + "]" if type(value) == "list" else _json_encode(value)) for field, value in fields.items() if type(value) != "dict"]
+
 # File contents by file name, from `(package name, table name, fields)`.
 def struo_lock_files(entries):
     files = {}
@@ -48,9 +59,9 @@ def struo_lock_files(entries):
         # macOS and Windows would write both spellings to one file.
         if spellings.setdefault(name.lower(), name) != name:
             fail("struo.lock cannot pin both `" + spellings[name.lower()] + "` and `" + name + "`, whose names differ only in case")
-        lines = ["[" + _json_string(table) + "]"]
-        for field, value in fields.items():
-            lines.append(field + " = " + ("[" + ", ".join([_json_string(item) for item in value]) + "]" if type(value) == "list" else _json_string(value)))
+        lines = ["[" + _json_string(table) + "]"] + _struo_lock_lines(fields)
+        for platform, facts in sorted((fields.get("platforms") or {}).items()):
+            lines.extend(["", "[" + _json_string(table) + ".platforms." + platform + "]"] + _struo_lock_lines({field: facts[field] for field in _STRUO_LOCK_PLATFORM_FIELDS if field in facts}))
         files.setdefault(name + ".toml", []).append("\n".join(lines) + "\n")
     return {file: "\n".join(tables) for file, tables in files.items()}
 

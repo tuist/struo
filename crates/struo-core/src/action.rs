@@ -369,6 +369,11 @@ pub enum Action {
         cache_only: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         integrity: Option<Integrity>,
+        /// Record the body's SHA-256 beside the response status. The body may
+        /// then be as large as an archive, because no graph callback has to
+        /// read it to learn its digest.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        record_sha256: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         authorization_env: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -400,7 +405,15 @@ pub enum Action {
         /// this are skipped.
         #[serde(default, skip_serializing_if = "is_zero")]
         strip_components: u32,
+        /// Files below the destination to mark executable, for archives that
+        /// carry no permissions. Without `extract`, the one name the file
+        /// gets inside the destination, which is then a directory.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        executables: Vec<String>,
         destination: WorkspacePath,
+        /// Not part of the cache key, like the URLs.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        request_headers: BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         authorization_env: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -554,6 +567,8 @@ pub enum ExtractFormat {
     Zip,
     Tar,
     TarGz,
+    TarXz,
+    TarZst,
     NarXz,
     /// A NAR in any supported compression, or none. A download's integrity
     /// pins the uncompressed NAR, so recompressing it changes nothing.
@@ -762,12 +777,14 @@ impl Action {
             let mut keyed = self.clone();
             if let Action::Download {
                 urls,
+                request_headers,
                 authorization_env,
                 resources,
                 ..
             } = &mut keyed
             {
                 urls.clear();
+                request_headers.clear();
                 *authorization_env = None;
                 *resources = network_resources();
             }
@@ -1022,7 +1039,9 @@ mod tests {
             integrity: Integrity::new("sha256", &"ab".repeat(32)).unwrap(),
             extract: Some(ExtractFormat::TarGz),
             strip_components,
+            executables: Vec::new(),
             destination: WorkspacePath::try_from("out").unwrap(),
+            request_headers: BTreeMap::new(),
             authorization_env: authorization_env.map(ToString::to_string),
             input_digest: None,
             resources: crate::ResourceRequest::network(0),

@@ -28,6 +28,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = false)] follow_redirects: bool,
         #[starlark(require = named, default = false)] cache_only: bool,
         #[starlark(require = named)] integrity: Option<Value<'v>>,
+        #[starlark(require = named, default = false)] record_sha256: bool,
         #[starlark(require = named)] authorization_env: Option<String>,
         #[starlark(require = named)] memory_bytes: Option<i64>,
         #[starlark(require = named)] identifier: Option<String>,
@@ -95,8 +96,8 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
                     && !url.contains('\\') && !url.chars().any(char::is_control),
                 "Git reference observations require anonymous HTTPS or absolute file URLs without queries, controls or backslashes"
             );
-            ensure!(!allow_not_found && integrity.is_none_or(Value::is_none) && authorization_env.is_none(),
-                "Git reference observations do not support allow_not_found, integrity or authorization_env");
+            ensure!(!allow_not_found && integrity.is_none_or(Value::is_none) && !record_sha256 && authorization_env.is_none(),
+                "Git reference observations do not support allow_not_found, integrity, record_sha256 or authorization_env");
             ensure!(
                 !capture_errors && !follow_redirects,
                 "HTTP response policy is not supported for Git observations"
@@ -148,6 +149,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
                 capture_errors,
                 follow_redirects,
                 integrity,
+                record_sha256,
                 authorization_env,
                 cache_only,
             }),

@@ -4,11 +4,84 @@ If one target needs a tool or library, declare it in `struo.star` and give
 that target access to it. Other targets can build without waiting for the
 download. You don't need to install the dependency globally.
 
-Try it with musl, a C library for Linux. You'll download it, restore it from
-cache, then use it in a build. You can follow along on macOS or Linux because
-the examples inspect the library without linking it into a host program.
+What to declare depends on where the dependency comes from:
+
+| Declare | For |
+| --- | --- |
+| [`github_release`](#programs-from-github-releases) | Programs on GitHub, such as Ruff or `protoc` |
+| [`system_dependency`](#declare-the-package-once) | Libraries, and the Rust compiler |
+
+Use `github_release` for any program that its project publishes on GitHub. One
+declaration covers macOS, Windows and Linux, and `struo lock` moves it to a new version.
+Use `system_dependency` for a library, or for a
+[Nix package that you pin yourself](#use-your-own-dependency).
+
+## Programs from GitHub releases
+
+You only need Struo and an internet connection. This example counts the entries of a
+JSON file with [jq](https://jqlang.org/). Start in a new directory:
+
+```sh
+mkdir release-tools
+cd release-tools
+echo '["a", "b", "c"]' > entries.json
+```
+
+Save this as `struo.star`:
+
+```starlark
+github_release(name = "jq", repository = "jqlang/jq")
+
+genrule(
+    name = "count",
+    srcs = ["entries.json"],
+    outs = ["count.txt"],
+    tools = ["jq"],
+    cmd = "$(location jq) length $< > $@",
+)
+```
+
+Pin jq, then build:
+
+```sh
+struo lock
+struo build count
+cat .struo/out/count/count.txt
+```
+
+You should see `3`. `struo lock` picked a version and wrote it with one checksum per
+platform to `struo.lock/tools/jq.toml`. Commit that file. A build downloads exactly
+what it names, once, and shares it through the cache like any other result.
+
+| To do this | Run |
+| --- | --- |
+| Move to the newest version | `struo lock --update jq` |
+| Move to one version | `struo lock --update jq@jq-1.8.1` |
+| Check in CI that the pins are up to date | `struo lock --check` |
+
+A script names the same target. Save this as `last.sh`:
+
+```sh
+#!/bin/sh
+# struo tool "jq"
+# struo input "entries.json"
+# struo output "last.txt"
+"$JQ_ROOT/jq" --raw-output 'last' entries.json > last.txt
+```
+
+```sh
+struo exec -- /bin/sh last.sh
+cat last.txt
+```
+
+You should see `c`. If Struo picks no file or the wrong one, or if the repository is
+private, see the [`github_release` reference](/reference/prelude/github_release).
 
 ## Declare the package once
+
+Try `system_dependency` with musl, a C library for Linux. You'll download it, restore it from
+cache, then use it in a build. You can follow along on macOS or Linux because
+the examples inspect the library without linking it into a host program.
 
 Start in a new directory with Struo on your `PATH` and an internet connection.
 You don't need Nix or a cache account.
@@ -290,6 +363,7 @@ or [build it on a remote worker](/reference/modules/#build-a-frozen-derivation-o
 
 ## Next steps
 
+- [Linting](/guide/graph/linting): run a linter that Struo downloads.
 - [Configurations](/guide/graph/configuration): build for the platform your
   library targets.
 - [Write your own target kind](/guide/graph/starlark#write-your-own-target-kind):

@@ -2020,9 +2020,9 @@ Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [i
 
 ## `struo_lock`
 
-Pin the dependencies of every project in the workspace under struo.lock.
+Pin the dependencies and tools of every project in the workspace under struo.lock.
 
-Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[@VERSION]...]]`. Without arguments it keeps every pin the manifests still accept, adds missing ones and removes unused ones. `update` moves the packages named in `packages`, or every package when none is named, to the newest versions the manifests accept. `check` writes nothing and reports `ok: false` when a file is out of date. Call it when a build fails with `lock.stale`.
+Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[@VERSION]...]]`. Without arguments it keeps every pin the manifests still accept, adds missing ones and removes unused ones. `update` moves the packages or tools named in `packages`, or all of them when none is named, to the newest versions the manifests accept. `check` writes nothing and reports `ok: false` when a file is out of date. Call it when a build fails with `lock.stale`.
 
 **Input schema**
 

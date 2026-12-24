@@ -25,6 +25,8 @@ struct Schema {
     resolver_metadata_only: bool,
     #[serde(default)]
     lock: Option<String>,
+    #[serde(default)]
+    lock_per_target: bool,
     has_impl: bool,
     #[serde(default)]
     accepts_ready_dependencies: bool,

@@ -103,6 +103,7 @@ impl LintResults {
         sarif_path: impl Into<String>,
         document: &Value,
         workspace: &Path,
+        sources: &[String],
     ) -> Result<Self> {
         let runs = document
             .get("runs")
@@ -140,7 +141,7 @@ impl LintResults {
                 });
                 let location = result
                     .pointer("/locations/0/physicalLocation")
-                    .map(|value| lint_location(value, workspace));
+                    .map(|value| lint_location(value, workspace, sources));
                 let fingerprint = result
                     .get("partialFingerprints")
                     .and_then(Value::as_object)
@@ -211,12 +212,12 @@ impl LintResults {
     }
 }
 
-fn lint_location(value: &Value, workspace: &Path) -> LintLocation {
+fn lint_location(value: &Value, workspace: &Path, sources: &[String]) -> LintLocation {
     LintLocation {
         path: value
             .pointer("/artifactLocation/uri")
             .and_then(Value::as_str)
-            .map(|uri| normalize_path(uri, workspace)),
+            .map(|uri| normalize_path(uri, workspace, sources)),
         line: value.pointer("/region/startLine").and_then(Value::as_u64),
         column: value.pointer("/region/startColumn").and_then(Value::as_u64),
         end_line: value.pointer("/region/endLine").and_then(Value::as_u64),
@@ -224,7 +225,9 @@ fn lint_location(value: &Value, workspace: &Path) -> LintLocation {
     }
 }
 
-fn normalize_path(uri: &str, workspace: &Path) -> String {
+/// A cached report can come from another checkout, whose absolute paths name no
+/// file here. The analyzed source such a path ends with is the file it means.
+fn normalize_path(uri: &str, workspace: &Path, sources: &[String]) -> String {
     let path = reqwest::Url::parse(uri)
         .ok()
         .filter(|url| url.scheme() == "file")
@@ -232,6 +235,14 @@ fn normalize_path(uri: &str, workspace: &Path) -> String {
         .unwrap_or_else(|| PathBuf::from(uri.strip_prefix("file://").unwrap_or(uri)));
     if path.is_absolute() {
         path.strip_prefix(workspace)
+            .ok()
+            .or_else(|| {
+                sources
+                    .iter()
+                    .map(Path::new)
+                    .filter(|source| path.ends_with(source))
+                    .max_by_key(|source| source.components().count())
+            })
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/")
@@ -246,12 +257,13 @@ pub fn read_sarif_results(
     target: &str,
     report_path: &str,
     workspace: &Path,
+    sources: &[String],
 ) -> Result<LintResults> {
     let absolute = workspace.join(report_path);
     let bytes = std::fs::read(&absolute)
         .with_context(|| format!("reading lint report `{}`", absolute.display()))?;
     let document = serde_json::from_slice(&bytes).context("decoding lint report as JSON")?;
-    LintResults::from_sarif(target, report_path, &document, workspace)
+    LintResults::from_sarif(target, report_path, &document, workspace, sources)
 }
 
 #[cfg(test)]
@@ -279,9 +291,14 @@ mod tests {
                 }]
             }]
         });
-        let results =
-            LintResults::from_sarif("//app:lint", "out/report.sarif", &document, Path::new("."))
-                .unwrap();
+        let results = LintResults::from_sarif(
+            "//app:lint",
+            "out/report.sarif",
+            &document,
+            Path::new("."),
+            &[],
+        )
+        .unwrap();
         assert_eq!(results.schema, LINT_RESULTS_SCHEMA);
         assert_eq!(results.summary.errors, 1);
         assert_eq!(results.findings[0].rule_id.as_deref(), Some("E1"));
@@ -302,8 +319,23 @@ mod tests {
         let uri = reqwest::Url::from_file_path(&file).unwrap();
 
         assert_eq!(
-            normalize_path(uri.as_str(), workspace.path()),
+            normalize_path(uri.as_str(), workspace.path(), &[]),
             "src dir/main.rs"
         );
+    }
+
+    #[test]
+    fn a_report_from_another_checkout_names_the_sources_of_this_one() {
+        let sources = ["main.py", "app/main.py", "in.py"].map(String::from);
+        for (uri, expected) in [
+            ("file:///other/checkout/app/main.py", "app/main.py"),
+            ("file:///other/checkout/main.py", "main.py"),
+            ("file:///usr/lib/main.pyi", "/usr/lib/main.pyi"),
+        ] {
+            assert_eq!(
+                normalize_path(uri, Path::new("/this/checkout"), &sources),
+                expected
+            );
+        }
     }
 }

@@ -30,12 +30,19 @@ def _oci_registry_environment():
             environment[name] = value
     return environment
 
-def _oci_crane(ctx):
-    crane = _resolve_host_executable("crane")
-    if not crane:
-        _diagnostic_fail("required_tool_not_found", None, ctx["label"]["id"] + ": crane was not found", "Install crane (for example with mise use crane) and make sure it is on PATH")
-    version = host_command([crane, "version"]).strip()
-    return (crane, "struo.oci.crane.v1\x00" + crane + "\x00" + version)
+# A program from `tools`, else from this computer, as its path, its identity
+# and the inputs that hold it.
+def _oci_tool(ctx, name, repository, wanted, merge_stderr = False):
+    declared = _declared_tools(ctx, wanted).get(name)
+    if declared:
+        return (execution_path(declared["path"]), "struo.oci." + name + ".v1\x00declared", [declared["root"]])
+    path = _resolve_host_executable(name)
+    if not path:
+        _diagnostic_fail("required_tool_not_found", "tools", ctx["label"]["id"] + ": " + name + " was not found", "Declare github_release(name = \"" + name + "\", repository = \"" + repository + "\") in struo.star, set tools = [\"" + name + "\"] on this target, and run `struo lock`.")
+    return (path, "struo.oci." + name + ".v1\x00" + path + "\x00" + host_command([path, "version"], merge_stderr = merge_stderr).strip(), [])
+
+def _oci_crane(ctx, wanted = ["crane"]):
+    return _oci_tool(ctx, "crane", "google/go-containerregistry", wanted)
 
 def _oci_pull_impl(ctx):
     image = _oci_registry_attr(ctx, "image", "")
@@ -70,7 +77,7 @@ def _oci_pull_impl(ctx):
         provider["platforms"] = [platform]
     if ctx["verb"] == "metadata":
         return provider
-    crane, identity = _oci_crane(ctx)
+    crane, identity, crane_inputs = _oci_crane(ctx)
     argv = [crane, "pull", "--format", "oci"]
     if platform != "all":
         argv.extend(["--platform", platform])
@@ -81,6 +88,7 @@ def _oci_pull_impl(ctx):
         display_name = "Pull container image · " + ctx["label"]["name"],
         presentation = _action_metadata(package = _oci_package_metadata(image, digest), platforms = [_action_platform("oci", platform)] if platform != "all" else []),
         argv = argv,
+        inputs = crane_inputs,
         outputs = [layout],
         clean_paths = [layout],
         env = _oci_registry_environment(),
@@ -234,20 +242,15 @@ def _oci_push_impl(ctx):
     }
     if ctx["verb"] != "run":
         return provider
-    crane, identity = _oci_crane(ctx)
-    cosign = ""
-    cosign_identity = ""
     sign = _oci_registry_attr(ctx, "sign", False)
-    if sign:
-        cosign = _resolve_host_executable("cosign")
-        if not cosign:
-            _diagnostic_fail("required_tool_not_found", "sign", ctx["label"]["id"] + ": cosign was not found", "Install cosign (for example with mise use cosign), or set sign = false")
-        cosign_identity = "struo.oci.cosign.v1\x00" + cosign + "\x00" + host_command([cosign, "version"], merge_stderr = True).strip()
+    wanted = ["crane", "cosign"] if sign else ["crane"]
+    crane, identity, crane_inputs = _oci_crane(ctx, wanted)
+    cosign, cosign_identity, cosign_inputs = _oci_tool(ctx, "cosign", "sigstore/cosign", wanted, merge_stderr = True) if sign else ("", "", [])
     digest_file = declare_output("push/digest.txt")
     signature = declare_output("push/signature.txt")
     expand_actions(
         implementation = "oci_push_plan",
-        inputs = [layout + "/index.json"],
+        inputs = [layout + "/index.json"] + crane_inputs + cosign_inputs,
         outputs = [digest_file] + ([signature] if sign else []),
         args = {
             "label": ctx["label"]["id"],
@@ -256,12 +259,14 @@ def _oci_push_impl(ctx):
             "repository": repository,
             "tags": tags,
             "crane": crane,
+            "crane_inputs": crane_inputs,
             "identity": identity,
             "insecure": _oci_registry_attr(ctx, "insecure", False),
             "env": _oci_registry_environment(),
             "digest_file": digest_file,
             "sign": sign,
             "cosign": cosign,
+            "cosign_inputs": cosign_inputs,
             "cosign_identity": cosign_identity,
             "cosign_key": _oci_registry_attr(ctx, "cosign_key", ""),
             "cosign_args": _oci_registry_attr(ctx, "cosign_args", []),
@@ -296,7 +301,7 @@ def oci_push_plan(ctx):
         display_name = "Push container image · " + label,
         source_files = _action_source_files([spec["layout"], view + "/index.json", view + "/oci-layout", view + "/blobs"]),
         argv = [spec["crane"], "push"] + insecure + [view, first_reference],
-        inputs = [spec["layout"], view + "/index.json", view + "/oci-layout", view + "/blobs"],
+        inputs = [spec["layout"], view + "/index.json", view + "/oci-layout", view + "/blobs"] + spec["crane_inputs"],
         outputs = [spec["digest_file"]],
         clean_paths = [spec["digest_file"]],
         stdout = spec["digest_file"],
@@ -311,6 +316,7 @@ def oci_push_plan(ctx):
         run_action(
             display_name = "Tag container image · " + tag,
             argv = [spec["crane"], "tag"] + insecure + [pinned, tag],
+            inputs = spec["crane_inputs"],
             env = spec["env"],
             sandbox = "off",
             cacheable = False,
@@ -329,6 +335,7 @@ def oci_push_plan(ctx):
         run_action(
             display_name = "Sign container image · " + label,
             argv = argv,
+            inputs = spec["cosign_inputs"],
             outputs = [spec["signature"]],
             clean_paths = [spec["signature"]],
             stdout = spec["signature"],
@@ -363,7 +370,9 @@ oci_pull = target_kind(
         attr("digest", "string", required = True, docs = "Content digest of the image or index, as sha256:<64 hex characters>. Pulling by digest makes the result immutable, so Struo caches it.", configurable = False),
         attr("platform", "string", docs = "Platform to keep, as os/architecture[/variant], or `all` to keep every platform of an index. Defaults to linux on the host architecture.", configurable = False),
         attr("insecure", "bool", default = "False", docs = "Allow a registry without TLS.", configurable = False),
+        _tools_attr(),
     ],
+    deps = [_tools_dep()],
     providers = ["container_image", "oci_pull"],
     verbs = [verb("build", ["layout", "archive"])],
     tools = [_OCI_CRANE_TOOL],
@@ -424,8 +433,9 @@ oci_push = target_kind(
         attr("sign", "bool", default = "False", docs = "Sign the pushed digest with cosign after publishing. Needs cosign.", configurable = False),
         attr("cosign_args", "list<string>", default = "[]", docs = "Extra arguments passed to cosign sign, such as --tlog-upload=false for a private signing setup.", configurable = False),
         attr("cosign_key", "string", docs = "Key reference passed to cosign: a key file, a KMS URI, or empty for keyless signing. A key password comes from COSIGN_PASSWORD in the environment.", configurable = False),
+        _tools_attr(),
     ],
-    deps = [dep("image", ["container_image"], "The image or index whose layout is pushed.")],
+    deps = [dep("image", ["container_image"], "The image or index whose layout is pushed."), _tools_dep()],
     providers = ["oci_push"],
     verbs = [verb("build", []), verb("run", [])],
     tools = [_OCI_CRANE_TOOL],

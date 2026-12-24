@@ -713,7 +713,16 @@ pub async fn lint_returning_fails(
         .ok_or_else(|| anyhow!("{} does not implement its lint verb", target.label.id))?;
     let report_path = lint_provider_output_path(target, &outcome.provider, "sarif")?;
     let results_path = lint_provider_output_path(target, &outcome.provider, "results")?;
-    let results = struo_core::read_sarif_results(target.label.id.as_str(), report_path, workspace)?;
+    let sources = outcome
+        .provider
+        .pointer("/lint_info/scope/requested")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|source| source.as_str().map(str::to_string))
+        .collect::<Vec<_>>();
+    let results =
+        struo_core::read_sarif_results(target.label.id.as_str(), report_path, workspace, &sources)?;
     persist_lint_results(workspace, results_path, &results).await?;
     let record = VerbRunRecord {
         target: target.label.id.clone(),

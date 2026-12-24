@@ -45,14 +45,9 @@ def _scripted_lint_impl(ctx):
     config = glob(ctx["attr"].get("config") or [])
     data = glob(ctx["attr"].get("data") or [])
     program = _package_path(ctx, ctx["attr"]["program"])
-    python = host_which(ctx["attr"].get("python") or "python3")
-    identity = (
-        "scripted_lint.v1\x00" +
-        python + "\x00" +
-        host_command([python, "--version"], merge_stderr = True).strip()
-    )
+    python = ctx["deps_by_role"]["python"][0]["executable"]
     argv = [
-        python,
+        execution_path(python["path"]),
         program,
         "--report", execution_path(report),
         "--analyzer", ctx["attr"]["analyzer"],
@@ -68,12 +63,12 @@ def _scripted_lint_impl(ctx):
     if ctx["verb"] == "lint":
         run_action(
             argv = argv,
-            inputs = inputs,
+            inputs = inputs + [python["path"]] + python["runtime_files"],
             outputs = [report],
             clean_paths = [report],
             create_dirs = [lint_dir],
             success_exit_codes = success_codes,
-            toolchain_identity = identity,
+            toolchain_identity = "scripted_lint.v2",
             identifier = "scripted_lint:" + ctx["label"]["id"],
         )
 
@@ -110,15 +105,14 @@ scripted_lint = target_kind(
     attrs = [
         attr("analyzer", "string", required = True, configurable = False),
         attr("program", "string", required = True, configurable = False),
-        attr("python", "string", default = "\"python3\"", configurable = False),
         attr("config", "list<string>", default = "[]", configurable = False),
         attr("data", "list<string>", default = "[]", configurable = False),
         attr("args", "list<string>", default = "[]", configurable = False),
         attr("findings_exit_code", "int", default = "1", configurable = False),
     ],
+    deps = [dep("python", ["struo_executable"], "Python that runs the adapter.", host = True)],
     providers = ["struo_lint_info"],
     verbs = [verb("lint", ["default", "lint_results"])],
-    tools = [tool("python", executables = ["python3", "python"])],
     impl = _scripted_lint_impl,
 )
 "#;
@@ -127,9 +121,16 @@ const LINT_TARGET_STARTER: &str = r#"load("modules/lint.star", "scripted_lint")
 
 modules(paths = ["modules/*.star"])
 
+github_release(
+    name = "python",
+    repository = "astral-sh/python-build-standalone",
+    assets = {"*": "cpython-3.14.*-install_only_stripped.tar.gz"},
+)
+
 scripted_lint(
     name = "lint",
     srcs = ["src/**/*.txt"],
+    dependencies = {"python": ["python"]},
     analyzer = "TODO checker",
     program = "tools/lint_adapter.py",
     findings_exit_code = 1,
@@ -274,7 +275,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             ),
             entry(
                 "target_kind(lock = \"ecosystem\")",
-                "Let struo lock pin this project. When struo_lock_request(ctx) is not None, return or promise one lock_proposal target as a root; its files become struo.lock/<ecosystem>/<package>/. While building, use only the pins struo_lock_read returns and call struo_lock_stale when they do not satisfy the manifests.",
+                "Let struo lock pin this project. When struo_lock_request(ctx) is not None, return or promise one lock_proposal target as a root; its files become struo.lock/<ecosystem>/<package>/. With lock_per_target = True each target owns one file there, named after it, so several targets can share a package. While building, use only the pins struo_lock_read returns and call struo_lock_stale when they do not satisfy the manifests.",
             ),
             entry(
                 "ctx[\"files\"]",
@@ -360,6 +361,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "walk_symlinks(root, excluded_paths = [], excluded_names = [])",
                 "Walk a package-relative directory and return one `path<NUL>target` string per symbolic link, without following links.",
             ),
+            entry("execution_platform()", "Operating system and architecture of the machine that runs commands, as {\"os\": \"linux\", \"arch\": \"x86_64\"} in the spelling of host_os() and host_arch(). Differs from the host when an infrastructure provider runs them. None outside analysis, or when the provider's platform is unknown; the project then declares it with OSFamily and Arch in the platform execution property."),
             entry("host_arch()", "Read the normalized host architecture."),
             entry("host_os()", "Read the normalized host operating system."),
             entry("host_env(name, preserve_absence = False)", "Read one UTF-8 host environment variable. Preserve absence as None when requested; otherwise unset returns an empty string. Non-UTF-8 values fail."),
@@ -609,12 +611,12 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Declare a deterministic archive from explicit file, directory, tree, and symlink entries with fixed metadata. Format tar.gz compresses with a fixed gzip header; sha256_output then digests the compressed bytes and uncompressed_sha256_output the tar.",
             ),
             entry(
-                "download(*, urls, destination, integrity, extract = None, strip_components = 0, authorization_env = None, identifier = None, display_name = None, source_files = [], presentation = None)",
-                "Fetch content pinned by integrity from the first of an ordered list of http(s) or file:// mirrors, keeping it as a file or expanding a zip, tar, tar.gz, nar.xz, or nar archive into a directory output. With nar, integrity pins the uncompressed archive, so mirrors can serve it as xz, zstd, or uncompressed. NAR requires a directory root and does not support stripping components. The cache key is the pin, extraction, and destination, never the URLs or credentials.",
+                "download(*, urls, destination, integrity, extract = None, strip_components = 0, executables = [], request_headers = {}, authorization_env = None, identifier = None, display_name = None, source_files = [], presentation = None)",
+                "Fetch content pinned by integrity from the first of an ordered list of http(s) or file:// mirrors, keeping it as a file or expanding a zip, tar, tar.gz, tar.xz, tar.zst, nar.xz, or nar archive into a directory output. executables marks files below the destination executable; without extract its one entry names the file inside the destination directory. authorization_env names a variable with the whole Authorization header, or `Bearer NAME` for one with only the credential. With nar, integrity pins the uncompressed archive, so mirrors can serve it as xz, zstd, or uncompressed. NAR requires a directory root and does not support stripping components. The cache key is the pin, extraction, executables, and destination, never the URLs, headers, or credentials.",
             ),
             entry(
                 "extract_archive(*, source, destination, format, strip_components = 0, identifier = None, display_name = None, source_files = [], presentation = None)",
-                "Extract a regular workspace file as zip, tar, tar.gz, nar.xz, or nar into a cacheable directory output. The source is automatically hashed and may be generated by an earlier action. Source symlinks and overlapping destinations are rejected. Extraction shares the bounded archive and staging policy with download.",
+                "Extract a regular workspace file as zip, tar, tar.gz, tar.xz, tar.zst, nar.xz, or nar into a cacheable directory output. The source is automatically hashed and may be generated by an earlier action. Source symlinks and overlapping destinations are rejected. Extraction shares the bounded archive and staging policy with download.",
             ),
             entry(
                 "download_and_extract(url, sha256, destination, authorization_env = None, identifier = None, cacheable = True, *, display_name = None, source_files = [], presentation = None)",

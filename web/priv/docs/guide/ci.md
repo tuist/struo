@@ -50,8 +50,10 @@ tests with [scripts](/guide/scripted/) installs its packages first:
           ~/.local/bin/mise exec -- ./scripts/test.sh
 ```
 
-Your project's compiler or runtime must be installed too. Listing it in
-`mise.toml`, for example with `mise use node@24`, is one way to do that.
+Your project's compiler or runtime must be installed too, for example with your CI
+service's own setup step. Tools that you
+[declare in `struo.star`](/guide/graph/system-dependencies) need no step here, because
+Struo downloads them.
 
 This works, but every job starts with an empty cache and does all the work.
 

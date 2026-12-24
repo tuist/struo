@@ -127,7 +127,9 @@ pub mod evidence_findings {
         FINDINGS_TYPE, MAX_FINDINGS_RECORD_BYTES,
     };
 }
-pub use execute::{file_sha256_hex, unpack_nar_member, validate_local_zip_paths};
+pub use execute::{
+    file_sha256_hex, unpack_nar_member, validate_download_executables, validate_local_zip_paths,
+};
 pub use execution_path::{
     command_path, portable_host_value, resolve_execution_argv, resolve_execution_env,
     resolve_execution_value, EXECUTION_ROOT_MARKER,

@@ -182,11 +182,13 @@ def _version_manager_tool(name, path):
 def _native_project_generated_dirs():
     return ["_build", "deps", "target", "third_party", "vendor"]
 
-def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None):
+def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None, lock_per_target = False):
     if lock != None:
         if type(lock) != "string" or not lock or "/" in lock or resolver == None:
             fail("lock must be a directory name, and needs a resolver that proposes its files")
         attrs = attrs + [attr("_lock", "map<string, list<string>>", default = "{}", docs = "Set by `struo lock`: the pins to move and the identity of its registry observations.", configurable = False)]
+    if type(lock_per_target) != "bool" or (lock_per_target and lock == None):
+        fail("lock_per_target must be a bool, and needs lock")
     if type(accepts_ready_dependencies) != "bool":
         fail("accepts_ready_dependencies must be a bool")
     if type(resolver_metadata_only) != "bool":
@@ -206,10 +208,11 @@ def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], v
         "resolver": resolver,
         "resolver_metadata_only": resolver_metadata_only,
         "lock": lock,
+        "lock_per_target": lock_per_target,
         "accepts_ready_dependencies": accepts_ready_dependencies,
     }
 
-def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None):
+def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None, lock_per_target = False):
     return target_kind(
         kind = kind,
         docs = docs,
@@ -222,6 +225,7 @@ def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = 
         resolver = resolver,
         resolver_metadata_only = resolver_metadata_only,
         lock = lock,
+        lock_per_target = lock_per_target,
         tools = tools,
         source_references = source_references,
         accepts_ready_dependencies = accepts_ready_dependencies,
@@ -894,6 +898,26 @@ def _dependency_inventory_license(record, declaration, provenance):
     if type(declaration) == "string" and declaration.strip():
         record.update({"license_declaration": declaration, "license_provenance": provenance})
     return record
+
+# The programs that the targets in the `tools` role provide, by name. `wanted`
+# holds every name this target runs, so a tool it has no use for is a mistake
+# instead of a silent fallback to the one on this computer.
+def _declared_tools(ctx, wanted):
+    tools = {}
+    for dep in (ctx.get("deps_by_role") or {}).get("tools") or []:
+        provided = dep.get("tool_executables") or {}
+        used = [name for name in provided if name in wanted]
+        if not used:
+            _diagnostic_fail("unused_tool", "tools", "`" + dep["label_id"] + "` provides " + (", ".join(["`" + name + "`" for name in provided]) or "no programs") + ", but " + ctx["label"]["id"] + " runs " + ", ".join(["`" + name + "`" for name in wanted]), "Remove it from tools, or set the executables of `" + dep["label_id"] + "` to a program this target runs.")
+        for name in used:
+            tools[name] = {"path": provided[name], "root": dep["artifact_root"]}
+    return tools
+
+def _tools_attr():
+    return attr("tools", "list<string>", default = "[]", docs = "Targets that provide the programs this target runs, such as a `github_release`. A program that none provides comes from this computer.", configurable = False)
+
+def _tools_dep():
+    return dep("tools", ["artifact"], "Targets named in `tools`.", attribute = True, host = True)
 
 def _artifact_tool_inputs(ctx, bindings, env, helpers = []):
     if not bindings:
