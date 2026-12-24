@@ -2011,6 +2011,7 @@ Return a list of target records, or a dictionary:
 | `roots` | Names of the emitted targets that the owner depends on. Without it, the owner depends on all of them |
 | `attrs` | Extra attributes for the owner. They cannot replace a value set in the manifest |
 | `owner_srcs` | Literal package-relative paths to add to the owner's sources |
+| `dependents` | Which emitted target a dependent uses instead of the owner. See [Give each dependent its own target](#give-each-dependent-its-own-target) |
 | `fallback_targets` | Records without dependencies or a resolver of their own, used only where no other target has the same name. The first one wins, and extra ones are dropped when the graph is full. They are never roots |
 | `deferred` | [`defer_graph`](#deferred-graph-discovery-experimental) requests |
 
@@ -2019,6 +2020,28 @@ A target record accepts `name`, `kind`, `deps`, `dependencies`, `srcs`,
 a target in the same package. `dependencies` maps other roles to lists. Every
 attribute that a resolver sets must be declared in the kind's schema. A workspace
 holds at most 100,000 targets.
+
+### Give each dependent its own target
+
+When every target depends on one owner, each waits for everything the owner resolved.
+`dependents` points a dependent at an emitted target that holds only its share:
+
+```starlark
+"dependents": [
+    {"attr": "package", "kinds": ["ecosystem_test"], "targets": {"app": "./app-test-deps"}},
+    {"attr": "package", "targets": {"app": "./app-deps"}},
+],
+```
+
+Struo reads the attribute `attr` of each target that depends on the owner and looks its
+value up in `targets`. `kinds` limits an entry to those target kinds. The first entry
+that matches wins, and a target that matches none keeps its dependency on the owner. The
+manifest does not change, and targets the owner emitted are left alone. The selected
+target gets the owner's `visibility`. Set `_affected_deps` on it to the owner, so a
+change to the owner's inputs still selects the dependent's tests.
+
+A deferred graph callback cannot return `dependents`; the resolver returns it and
+promises the targets it names.
 
 ### Attributes Struo reads
 
