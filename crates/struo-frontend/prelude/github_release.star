@@ -456,7 +456,7 @@ github_release_metadata = target_kind(
     ],
     providers = ["github_release_metadata"],
     verbs = [verb("build", [])],
-    examples = [example("github-release-minimal", name = "Tool from a GitHub release", use_when = "See what `struo lock` looks up for a github_release target.")],
+    examples = [example("github-release-lookup", name = "What `struo lock` reads from GitHub", use_when = "See what `struo lock` looks up for a github_release target.")],
     impl = _github_release_metadata_impl,
 )
 
@@ -494,7 +494,7 @@ github_release_asset = target_kind(
     ],
     providers = ["github_release_asset"],
     verbs = [verb("build", [])],
-    examples = [example("github-release-minimal", name = "Tool from a GitHub release", use_when = "See what `struo lock` unpacks for a github_release target.")],
+    examples = [example("github-release-lookup", name = "What `struo lock` reads from GitHub", use_when = "See what `struo lock` unpacks for a github_release target.")],
     impl = _github_release_asset_impl,
 )
 

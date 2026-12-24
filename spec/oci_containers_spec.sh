@@ -15,7 +15,7 @@ Describe 'Native container images'
   stage_example() {
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/oci-pull-and-extend/." "$WORKSPACE/"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
-    struo lock >/dev/null
+    struo lock >/dev/null 2>&1
   }
 
   pull_extend_and_run() {
