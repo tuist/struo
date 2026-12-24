@@ -1,7 +1,4 @@
-use super::{
-    materialize_cached_outputs, Arc, BuildOutcome, BuildSession, Context, GraphTarget, HashSet,
-    Result,
-};
+use super::{materialize_cached_outputs, BuildSession, BuiltRoots, Context, HashSet, Result};
 
 impl BuildSession {
     /// Build several roots through one scheduler run, so the closure they
@@ -12,7 +9,7 @@ impl BuildSession {
         &'a self,
         run_id: &'a str,
         selected: &'a [String],
-    ) -> futures::future::BoxFuture<'a, Result<Vec<(Arc<GraphTarget>, Option<BuildOutcome>)>>> {
+    ) -> futures::future::BoxFuture<'a, Result<BuiltRoots>> {
         Box::pin(async move {
             let mut roots = Vec::with_capacity(selected.len());
             let mut retained = HashSet::new();

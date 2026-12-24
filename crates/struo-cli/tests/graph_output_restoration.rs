@@ -218,7 +218,7 @@ impl Workspace {
         let output = self
             .command()
             .env("STRUO_CHANGE_TRACKER", "1")
-            .env("RUST_LOG", "struo::commands::graph=trace")
+            .env("RUST_LOG", "struo_engine=trace,struo_session=trace")
             .args(["build", "app"])
             .output()
             .unwrap();
