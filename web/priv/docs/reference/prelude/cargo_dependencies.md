@@ -57,7 +57,7 @@ package without synthetic target collisions.
 | `all_features` | bool | no | `false` | Enable all Cargo workspace features |
 | `no_default_features` | bool | no | `false` | Disable default Cargo workspace features |
 | `target` | string | no | host target | Destination Rust target triple |
-| `dep_rustc_flags` | list&lt;string&gt; | no | `[]` | Additional rustc flags applied to resolved crate builds. Panic strategy flags are stripped for procedural macro and host-tool crates so they keep the compiler's unwind strategy |
+| `dep_rustc_flags` | list&lt;string&gt; | no | `[]` | Additional rustc flags applied to resolved crate builds. Procedural macro and host-tool crates do not take the panic strategy, optimization level, codegen units or link-time optimization from them, so they keep the compiler's unwind strategy and compile quickly |
 | `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
 | `codegen_backend_overrides` | map&lt;string, string&gt; | no | `{}` | Package name or `name@version` to backend overrides; version-specific entries take precedence |
 | `build_script_jobs` | int | no | `4` | `NUM_JOBS` for package build scripts that depend on `cc`, `cmake`, or `autotools`, reserved as CPU slots for their runs; other build scripts get one |

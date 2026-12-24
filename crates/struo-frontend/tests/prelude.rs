@@ -11869,6 +11869,12 @@ result = repr("ok")
         "{:?}",
         rustc.inputs
     );
+    if !cfg!(windows) {
+        assert_eq!(
+            rustc.ready_outputs[0].path,
+            ".struo/out/pkg/demo/metadata/libdemo-PKG_DEMO.rmeta"
+        );
+    }
 }
 
 #[test]
@@ -12777,10 +12783,7 @@ result = repr(targets)
         "{out}"
     );
     assert!(out.contains("\"deps\": [\"./runtime-1.0.0\"]"), "{out}");
-    assert!(
-        out.contains("\"rustc_flags\": [\"-C\", \"opt-level=2\"]"),
-        "{out}"
-    );
+    assert!(out.contains("\"rustc_flags\": []"), "{out}");
     assert!(!out.contains("\"host_tool\""), "{out}");
     assert!(
         !out.contains("\"build_deps\": [\"./macro-1.0.0\"], \"host_tool\""),
@@ -13348,7 +13351,7 @@ result = repr([
 }
 
 #[test]
-fn prelude_cargo_spec_rustc_flags_strip_panic_for_host_loaded_crates() {
+fn prelude_cargo_spec_rustc_flags_strip_panic_and_optimization_for_host_loaded_crates() {
     let prelude = all_prelude_source();
     let source = format!(
         r#"{prelude}
@@ -13365,6 +13368,9 @@ ctx = {{
             "--codegen", "panic=abort",
             "--codegen=panic=abort",
             "-C", "opt-level=3",
+            "-O",
+            "-Ccodegen_units=1",
+            "--codegen=lto=thin",
             "--codegen", "units=1",
             "--cfg", "keep",
         ],
@@ -13390,7 +13396,7 @@ result = repr([normal, proc_macro, host_tool])
 
     assert_eq!(
         out,
-        "[[\"-C\", \"panic=abort\", \"-Cpanic=abort\", \"--codegen\", \"panic=abort\", \"--codegen=panic=abort\", \"-C\", \"opt-level=3\", \"--codegen\", \"units=1\", \"--cfg\", \"keep\"], [\"-C\", \"opt-level=3\", \"--codegen\", \"units=1\", \"--cfg\", \"keep\"], [\"-C\", \"opt-level=3\", \"--codegen\", \"units=1\", \"--cfg\", \"keep\"]]"
+        "[[\"-C\", \"panic=abort\", \"-Cpanic=abort\", \"--codegen\", \"panic=abort\", \"--codegen=panic=abort\", \"-C\", \"opt-level=3\", \"-O\", \"-Ccodegen_units=1\", \"--codegen=lto=thin\", \"--codegen\", \"units=1\", \"--cfg\", \"keep\"], [\"--codegen\", \"units=1\", \"--cfg\", \"keep\"], [\"--codegen\", \"units=1\", \"--cfg\", \"keep\"]]"
     );
 }
 
