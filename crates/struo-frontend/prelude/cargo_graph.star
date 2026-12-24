@@ -506,8 +506,7 @@ def _cargo_graph_manifest_paths(acquisition, package):
     subdirectory = acquisition.get("git_subdir")
     return [subdirectory + "/Cargo.toml" if subdirectory else "Cargo.toml"] + ([".cargo-checksum.json"] if package.get("_graph_directory") else [])
 
-# A dependency set defines every selected external package at once, because
-# each of its consumers depends on the whole set.
+# A dependency set defines every selected external package at once.
 def _cargo_graph_set_lowering(args):
     packages = {_cargo_solver_identity(package): package for package in args["packages"]}
     read = {}
@@ -1840,8 +1839,10 @@ def cargo_graph_lower(ctx):
         resolution = _cargo_metadata_resolution(dict(original, attrs = dict(original["attrs"], split_host_variants = split_host)), metadata, host_metadata)
         targets = _cargo_resolver_target_specs(original, resolution["specs"])
         attach_sources(targets)
-        dependency_set = {"name": args["dependency_set"], "kind": "cargo_dependency_set", "deps": ["./" + target["name"] for target in targets], "attrs": _cargo_dependency_set_attrs(resolution)}
-        return {"targets": _cargo_split_build_scripts(targets, linked) + [dependency_set]}
+        attrs = _cargo_dependency_set_attrs(resolution)
+        dependency_set = {"name": args["dependency_set"], "kind": "cargo_dependency_set", "deps": ["./" + target["name"] for target in targets], "attrs": attrs}
+        names = [package["name"] for package in args["packages"] if package.get("workspace_member", False)]
+        return {"targets": _cargo_split_build_scripts(targets, linked) + [dependency_set] + _cargo_member_sets(original, names, attrs)}
     emit_package_ids = None
     if lowerings != None:
         emit_package_ids = {}
@@ -1960,6 +1961,10 @@ def _cargo_graph_resolver(ctx, publish = False, dependency_set = False):
     if proposing or dependency_set:
         name = ctx["label"]["name"] + ("_proposal" if proposing else "_set")
         seed = {"targets": [{"name": name, "kind": proposal if proposing else "cargo_dependency_set", "attrs": {}}], "roots": ["./" + name], "attrs": {} if proposing else {"_cargo_resolved": True}}
+        if not proposing:
+            names = [package["name"] for package in packages if package["workspace_member"]]
+            seed["targets"].extend(_cargo_member_sets(ctx, names))
+            seed["dependents"] = _cargo_member_set_dependents(ctx, names)
     else:
         seed = _cargo_workspace_emit(ctx, {"metadata": metadata, "specs": [], "split_host": False})
     host = _cargo_local_platform(rustc, host_triple)
@@ -2020,6 +2025,8 @@ def _cargo_graph_resolver(ctx, publish = False, dependency_set = False):
         result = _cargo_graph_round(args)
     result["roots"] = seed["roots"]
     result["attrs"] = seed["attrs"]
+    if seed.get("dependents"):
+        result["dependents"] = seed["dependents"]
     if dependency_set:
         depth = len([part for part in ctx["label"]["package"].split("/") if part])
         result["owner_srcs"] = ["../" * depth + struo_lock_path(ctx, _CARGO_STRUO_LOCK) + "/" + name + ".toml" for name in sorted(pins or {})]
