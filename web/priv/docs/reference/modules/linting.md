@@ -138,7 +138,9 @@ Important parts of this contract:
   sandboxed, or remote execution without embedding a host path in the action
   identity.
 - `success_exit_codes` separates valid findings from tool crashes.
-- `lint_info.outputs.sarif` names the portable report produced by the action.
+- `lint_info.outputs.sarif` names the portable report produced by the action. If
+  the action leaves anything else there, `struo lint` fails with what the program
+  printed and doesn't cache the result.
 - `lint_info.outputs.results` reserves the normalized result written by
   `struo lint` after it reads the portable report.
 - Both output fields must contain non-empty workspace-relative paths. Struo

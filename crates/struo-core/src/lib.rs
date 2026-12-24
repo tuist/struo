@@ -162,8 +162,8 @@ pub use input_digest::{
     InputFingerprintManifest, INPUT_FINGERPRINT_SCHEMA,
 };
 pub use lint_results::{
-    read_sarif_results, LintArtifacts, LintFinding, LintLocation, LintResults, LintSeverity,
-    LintSummary, LINT_RESULTS_SCHEMA,
+    check_sarif_report, read_sarif_results, LintArtifacts, LintFinding, LintLocation, LintResults,
+    LintSeverity, LintSummary, LINT_RESULTS_SCHEMA,
 };
 #[doc(hidden)]
 pub use local::agent_sandbox::{

@@ -200,6 +200,12 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                 }
             }
         }
+        let lint_report = provider
+            .pointer("/lint_info/outputs/sarif")
+            .and_then(serde_json::Value::as_str)
+            .filter(|_| verb == "lint")
+            .map(str::to_owned);
+        let lint_report = lint_report.as_deref();
         let provider = SharedProvider::from(provider);
         if let Some(pipeline) = pipeline {
             pipeline.register(
@@ -391,6 +397,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                                 producers,
                                 worker: None,
                                 pipeline,
+                                lint_report,
                             }))
                             .await
                             .transpose()
@@ -513,6 +520,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                                     producers,
                                     worker: Some(&worker),
                                     pipeline,
+                                    lint_report,
                                 }));
                             let outcome = match found {
                                 Some(outcome) => outcome,

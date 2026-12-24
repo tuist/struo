@@ -253,6 +253,20 @@ fn normalize_path(uri: &str, workspace: &Path, sources: &[String]) -> String {
     }
 }
 
+/// Fails unless the file is a document [`LintResults::from_sarif`] can read.
+pub fn check_sarif_report(path: &Path) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Report {
+        #[serde(rename = "runs")]
+        _runs: Vec<serde::de::IgnoredAny>,
+    }
+    let file = std::fs::File::open(path)
+        .with_context(|| format!("reading lint report `{}`", path.display()))?;
+    serde_json::from_reader::<_, Report>(std::io::BufReader::new(file))
+        .context("decoding lint report as JSON")?;
+    Ok(())
+}
+
 pub fn read_sarif_results(
     target: &str,
     report_path: &str,

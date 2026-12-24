@@ -36,7 +36,8 @@ Struo no longer comes with linters. `ruff_lint`, `eslint_lint`, `golangci_lint`,
 the arguments for each of these linters. RuboCop now has to be 1.91 or later, and ESLint
 needs the `@microsoft/eslint-formatter-sarif` package. `struo lint` works as before.
 
-When a linter stops without writing its report file, Struo now shows what it printed.
+When a linter stops without a valid report, Struo now shows what it printed and runs it
+again next time. Before, it saved the empty report and hid the message.
 
 Lint results from a shared cache now name the files in your checkout. Before, a report
 made on another computer could show that computer's paths.

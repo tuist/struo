@@ -32,6 +32,7 @@ mod completed_outputs;
 mod discovered_inputs;
 mod input_sets;
 pub(super) mod legacy_outputs;
+mod lint_report;
 mod local_reuse;
 mod lowering;
 mod output_locks;
@@ -100,6 +101,7 @@ struct DeclaredActionRun<'a> {
     producers: &'a Producers,
     worker: Option<&'a WorkerLease<'a>>,
     pipeline: Option<&'a super::pipeline::Pipeline>,
+    lint_report: Option<&'a str>,
 }
 
 struct DeclaredActionOutcome {
@@ -351,6 +353,8 @@ struct DeclaredActionContext<'a> {
     worker: Option<&'a WorkerLease<'a>>,
     input_discovery: Option<&'a DeclaredInputDiscovery>,
     pipeline: Option<&'a super::pipeline::Pipeline>,
+    /// Where the target's lint provider says the report is.
+    lint_report: Option<&'a str>,
 }
 
 impl DeclaredActionContext<'_> {
@@ -1006,6 +1010,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
         producers,
         worker,
         pipeline,
+        lint_report,
     } = run;
     let identifier_for_error = declared
         .identifier
@@ -1195,6 +1200,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
         worker,
         input_discovery,
         pipeline,
+        lint_report,
     };
 
     let execute_started = std::time::Instant::now();
@@ -1833,7 +1839,7 @@ async fn probe_cached_action(
             .with_context(probe)?,
             None => true,
         };
-        if valid {
+        if valid && lint_report::check(context, &result).await.is_ok() {
             // A reused earlier variant is the most recent one again, so the
             // edits that follow push out older results before this one.
             if let Some(discovery) = context.input_discovery.filter(|_| key != action_digest) {
@@ -2027,6 +2033,7 @@ async fn execute_declared_cache_miss(
         }
     }
     if result.exit_code == 0 {
+        lint_report::check(context, &result).await?;
         if let Some(state) = state {
             state.commit().await?;
         }
@@ -2309,6 +2316,7 @@ async fn run_uncacheable_declared_action(
         )
         .await);
     }
+    lint_report::check(&context, &result).await?;
     tracing::debug!(
         target = %context.target_id,
         action_index = context.index,

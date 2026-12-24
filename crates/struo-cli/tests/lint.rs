@@ -120,6 +120,33 @@ fn a_linter_that_writes_no_report_fails_with_its_own_message() {
 }
 
 #[test]
+fn a_linter_that_prints_no_report_fails_with_its_own_message_every_time() {
+    for cacheable in ["True", "False"] {
+        for printed in ["", "{\"version\":", "{}"] {
+            let workspace = workspace_with(
+                &format!(
+                    "#!/bin/sh\necho run >> \"$1\"\nprintf '%s' '{printed}'\necho 'no such rule: X1' >&2\nexit 1\n"
+                ),
+                &RULE.replace(
+                    "clean_paths = [report]",
+                    &format!("stdout = report, cacheable = {cacheable}"),
+                ),
+            );
+            let root = workspace.path();
+
+            for _ in 0..2 {
+                let output = lint(root);
+                assert_eq!(output.status.code(), Some(2), "{output:?}");
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(stderr.contains("no such rule: X1"), "{stderr}");
+            }
+            let runs = std::fs::read_to_string(root.join("runs")).unwrap();
+            assert_eq!(runs.lines().count(), 2, "{cacheable} {printed}");
+        }
+    }
+}
+
+#[test]
 fn invalid_lint_provider_returns_diagnostics_before_actions_run() {
     let workspace = tempfile::tempdir().unwrap();
     let modules = workspace.path().join("modules");
