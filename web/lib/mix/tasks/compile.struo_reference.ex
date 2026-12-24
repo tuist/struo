@@ -258,7 +258,7 @@ defmodule Mix.Tasks.Compile.StruoReference do
   end
 
   defp newest_source_mtime do
-    Path.expand("../crates/struo-cli/src")
+    Path.expand("../crates/struo-{cli,session}/src")
     |> Path.join("**/*.rs")
     |> Path.wildcard()
     |> Enum.map(fn path ->

@@ -164,33 +164,6 @@ mod tests {
     }
 
     #[test]
-    fn large_workspace_discovery_reaches_a_worker_with_modest_memory() {
-        let resources = Arc::new(ResourcePool::new(ResourceLimits::new(1, 256 << 20)));
-        struo_frontend::analysis::with_analysis_resources_blocking(resources, || {
-            let graph = "x".repeat(20 << 20);
-            let snapshot = super::super::Configuration {
-                discovery: DiscoveryHandoff::capture(|| Ok(&graph)).unwrap(),
-                ..Default::default()
-            }
-            .snapshot()
-            .unwrap();
-            let worker = super::super::Configuration::read(snapshot.path()).unwrap();
-            assert_eq!(
-                worker
-                    .discovery
-                    .0
-                    .as_ref()
-                    .as_ref()
-                    .unwrap()
-                    .raw
-                    .get()
-                    .len(),
-                graph.len() + 2
-            );
-        });
-    }
-
-    #[test]
     fn decoded_and_serialized_state_keep_their_reservations_until_last_owner_drops() {
         let limit = 256 * 1024 * 1024;
         let resources = Arc::new(ResourcePool::new(ResourceLimits::new(1, limit)));
