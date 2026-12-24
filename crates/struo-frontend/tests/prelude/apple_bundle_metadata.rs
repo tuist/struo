@@ -521,7 +521,10 @@ fn native_swift_state_publishes_only_the_objects_the_linker_reads() {
         );
         if let Some(state) = &compile.local_state {
             assert_eq!(state.timestamp_inputs.len(), count);
-            assert!(state.timestamp_inputs.iter().all(|p| p.ends_with(".swift")));
+            assert!(state
+                .timestamp_inputs
+                .iter()
+                .all(|p| Path::new(p).extension().is_some_and(|ext| ext == "swift")));
             assert!(state
                 .compatibility_inputs
                 .iter()
@@ -559,6 +562,7 @@ fn native_swift_state_publishes_only_the_objects_the_linker_reads() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn native_swift_framework_splits_small_batch_without_linking_during_compile() {
     let workspace = TempDir::new().unwrap();
     for i in 0..26 {
