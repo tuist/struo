@@ -656,11 +656,16 @@ async fn suppressed_root_lifecycle_keeps_dependency_lifecycles_balanced() {
         .unwrap()
         .unwrap();
 
+    let mut planned = Vec::new();
     let mut queued = Vec::new();
     let mut started = Vec::new();
     let mut completed = Vec::new();
     while let Ok(event) = events.try_recv() {
         match event {
+            struo_core::RunEvent::GraphPlanned { targets, .. } => {
+                assert!(started.is_empty(), "the plan arrives before the work");
+                planned.extend(targets.iter().cloned());
+            }
             struo_core::RunEvent::TargetQueued { target_id, .. } => queued.push(target_id),
             struo_core::RunEvent::TargetStarted { target_id, .. } => started.push(target_id),
             struo_core::RunEvent::TargetCompleted { target_id, .. } => completed.push(target_id),
@@ -668,6 +673,14 @@ async fn suppressed_root_lifecycle_keeps_dependency_lifecycles_balanced() {
         }
     }
 
+    let edges = planned
+        .iter()
+        .map(|target| (target.target_id.as_str(), target.deps.clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        edges,
+        [("Root", vec!["Leaf".to_string()]), ("Leaf", vec![])]
+    );
     assert_eq!(queued, ["Leaf"]);
     assert_eq!(started, ["Leaf"]);
     assert_eq!(completed, ["Leaf"]);

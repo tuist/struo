@@ -67,6 +67,7 @@ pub struct EventSession {
     pub(crate) declared_license_enabled: bool,
     pub(crate) secret_access_enabled: bool,
     pub(crate) loop_runs_enabled: bool,
+    pub(crate) graph_plan_enabled: bool,
     pub(crate) dependency_scopes: HashMap<String, crate::dependencies::InventoryScope>,
 }
 
@@ -115,6 +116,7 @@ impl EventSession {
             declared_license_enabled: false,
             secret_access_enabled: false,
             loop_runs_enabled: false,
+            graph_plan_enabled: false,
             dependency_scopes: HashMap::new(),
         }
     }

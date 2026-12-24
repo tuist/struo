@@ -331,6 +331,16 @@ pub fn targets_planned(bus: &RunEventBus, count: usize) {
     });
 }
 
+pub fn graph_planned(bus: &RunEventBus, targets: Vec<struo_core::PlannedTarget>) {
+    if targets.is_empty() {
+        return;
+    }
+    bus.publish(RunEvent::GraphPlanned {
+        at_epoch_ms: now_epoch_ms(),
+        targets: std::sync::Arc::new(targets),
+    });
+}
+
 pub fn target_queued(bus: &RunEventBus, target_id: &str) {
     target_queued_at(bus, target_id, now_epoch_ms());
 }

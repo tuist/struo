@@ -15,6 +15,18 @@ use tokio::sync::broadcast;
 /// make progress before it stops pacing and lets that subscriber lag.
 const PACING_STALL: Duration = Duration::from_secs(5);
 
+/// Clients send the planned graph only to servers that list this feature.
+pub const GRAPH_PLAN_FEATURE: &str = "graph_plan.v1";
+
+/// One target of a [`RunEvent::GraphPlanned`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlannedTarget {
+    pub target_id: String,
+    pub kind: String,
+    /// The planned targets this one waits for.
+    pub deps: Vec<String>,
+}
+
 /// A structured event emitted during a run.
 ///
 /// Variants carry only fields the current producers can populate. The
@@ -45,6 +57,14 @@ pub enum RunEvent {
     /// own lifecycle events. A run with several schedulers emits one per
     /// scheduler; local progress reporting sums them. Not on the wire.
     TargetsPlanned { at_epoch_ms: i64, count: u32 },
+    /// Targets a scheduler is about to build, with what each waits for, so a
+    /// subscriber can draw the graph before it runs. A plan too large for one
+    /// event spans several, and one that grows while it runs adds more. A
+    /// target named again replaces its earlier entry.
+    GraphPlanned {
+        at_epoch_ms: i64,
+        targets: Arc<Vec<PlannedTarget>>,
+    },
     /// A target has been accepted into the scheduler and is waiting
     /// for its dependencies or a worker.
     TargetQueued { at_epoch_ms: i64, target_id: String },

@@ -1851,3 +1851,67 @@ async fn cancellation_cuts_a_reconnect_backoff_short() {
     assert_eq!(terminals.len(), 1, "{terminals:?}");
     assert_eq!(terminals[0].result, RunResult::Cancelled as i32);
 }
+
+#[tokio::test]
+async fn the_planned_graph_reaches_only_servers_that_draw_it() {
+    use struo_events_client::proto::{run_event::Payload, PlannedTarget};
+    for enabled in [false, true] {
+        let (channel, recorded) = start_server().await;
+        recorded.lock().await.supported_features = if enabled {
+            vec![struo_core::GRAPH_PLAN_FEATURE.into()]
+        } else {
+            vec![]
+        };
+        let mut client = EventClient::authenticated(
+            channel,
+            TransportConfig {
+                run_id: format!("graph-plan-{enabled}"),
+                batch_flush: std::time::Duration::from_millis(1),
+                ..Default::default()
+            },
+            "graph-token",
+        )
+        .unwrap();
+        client.capabilities().await.unwrap();
+        let bus = RunEventBus::new(16);
+        let delivery = client.run_with_bus(bus.clone());
+        bus.publish(RunEvent::RunStarted { at_epoch_ms: 1 });
+        bus.publish(RunEvent::GraphPlanned {
+            at_epoch_ms: 2,
+            targets: std::sync::Arc::new(vec![struo_core::PlannedTarget {
+                target_id: "app".into(),
+                kind: "rust_binary".into(),
+                deps: vec!["core".into(), "net".into()],
+            }]),
+        });
+        bus.publish(RunEvent::RunCompleted {
+            at_epoch_ms: 3,
+            exit_status: 0,
+        });
+        drop(bus);
+        delivery.await.unwrap();
+        let server = recorded.lock().await;
+        let planned: Vec<_> = server
+            .batches
+            .iter()
+            .flat_map(|batch| &batch.events)
+            .filter_map(|event| match &event.payload {
+                Some(Payload::GraphPlanned(plan)) => Some(plan.targets.clone()),
+                _ => None,
+            })
+            .collect();
+        let expected = PlannedTarget {
+            target_execution_id: "app".into(),
+            kind: "rust_binary".into(),
+            dep_target_executions: vec!["core".into(), "net".into()],
+        };
+        assert_eq!(
+            planned,
+            if enabled {
+                vec![vec![expected]]
+            } else {
+                vec![]
+            }
+        );
+    }
+}

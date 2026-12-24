@@ -14,12 +14,13 @@ use struo_core::{
 use crate::proto::{
     log_scope::Scope as LogScopeVariant, run_event::Payload, secret_accessed,
     ActionAttemptCompleted, ActionAttemptStarted, ActionCompleted, CacheDownload, CacheUpload,
-    ContentRef, HashAlgorithm, LogChunk, LogScope, Phase as WirePhase, ResourceScope, RunCompleted,
-    RunHeartbeat, RunResult as WireRunResult, SecretAccessOutcome, SecretAccessed,
-    SecretActionSubject, SecretFingerprintScope, SecretStepSubject, Stream as WireStream,
-    SystemSampled, TargetCompleted, TargetPhase, TargetQueued, TargetResult as WireResult,
-    TargetStarted, TestCaseCompleted, TestCaseResult as WireCaseResult, TestCaseStarted,
-    TestFailure, TestSuiteCompleted, TestSuiteStarted, TestTotals as WireTestTotals,
+    ContentRef, GraphPlanned, HashAlgorithm, LogChunk, LogScope, Phase as WirePhase, PlannedTarget,
+    ResourceScope, RunCompleted, RunHeartbeat, RunResult as WireRunResult, SecretAccessOutcome,
+    SecretAccessed, SecretActionSubject, SecretFingerprintScope, SecretStepSubject,
+    Stream as WireStream, SystemSampled, TargetCompleted, TargetPhase, TargetQueued,
+    TargetResult as WireResult, TargetStarted, TestCaseCompleted, TestCaseResult as WireCaseResult,
+    TestCaseStarted, TestFailure, TestSuiteCompleted, TestSuiteStarted,
+    TestTotals as WireTestTotals,
 };
 
 /// Result of translating one internal event.
@@ -63,6 +64,23 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
                 totals: None,
                 producer_dropped_events: 0,
             },
+            epoch_ms: at_epoch_ms,
+            mono_ns,
+        },
+        CoreEvent::GraphPlanned {
+            at_epoch_ms,
+            targets,
+        } => Translated::Ordinary {
+            payload: Payload::GraphPlanned(GraphPlanned {
+                targets: targets
+                    .iter()
+                    .map(|target| PlannedTarget {
+                        target_execution_id: target.target_id.clone(),
+                        kind: target.kind.clone(),
+                        dep_target_executions: target.deps.clone(),
+                    })
+                    .collect(),
+            }),
             epoch_ms: at_epoch_ms,
             mono_ns,
         },

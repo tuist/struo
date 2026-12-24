@@ -59,7 +59,7 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `finalization_grace_ms` | `uint32` | 9 |  |
 | `dedup_retention_seconds` | `uint32` | 10 |  |
 | `safe_literal_allowlist_version` | `string` | 11 |  |
-| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. Declared licenses also require dependency_inventory.declared_license.v1. Clients send secret access records only when this contains secret_access.v1, and loop events only when it contains loop_runs.v1. |
+| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. Declared licenses also require dependency_inventory.declared_license.v1. Clients send secret access records only when this contains secret_access.v1, loop events only when it contains loop_runs.v1, and target plans only when it contains graph_plan.v1. |
 
 ## message `ArgvHashKey`
 
@@ -170,6 +170,7 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `target_instance` | `TargetInstance` | 21 |  |
 | `dependency_inventory_chunk` | `DependencyInventoryChunk` | 22 |  |
 | `dependency_inventory_completed` | `DependencyInventoryCompleted` | 23 |  |
+| `graph_planned` | `GraphPlanned` | 24 | Send only with the graph_plan.v1 capability. |
 | `target_queued` | `TargetQueued` | 30 |  |
 | `target_started` | `TargetStarted` | 31 |  |
 | `target_phase` | `TargetPhase` | 32 |  |
@@ -378,6 +379,22 @@ Optional declaration from the exact resolved package's metadata. Absence is "Not
 | `target_count` | `uint32` | 2 |  |
 | `kind_histogram` | `map<string, uint32>` | 3 |  |
 | `roots` | `repeated string` | 4 |  |
+
+## message `GraphPlanned`
+
+Targets a scheduler is about to build, sent before they are queued. A plan can span several events, and one that grows while it runs adds more. A target named again replaces its earlier entry. The plan is bounded: a very large graph sends the targets nearest the requested ones.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `targets` | `repeated PlannedTarget` | 1 |  |
+
+## message `PlannedTarget`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `target_execution_id` | `string` | 1 |  |
+| `kind` | `string` | 2 |  |
+| `dep_target_executions` | `repeated string` | 3 |  |
 
 ## message `TargetInstance`
 

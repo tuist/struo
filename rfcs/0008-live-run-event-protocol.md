@@ -703,6 +703,13 @@ Graph analysis:
   distinct target instance in the compiled graph.
 - `graph.compiled` records the graph digest, target count, target-kind
   histogram, and the requested roots.
+- `graph.planned` lists targets a scheduler is about to build, with their
+  kinds and dependencies, before it queues them. A server can then draw
+  the graph while it runs. Struo sends it only to a server that
+  advertises `graph_plan.v1`. A plan can span several events, deferred
+  expansion adds more, and a target named again replaces its earlier
+  entry. A plan is capped at 1 MiB and keeps the targets nearest the
+  requested ones, so it is a view of the graph and not an inventory.
 
 **Graph ordering invariant (v1).** Every `target.instance` for the
 run must be emitted strictly before `graph.compiled`, and
@@ -929,6 +936,7 @@ message RunEvent {
     // Graph
     GraphCompiled      graph_compiled      = 20;
     TargetInstance     target_instance     = 21;
+    GraphPlanned       graph_planned       = 24;  // requires graph_plan.v1
 
     // Target execution
     TargetQueued       target_queued       = 30;
@@ -1055,6 +1063,16 @@ message TargetInstance {
   string target_instance_id = 1;
   string target_id = 2;                    // opaque graph label
   ContentRef configuration_digest = 3;
+}
+
+message GraphPlanned {
+  repeated PlannedTarget targets = 1;
+}
+
+message PlannedTarget {
+  string target_execution_id = 1;
+  string kind = 2;
+  repeated string dep_target_executions = 3;
 }
 
 // ------------ Target execution ------------

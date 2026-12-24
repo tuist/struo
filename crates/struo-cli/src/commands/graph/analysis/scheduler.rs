@@ -122,6 +122,13 @@ impl<'a> BuildScheduler<'a> {
                 .filter(|id| !suppressed.contains(*id))
                 .count();
             crate::bus_events::targets_planned(bus, count);
+            super::graph_plan::publish(
+                bus,
+                self.targets,
+                self.reachable,
+                self.root_id,
+                self.retained,
+            );
         }
 
         self.spawn_ready(&mut state, &mut running)?;

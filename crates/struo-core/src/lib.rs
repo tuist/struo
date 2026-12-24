@@ -115,7 +115,8 @@ pub use env::{
 };
 pub use error::{Error, Result};
 pub use events::{
-    LogStream, Phase, RunEvent, RunEventBus, TargetResult, TestCaseResult, TestTotals,
+    LogStream, Phase, PlannedTarget, RunEvent, RunEventBus, TargetResult, TestCaseResult,
+    TestTotals, GRAPH_PLAN_FEATURE,
 };
 pub use evidence::{
     EvidenceCacheState, EvidenceRecord, EvidenceStatus, EvidenceStore, EvidenceSubject,

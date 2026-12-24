@@ -60,7 +60,8 @@ message ServerCapabilities {
   // send dependency inventories unless this contains dependency_inventory.v1.
   // Declared licenses also require dependency_inventory.declared_license.v1.
   // Clients send secret access records only when this contains
-  // secret_access.v1, and loop events only when it contains loop_runs.v1.
+  // secret_access.v1, loop events only when it contains loop_runs.v1, and
+  // target plans only when it contains graph_plan.v1.
   repeated string supported_features = 13;
 }
 
@@ -158,6 +159,8 @@ message RunEvent {
     TargetInstance     target_instance     = 21;
     DependencyInventoryChunk dependency_inventory_chunk = 22;
     DependencyInventoryCompleted dependency_inventory_completed = 23;
+    // Send only with the graph_plan.v1 capability.
+    GraphPlanned       graph_planned       = 24;
 
     TargetQueued       target_queued       = 30;
     TargetStarted      target_started      = 31;
@@ -370,6 +373,20 @@ message GraphCompiled {
   uint32 target_count = 2;
   map<string, uint32> kind_histogram = 3;
   repeated string roots = 4;
+}
+
+// Targets a scheduler is about to build, sent before they are queued. A plan
+// can span several events, and one that grows while it runs adds more. A
+// target named again replaces its earlier entry. The plan is bounded: a very
+// large graph sends the targets nearest the requested ones.
+message GraphPlanned {
+  repeated PlannedTarget targets = 1;
+}
+
+message PlannedTarget {
+  string target_execution_id = 1;
+  string kind = 2;
+  repeated string dep_target_executions = 3;
 }
 
 message TargetInstance {

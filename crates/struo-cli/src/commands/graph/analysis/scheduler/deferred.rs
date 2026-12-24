@@ -9,6 +9,7 @@ use struo_core::ResourcePermit;
 use struo_frontend::analysis::ExpandedGraph;
 use struo_frontend::deferred_graph::DeferredExpansion;
 
+use super::super::graph_plan;
 use super::state::Waits;
 use super::{
     build_one, materialize_completed, Arc, BuildOutcome, BuildScheduler, BuildState, Context,
@@ -210,6 +211,15 @@ impl BuildScheduler<'_> {
 
     pub(super) async fn run_deferred(mut self) -> Result<HashMap<String, BuildOutcome>> {
         let (mut state, mut ready_outputs) = self.init_deferred_state()?;
+        if let Some(bus) = &self.context.event_bus {
+            graph_plan::publish(
+                bus,
+                &state.targets,
+                &state.reachable,
+                self.root_id,
+                self.retained,
+            );
+        }
         let mut running = RunningTasks::new();
         let mut remembering = JoinSet::<()>::new();
         let remember_slots = Arc::new(tokio::sync::Semaphore::new(2));
@@ -725,6 +735,9 @@ impl DeferredState {
         }
         if let Some(pipeline) = &scheduler.context.pipeline {
             pipeline.add_completed_producers(producers);
+        }
+        if let Some(bus) = &scheduler.context.event_bus {
+            graph_plan::publish_changed(bus, &self.targets, &self.reachable, &changed);
         }
         let has_partial_changes = changed.iter().any(|id| {
             self.targets[id]

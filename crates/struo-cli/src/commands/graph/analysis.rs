@@ -22,6 +22,7 @@ mod cached_graph;
 mod deferred_replay;
 mod definitions;
 pub(super) mod dependencies;
+mod graph_plan;
 mod graph_tools;
 mod input_layers;
 mod inventory;
@@ -1939,6 +1940,10 @@ impl BuildSession {
     ) -> Result<Vec<(String, BuildOutcome)>> {
         let reachable = self.reachable_analysis_deps(target)?;
         if reachable.is_empty() {
+            if let Some(bus) = &self.event_bus {
+                let root = std::slice::from_ref(&target.label.id);
+                graph_plan::publish_changed(bus, &self.graph_targets(), &reachable, root);
+            }
             return Ok(Vec::new());
         }
 

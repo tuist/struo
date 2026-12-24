@@ -529,6 +529,10 @@ impl EventClient {
                 .supported_features
                 .iter()
                 .any(|feature| feature == struo_core::LOOP_RUNS_FEATURE);
+            session.graph_plan_enabled = capabilities
+                .supported_features
+                .iter()
+                .any(|feature| feature == struo_core::GRAPH_PLAN_FEATURE);
             let mut backoff = policy.initial_backoff;
             for attempt in 0..policy.max_attempts.max(1) {
                 if attempt > 0 {
@@ -938,6 +942,9 @@ fn enqueue_event(
         return;
     }
     if matches!(event, CoreEvent::Loop(_)) && !session.loop_runs_enabled {
+        return;
+    }
+    if matches!(event, CoreEvent::GraphPlanned { .. }) && !session.graph_plan_enabled {
         return;
     }
     let mono_ns = 0; // Producers do not thread monotonic timing yet; RFC allows zero.
