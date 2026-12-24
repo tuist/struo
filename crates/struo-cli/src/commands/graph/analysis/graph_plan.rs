@@ -58,7 +58,8 @@ fn publish_from<'a>(
         let Some(target) = targets.get(id) else {
             continue;
         };
-        let mut bytes = id.len() + target.kind.len();
+        let generated_by = declared_owner(targets, target).map(str::to_owned);
+        let mut bytes = id.len() + target.kind.len() + generated_by.as_ref().map_or(0, String::len);
         let mut known = HashSet::new();
         let mut deps = Vec::new();
         for dep in target.dependency_ids() {
@@ -86,7 +87,28 @@ fn publish_from<'a>(
             target_id: id.to_owned(),
             kind: target.kind.clone(),
             deps,
+            generated_by,
         });
     }
     crate::bus_events::graph_planned(bus, planned);
+}
+
+/// The declared target a generated one comes from. Its generator can itself be
+/// generated.
+fn declared_owner<'a>(
+    targets: &'a HashMap<String, Arc<GraphTarget>>,
+    target: &'a GraphTarget,
+) -> Option<&'a str> {
+    let mut owner = target.generated_by.as_deref()?;
+    let mut seen = HashSet::from([owner]);
+    while let Some(next) = targets
+        .get(owner)
+        .and_then(|target| target.generated_by.as_deref())
+    {
+        if !seen.insert(next) {
+            break;
+        }
+        owner = next;
+    }
+    Some(owner)
 }

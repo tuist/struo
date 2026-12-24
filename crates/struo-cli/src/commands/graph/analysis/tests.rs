@@ -686,6 +686,47 @@ async fn suppressed_root_lifecycle_keeps_dependency_lifecycles_balanced() {
     assert_eq!(completed, ["Leaf"]);
 }
 
+#[test]
+fn a_planned_target_names_the_declared_one_that_generated_it() {
+    let targets = [
+        ("app", vec!["serde"], None),
+        ("serde", vec!["serde_derive"], Some("crates")),
+        ("serde_derive", vec!["cyclic"], Some("nested")),
+        ("nested", vec![], Some("crates")),
+        ("crates", vec![], None),
+        ("cyclic", vec![], Some("cyclic")),
+    ]
+    .into_iter()
+    .map(|(name, deps, generated_by)| {
+        let mut target = test_target(name, &deps, "");
+        target.generated_by = generated_by.map(str::to_string);
+        (name.to_string(), Arc::new(target))
+    })
+    .collect::<HashMap<_, _>>();
+    let bus = struo_core::RunEventBus::new(8);
+    let mut events = bus.subscribe();
+    let reachable = targets.keys().cloned().collect();
+
+    graph_plan::publish(&bus, &targets, &reachable, "app", &HashSet::new());
+
+    let Ok(struo_core::RunEvent::GraphPlanned { targets, .. }) = events.try_recv() else {
+        panic!("no plan");
+    };
+    let owners = targets
+        .iter()
+        .map(|target| (target.target_id.as_str(), target.generated_by.as_deref()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        owners,
+        [
+            ("app", None),
+            ("serde", Some("crates")),
+            ("serde_derive", Some("crates")),
+            ("cyclic", Some("cyclic")),
+        ]
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_failed_build_reports_the_target_that_broke() {

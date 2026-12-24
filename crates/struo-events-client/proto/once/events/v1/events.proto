@@ -387,6 +387,10 @@ message PlannedTarget {
   string target_execution_id = 1;
   string kind = 2;
   repeated string dep_target_executions = 3;
+  // The declared target whose resolver generated this one, directly or through
+  // other resolvers. Unset for a target the workspace declares. A package
+  // manager's dependencies share one, so a client can draw them as one node.
+  optional string generated_by = 4;
 }
 
 message TargetInstance {

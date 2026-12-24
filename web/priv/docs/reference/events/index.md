@@ -395,6 +395,7 @@ Targets a scheduler is about to build, sent before they are queued. A plan can s
 | `target_execution_id` | `string` | 1 |  |
 | `kind` | `string` | 2 |  |
 | `dep_target_executions` | `repeated string` | 3 |  |
+| `generated_by` | `optional string` | 4 | The declared target whose resolver generated this one, directly or through other resolvers. Unset for a target the workspace declares. A package manager's dependencies share one, so a client can draw them as one node. |
 
 ## message `TargetInstance`
 

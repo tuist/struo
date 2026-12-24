@@ -710,6 +710,9 @@ Graph analysis:
   expansion adds more, and a target named again replaces its earlier
   entry. A plan is capped at 1 MiB and keeps the targets nearest the
   requested ones, so it is a view of the graph and not an inventory.
+  A target that a resolver generated names the declared target it came
+  from. Most targets of a large build are a package manager's
+  dependencies, so a client can draw those as one node.
 
 **Graph ordering invariant (v1).** Every `target.instance` for the
 run must be emitted strictly before `graph.compiled`, and
@@ -1075,6 +1078,7 @@ message PlannedTarget {
   string target_execution_id = 1;
   string kind = 2;
   repeated string dep_target_executions = 3;
+  optional string generated_by = 4;        // unset for a declared target
 }
 
 // ------------ Target execution ------------

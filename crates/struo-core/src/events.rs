@@ -25,6 +25,9 @@ pub struct PlannedTarget {
     pub kind: String,
     /// The planned targets this one waits for.
     pub deps: Vec<String>,
+    /// The declared target whose resolver generated this one, directly or
+    /// through other resolvers. `None` for a target the workspace declares.
+    pub generated_by: Option<String>,
 }
 
 /// A structured event emitted during a run.

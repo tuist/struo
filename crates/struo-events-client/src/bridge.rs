@@ -78,6 +78,7 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
                         target_execution_id: target.target_id.clone(),
                         kind: target.kind.clone(),
                         dep_target_executions: target.deps.clone(),
+                        generated_by: target.generated_by.clone(),
                     })
                     .collect(),
             }),

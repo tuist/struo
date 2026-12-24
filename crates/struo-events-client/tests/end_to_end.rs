@@ -1882,6 +1882,7 @@ async fn the_planned_graph_reaches_only_servers_that_draw_it() {
                 target_id: "app".into(),
                 kind: "rust_binary".into(),
                 deps: vec!["core".into(), "net".into()],
+                generated_by: Some("workspace".into()),
             }]),
         });
         bus.publish(RunEvent::RunCompleted {
@@ -1904,6 +1905,7 @@ async fn the_planned_graph_reaches_only_servers_that_draw_it() {
             target_execution_id: "app".into(),
             kind: "rust_binary".into(),
             dep_target_executions: vec!["core".into(), "net".into()],
+            generated_by: Some("workspace".into()),
         };
         assert_eq!(
             planned,
