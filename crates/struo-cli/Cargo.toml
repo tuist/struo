@@ -20,6 +20,7 @@ struo-core = { workspace = true, features = ["remote-microsandbox"] }
 struo-events-client = { version = "0.0.0", path = "../struo-events-client" }
 struo-frontend.workspace = true
 struo-host-tree.workspace = true
+struo-session.workspace = true
 
 aho-corasick.workspace = true
 anyhow.workspace = true

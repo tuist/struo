@@ -6,14 +6,10 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use struo_core::Xdg;
+use struo_session::live_run_reporter::{ORCHESTRATED_BRANCH, ORCHESTRATED_REVISION};
 
 use super::{OrchestratedArgs, ORCHESTRATED};
 use crate::cli::{Cmd, ColorChoice, Output};
-
-/// The caller's commit and branch, for the live report. The copy on the
-/// orchestrator has the files but no Git history.
-pub(crate) const REVISION: &str = "STRUO_ORCHESTRATED_REVISION";
-pub(crate) const BRANCH: &str = "STRUO_ORCHESTRATED_BRANCH";
 
 /// Whether `command` is a remote build or test that the workspace wants run
 /// from its orchestrator.
@@ -94,9 +90,12 @@ pub(crate) async fn forward(
     let color = output.color == ColorChoice::Auto && console::colors_enabled();
     let mut env = Vec::new();
     for (name, args) in [
-        (REVISION, ["rev-parse", "--verify", "HEAD"].as_slice()),
         (
-            BRANCH,
+            ORCHESTRATED_REVISION,
+            ["rev-parse", "--verify", "HEAD"].as_slice(),
+        ),
+        (
+            ORCHESTRATED_BRANCH,
             ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
         ),
     ] {

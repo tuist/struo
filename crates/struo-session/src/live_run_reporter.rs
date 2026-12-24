@@ -33,6 +33,11 @@ use crate::termination::{self, SignalWatcher};
 
 mod source_files;
 
+/// The caller's commit and branch, for the live report. The copy on the
+/// orchestrator has the files but no Git history.
+pub const ORCHESTRATED_REVISION: &str = "STRUO_ORCHESTRATED_REVISION";
+pub const ORCHESTRATED_BRANCH: &str = "STRUO_ORCHESTRATED_BRANCH";
+
 /// How long a cancelled run may spend delivering its terminal event. Well
 /// inside the grace period CI runners give between the first signal and a kill.
 const CANCEL_DRAIN: Duration = Duration::from_secs(2);
@@ -370,7 +375,7 @@ async fn stream_until_signal(
 /// The event service's channel, bearer token, and project id, for calls
 /// other than the event stream, such as starting and advancing loop runs.
 /// Fails with the step that is missing, so the person can fix it.
-pub(crate) async fn service_endpoint(
+pub async fn service_endpoint(
     workspace: &Path,
     xdg: &Xdg,
     token: Option<String>,
@@ -423,7 +428,7 @@ async fn resolve_events(config: &TuistCacheConfig) -> Option<String> {
     }
 }
 
-pub(crate) async fn build_channel(url: &str) -> Result<Channel, tonic::transport::Error> {
+pub async fn build_channel(url: &str) -> Result<Channel, tonic::transport::Error> {
     let mut endpoint =
         Endpoint::from_shared(normalize_grpc_url(url))?.connect_timeout(Duration::from_secs(5));
     // The parsed URI lowercases the scheme, so `HTTPS://` is matched too.
@@ -465,7 +470,7 @@ fn normalize_grpc_url(url: &str) -> String {
 /// never uses a general credential.
 static TOKEN_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-pub(crate) fn use_token(token: String) {
+pub fn use_token(token: String) {
     let _ = TOKEN_OVERRIDE.set(token);
 }
 

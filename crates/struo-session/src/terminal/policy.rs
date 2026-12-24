@@ -1,13 +1,13 @@
 use crate::cli::{Format, Output, TerminalControls};
 
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Policy {
-    pub(crate) controls: bool,
-    pub(crate) panel: bool,
+pub struct Policy {
+    pub controls: bool,
+    pub panel: bool,
 }
 
 impl Policy {
-    pub(crate) fn new(output: Output) -> Self {
+    pub fn new(output: Output) -> Self {
         let policy = Self::resolve(
             output,
             console::user_attended_stderr(),
@@ -34,7 +34,7 @@ impl Policy {
         self
     }
 
-    pub(crate) fn dashboard(self, url: &str) -> String {
+    pub fn dashboard(self, url: &str) -> String {
         if self.controls && safe_url(url) {
             format!("\x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\")
         } else {

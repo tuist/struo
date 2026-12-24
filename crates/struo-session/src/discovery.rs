@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 #[derive(Deserialize)]
-pub(crate) struct Discovery {
+pub struct Discovery {
     #[serde(default)]
     pub events: Vec<String>,
 }
@@ -12,7 +12,7 @@ pub(crate) struct Discovery {
 // missing `struo` document falls back to it before reporting no discovery.
 const DISCOVERY_PATHS: [&str; 2] = ["/.well-known/struo", "/.well-known/once"];
 
-pub(crate) async fn fetch(base: &str) -> Result<Option<Discovery>> {
+pub async fn fetch(base: &str) -> Result<Option<Discovery>> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
