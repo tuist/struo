@@ -462,4 +462,41 @@ JSON
     The stdout should include 'already on RubyGems; skipping'
     The stderr should include 'npm 11.5.1 or newer is required to publish; found 10.9.2'
   End
+
+  setup_hex_package() {
+    setup_release_path
+    mkdir -p "$WORKSPACE/packages/elixir" "$WORKSPACE/dist"
+    cp "$REPO_ROOT/packages/elixir/mix.exs" "$WORKSPACE/packages/elixir/mix.exs"
+    touch "$WORKSPACE/dist/libstruo_nif-v1.2.3-nif-2.15-x86_64-unknown-linux-gnu.so.tar.gz"
+    write_stub gh '#!/usr/bin/env bash' 'echo "gh $*"'
+    # Unpacking a package leaves a directory, and publishing one reads the
+    # version from its mix.exs.
+    write_stub mix \
+      '#!/usr/bin/env bash' \
+      'case "$1" in' \
+      '  hex.build) mkdir -p "$4" ;;' \
+      '  hex.publish) echo "published $(grep -o "@version \".*\"" mix.exs)" ;;' \
+      'esac'
+    cd "$WORKSPACE"
+  }
+
+  It 'writes the release version into the Hex package it publishes'
+    setup_hex_package
+    write_stub curl '#!/usr/bin/env bash' 'exit 22'
+
+    When call "$REPO_ROOT/mise/tasks/release/publish-hex.sh" --version 1.2.3 --libraries dist
+    The status should be success
+    The line 1 of stdout should start with 'gh release upload 1.2.3 dist/libstruo_nif-v1.2.3-'
+    The stdout should include 'published @version "1.2.3"'
+    The contents of file "$WORKSPACE/packages/elixir/mix.exs" should include '@version "0.0.0"'
+  End
+
+  It 'leaves the libraries of a published Hex package alone'
+    setup_hex_package
+    write_stub curl '#!/usr/bin/env bash' 'exit 0'
+
+    When call "$REPO_ROOT/mise/tasks/release/publish-hex.sh" --version 1.2.3 --libraries dist
+    The status should be success
+    The stdout should equal 'struo 1.2.3 is already on Hex; skipping'
+  End
 End

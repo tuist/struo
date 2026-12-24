@@ -260,6 +260,93 @@ jobs:
         with:
           name: xcframework-slice-${{ matrix.target }}
           path: dist/xcframework-slices/
+  # The Elixir package's native library, which its users download from the
+  # GitHub release. It has a job of its own because it compiles a dependency set
+  # of its own, and so that a failure holds back only the Hex package.
+  build-nif:
+    name: Build Elixir native library ${{ matrix.target }}
+    needs: [detect, macos-bootstrap]
+    if: needs.detect.outputs.should-release == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same runners as the `build` job, for the same reasons.
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: tuist-macos
+            target: x86_64-apple-darwin
+          - runner: tuist-macos
+            target: aarch64-apple-darwin
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set HOME for mise templates
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"HOME=$env:USERPROFILE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
+      - name: Attach cache volume
+        if: startsWith(matrix.runner, 'tuist-')
+        uses: tuist/cache-volume@f47b1f7f1fcd82f77116cc42d7c17250e8db89a6 # v1.14.1
+        with:
+          key: release-nif-${{ matrix.target }}
+          path: target
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: "rust jq"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y binutils build-essential libcap-ng-dev libasound2-dev bubblewrap
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      # Cargo only builds the bootstrap Struo here, as in the `build` job, which
+      # saves the cache for both.
+      - name: Cache Rust
+        if: ${{ !startsWith(matrix.runner, 'tuist-') }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.target }}
+          save-if: false
+      - name: Cache prepared Rust dependencies
+        if: ${{ !startsWith(matrix.runner, 'tuist-') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: third_party/rust
+          key: release-nif-deps-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'mise/tasks/release/prepare-rust-graph-deps.sh') }}
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Download macOS bootstrap Struo
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v8
+        with:
+          name: macos-bootstrap-struo
+          path: target/shared-bootstrap
+      - name: Use the shared bootstrap Struo
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x target/shared-bootstrap/struo
+          echo "STRUO_BIN=${PWD}/target/shared-bootstrap/struo" >> "$GITHUB_ENV"
+      - name: Package native library
+        run: mise run release:package-nif --target "${{ matrix.target }}" --version "${{ needs.detect.outputs.next-version }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Upload native library
+        uses: actions/upload-artifact@v7
+        with:
+          name: nif-${{ matrix.target }}
+          path: dist/*struo_nif-*.tar.gz
 
   # Each iOS slice builds its own dependency graph, so they run in
   # parallel instead of one after another on a single runner.
@@ -379,10 +466,11 @@ jobs:
         with:
           pattern: '!sdk-libs-*'
           path: dist
-      # The XCFramework slices are inputs to Struo.xcframework, not assets.
+      # The XCFramework slices are inputs to Struo.xcframework, not assets, and
+      # `publish-hex` adds the Elixir native libraries once all of them exist.
       - name: Flatten artifacts
         run: |
-          rm -rf dist/xcframework-slice-* dist/macos-bootstrap-struo
+          rm -rf dist/xcframework-slice-* dist/macos-bootstrap-struo dist/nif-*
           find dist -type f -exec mv {} dist/ \;
       - name: Generate release notes
         env:
@@ -461,3 +549,41 @@ jobs:
           SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
         run: |
           mise run release:publish-sdks --version "${{ needs.detect.outputs.next-version }}"
+
+  publish-hex:
+    name: Publish Hex package
+    needs:
+      - detect
+      - publish
+      - build-nif
+    if: needs.detect.outputs.should-release == 'true' && needs.publish.result == 'success' && needs.build-nif.result == 'success'
+    runs-on: tuist-linux
+    # Hex issues a token for a public repository only to a job in the
+    # environment that the package's workload identity names.
+    environment: hex
+    permissions:
+      # Adds the native libraries to the GitHub release.
+      contents: write
+      # Hex authenticates through trusted publishing, which it calls workload
+      # identity. The one registered on hex.pm also pins this repository and
+      # this workflow's filename, like npm's.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: "erlang elixir"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nif-*
+          merge-multiple: true
+          path: dist
+      # No HEX_API_KEY is set on purpose: Hex uses the OIDC identity only when it
+      # finds no other credential. Hex can't create a public package this way, so
+      # its first release is published by running this task from a machine where
+      # `mix hex.user auth` has signed in, without --libraries.
+      - name: Publish Hex package
+        run: mise run release:publish-hex --version "${{ needs.detect.outputs.next-version }}" --libraries dist
+        env:
+          GH_TOKEN: ${{ github.token }}
