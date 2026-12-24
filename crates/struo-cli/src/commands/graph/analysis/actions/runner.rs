@@ -14,8 +14,8 @@ use struo_frontend::GraphTarget;
 
 use super::{
     ahead, expose_target_tools, pending_outputs, run_declared_action, scheduling, AvailableInput,
-    BuildOutcome, DeclaredActionRun, DeclaredActionsState, Producers, Repair, SourceDigestCache,
-    WorkerLease, EVIDENCE_FLUSH_BATCH_SIZE,
+    BuildOutcome, DeclaredActionRun, DeclaredActionsState, Producers, Repair, ResolvePhase,
+    SourceDigestCache, WorkerLease, EVIDENCE_FLUSH_BATCH_SIZE,
 };
 
 fn artifact_limits(
@@ -353,10 +353,58 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                 .iter()
                 .map(|action| state.input_action_digests(action))
                 .collect::<Vec<_>>();
-            if batch.len() > 1 {
+            let mut found = batch.iter().map(|_| None).collect::<Vec<_>>();
+            let looked_up =
+                batch.len() > 1 && pending_outputs::batch_needs_restore(workspace, &state, &batch);
+            if looked_up {
+                let available_inputs = &state.available_inputs;
+                found = futures::future::join_all(batch.iter().enumerate().map(
+                    |(offset, declared)| {
+                        let input_action_digests = &input_digests[offset];
+                        let artifact_paths = &batch_limits[offset];
+                        Box::pin(async move {
+                            // Discovered inputs are checked against the files
+                            // on disk, so those have to be there first.
+                            if declared.input_discovery.is_some() {
+                                return None;
+                            }
+                            run_declared_action(DeclaredActionRun {
+                                phase: ResolvePhase::Lookup,
+                                workspace,
+                                cache,
+                                module_source_digest,
+                                target_id: &target.label.id,
+                                verb,
+                                index: index + offset,
+                                declared: declared.clone(),
+                                input_action_digests,
+                                available_inputs,
+                                source_digest_cache,
+                                prior_cached_results: super::PendingResults::default(),
+                                record_success_evidence,
+                                artifact_paths,
+                                sandbox,
+                                resources,
+                                output_observer,
+                                producers,
+                                worker: None,
+                                pipeline,
+                            })
+                            .await
+                            .transpose()
+                        })
+                    },
+                ))
+                .await;
                 // Restored without a permit: a lost input may need its
                 // producer to run again, which needs capacity of its own.
-                pending_outputs::restore_batch(&repair, &mut state, &batch).await?;
+                let missed = batch
+                    .iter()
+                    .zip(&found)
+                    .filter(|(_, found)| found.is_none())
+                    .map(|(action, _)| action)
+                    .collect::<Vec<_>>();
+                pending_outputs::restore_batch(&repair, &mut state, missed).await?;
             }
             for action in &batch {
                 state.outputs.extend(action.outputs.iter().cloned());
@@ -384,12 +432,19 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
             )?;
             let outcomes = struo_core::with_remote_outputs(
                 announce,
-                futures::future::join_all(batch.into_iter().zip(&input_digests).enumerate().map(
-                    |(offset, (declared, input_action_digests))| {
+                futures::future::join_all(batch.into_iter().zip(found).enumerate().map(
+                    |(offset, (declared, found))| {
+                        let input_action_digests = &input_digests[offset];
                         let available_inputs = &state.available_inputs;
                         let artifact_paths = &batch_limits[offset];
                         Box::pin(async move {
-                            let start_at = crate::bus_events::now_ms();
+                            // A hit found before the batch ran took its time
+                            // in the lookup.
+                            let looked_up_ms = match &found {
+                                Some(Ok(outcome)) => outcome.prepare_ms + outcome.execute_ms,
+                                _ => 0,
+                            };
+                            let start_at = crate::bus_events::now_ms() - looked_up_ms;
                             let started = std::time::Instant::now();
                             // Struo's own file plumbing still runs, but isn't
                             // reported as an action or a cache hit unless it
@@ -416,8 +471,14 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                     );
                                 }
                             });
+                            let phase = if looked_up && declared.input_discovery.is_none() {
+                                ResolvePhase::AfterMiss
+                            } else {
+                                ResolvePhase::Whole
+                            };
                             let run: futures::future::BoxFuture<'_, _> =
                                 Box::pin(run_declared_action(DeclaredActionRun {
+                                    phase,
                                     workspace,
                                     cache,
                                     module_source_digest,
@@ -438,7 +499,12 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                     worker: Some(&worker),
                                     pipeline,
                                 }));
-                            let outcome = run.await;
+                            let outcome = match found {
+                                Some(outcome) => outcome,
+                                None => run.await.and_then(|outcome| {
+                                    outcome.context("an executed action has no outcome")
+                                }),
+                            };
                             if let (Some(pipeline), Ok(outcome)) = (pipeline, &outcome) {
                                 pipeline
                                     .action_complete(
@@ -449,8 +515,9 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                     .await?;
                             }
                             let worker_id = worker.claim().await.to_string();
-                            let duration_ms =
-                                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                            let duration_ms = u64::try_from(started.elapsed().as_millis())
+                                .unwrap_or(u64::MAX)
+                                .saturating_add(looked_up_ms.unsigned_abs());
                             let (exit_code, was_cached, prepare_ms, execute_ms, cache_key) =
                                 match &outcome {
                                     Ok(outcome) => (

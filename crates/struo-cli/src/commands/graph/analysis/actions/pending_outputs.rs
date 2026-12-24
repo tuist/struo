@@ -105,10 +105,28 @@ pub(super) async fn restore_admitted(
     .await
 }
 
+/// Whether running the batch would first put waiting outputs on disk.
+pub(super) fn batch_needs_restore(
+    workspace: &Path,
+    state: &DeclaredActionsState,
+    batch: &[DeclaredAction],
+) -> bool {
+    let mut footprint = None;
+    batch.iter().any(|action| {
+        needs_restore(
+            workspace,
+            state.pending(),
+            &state.available_inputs,
+            action,
+            &mut footprint,
+        )
+    })
+}
+
 pub(super) async fn restore_batch(
     repair: &Repair<'_>,
     state: &mut DeclaredActionsState,
-    batch: &[DeclaredAction],
+    batch: Vec<&DeclaredAction>,
 ) -> Result<()> {
     let mut footprint = None;
     for action in batch {
