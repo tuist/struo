@@ -371,6 +371,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         slug: "/docs/guide/sdk",
         items: [
           %Item{label: "Rust", slug: "/docs/guide/sdk/rust", icon: "rust"},
+          %Item{label: "Elixir", slug: "/docs/guide/sdk/elixir", icon: "elixir"},
           %Item{label: "Swift", slug: "/docs/guide/sdk/swift", icon: "swift"},
           %Item{label: "Ruby", slug: "/docs/guide/sdk/ruby", icon: "ruby"},
           %Item{label: "JavaScript", slug: "/docs/guide/sdk/javascript", icon: "javascript"},
@@ -423,7 +424,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ]
           },
           %Item{label: "Memory", slug: "/docs/reference/memory"},
-          %Item{label: "Progress File", slug: "/docs/reference/progress"}
+          %Item{label: "Progress File", slug: "/docs/reference/progress"},
+          %Item{label: "SDKs", slug: "/docs/reference/sdk"}
         ]
       },
       %Group{
