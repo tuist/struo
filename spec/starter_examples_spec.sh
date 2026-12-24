@@ -29,6 +29,12 @@ starter_run() {
   return "$_status"
 }
 
+# Writes a starter's files as an agent does, from what `query example` returns.
+write_starter() {
+  starter_run "$2 $3 write" "$STRUO_BIN" -C "$1" --format json query example "$2" "$3" |
+    "$SPEC_PYTHON3" "$REPO_ROOT/spec/support/write_starter.py" "$1"
+}
+
 verify_starter_example() {
   kind="$1"
   slug="$2"
@@ -36,7 +42,7 @@ verify_starter_example() {
   root="$WORKSPACE/starters/$kind-$slug"
   mkdir -p "$root"
 
-  starter_run "$kind $slug materialize" "$STRUO_BIN" -C "$root" edit materialize-example "$kind" "$slug" >/dev/null || return
+  write_starter "$root" "$kind" "$slug" || return
   case "$kind/$slug" in
     rust_binary/rust-binary-with-crate|cargo_workspace/rust-binary-with-crate)
       starter_run "$kind $slug resolve" "$STRUO_BIN" -C "$root" build cargo --quiet || return
@@ -119,7 +125,7 @@ EOF
 verify_zig_update_starter() {
   root="$WORKSPACE/starters/zig-update"
   mkdir -p "$root"
-  starter_run 'Zig update starter materialize' "$STRUO_BIN" -C "$root" edit materialize-example zig_dependency_update zig-dependency-update >/dev/null || return
+  write_starter "$root" zig_dependency_update zig-dependency-update || return
   starter_run 'Zig update starter build' "$STRUO_BIN" -C "$root" build update --quiet >/dev/null || return
   starter_run 'Zig update starter query' "$STRUO_BIN" -C "$root" --format json query targets |
     jq -e '.[] | select(.kind == "zig_dependency_update" and .id == "update")' >/dev/null || return
@@ -128,7 +134,7 @@ verify_zig_update_starter() {
 
 mixed_kotlin_cached_results() {
   local target=GreetingTests out="$WORKSPACE/.struo/out/GreetingTests" stale
-  starter_run 'mixed Kotlin starter materialize' "$STRUO_BIN" -C "$WORKSPACE" edit materialize-example kotlin_jvm_test kotlin-jvm-mixed-java >/dev/null || return
+  write_starter "$WORKSPACE" kotlin_jvm_test kotlin-jvm-mixed-java || return
   mkdir -p "$out/test/obsolete_classes" || return
   touch "$out/test/obsolete_classes/stale.class" || return
   starter_run 'mixed Kotlin starter cold test' "$STRUO_BIN" -C "$WORKSPACE" --quiet --format json test "$target" |
@@ -149,7 +155,7 @@ Describe 'portable starter examples'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
-  It 'materializes and executes every portable starter'
+  It 'writes and executes every portable starter'
     When call verify_portable_starter_examples
     The status should be success
     The stdout should include 'verified c_library c-library-minimal with build'
@@ -166,7 +172,7 @@ Describe 'portable starter examples'
     The stderr should be blank
   End
 
-  It 'materializes the mixed Kotlin starter and restores only its declared outputs'
+  It 'builds the mixed Kotlin starter and restores only its declared outputs'
     When call mixed_kotlin_cached_results
     The status should be success
     The stdout should equal "$(printf 'miss\nhit\n2\t2')"

@@ -44,9 +44,34 @@ header and transitive native metadata.
 Only `exe` and `pie` can run. Other build modes remain buildable outputs.
 `struo run` writes its log and result marker under `.struo/out/<target>/run/`.
 
-## Starter
+## Example
 
-The `go-binary-minimal` starter contains one executable and no external
-dependencies. Discover its descriptor through `struo query schema go_binary`,
-then create it with `struo edit materialize-example go_binary
-go-binary-minimal`.
+`struo.star`:
+
+```starlark
+go_binary(
+    name = "Hello",
+    srcs = ["cmd/hello/main.go"],
+    package = "./cmd/hello",
+)
+```
+
+`cmd/hello/main.go`:
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Hello, Struo!")
+}
+```
+
+`go.mod`:
+
+```go
+module example.com/struo-go-minimal
+
+go 1.26.0
+```

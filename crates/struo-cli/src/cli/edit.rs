@@ -128,21 +128,6 @@ pub enum EditCmd {
         #[usage(long)]
         remove: bool,
     },
-
-    /// Materialize a target kind starter inside the workspace.
-    ///
-    /// Copies the complete example bundle without printing file contents.
-    /// Existing files with identical contents are kept. Any conflicting
-    /// file rejects the complete operation before Struo writes anything.
-    MaterializeExample {
-        /// Target kind that owns the example.
-        kind: String,
-        /// Example slug from `struo query schema`.
-        slug: String,
-        /// Workspace-relative directory that receives the example.
-        #[usage(long, default = "", value_name = "DIR")]
-        destination: String,
-    },
 }
 
 impl EditCmd {
@@ -153,7 +138,6 @@ impl EditCmd {
             Self::Triggers { .. } => vec!["triggers"],
             Self::ActivateTriggers { .. } => vec!["activate-triggers"],
             Self::Apply { .. } => vec!["apply"],
-            Self::MaterializeExample { .. } => vec!["materialize-example"],
             Self::RefreshToolchainFacts { .. } => vec!["refresh-toolchain-facts"],
             Self::Toolchain { .. } => vec!["toolchain"],
         }

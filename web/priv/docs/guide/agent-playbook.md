@@ -27,8 +27,8 @@ target's details aren't known until it is built, build it once and ask again.
 2. `struo_list_target_kinds` with a short `query`, such as `rust`, finds the right
    kind. Always pass a query: the full list is long.
 3. `struo_query_schema` describes the kind's settings and examples.
-4. `struo_materialize_example` copies an example into the project. It adds
-   the targets to `struo.star`, and writes nothing if a file is in the way.
+4. `struo_query_example` shows a working declaration. The agent writes the program,
+   then adds the target to `struo.star` with the project's own paths and names.
 5. `struo_validate_workspace` checks the whole project. Each problem comes with a
    way to fix it. Repeat until `valid` is `true`.
 6. `struo_build_target` and `struo_run_target` try the result. A run returns what

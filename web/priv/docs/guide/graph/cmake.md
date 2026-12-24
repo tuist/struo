@@ -142,18 +142,6 @@ Declare a target yourself when you want one part of the build to have a fixed li
 of inputs and outputs. If its `srcs` include the top-level `CMakeLists.txt`, Struo
 stops listing the project's other targets.
 
-### Try the starter
-
-In an empty directory, copy a working example and build it. It also needs
-Python 3:
-
-```sh
-struo edit materialize-example cmake_project cmake-project-minimal
-struo build CMakeProject
-```
-
-The library is in `.struo/out/CMakeProject/products/`.
-
 ### Declare the build boundary
 
 A `cmake_project` target lists what the build reads and which files you want from
@@ -171,8 +159,13 @@ cmake_project(
 )
 ```
 
-`products` are paths in CMake's build directory. Files you don't list aren't
-kept. These placeholders give the right name on each platform:
+```sh
+struo build CMakeProject
+```
+
+The library is in `.struo/out/CMakeProject/products/`. `products` are paths in
+CMake's build directory. Files you don't list aren't kept. These placeholders give
+the right name on each platform:
 
 | Placeholder | macOS and Linux | Windows |
 | --- | --- | --- |
@@ -198,15 +191,17 @@ A `cmake_project` you declare is built from the start each time. The
 ### Import the logical graph
 
 If you want to query the structure of a CMake project without running CMake, keep a
-saved description of it in the repository. The starter includes one, with a script
-that refreshes it:
+saved description of it in the repository and declare a
+[`cmake_workspace`](/reference/prelude/cmake_workspace). It adds a target for each
+part of the project, such as `cmake-greeting`. These targets are for reading, so
+you can't build them.
+
+This example has a description and the Python script that writes it. Save the script
+as `scripts/refresh-cmake-snapshot.py`:
 
 ```sh
-struo query target cmake-greeting
+struo query example cmake_workspace cmake-project-minimal
 ```
-
-These targets are for reading, so you can't build them. See
-[`cmake_workspace`](/reference/prelude/cmake_workspace).
 
 ### Refresh the snapshot
 

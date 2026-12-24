@@ -383,11 +383,10 @@ add, change, and remove targets in `struo.star`. They keep your comments and
 rewrite only what changes. You edit a target by hand when code creates it, such
 as a macro.
 
-Start from a working example with `materialize-example`, which copies its files and
-adds its targets to `struo.star`:
+To see a working declaration of a kind, print one of its examples:
 
 ```sh
-struo edit materialize-example rust_binary rust-binary-minimal
+struo query example rust_binary rust-binary-minimal
 ```
 
 ## Next steps

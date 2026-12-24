@@ -27,24 +27,40 @@ Mac, you can build iOS apps but not run or test them. See
 
 ## Declare targets
 
-Copy the starter app into an empty directory:
+In an empty directory, save a small SwiftUI app as
+`apps/Hello/Sources/HelloApp.swift`:
 
-```sh
-struo edit materialize-example apple_application apple-application-minimal
+```swift
+import SwiftUI
+
+@main
+struct HelloApp: App {
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
+    }
+}
+
+struct ContentView: View {
+    var body: some View {
+        Text("Hello, world!")
+            .padding()
+    }
+}
 ```
 
-It creates a SwiftUI app in `apps/Hello/Sources/HelloApp.swift` and describes it
-in `struo.star`:
+Describe it in a `struo.star` next to `apps`:
 
 ```starlark
 def apps_Hello():
     apple_application(
         name = "Hello",
         srcs = ["Sources/**/*.swift"],
-        platform = "ios",
         bundle_id = "dev.struo.Hello",
-        minimum_os = "17.0",
         families = ["iphone"],
+        minimum_os = "17.0",
+        platform = "ios",
     )
 
 directory("apps/Hello", apps_Hello)
@@ -197,16 +213,59 @@ from the command line.
 
 ## macOS applications and distribution
 
-Copy the macOS starter into an empty directory, then build and run it:
+This macOS app shows the text of a file that it includes. Save both in an empty
+directory:
+
+`Sources/HelloApp.swift`:
+
+```swift
+import SwiftUI
+
+@main
+struct HelloApp: App {
+    var body: some Scene {
+        WindowGroup {
+            Text(greeting)
+                .padding()
+        }
+    }
+
+    private var greeting: String {
+        guard let url = Bundle.main.url(forResource: "greeting", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return "Greeting resource is missing"
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+```
+
+`Resources/greeting.txt`:
+
+```text
+Hello from a macOS bundle!
+```
+
+List the file in `resources`, and the app can read it through `Bundle.main`:
+
+```starlark
+apple_application(
+    name = "Hello",
+    srcs = ["Sources/**/*.swift"],
+    bundle_id = "dev.struo.Hello",
+    minimum_os = "14.0",
+    platform = "macos",
+    resources = ["Resources/greeting.txt"],
+    sdk_frameworks = ["SwiftUI"],
+)
+```
+
+Build the app and open it on your Mac:
 
 ```sh
-struo edit materialize-example apple_application apple-application-macos
 struo build Hello
 struo run Hello
 ```
-
-`struo run` opens the app on your Mac. The starter also shows how to include a
-file with `resources` and read it through `Bundle.main`.
 
 ### Keep release credentials outside cached builds
 
@@ -225,7 +284,7 @@ Follow these rules in the release job:
 - Turn off shell tracing, and delete the keychain even when the job fails.
 - Never sign, edit, or staple the app inside `.struo/out`. Work on a copy.
 
-The script below signs and notarizes the starter. Set `DEVELOPER_ID_SHA1` to the
+The script below signs and notarizes this app. Set `DEVELOPER_ID_SHA1` to the
 certificate fingerprint, `SIGNING_KEYCHAIN` to the keychain path, and
 `NOTARY_PROFILE` to the profile name. None of these is a password. It writes
 `dist/Hello-macos.zip` only after Apple accepts the app and the local checks
@@ -264,7 +323,7 @@ ditto -c -k --sequesterRsrc --keepParent "$app" dist/Hello-macos.zip
 Make update signatures and checksums from this final ZIP, not from the one you
 submitted to Apple.
 
-The starter contains a single program. If your app contains frameworks, helpers,
+This app contains a single program. If yours contains frameworks, helpers,
 XPC services, or extensions, sign each of them first, from the inside out, with
 its own entitlements, and sign the app last. Don't sign with `codesign --deep`.
 

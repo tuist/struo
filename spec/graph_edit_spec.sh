@@ -88,7 +88,7 @@ Describe 'struo query example'
     The stdout should include 'apple_library('
   End
 
-  It 'materializes a starter example through MCP'
+  It 'returns a starter example through MCP'
     mcp_request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_query_example","arguments":{"kind":"apple_library","slug":"apple-library-minimal"}}}'
 
     When call /bin/sh -c 'printf "%s\n" "$1" | "$2" -C "$3" mcp' sh "$mcp_request" "$STRUO_BIN" "$REPO_ROOT"
@@ -96,32 +96,6 @@ Describe 'struo query example'
     The stdout should include 'apple-library-minimal'
     The stdout should include 'struo.star'
     The stdout should include 'Hello.swift'
-  End
-End
-
-Describe 'struo edit materialize-example'
-  BeforeEach 'setup_workspace'
-  AfterEach 'cleanup_workspace'
-
-  It 'creates a valid starter without printing file contents'
-    When call "$STRUO_BIN" -C "$WORKSPACE" --format json edit materialize-example rust_library rust-library-minimal
-    The status should be success
-    The stdout should include '"materialized":true'
-    The stdout should include '"id":"crates/hello/hello"'
-    The stdout should include '"valid":true'
-    The stdout should not include 'pub fn'
-    The path "$WORKSPACE/struo.star" should be file
-    The path "$WORKSPACE/crates/hello/src/lib.rs" should be file
-  End
-
-  It 'keeps an identical retry idempotent'
-    "$STRUO_BIN" -C "$WORKSPACE" edit materialize-example rust_library rust-library-minimal >/dev/null
-
-    When call "$STRUO_BIN" -C "$WORKSPACE" --format json edit materialize-example rust_library rust-library-minimal
-    The status should be success
-    The stdout should include '"materialized":true'
-    The stdout should include '"created_files":[]'
-    The stdout should include '"unchanged_files":'
   End
 End
 

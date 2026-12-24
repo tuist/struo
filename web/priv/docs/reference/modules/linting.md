@@ -285,5 +285,5 @@ Before publishing or sharing a lint target kind, confirm that:
 - only documented finding codes appear in `success_exit_codes`;
 - invalid or missing reports fail instead of becoming empty successful runs;
 - the target emits `struo_lint_info` and the `lint` verb;
-- a real starter can be materialized, validated, and executed;
+- a real example validates and runs;
 - repeated unchanged execution demonstrates cache reuse.

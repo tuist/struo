@@ -79,6 +79,10 @@ pub enum QueryCmd {
     },
 
     /// Return the files in a target kind starter example.
+    ///
+    /// The source files, target names, and paths are samples. In a project
+    /// that has its own, take the settings and write the target for its
+    /// layout. `--format json` includes binary files as `contents_base64`.
     Example {
         /// Target kind that owns the example.
         kind: String,

@@ -16,11 +16,10 @@ with a focused repair before analysis. Tool requirements list the executable
 alternatives Struo can use, so an agent can discover missing setup without
 reading prose documentation.
 
-Every target kind includes at least one materializable starter. Repository
-contributors can run `mise run examples:verify-portable` to materialize and
-execute the portable starter set against the release command-line interface.
-Platform-specific starters remain covered by their dedicated toolchain setup
-and action tests.
+Every target kind includes at least one complete example, which
+`struo query example` prints. Repository contributors can run
+`mise run examples:verify-portable` to run the portable ones. Platform-specific
+examples are covered by their dedicated toolchain setup and action tests.
 
 ## Dependency resolution stages
 

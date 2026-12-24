@@ -56,12 +56,18 @@ Your agent also has its own approval settings and may ask you before each call.
 
 ## Tell the agent when to use it
 
-Agents tend to fall back on commands they know, such as `npm test`. Add a line to
-your `AGENTS.md` or `CLAUDE.md`:
+Agents tend to fall back on commands they know, such as `npm test`. Add a few lines
+to your `AGENTS.md` or `CLAUDE.md`:
 
 ```md
 Build and test with Struo: `struo test <target>` runs one target and skips it when
 nothing changed. Use `struo query targets` to find names.
+
+To add a target, find its kind and the kind's examples with
+`struo query target-kinds --query <tool>`. Read `struo query schema <kind>` and
+`struo query example <kind> <example>`. Then edit `struo.star` for the files this
+project has. The names and paths in an example are samples. Break something the
+target should catch to confirm that it covers the right files, then undo it.
 ```
 
 [What Agents Can Do](/guide/agent-playbook) has example requests and the steps an

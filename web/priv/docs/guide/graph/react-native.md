@@ -68,29 +68,68 @@ If you changed which files Jest finds, with settings such as `testMatch` or
 
 ## Declare targets
 
-### Start from the bundled application
+### Describe an app
 
-The starter is a React Native 0.86 app for iOS and Android. Copy it into an empty
-directory:
+Start from an app that has its `ios` and `android` directories, such as one created
+with the React Native Community command-line tool. If you use Expo without them, run
+`npx expo prebuild` first.
 
-```sh
-struo edit materialize-example react_native_apple_application react-native-application-minimal
-```
-
-Its `struo.star` declares these targets, among others:
-
-| Target | What it is |
-| --- | --- |
-| `Dependencies` | The packages from the lockfile |
-| `StruoBaseline` | The iOS app |
-| `StruoBaselineAndroid` | The Android app |
-| `AppleBundle`, `AndroidBundle` | Release JavaScript bundles |
-| `Metro` | The development server |
-
-To use Struo with your own app, copy this `struo.star` next to your
-`package.json` and change the names and identifiers. The iOS app looks like this:
+Save this as `struo.star` next to your `package.json`. Replace `StruoBaseline` and
+the identifiers with those of your app, and `package-lock.json` with your lockfile:
 
 ```starlark
+react_native_dependencies(
+    name = "Dependencies",
+    srcs = ["package.json", "package-lock.json"],
+    lockfile = "package-lock.json",
+    package_json = "package.json",
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
+
+react_native_autolinking(
+    name = "Autolinking",
+    srcs = ["package.json", "package-lock.json", "app.json"],
+    deps = ["./Dependencies"],
+)
+
+react_native_codegen(
+    name = "CodegenApple",
+    srcs = ["package.json", "package-lock.json", "app.json"],
+    deps = ["./Dependencies"],
+    platform = "ios",
+)
+
+react_native_codegen(
+    name = "CodegenAndroid",
+    srcs = ["package.json", "package-lock.json", "app.json"],
+    deps = ["./Dependencies"],
+    platform = "android",
+)
+
+react_native_bundle(
+    name = "AppleBundle",
+    srcs = ["index.js", "App.tsx", "app.json", "babel.config.js", "metro.config.js"],
+    deps = ["./Dependencies"],
+    dev = False,
+    entry = "index.js",
+    hermes = True,
+    metro_config = "metro.config.js",
+    minify = True,
+    platform = "ios",
+)
+
+react_native_bundle(
+    name = "AndroidBundle",
+    srcs = ["index.js", "App.tsx", "app.json", "babel.config.js", "metro.config.js"],
+    deps = ["./Dependencies"],
+    dev = False,
+    entry = "index.js",
+    hermes = True,
+    metro_config = "metro.config.js",
+    minify = True,
+    platform = "android",
+)
+
 react_native_apple_application(
     name = "StruoBaseline",
     srcs = [
@@ -102,18 +141,53 @@ react_native_apple_application(
         "ios/**/*",
     ],
     deps = ["./Dependencies", "./Autolinking", "./CodegenApple", "./AppleBundle"],
-    bundle_id = "org.reactjs.native.example.StruoBaseline",
-    product_name = "StruoBaseline",
-    native_root = "ios",
-    workspace = "StruoBaseline.xcworkspace",
-    scheme = "StruoBaseline",
-    configuration = "Debug",
     allow_network = True,
+    bundle_id = "org.reactjs.native.example.StruoBaseline",
+    configuration = "Debug",
+    native_root = "ios",
+    product_name = "StruoBaseline",
+    scheme = "StruoBaseline",
+    workspace = "StruoBaseline.xcworkspace",
+)
+
+react_native_android_application(
+    name = "StruoBaselineAndroid",
+    srcs = ["package.json", "package-lock.json", "app.json", "android/**/*"],
+    deps = ["./Dependencies", "./Autolinking", "./CodegenAndroid", "./AndroidBundle"],
+    allow_network = True,
+    application_id = "com.struobaseline",
+    architectures = ["arm64-v8a"],
+    configuration = "debug",
+    launch_activity = ".MainActivity",
+    module = "app",
+    native_root = "android",
+)
+
+react_native_metro(
+    name = "Metro",
+    srcs = ["index.js", "App.tsx", "app.json", "babel.config.js", "metro.config.js"],
+    deps = ["./Dependencies"],
+    host = "127.0.0.1",
+    metro_config = "metro.config.js",
+    port = 8081,
+)
+
+workspace(
+    projects = [".", "ios"],
 )
 ```
 
-Your project must contain its `ios` or `android` directory. If you use Expo without
-them, run `npx expo prebuild` first.
+| Target | What it is |
+| --- | --- |
+| `Dependencies` | The packages from the lockfile |
+| `StruoBaseline` | The iOS app |
+| `StruoBaselineAndroid` | The Android app |
+| `AppleBundle`, `AndroidBundle` | Release JavaScript bundles |
+| `Metro` | The development server |
+
+Leave out the targets of a platform you don't build. Without iOS, or on a computer
+without Xcode, remove `"ios"` from `projects` too, because Struo needs Xcode to read
+that directory.
 
 ### Build the applications
 
@@ -257,7 +331,7 @@ and assets, not an app you can install.
 
 ## Inspect native modules
 
-The starter also has targets that show what React Native generates:
+Two of the kinds in that `struo.star` show what React Native generates:
 
 - [`react_native_autolinking`](/reference/prelude/react_native_autolinking) lists
   the native modules in your packages.

@@ -932,7 +932,7 @@ Returns the same record `struo query verbs <target> --format json` emits: the ta
 
 Return the typed contract for a target kind: attributes, dep edges, providers, verbs, source references, and runnable starters.
 
-Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed verbs, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_materialize_example` to create an unchanged starter without loading its contents into model context, or `struo_query_example` when the caller needs to inspect and adapt the files.
+Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed verbs, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_query_example` to read the files of a starter.
 
 **Input schema**
 
@@ -982,7 +982,7 @@ Returns the target kind schema (the typed contract a target of that kind must ma
 
 Return the complete file bundle for one target kind starter example.
 
-Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.
+Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. Adapt the starter to the project instead of copying it: its source files, target names, and paths are samples. A starter that is a complete project, or that has binary files, is best written to disk by a script that reads the JSON output of the command.
 
 **Input schema**
 
@@ -1015,61 +1015,6 @@ Returns the same record as `struo query example <kind> <slug> --format json`: th
   "use_when": "...",
   "files": [
     { "path": "struo.star", "contents": "library(\n    name = \"Core\",\n..." }
-  ]
-}
-```
-
-## `struo_materialize_example`
-
-Materialize a complete target kind starter directly inside the configured workspace.
-
-This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. The starter's targets are added to the workspace's `struo.star`. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir>`.
-
-**Input schema**
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "kind": {
-      "type": "string",
-      "description": "Target kind that owns the example."
-    },
-    "slug": {
-      "type": "string",
-      "description": "Example slug from `struo_list_target_kinds` or `struo_query_schema`."
-    },
-    "destination": {
-      "type": "string",
-      "default": "",
-      "description": "Workspace-relative destination directory. Use an empty string for the workspace root."
-    }
-  },
-  "required": [
-    "kind",
-    "slug"
-  ]
-}
-```
-
-**Example return**
-
-```json
-{
-  "materialized": true,
-  "kind": "library",
-  "slug": "library-minimal",
-  "destination": "",
-  "created_files": ["struo.star", "packages/core/src/core.txt"],
-  "unchanged_files": [],
-  "conflicts": [],
-  "targets": [
-    { "id": "packages/core/Core", "kind": "library", "verbs": ["build"] }
-  ],
-  "workspace_validation": { "valid": true, "target_count": 1, "diagnostics": [] },
-  "suggested_calls": [
-    { "tool": "struo_validate_workspace", "arguments": {}, "reason": "Confirm the complete workspace after any customization." },
-    { "tool": "struo_build_target", "arguments": { "target": "packages/core/Core" }, "reason": "Build the materialized `library` target." }
   ]
 }
 ```

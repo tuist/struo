@@ -22,7 +22,6 @@ mod declaring;
 mod depset;
 mod edit;
 mod environment;
-mod example;
 mod glob;
 mod loop_function;
 mod native;
@@ -32,7 +31,6 @@ mod select;
 #[cfg(test)]
 pub(crate) use declaring::write_declaring;
 pub use edit::EditableManifest;
-pub use example::{add_example_targets, example_packages};
 pub use loop_function::{Call, CallKind, CallOutcome, LoopFunction, Progress, RecordedCall};
 
 pub(crate) use environment::invalid_declaration;

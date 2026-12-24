@@ -380,15 +380,13 @@ the example:
 struo query target-kinds
 struo query schema apple_library --format json
 struo query example apple_library apple-library-minimal --format json
-struo edit materialize-example apple_library apple-library-minimal
 ```
 
 `query schema` returns each example's `slug`, `name` and `use_when`.
 `query example` adds `files`, a list of records with `path` and either `contents`
-for text or `contents_base64` for binary files. `edit materialize-example` writes
-the files into the workspace. The matching Model Context Protocol tools are
-`struo_list_target_kinds`, `struo_query_schema`, `struo_query_example` and
-`struo_materialize_example`.
+for text or `contents_base64` for binary files. The matching Model Context Protocol
+tools are `struo_list_target_kinds`, `struo_query_schema` and
+`struo_query_example`.
 
 ## External Rule Assimilation
 
@@ -2853,10 +2851,17 @@ Other placements use the coordinator's executable digests. Explicit helper
 digests always have to match on the executing machine. A mismatch fails the
 action instead of caching a result from a different executable.
 
-Try the Linux x86-64 library example in an empty directory:
+To try it with a Linux x86-64 library, save this as `struo.star` in an empty
+directory:
+
+```starlark
+system_dependency(
+    name = "musl",
+    package = "musl-1.2.5-x86_64-linux",
+)
+```
 
 ```sh
-struo edit materialize-example system_dependency system-dependency-minimal
 struo --format json build musl
 rm -r .struo/out
 struo --format json build musl

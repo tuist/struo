@@ -194,15 +194,6 @@ pub(super) struct TargetKindFilterArgs {
     pub(super) query: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct MaterializeExampleArgs {
-    pub(super) kind: String,
-    pub(super) slug: String,
-    #[serde(default)]
-    pub(super) destination: String,
-}
-
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RunTestsArgs {

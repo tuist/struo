@@ -471,7 +471,6 @@ fn tools_list_advertises_runtime_tools_when_allowed() {
     assert!(names.contains(&"struo_stop_runtime".to_string()));
     assert!(names.contains(&"struo_run_tests".to_string()));
     assert!(names.contains(&"struo_apply_edit".to_string()));
-    assert!(names.contains(&"struo_materialize_example".to_string()));
     assert!(names.contains(&"struo_exec_script".to_string()));
 
     for tool in result["tools"].as_array().unwrap() {
@@ -511,7 +510,6 @@ fn execution_tools_require_allow_run() {
         "struo_run_tests",
         "struo_exec_script",
         "struo_apply_edit",
-        "struo_materialize_example",
         "struo_edit_triggers",
         "struo_activate_triggers",
         "struo_run_trigger",
@@ -723,33 +721,6 @@ fn analysis_tool_errors_include_structured_diagnostics() {
         result["structuredContent"]["error"]["diagnostics"][0]["attribute"],
         "mode"
     );
-}
-
-#[test]
-fn materialize_example_creates_a_valid_workspace_without_returning_contents() {
-    let tmp = TempDir::new().unwrap();
-    let response = run_server(tmp.path().to_path_buf()).dispatch(request(
-        "tools/call",
-        json!({
-            "name": "struo_materialize_example",
-            "arguments": {
-                "kind": "rust_library",
-                "slug": "rust-library-minimal"
-            }
-        }),
-    ));
-
-    assert!(response.error.is_none());
-    let result = response.result.unwrap()["structuredContent"]["result"].clone();
-    assert_eq!(result["materialized"], true);
-    assert_eq!(result["workspace_validation"]["valid"], true);
-    assert!(result["targets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|target| target["id"] == "crates/hello/hello"));
-    assert!(!result.to_string().contains("pub fn"));
-    assert!(tmp.path().join("crates/hello/src/lib.rs").is_file());
 }
 
 #[test]

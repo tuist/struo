@@ -107,9 +107,7 @@ pub use manifest_editor::{
 };
 pub use module_contract::{module_authoring_contract, ContractEntry, ModuleAuthoringContract};
 pub use script::{parse_script_annotations, script_has_struo_directives, ScriptAnnotations};
-pub use starlark_manifest::{
-    add_example_targets, example_packages, starlark_loads, EditableManifest,
-};
+pub use starlark_manifest::{starlark_loads, EditableManifest};
 pub use target::{AttrValue, Target};
 pub use target_ref::{
     absolutize, normalize_cli_target, normalize_cli_target_from, normalize_manifest_target,

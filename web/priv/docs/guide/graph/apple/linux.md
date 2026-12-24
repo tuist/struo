@@ -40,11 +40,59 @@ of another Clang version can make SwiftUI fail to compile.
 ## Declare targets
 
 Struo can't read an `.xcodeproj` on Linux, so you describe the app in
-`struo.star`. Copy the starter into an empty directory, list its targets, and
-build it:
+`struo.star`. This one has a library and an app that uses it. Save both files in an
+empty directory:
+
+`Sources/Hello/HelloApp.swift`:
+
+```swift
+import Core
+import SwiftUI
+
+@main
+struct HelloApp: App {
+    var body: some Scene {
+        WindowGroup {
+            Text(greeting())
+                .padding()
+        }
+    }
+}
+```
+
+`Sources/Core/Greeting.swift`:
+
+```swift
+public func greeting() -> String {
+    "Hello from Linux!"
+}
+```
+
+Describe them in a `struo.star` next to `Sources`:
+
+```starlark
+apple_library(
+    name = "Core",
+    srcs = ["Sources/Core/*.swift"],
+    minimum_os = "17.0",
+    platform = "ios",
+    sdk_variant = "device",
+)
+
+apple_application(
+    name = "Hello",
+    srcs = ["Sources/Hello/*.swift"],
+    deps = ["Core"],
+    bundle_id = "dev.struo.hello",
+    minimum_os = "17.0",
+    platform = "ios",
+    sdk_variant = "device",
+)
+```
+
+List the targets and build the app:
 
 ```sh
-struo edit materialize-example apple_application apple-application-linux
 struo query targets
 struo build Hello
 ```
@@ -58,15 +106,7 @@ targets:
 The app is written to `.struo/out/Hello/Hello.app`. Build it again and Struo
 reports a cache hit. `Hello` lists `run`, but that command works only on a Mac.
 
-Both targets in the starter build for a device:
-
-```starlark
-platform = "ios",
-sdk_variant = "device",
-minimum_os = "17.0",
-```
-
-Set `sdk_variant = "device"` on the app and on every library it uses. The default
+Both targets build for a device. Set `sdk_variant = "device"` on the app and on every library it uses. The default
 is `"simulator"`, also on Linux. [Apple Apps and Libraries](/guide/graph/apple)
 shows how to add libraries and dependencies.
 

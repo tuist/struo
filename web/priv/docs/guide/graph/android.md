@@ -21,7 +21,7 @@ You don't need a Mac or Docker.
 
 - Set `ANDROID_HOME` to the SDK directory and `JAVA_HOME` to the JDK.
 - Install [`kotlinc`](https://kotlinlang.org/docs/command-line.html) if any of
-  your code is Kotlin. The starter below needs it.
+  your code is Kotlin. The example below needs it.
 - Check that `~/.android/debug.keystore` exists. Struo signs debug builds with it.
   Android Studio creates it the first time you build an app, or you can create it
   with `keytool`:
@@ -38,11 +38,142 @@ To run the app, you also need a connected device or a running emulator.
 
 ### Declare one application graph
 
-Copy the starter app into an empty directory and list its
-[targets](/guide/concepts#target):
+This app shows a message from a Java library on a Kotlin screen. Save its code in an
+empty directory:
+
+`apps/hello/src/dev/struo/hello/MainActivity.kt`:
+
+```kotlin
+package dev.struo.hello
+
+import android.app.Activity
+import android.os.Bundle
+import android.widget.TextView
+import dev.struo.greeting.Greeting
+
+class MainActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val label = TextView(this)
+        label.text = Greeting.message(getString(R.string.app_name))
+        setContentView(label)
+    }
+}
+```
+
+`apps/hello/src/dev/struo/greeting/Greeting.java`:
+
+```java
+package dev.struo.greeting;
+
+public final class Greeting {
+    private Greeting() {
+    }
+
+    public static String message(String appName) {
+        return appName + " from Java";
+    }
+}
+```
+
+It has two resource files, and a manifest for the app, the library, and the
+resources:
+
+`apps/hello/res/values/strings.xml`:
+
+```xml
+<resources>
+    <string name="app_name">Struo Hello</string>
+</resources>
+```
+
+`apps/hello/res/values/styles.xml`:
+
+```xml
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>
+```
+
+`apps/hello/AndroidManifest.xml`:
+
+```xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.struo.hello">
+    <application
+        android:debuggable="true"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+```
+
+`apps/hello/LibraryManifest.xml`:
+
+```xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.struo.greeting" />
+```
+
+`apps/hello/ResourcesManifest.xml`:
+
+```xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.struo.hello" />
+```
+
+Describe the three parts in a `struo.star` next to `apps`:
+
+```starlark
+def apps_hello():
+    android_resource(
+        name = "HelloResources",
+        manifest = "ResourcesManifest.xml",
+        min_sdk_version = 23,
+        package = "dev.struo.hello",
+        resource_files = ["res/**"],
+    )
+
+    android_library(
+        name = "Greeting",
+        srcs = ["src/**/*.java"],
+        deps = ["./HelloResources"],
+        manifest = "LibraryManifest.xml",
+        min_sdk_version = 23,
+        namespace = "dev.struo.greeting",
+        resource_files = [],
+    )
+
+    android_binary(
+        name = "Hello",
+        srcs = ["src/**/*.kt"],
+        deps = ["./Greeting"],
+        application_id = "dev.struo.hello",
+        manifest = "AndroidManifest.xml",
+        min_sdk_version = 23,
+        resource_files = [],
+        version_code = 1,
+        version_name = "1.0",
+    )
+
+directory("apps/hello", apps_hello)
+```
+
+`deps` connects them: the app uses the library, and the library uses the
+resources. `./Greeting` means the target `Greeting` in the same directory. Put
+launcher activities and other app settings in `AndroidManifest.xml`.
+
+List the [targets](/guide/concepts#target):
 
 ```sh
-struo edit materialize-example android_binary android-binary-minimal
 struo query targets
 ```
 
@@ -54,47 +185,7 @@ targets:
 ```
 
 A target's full name is its directory followed by its `name`. The words in
-brackets are the commands it accepts. The targets come from
-`struo.star`:
-
-```starlark
-def apps_hello():
-    android_resource(
-        name = "HelloResources",
-        package = "dev.struo.hello",
-        manifest = "ResourcesManifest.xml",
-        resource_files = ["res/**"],
-        min_sdk_version = 23,
-    )
-
-    android_library(
-        name = "Greeting",
-        srcs = ["src/**/*.java"],
-        deps = ["./HelloResources"],
-        namespace = "dev.struo.greeting",
-        manifest = "LibraryManifest.xml",
-        resource_files = [],
-        min_sdk_version = 23,
-    )
-
-    android_binary(
-        name = "Hello",
-        srcs = ["src/**/*.kt"],
-        deps = ["./Greeting"],
-        application_id = "dev.struo.hello",
-        manifest = "AndroidManifest.xml",
-        resource_files = [],
-        min_sdk_version = 23,
-        version_code = 1,
-        version_name = "1.0",
-    )
-
-directory("apps/hello", apps_hello)
-```
-
-`deps` connects them: the app uses the library, and the library uses the
-resources. `./Greeting` means the target `Greeting` in the same directory. Put
-launcher activities and other app settings in `AndroidManifest.xml`.
+brackets are the commands it accepts.
 
 ### Build and run
 

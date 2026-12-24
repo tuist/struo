@@ -89,14 +89,16 @@ You don't need Nix or a cache account.
 ```sh
 mkdir system-deps
 cd system-deps
-struo edit materialize-example system_dependency system-dependency-minimal
 ```
 
-The starter creates just `struo.star`. The name `musl` is what other targets
-use. `package` selects the exact library version and platform:
+Save this as `struo.star`. The name `musl` is what other targets use. `package`
+selects the exact library version and platform:
 
 ```starlark
-system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
+system_dependency(
+    name = "musl",
+    package = "musl-1.2.5-x86_64-linux",
+)
 ```
 
 Build it and check that you have the static library:
@@ -268,30 +270,26 @@ is built.
 
 ## Xcode
 
-On a Mac with Xcode, create a separate sample project so you can keep your
-original manifest. Copy the same library declaration into the new project:
+On a Mac with Xcode, you can give the library to a Run Script phase of an existing
+project. This example has an `App.xcodeproj` with a target named `App`. Under
+**App → Build Phases**, add a Run Script phase named `Generate greeting`, with
+`$(DERIVED_FILE_DIR)/Generated.swift` as its output file.
 
-```sh
-mkdir apple
-cd apple
-struo edit materialize-example xcode_workspace xcode-generated-source-e2e
-```
-
-Add this to the starter's `xcode_workspace` call in `apple/struo.star`. It names
-the target and the Run Script phase that needs the library:
+Save this as `struo.star` next to the project. `bind` names the target and the phase
+that needs the library:
 
 ```starlark
-    bind = {"Generated": {"Generate greeting": {"MUSL_ROOT": "musl"}}},
-```
+xcode_workspace(
+    name = "Project",
+    srcs = ["App.xcodeproj/project.pbxproj"],
+    bind = {"App": {"Generate greeting": {"MUSL_ROOT": "musl"}}},
+    project = "App.xcodeproj",
+)
 
-Then declare the library at the end of the file:
-
-```starlark
 system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
 ```
 
-In `Generated.xcodeproj`, open **Generated → Build Phases → Generate greeting**.
-Keep its output file and replace the phase script with:
+Use this script for the phase:
 
 ```sh
 set -eu
@@ -299,17 +297,14 @@ test -s "$MUSL_ROOT/lib/libc.a"
 echo 'public let generatedGreeting = "Found libc.a"' > "$SCRIPT_OUTPUT_FILE_0"
 ```
 
-Save the project. From `apple`, build through Struo and inspect the Swift
-file the phase generated:
+Save the project and build the target:
 
 ```sh
-struo build Generated
-cat .struo/out/Generated/Generated.swift
-cd ..
+struo build App
 ```
 
-You should see `Found libc.a` in the Swift constant. Other phases don't
-receive `MUSL_ROOT`.
+The script stops the build when it can't find the library, so a finished build has
+used it. Other phases don't receive `MUSL_ROOT`.
 
 A bound phase runs isolated, without your `PATH` or other environment
 variables, so this script uses only shell built-ins. Bind every tool the

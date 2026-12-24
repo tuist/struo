@@ -46,7 +46,6 @@ pub(super) fn tool_requires_allow_run(name: &str) -> bool {
             | "struo_runtime_logs"
             | "struo_stop_runtime"
             | "struo_apply_edit"
-            | "struo_materialize_example"
             | "struo_edit_triggers"
             | "struo_activate_triggers"
             | "struo_run_trigger"
@@ -90,7 +89,6 @@ fn tool_annotations(name: &str) -> Value {
                 | "struo_lint_target"
                 | "struo_runtime_status"
                 | "struo_runtime_logs"
-                | "struo_materialize_example"
                 | "struo_refresh_toolchain_facts"
                 | "struo_edit_toolchain"
         );
@@ -304,7 +302,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_schema",
             description: "Return the typed contract for a target kind: attributes, dep edges, providers, verbs, source references, and runnable starters.",
-            long_description: "Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed verbs, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_materialize_example` to create an unchanged starter without loading its contents into model context, or `struo_query_example` when the caller needs to inspect and adapt the files.",
+            long_description: "Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed verbs, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_query_example` to read the files of a starter.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -320,7 +318,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_example",
             description: "Return the complete file bundle for one target kind starter example.",
-            long_description: "Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.",
+            long_description: "Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. Adapt the starter to the project instead of copying it: its source files, target names, and paths are samples. A starter that is a complete project, or that has binary files, is best written to disk by a script that reads the JSON output of the command.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -336,31 +334,6 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 "required": ["kind", "slug"]
             }),
             example_return: "{\n  \"slug\": \"library-minimal\",\n  \"name\": \"Minimal library\",\n  \"use_when\": \"...\",\n  \"files\": [\n    { \"path\": \"struo.star\", \"contents\": \"library(\\n    name = \\\"Core\\\",\\n...\" }\n  ]\n}",
-        },
-        ToolDefinition {
-            name: "struo_materialize_example",
-            description: "Materialize a complete target kind starter directly inside the configured workspace.",
-            long_description: "This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. The starter's targets are added to the workspace's `struo.star`. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir>`.",
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "kind": {
-                        "type": "string",
-                        "description": "Target kind that owns the example."
-                    },
-                    "slug": {
-                        "type": "string",
-                        "description": "Example slug from `struo_list_target_kinds` or `struo_query_schema`."
-                    },
-                    "destination": {
-                        "type": "string",
-                        "default": "",
-                        "description": "Workspace-relative destination directory. Use an empty string for the workspace root."
-                    }
-                },
-                "required": ["kind", "slug"]
-            }),
-            example_return: "{\n  \"materialized\": true,\n  \"kind\": \"library\",\n  \"slug\": \"library-minimal\",\n  \"destination\": \"\",\n  \"created_files\": [\"struo.star\", \"packages/core/src/core.txt\"],\n  \"unchanged_files\": [],\n  \"conflicts\": [],\n  \"targets\": [\n    { \"id\": \"packages/core/Core\", \"kind\": \"library\", \"verbs\": [\"build\"] }\n  ],\n  \"workspace_validation\": { \"valid\": true, \"target_count\": 1, \"diagnostics\": [] },\n  \"suggested_calls\": [\n    { \"tool\": \"struo_validate_workspace\", \"arguments\": {}, \"reason\": \"Confirm the complete workspace after any customization.\" },\n    { \"tool\": \"struo_build_target\", \"arguments\": { \"target\": \"packages/core/Core\" }, \"reason\": \"Build the materialized `library` target.\" }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_list_target_kinds",

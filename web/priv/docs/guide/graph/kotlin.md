@@ -25,11 +25,53 @@ the build fails with `java: command not found`.
 
 ### Declare a library and binary
 
-Copy the starter into an empty directory and list its
-[targets](/guide/concepts#target):
+This program prints a greeting that comes from a library. Save both files in an empty
+directory:
+
+`src/main/kotlin/dev/struo/hello/Main.kt`:
+
+```kotlin
+package dev.struo.hello
+
+import dev.struo.greeting.greeting
+
+fun main(args: Array<String>) {
+    println(greeting(args.firstOrNull() ?: "world"))
+}
+```
+
+`src/main/kotlin/dev/struo/greeting/Greeting.kt`:
+
+```kotlin
+package dev.struo.greeting
+
+fun greeting(name: String): String = "Hello, $name!"
+```
+
+Describe them in a `struo.star` next to `src`:
+
+```starlark
+kotlin_jvm_library(
+    name = "Greeting",
+    srcs = ["src/main/kotlin/dev/struo/greeting/**/*.kt"],
+    module_name = "greeting",
+)
+
+kotlin_jvm_binary(
+    name = "Hello",
+    srcs = ["src/main/kotlin/dev/struo/hello/**/*.kt"],
+    deps = ["./Greeting"],
+    args = ["Struo"],
+    main_class = "dev.struo.hello.MainKt",
+)
+```
+
+`./Greeting` means the target `Greeting` in the same directory. `args` are the
+arguments the program receives.
+
+List the [targets](/guide/concepts#target):
 
 ```sh
-struo edit materialize-example kotlin_jvm_binary kotlin-jvm-binary-minimal
 struo query targets
 ```
 
@@ -44,27 +86,7 @@ targets:
     tool java: javac
 ```
 
-The words in brackets are the commands each target accepts. The targets come from
-`struo.star`:
-
-```starlark
-kotlin_jvm_library(
-    name = "Greeting",
-    srcs = ["src/main/kotlin/dev/struo/greeting/**/*.kt"],
-    module_name = "greeting",
-)
-
-kotlin_jvm_binary(
-    name = "Hello",
-    srcs = ["src/main/kotlin/dev/struo/hello/**/*.kt"],
-    deps = ["./Greeting"],
-    main_class = "dev.struo.hello.MainKt",
-    args = ["Struo"],
-)
-```
-
-`./Greeting` means the target `Greeting` in the same directory. `args` are the
-arguments the program receives.
+The words in brackets are the commands each target accepts.
 
 ### Build and run
 

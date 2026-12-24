@@ -94,14 +94,15 @@ struo query target-kinds
 struo query schema genrule
 ```
 
-The first command lists every kind. The second shows the settings one kind
-accepts. Most kinds also come with a small working project that you can copy
-into an empty directory:
+The first command lists every kind with its examples. The second shows the settings
+one kind accepts. An example is a small working project. Read one to see which
+settings go together:
 
 ```sh
-struo edit materialize-example rust_binary rust-binary-minimal
-struo build Hello
+struo query example genrule genrule-minimal
 ```
+
+Its file names and target names are samples. Use the paths your project has.
 
 The [target kind reference](/reference/prelude/) has the same information with
 examples.

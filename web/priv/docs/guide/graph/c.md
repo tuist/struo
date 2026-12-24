@@ -25,24 +25,28 @@ Start with one small library, then replace its files with yours.
 
 ### Declare a static library
 
-Copy the example into your project:
+Create a source file and its header:
 
-```sh
-struo edit materialize-example c_library c-library-minimal --destination native/math
+`native/math/src/native_math.c`:
+
+```c
+#include "native_math.h"
+
+int native_add(int lhs, int rhs) {
+    return lhs + rhs;
+}
 ```
 
-You get a source file and its header:
+`native/math/include/native_math.h`:
 
-```text
-native/math/
-├── include/
-│   └── native_math.h
-└── src/
-    └── native_math.c
+```c
+#pragma once
+
+int native_add(int lhs, int rhs);
 ```
 
-The command also adds a target for them to the `struo.star` at the root of your
-project, and creates that file if you don't have one:
+Then add a target for them to the `struo.star` at the root of your project, or
+create that file:
 
 ```starlark
 def native_math():

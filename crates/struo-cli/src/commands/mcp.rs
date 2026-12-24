@@ -36,10 +36,10 @@ mod views;
 use args::{
     parse_args, tool_args, BuildTargetArgs, ChangedPathsArgs, CheckToolchainFactsArgs,
     EvidenceQueryArgs, ExternalSourceArgs, GraphFingerprintArgs, LoopAuditArgs, LoopRunsArgs,
-    MaterializeExampleArgs, RunTargetArgs, RunTestsArgs, RuntimeLogsArgs, RuntimeSessionArgs,
-    StartTargetArgs, TargetExecutionArgs, TargetKindFilterArgs, TestAttemptQueryArgs,
-    TestPlanQueryArgs, ToolchainInstanceArgs, TriggerActivationArgs, TriggerEventArgs,
-    TriggerListArgs, ValidateActionsArgs, ValidateModuleArgs, VerificationQueryArgs, WorkflowsArgs,
+    RunTargetArgs, RunTestsArgs, RuntimeLogsArgs, RuntimeSessionArgs, StartTargetArgs,
+    TargetExecutionArgs, TargetKindFilterArgs, TestAttemptQueryArgs, TestPlanQueryArgs,
+    ToolchainInstanceArgs, TriggerActivationArgs, TriggerEventArgs, TriggerListArgs,
+    ValidateActionsArgs, ValidateModuleArgs, VerificationQueryArgs, WorkflowsArgs,
 };
 use jsonrpc::{
     text_content, tool_error, tool_error_from_error, JsonRpcRequest, JsonRpcResponse,
@@ -59,10 +59,9 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "For a new typed graph with no named upstream rule, continue with struo_list_target_kinds. ",
     "Pass its optional query when the request names ecosystems, target-kind families, or intent; ",
     "include every named native test runner in one query when adopting a mixed test repository, ",
-    "then call struo_query_schema for each chosen kind. For an unchanged starter, call ",
-    "struo_materialize_example when it is advertised; it keeps large file bundles out of model ",
-    "context and returns canonical targets, workspace validation, and suggested next calls. ",
-    "Use struo_query_example only when you need to inspect or adapt the starter contents yourself. ",
+    "then call struo_query_schema for each chosen kind. Read a starter with struo_query_example and ",
+    "write the target for the layout this project already has: the starter's source files, target ",
+    "names, and paths are samples. ",
     "One struo.star at the workspace root declares every target and setting. It declares the targets ",
     "of a subdirectory in a function that directory(\"path\", function) names, and shares code through ",
     "load(). struo_apply_edit rewrites only the arguments that change. It refuses targets a macro or loop ",
@@ -312,7 +311,6 @@ impl Server {
             "struo_stop_runtime" => self.tool_stop_runtime(&call.arguments),
             "struo_lock" => self.tool_lock(&call.arguments),
             "struo_apply_edit" => self.tool_apply_edit(&call.arguments),
-            "struo_materialize_example" => self.tool_materialize_example(&call.arguments),
             "struo_query_schema" => tool_query_schema(&self.workspace, &call.arguments),
             "struo_query_example" => tool_query_example(&self.workspace, &call.arguments),
             name @ ("struo_query_toolchain_facts"
@@ -469,16 +467,6 @@ impl Server {
             &self.resource_limits,
             &arguments,
             "struo.lock.v1",
-        )
-    }
-
-    fn tool_materialize_example(&self, args: &Value) -> Result<Value> {
-        let args: MaterializeExampleArgs = parse_args(args)?;
-        crate::commands::edit::materialize_example_json(
-            &self.workspace,
-            &args.kind,
-            &args.slug,
-            &args.destination,
         )
     }
 

@@ -4,5 +4,5 @@ sarif_lint(
     name = "lint",
     srcs = ["src/**/*.py"],
     command = ["ruff", "check", "--output-format", "sarif", "$(SRCS)"],
-    tools = ["./ruff"],
+    tools = ["ruff"],
 )

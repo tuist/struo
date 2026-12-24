@@ -146,10 +146,8 @@ Every advertised tool includes behavioral annotations, a strict root input
 schema, and an output schema. Text content remains available for older clients;
 newer clients can consume `structuredContent` directly.
 
-When editing and execution are enabled, `struo_materialize_example` can create a
-complete starter without returning every file through the model context. It is
-idempotent for identical files and rejects the complete operation before
-writing when any destination conflicts.
+`struo_query_example` returns the files of an example. They are samples to read:
+an agent writes the target for the files the project already has.
 
 For system dependencies, call `struo_query_schema` for `system_dependency`
 and select one of the allowed `package` values. The `system-dependency-minimal`

@@ -109,32 +109,32 @@ fn mix_compiles_a_transitive_dependency_while_its_parent_source_is_pending() {
 fn mix_production_resolver_starter_builds_offline_through_the_public_cli() {
     let root = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
-    for args in [
-        vec![
-            "edit",
-            "materialize-example",
-            "mix_dependencies",
-            "mix-dependencies-graph",
-        ],
-        vec!["build", "greeting"],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
-            .current_dir(root.path())
-            .args(&args)
-            .env("HEX_OFFLINE", "true")
-            .env("STRUO_CHANGE_TRACKER", "0")
-            .env("STRUO_CACHE_PROVIDER", "local")
-            .env("XDG_CACHE_HOME", cache.path().join("cache"))
-            .env("XDG_STATE_HOME", cache.path().join("state"))
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{args:?}\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
+    assert!(Command::new("cp")
+        .arg("-R")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../struo-frontend/prelude/examples/mix-dependencies-graph/."
+        ))
+        .arg(root.path())
+        .status()
+        .unwrap()
+        .success());
+    let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+        .current_dir(root.path())
+        .args(["build", "greeting"])
+        .env("HEX_OFFLINE", "true")
+        .env("STRUO_CHANGE_TRACKER", "0")
+        .env("STRUO_CACHE_PROVIDER", "local")
+        .env("XDG_CACHE_HOME", cache.path().join("cache"))
+        .env("XDG_STATE_HOME", cache.path().join("state"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let beam = walkdir::WalkDir::new(root.path().join(".struo/out"))
         .into_iter()
         .filter_map(Result::ok)

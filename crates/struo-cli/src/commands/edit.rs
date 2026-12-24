@@ -11,7 +11,6 @@ use crate::cli::{Format, Output};
 use crate::commands::query;
 use crate::render;
 
-mod example;
 mod source;
 
 pub use source::{recover_sources, sources};
@@ -69,24 +68,6 @@ pub async fn apply(workspace: &Path, output: Output, file: Option<PathBuf>) -> R
     };
     write_body(output, || render_apply_human(&result), &result).await
 }
-
-pub async fn materialize_example(
-    workspace: &Path,
-    output: Output,
-    kind: &str,
-    slug: &str,
-    destination: &str,
-) -> Result<()> {
-    let result = example::materialize_example_value(workspace, kind, slug, destination)?;
-    write_body(
-        output,
-        || example::render_materialize_example_human(&result),
-        &result,
-    )
-    .await
-}
-
-pub(crate) use example::materialize_example_json;
 
 pub(crate) fn resolve_package_dir(workspace: &Path, package: &str) -> Result<PathBuf> {
     if package.is_empty() {

@@ -27,7 +27,7 @@ use crate::STARLARK_BUILD_FILE_NAME;
 /// the result to [`EditableManifest::update`] for the file contents to write
 /// to [`EditableManifest::path`].
 pub struct EditableManifest {
-    pub(super) root: PathBuf,
+    root: PathBuf,
     package: String,
     /// The file the edit writes.
     pub path: PathBuf,
@@ -61,14 +61,6 @@ impl EditableManifest {
             path,
             source,
         })
-    }
-
-    /// The same file, opened for `package`.
-    pub(super) fn in_package(self, package: &str) -> Self {
-        Self {
-            package: package.to_owned(),
-            ..self
-        }
     }
 
     /// What the directory declares, as a TOML document.
@@ -216,7 +208,7 @@ fn directory_position(source: &str, ast: &AstModule, package: &str) -> Option<(u
 }
 
 /// The path and function of `directory("path", function)`.
-pub(super) fn directory_call(statement: &AstStmt) -> Option<(String, String)> {
+fn directory_call(statement: &AstStmt) -> Option<(String, String)> {
     let Stmt::Expression(expression) = &statement.node else {
         return None;
     };
@@ -756,7 +748,7 @@ fn render_call(key: &str, entry: &Entry) -> std::result::Result<String, String> 
 }
 
 /// What `source` declares, by directory.
-pub(super) fn evaluate(
+fn evaluate(
     root: &Path,
     source: &str,
 ) -> std::result::Result<BTreeMap<String, toml::Table>, String> {
@@ -881,11 +873,7 @@ fn built_in_declarer(name: &str) -> bool {
 }
 
 /// The target kinds this file loads, by the local name it calls them.
-pub(super) fn loaded_kinds(
-    root: &Path,
-    display: &str,
-    ast: &AstModule,
-) -> BTreeMap<String, String> {
+fn loaded_kinds(root: &Path, display: &str, ast: &AstModule) -> BTreeMap<String, String> {
     let mut kinds = BTreeMap::new();
     for load in ast.loads() {
         let Ok(file) = resolve_load(display, load.module_id) else {

@@ -14,7 +14,7 @@ node_test(
 struo test greeting
 ```
 
-To try a complete starter in an empty workspace, run `struo edit materialize-example node_test node-test-minimal`, then `struo test tests`.
+`struo query example node_test node-test-minimal` prints a complete example.
 
 `entry` is a literal package-relative file, not a glob. Use `srcs` or the `data` attribute for imported sources, fixtures, and configuration. Struo includes standard JavaScript package manifests, lockfiles, and installed dependencies along the entry's in-workspace ancestor chain. It does not install dependencies or infer targets from `package.json` scripts.
 

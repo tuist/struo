@@ -867,8 +867,6 @@ pub enum Cmd {
     /// reads its input JSON from `--file` or stdin and emits
     /// structured diagnostics for failed edits. Target attributes go
     /// under `attrs`, and an update's `attrs` replaces every attribute.
-    /// `edit materialize-example` copies a target kind starter without
-    /// printing its file contents and refuses conflicting paths.
     Edit {
         #[usage(subcommand)]
         cmd: Option<EditCmd>,

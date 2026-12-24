@@ -2,6 +2,7 @@
 set -euo pipefail
 
 struo=${1:?pass the path to the built Struo executable}
+starter=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../crates/struo-frontend/prelude/examples/bazel-workspace-native-project" && pwd)
 : "${STRUO_BAZEL_INSTALL_BASE:?configure the pinned Bazel installation}"
 : "${STRUO_BAZEL_BRIDGE_CLASSPATH:?configure the compiled Bazel bridge}"
 : "${STRUO_BAZEL_DRIVER:?configure the Bazel bridge driver}"
@@ -36,11 +37,9 @@ fi
 
 for kind in bazel_workspace bazel_resolved_graph bazel_target bazel_binary bazel_test; do
   root="$workspace/$kind"
-  mkdir -p "$root"
-  "$struo" -C "$root" edit materialize-example "$kind" bazel-workspace-native-project --format json | jq -e '
-    .materialized and .workspace_validation.valid and
-    any(.suggested_calls[]; .tool == "struo_build_target" and .arguments.target == "bazel")
-  '
+  cp -R "$starter" "$root"
+  "$struo" -C "$root" --format json query validate-workspace | jq -e .valid
+  "$struo" -C "$root" --format json query targets | jq -e 'any(.[]; .id == "bazel")'
   if [[ "$kind" != bazel_workspace ]]; then
     printf '{"lockFileVersion":28,"registryFileHashes":{}}\n' > "$workspace/expected.lock"
     cp "$workspace/expected.lock" "$root/MODULE.bazel.lock"

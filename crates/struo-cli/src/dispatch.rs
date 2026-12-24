@@ -1416,13 +1416,6 @@ async fn run_edit_command(
             let value = commands::toolchain_facts::edit_value(workspace, &edit)?;
             commands::toolchain_facts::write(output, &value).await
         }
-        Some(cli::EditCmd::MaterializeExample {
-            kind,
-            slug,
-            destination,
-        }) => commands::edit::materialize_example(workspace, output, &kind, &slug, &destination)
-            .await
-            .map(|()| ExitCode::SUCCESS),
         None => anyhow::bail!("edit subcommand required"),
     }
 }

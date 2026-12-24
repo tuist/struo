@@ -109,11 +109,56 @@ links. Other common settings:
 ### Build a native image
 
 You can put a program that Struo builds into an image without Docker or a
-Dockerfile. This starter packages a small Go program, so it needs Go. Copy it into
-an empty directory and build it:
+Dockerfile. This example packages a small Go program, so it needs Go. Save its two
+files in an empty directory:
+
+`main.go`:
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("hello from a Struo container")
+}
+```
+
+`go.mod`:
+
+```go
+module example.com/struo-oci-image
+
+go 1.26.0
+```
+
+Three targets do the work: `hello` builds the program, `hello_layer` puts it in a
+layer, and `hello_image` makes the image. Declare them in `struo.star`:
+
+```starlark
+go_binary(
+    name = "hello",
+    srcs = ["main.go"],
+    cgo = False,
+    goos = "linux",
+    strip = True,
+)
+
+oci_layer(
+    name = "hello_layer",
+    dependencies = {"programs": ["hello"]},
+)
+
+oci_image(
+    name = "hello_image",
+    dependencies = {"layers": ["hello_layer"]},
+    tag = "struo-hello:latest",
+)
+```
+
+Build the image:
 
 ```sh
-struo edit materialize-example oci_image oci-image-minimal
 struo build hello_image
 ```
 
@@ -121,19 +166,6 @@ struo build hello_image
   ✓ hello                                                    built      5.0s
   ✓ hello_layer                                              built      72ms
   ✓ hello_image                                              built      130ms
-```
-
-Three targets do the work: `hello` builds the program, `hello_layer` puts it in a
-layer, and `hello_image` makes the image. The last two look like this:
-
-```starlark
-oci_layer(name = "hello_layer", dependencies = {"programs": ["hello"]})
-
-oci_image(
-    name = "hello_image",
-    dependencies = {"layers": ["hello_layer"]},
-    tag = "struo-hello:latest",
-)
 ```
 
 The image is `.struo/out/hello_image/hello_image.oci.tar`. Build it again and Struo
@@ -148,8 +180,7 @@ When the image holds one program, that program is its entry point. The
 
 ### Load an image
 
-Add an `oci_load` target to the starter's `struo.star`, and run it to load the image
-into Docker:
+Add an `oci_load` target to `struo.star`, and run it to load the image into Docker:
 
 ```starlark
 oci_load(name = "hello_load", dependencies = {"image": ["hello_image"]})

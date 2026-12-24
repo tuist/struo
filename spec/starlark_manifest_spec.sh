@@ -79,19 +79,6 @@ Describe 'struo.star workspaces'
     The stdout should include 'workspace valid'
   End
 
-  It 'adds a starter to struo.star through MCP'
-    materialize_through_mcp() {
-      request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_materialize_example","arguments":{"kind":"rust_library","slug":"rust-library-minimal"}}}'
-      printf '%s\n' "$request" | "$STRUO_BIN" -C "$WORKSPACE" mcp --allow-run >/dev/null || return 1
-      cat "$WORKSPACE/struo.star"
-      "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
-    }
-    When call materialize_through_mcp
-    The status should be success
-    The stdout should include 'rust_library('
-    The stdout should include 'workspace valid'
-  End
-
   It 'resolves a list plus two selects for each configuration'
     mkdir -p "$WORKSPACE/rules" "$WORKSPACE/pkg"
     cat > "$WORKSPACE/rules/defs.star" <<'EOF'
