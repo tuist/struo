@@ -43,11 +43,42 @@ for every operation. Choose a constructor by which cache you want to use:
 | `Cache::new()` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `Cache::local(root)` | Opens an isolated local cache at a caller-owned root. |
 | `Cache::from_workspace(root)` | Resolves the same effective provider as the command line for this workspace, including Tuist, object storage, and HTTP cache providers. Returns a `Result`. When the machine has no credential for the provider, it returns a cache that uses only the local tier, as the command line does; `cache.provider().missing_credential()` returns the reason. |
+| `CacheOptions::new()` | Combines `root(path)` or `workspace(path)` with [infrastructure your program describes](#set-infrastructure-at-run-time). `open()` returns the cache. |
 | `Cache::with_provider(cache)` | Wraps an existing `CacheProvider`. |
 
 To display diagnostics or pass the provider into code that already works with
 content-addressed storage, use `provider()` for the underlying `CacheProvider`
 and `root()` for its local root directory.
+
+### Set infrastructure at run time
+
+Pass an `Infrastructure` to choose the shared cache and the execution provider in your program, and to
+supply their credentials. The last line builds a [graph](#build-a-graph) there:
+
+```rust
+use serde_json::json;
+use struo::{CacheOptions, Infrastructure, Remote};
+
+let infrastructure = Infrastructure::new()
+    .provider(
+        "farm",
+        json!({
+            "kind": "reapi",
+            "url": "grpcs://build.example.com",
+            "platform": {"OSFamily": "linux"},
+            "auth": {"kind": "bearer", "token_env": "FARM_TOKEN"},
+        }),
+    )
+    .cache("farm")
+    .execution("farm")
+    .credential("FARM_TOKEN", token);
+let cache = CacheOptions::new().infrastructure(infrastructure).open()?;
+
+let report = graph.build().cache(cache).remote(Remote::Workspace).run(|_| {}).await?;
+```
+
+It overrides what a workspace declares, for this cache and for the builds and commands that use it. See
+[infrastructure at run time](/reference/sdk#infrastructure-at-run-time) for the fields.
 
 ## Blobs
 
@@ -173,7 +204,7 @@ returns a `Build` with these options:
 | Option | Use |
 | --- | --- |
 | `targets(names)` | Names what to build, with its dependencies. By default, every target you added. A workspace needs at least one name. |
-| `remote(provider)` | `Remote::Workspace` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and a `RemoteExecution` describes a provider. By default, commands run on this machine. |
+| `remote(provider)` | `Remote::Workspace` uses the [execution provider](/reference/sdk#where-commands-run) the cache's infrastructure or the workspace chooses, a string uses the infrastructure of that name, and a `RemoteExecution` describes a provider. By default, commands run on this machine. |
 | `cache(cache)` | Uses this `Cache` instead of the one the directory configures. |
 | `config(name, value)` | Sets a build setting, such as `config("os", "linux")`, as `--config` does. |
 | `memory_limit(bytes)` | Reserves this much [memory](/reference/sdk#memory-for-builds) for the build. |
@@ -223,7 +254,7 @@ use struo::{Cache, Compute, RemoteAction};
 #[tokio::main]
 async fn main() -> struo::Result<()> {
     let cache = Cache::from_workspace(".")?;
-    let compute = Compute::from_workspace(".", None)?;
+    let compute = Compute::from_cache(&cache, None)?;
 
     let action = RemoteAction::new(["make", "-j8", "app"])
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
@@ -242,6 +273,7 @@ async fn main() -> struo::Result<()> {
 
 | API | Use |
 | --- | --- |
+| `Compute::from_cache(&cache, None)` | Uses the execution provider of the cache's infrastructure or workspace, or the infrastructure you name instead of `None`. |
 | `Compute::from_workspace(root, None)` | Uses the execution provider the command line uses for a workspace, or the infrastructure you name instead of `None`. |
 | `Compute::new(pool)` | Uses these `RemoteExecution` providers, in order of preference. |
 | `Compute::with_state_root(path)` | Keeps cleanup records for remote sandboxes in this directory instead of the user's data directory. |

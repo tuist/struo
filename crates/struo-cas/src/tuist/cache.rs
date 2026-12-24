@@ -299,6 +299,10 @@ impl TuistCache {
         &self.local
     }
 
+    pub(crate) fn local_mut(&mut self) -> &mut Cas {
+        &mut self.local
+    }
+
     /// Draw remote transfers from `budget` instead of this cache's own.
     pub fn set_transfer_budget(&mut self, budget: TransferBudget) {
         self.budget = budget;

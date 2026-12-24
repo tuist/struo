@@ -18,7 +18,8 @@ The gem looks for a bundled native library under `prebuilds/`. Set
 `STRUO_LIBRARY_PATH` to load a custom `libstruo` build.
 
 Use `Struo::Cache.new(workspace_root:)` to share the effective provider
-configured for a repository, or `local_cache_root:` for isolation. Use
+configured for a repository, or `local_cache_root:` for isolation. Add
+`infrastructure:` to pass providers and their credentials at run time. Use
 `put_file` and `get_blob_to_file` for large payloads. `Struo::ActionKey` builds
 a stable digest from ordered, labeled inputs.
 

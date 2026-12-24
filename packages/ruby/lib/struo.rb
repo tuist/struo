@@ -50,7 +50,12 @@ module Struo
   CacheStats = Struct.new(:blob_count, :blob_bytes, :action_count, :action_bytes, keyword_init: true)
 
   class Cache
-    def initialize(local_cache_root: nil, workspace_root: nil)
+    # `infrastructure` is a Hash that overrides the providers the workspace and
+    # the environment choose. `:providers` maps names to the arguments
+    # `infrastructure(...)` takes in struo.star, `:cache` and `:execution` choose
+    # among them, and `:credentials` maps environment variables that providers
+    # read to values used for this cache only.
+    def initialize(local_cache_root: nil, workspace_root: nil, infrastructure: nil)
       if local_cache_root && workspace_root
         raise ArgumentError, "local_cache_root and workspace_root cannot be used together"
       end
@@ -58,7 +63,14 @@ module Struo
       @selection = {}
       @selection[:local_cache_root] = local_cache_root.to_s if local_cache_root
       @selection[:workspace_root] = workspace_root.to_s if workspace_root
+      @selection[:infrastructure] = infrastructure if infrastructure
       @selection.freeze
+    end
+
+    # Leaves out the infrastructure, which can hold credentials.
+    def inspect
+      roots = @selection.except(:infrastructure).map { |name, path| " #{name}=#{path.inspect}" }
+      "#<#{self.class}#{roots.join}>"
     end
 
     def version

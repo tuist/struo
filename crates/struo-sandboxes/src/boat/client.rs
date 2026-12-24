@@ -15,10 +15,10 @@ pub(super) struct Config {
 impl Config {
     pub(super) fn from_env() -> Result<Self> {
         Ok(Self {
-            url: std::env::var("STRUO_BOAT_API_URL")
+            url: struo_cas::credentials::var("STRUO_BOAT_API_URL")
                 .unwrap_or_else(|_| "https://boat.dev/api/v1".into()),
-            api_key: std::env::var("STRUO_BOAT_API_KEY")
-                .or_else(|_| std::env::var("BOAT_API_KEY"))
+            api_key: struo_cas::credentials::var("STRUO_BOAT_API_KEY")
+                .or_else(|_| struo_cas::credentials::var("BOAT_API_KEY"))
                 .map_err(|_| Error::RemoteProviderConfig {
                     provider: "boat".into(),
                     message: "set STRUO_BOAT_API_KEY or BOAT_API_KEY".into(),

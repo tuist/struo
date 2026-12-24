@@ -16,6 +16,7 @@
 mod blob;
 mod budget;
 mod chunks;
+pub mod credentials;
 mod error;
 mod filesystem;
 mod gc;
@@ -34,6 +35,7 @@ pub use budget::{
     TransferBudget, DEFAULT_TRANSFER_MEMORY_BYTES, DEFAULT_TRANSFER_STAGING_BYTES,
     MIN_TRANSFER_MEMORY_BYTES,
 };
+pub use credentials::Credentials;
 pub use error::{Error, ErrorKind, Result};
 pub use gc::{GcReport, AUTOMATIC_GC_GRACE};
 pub use model::{ActionResult, Stats};

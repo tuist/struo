@@ -32,7 +32,8 @@ result.targets["count"].outputs
 ```
 
 `remote: true` uses the execution provider that the `struo.star` in the graph's directory
-chooses. `Struo.Build.start/2` sends progress to the calling process instead of waiting, and a
+chooses. To pass a server and its credentials while your service runs instead, open a cache with
+`Struo.Cache.open(infrastructure: ...)` and build with it. `Struo.Build.start/2` sends progress to the calling process instead of waiting, and a
 build stops when that process exits.
 
 Read the [Elixir SDK guide](https://struo.run/docs/guide/sdk/elixir) for progress events,

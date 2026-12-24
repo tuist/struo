@@ -30,7 +30,8 @@ The high-level programming interface is:
 - `Cache`: reusable client bound to the default local cache described by the
   [freedesktop.org base directory specification](https://specifications.freedesktop.org/basedir-spec/latest/).
 - Cache selection: `local` for an isolated root and `from_workspace` for the
-  same effective provider as the command line.
+  same effective provider as the command line. `CacheOptions` also takes an
+  `Infrastructure` with providers and credentials to use at run time.
 - Blob operations: in-memory access with `put_blob` and `get_blob`, bounded
   input with `put_stream` and `put_file`, file output with
   `get_blob_to_file`, and existence checks with `has_blob`.
@@ -61,7 +62,8 @@ strings returned by `struo_*` functions must be released with
 `struo_string_free`. The C module name is `Struo`.
 [JavaScript Object Notation](https://www.json.org/json-en.html) requests omit
 cache-selection fields for the default local cache, or provide
-`local_cache_root` or `workspace_root`. File operations keep large payloads
+`local_cache_root` or `workspace_root`. `infrastructure` passes providers and
+their credentials at run time. File operations keep large payloads
 out of the host language's memory.
 
 ## Ruby

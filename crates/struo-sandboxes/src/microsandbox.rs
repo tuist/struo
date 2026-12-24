@@ -73,13 +73,13 @@ pub(super) async fn execute_command(
     stream_to_parent: bool,
 ) -> Result<ActionResult> {
     let image = remote.environment.clone().unwrap_or_else(|| {
-        std::env::var("STRUO_MICROSANDBOX_IMAGE")
+        struo_cas::credentials::var("STRUO_MICROSANDBOX_IMAGE")
             .ok()
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| "alpine".to_string())
     });
-    let guest_root =
-        std::env::var("STRUO_MICROSANDBOX_WORKDIR").unwrap_or_else(|_| "/workspace".to_string());
+    let guest_root = struo_cas::credentials::var("STRUO_MICROSANDBOX_WORKDIR")
+        .unwrap_or_else(|_| "/workspace".to_string());
     let argv = resolve_execution_argv(command.argv, Path::new(&guest_root));
     let env = resolve_execution_env(command.env, Path::new(&guest_root));
     let (program, rest) = argv.split_first().ok_or(Error::EmptyArgv)?;

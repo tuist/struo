@@ -67,6 +67,50 @@ defmodule StruoTest do
     assert_raise ArgumentError, fn -> Cache.open(path: dir) end
   end
 
+  test "a cache takes infrastructure while the program runs", %{tmp_dir: dir} do
+    shared = Path.join(dir, "shared")
+    File.mkdir_p!(shared)
+
+    open = fn name, extra ->
+      Cache.open(
+        root: Path.join(dir, name),
+        infrastructure:
+          Map.merge(
+            %{
+              providers: %{
+                "files" => %{kind: :object_store, url: "file://" <> shared},
+                "here" => %{kind: "local"}
+              },
+              cache: "files",
+              execution: "here"
+            },
+            extra
+          )
+      )
+    end
+
+    assert {:ok, first} = open.("first", %{})
+    assert {:ok, %{placement: "here", cached: false}} = shell(Compute.new(), first, "true")
+    assert {:ok, digest} = Cache.put_blob(first, "shared")
+    assert {:ok, second} = open.("second", %{})
+    assert {:ok, "shared"} = Cache.get_blob(second, digest)
+
+    assert {:error, %Error{kind: :invalid_argument, message: message}} =
+             open.("third", %{credentials: %{"FARM_TOKEN" => nil}})
+
+    assert message =~ "FARM_TOKEN"
+
+    assert {:error, %Error{kind: :misconfigured, message: message}} =
+             open.("third", %{providers: %{"files" => %{kind: "object_store", ulr: "x"}}})
+
+    assert message =~ "`ulr`"
+
+    assert {:error, %Error{message: message}} =
+             open.("third", %{credentials: %{"FARM_TOKEN" => {:secret, "424242"}}})
+
+    refute message =~ "424242"
+  end
+
   test "runs a command from digests and reuses its result", context do
     %{cache: cache, compute: compute, tmp_dir: dir} = context
     source = Path.join(dir, "source")
@@ -103,7 +147,11 @@ defmodule StruoTest do
              shell(compute, cache, "true", platform: "linux")
 
     assert_raise ArgumentError, fn -> shell(compute, cache, "true", cpu: 1) end
-    assert_raise ArgumentError, fn -> Compute.new([]) end
+
+    assert {:error, %Error{kind: :invalid_argument, message: message}} =
+             shell(Compute.new(), cache, "true")
+
+    assert message =~ "infrastructure"
   end
 
   # Only a library built without `--release` holds the panic.

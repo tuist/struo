@@ -189,7 +189,7 @@ fn join_url(base: &str, path: &str) -> Result<Url> {
 }
 
 fn env_token(name: &str) -> Option<String> {
-    std::env::var(name).ok().and_then(|token| {
+    crate::credentials::var(name).ok().and_then(|token| {
         let trimmed = token.trim();
         if trimmed.is_empty() {
             None

@@ -4,7 +4,7 @@ defmodule Struo.Compute do
 
       {:ok, cache} = Struo.Cache.open(workspace: "/srv/app")
       {:ok, src} = Struo.Cache.put_tree(cache, "/srv/app/src")
-      compute = Struo.Compute.new(workspace: "/srv/app")
+      compute = Struo.Compute.new()
 
       {:ok, run} =
         Struo.Compute.run(compute, cache, ["make", "-C", "src"],
@@ -54,37 +54,26 @@ defmodule Struo.Compute do
         }
 
   @type t :: %__MODULE__{
-          workspace: Path.t() | nil,
           provider: String.t() | nil,
           pool: [provider()],
           state_root: Path.t() | nil
         }
 
-  defstruct workspace: nil, provider: nil, pool: [], state_root: nil
+  defstruct provider: nil, pool: [], state_root: nil
 
   @doc """
-  Chooses where commands run.
+  Chooses where commands run. Without options, it is the execution provider that the
+  workspace or the infrastructure of the cache passed to `run/4` chooses.
 
-    * `:workspace` - uses the execution provider the command line uses in this
-      directory
-    * `:provider` - uses the infrastructure of that name in the workspace instead
-    * `:pool` - uses these providers, in order of preference, without a workspace
+    * `:provider` - uses the infrastructure of that name there instead
+    * `:pool` - uses these providers, in order of preference
     * `:state_root` - keeps cleanup records for remote sandboxes in this
       directory instead of the user's data directory
   """
   @spec new(keyword()) :: t()
-  def new(options) do
+  def new(options \\ []) do
     compute = struct!(__MODULE__, options)
-
-    if compute.pool == [] and compute.workspace == nil do
-      raise ArgumentError, "pass a :workspace or a :pool of providers"
-    end
-
-    %{
-      compute
-      | workspace: compute.workspace && Path.expand(compute.workspace),
-        state_root: compute.state_root && Path.expand(compute.state_root)
-    }
+    %{compute | state_root: compute.state_root && Path.expand(compute.state_root)}
   end
 
   @action %{

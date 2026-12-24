@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use rustler::{Env, NifMap, ResourceArc, Term};
 use serde::Deserialize;
-use struo::{CachePolicy, Compute, Platform, RemoteAction, RemoteExecution, Run};
+use struo::{Cache, CachePolicy, Compute, Platform, RemoteAction, RemoteExecution, Run};
 
 use crate::cache::{digest, ActionResultMap, CacheHandle};
 use crate::error::Failure;
@@ -12,19 +12,15 @@ use crate::term::json;
 
 #[derive(Deserialize)]
 struct ComputeOptions {
-    workspace: Option<String>,
     provider: Option<String>,
     pool: Vec<RemoteExecution>,
     state_root: Option<String>,
 }
 
 impl ComputeOptions {
-    fn build(self) -> Result<Compute, Failure> {
+    fn build(self, cache: &Cache) -> Result<Compute, Failure> {
         let compute = if self.pool.is_empty() {
-            let workspace = self
-                .workspace
-                .ok_or_else(|| Failure::invalid("pass a :pool of providers or a :workspace"))?;
-            Compute::from_workspace(workspace, self.provider.as_deref())?
+            Compute::from_cache(cache, self.provider.as_deref())?
         } else {
             Compute::new(self.pool)
         };
@@ -134,7 +130,7 @@ fn compute_run<'a>(
         assert_ne!(action.argv, ["struo-test-panic"], "a test asked for this");
         let compute = serde_json::from_value::<ComputeOptions>(compute?)
             .map_err(|error| Failure::invalid(format!("invalid execution provider: {error}")))?
-            .build()?;
+            .build(&cache.0)?;
         Ok(RunMap::from(compute.run(&cache.0, action.build()?).await?))
     })
 }

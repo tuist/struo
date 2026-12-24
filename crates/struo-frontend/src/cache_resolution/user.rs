@@ -154,16 +154,6 @@ pub(super) fn take_named_user_provider(
         .or_else(|| config.cache_providers.remove(name))
 }
 
-pub(super) fn load_user_config(path: &Path) -> Result<UserConfig> {
-    maybe_load_user_config(path)?.ok_or_else(|| Error::Read {
-        path: path.display().to_string(),
-        source: std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "user cache configuration does not exist",
-        ),
-    })
-}
-
 pub(super) fn maybe_load_user_config(path: &Path) -> Result<Option<UserConfig>> {
     let src = match std::fs::read_to_string(path) {
         Ok(src) => src,

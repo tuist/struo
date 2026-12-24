@@ -47,8 +47,8 @@ impl HostedSandbox for Service {
 
 impl Client {
     pub fn from_binding(remote: &RemoteExecution) -> Result<Self> {
-        let token = std::env::var("STRUO_NORTHFLANK_TOKEN")
-            .or_else(|_| std::env::var("NORTHFLANK_TOKEN"))
+        let token = struo_cas::credentials::var("STRUO_NORTHFLANK_TOKEN")
+            .or_else(|_| struo_cas::credentials::var("NORTHFLANK_TOKEN"))
             .map_err(|_| config_error("set STRUO_NORTHFLANK_TOKEN or NORTHFLANK_TOKEN"))?;
         if token.trim().is_empty() {
             return Err(config_error("Northflank token must not be empty"));
@@ -66,7 +66,7 @@ impl Client {
                 config_error("set properties.deployment_plan on the Northflank execution binding")
             })?
             .to_string();
-        let endpoint = std::env::var("STRUO_NORTHFLANK_API_URL")
+        let endpoint = struo_cas::credentials::var("STRUO_NORTHFLANK_API_URL")
             .unwrap_or_else(|_| "https://api.northflank.com".into());
         Self::new(&endpoint, token, project, remote.account.clone(), plan)
     }

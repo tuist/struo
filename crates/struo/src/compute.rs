@@ -14,6 +14,7 @@ use struo_core::{
     SandboxMode, WorkspacePath,
 };
 
+use crate::infrastructure::Origin;
 use crate::{Cache, Error, Result};
 
 const INPUT_DIGEST_DOMAIN: &[u8] = b"struo.sdk.compute.inputs.v1\0";
@@ -182,8 +183,33 @@ impl Compute {
     /// Use the execution provider the command line would use for
     /// `workspace`, or the infrastructure named `provider` in it.
     pub fn from_workspace(workspace: impl AsRef<Path>, provider: Option<&str>) -> Result<Self> {
+        Self::resolve(&Origin::default(), Some(workspace.as_ref()), provider)
+    }
+
+    /// Use the execution provider chosen where `cache` was opened, by its
+    /// [`Infrastructure`](crate::Infrastructure) or its workspace, or the
+    /// infrastructure named `provider` there.
+    pub fn from_cache(cache: &Cache, provider: Option<&str>) -> Result<Self> {
+        let origin = cache.origin();
+        if !origin.configures() {
+            return Err(Error::InvalidArgument(
+                "nothing chooses an execution provider; open the cache with a workspace or an \
+                 infrastructure that does, or pass a pool of providers"
+                    .into(),
+            ));
+        }
+        Self::resolve(origin, origin.workspace(), provider)
+    }
+
+    fn resolve(origin: &Origin, workspace: Option<&Path>, provider: Option<&str>) -> Result<Self> {
         let xdg = struo_core::Xdg::from_env();
-        let binding = configured_provider(workspace.as_ref(), &xdg, provider)?;
+        let binding = origin.within(workspace, |workspace| {
+            configured_provider(workspace, &xdg, provider).map(|binding| {
+                struo_frontend::bind_execution_environment(binding, |name| {
+                    struo_cas::credentials::var(name).ok()
+                })
+            })
+        })??;
         if binding.properties.contains_key("worker_pool") {
             return Err(Error::Configuration(
                 format!(
@@ -194,10 +220,7 @@ impl Compute {
                 .into(),
             ));
         }
-        Ok(Self::new([struo_frontend::bind_execution_environment(
-            binding,
-            |name| std::env::var(name).ok(),
-        )]))
+        Ok(Self::new([binding]))
     }
 
     /// Keep durable state, such as cleanup records for paid sandboxes,
@@ -466,9 +489,13 @@ pub(crate) fn configured_provider(
     .ok_or_else(|| {
         Error::Configuration(
             format!(
-                "`{}` does not choose an execution provider; name one in its struo.star, such as \
+                "{} does not choose an execution provider; name one in its struo.star, such as \
                  `use_infrastructure(execution = {{\"provider\": \"farm\"}})`, or pass a provider",
-                workspace.display()
+                if workspace.as_os_str().is_empty() {
+                    "the cache's infrastructure".to_string()
+                } else {
+                    format!("`{}`", workspace.display())
+                }
             )
             .into(),
         )

@@ -24,7 +24,7 @@ impl Config {
             });
         };
         let required = |name: &str| {
-            std::env::var(name)
+            struo_cas::credentials::var(name)
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| Error::RemoteProviderConfig {

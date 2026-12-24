@@ -19,19 +19,19 @@ pub(super) struct Config {
 
 impl Config {
     pub(super) fn from_env() -> Result<Self> {
-        let api_key = std::env::var("STRUO_E2B_API_KEY")
-            .or_else(|_| std::env::var("E2B_API_KEY"))
+        let api_key = struo_cas::credentials::var("STRUO_E2B_API_KEY")
+            .or_else(|_| struo_cas::credentials::var("E2B_API_KEY"))
             .map_err(|_| Error::RemoteProviderConfig {
                 provider: "e2b".to_string(),
                 message: "set STRUO_E2B_API_KEY or E2B_API_KEY".to_string(),
             })?;
         Ok(Self {
-            control_url: std::env::var("STRUO_E2B_API_URL")
+            control_url: struo_cas::credentials::var("STRUO_E2B_API_URL")
                 .unwrap_or_else(|_| "https://api.e2b.app".to_string()),
-            sandbox_url: std::env::var("STRUO_E2B_SANDBOX_URL")
+            sandbox_url: struo_cas::credentials::var("STRUO_E2B_SANDBOX_URL")
                 .unwrap_or_else(|_| "https://sandbox.e2b.app".to_string()),
             api_key,
-            default_template: std::env::var("STRUO_E2B_TEMPLATE")
+            default_template: struo_cas::credentials::var("STRUO_E2B_TEMPLATE")
                 .ok()
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| "base".to_string()),

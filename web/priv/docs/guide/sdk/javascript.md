@@ -42,7 +42,36 @@ console.log(bytes.toString());
 | `new Cache()` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `new Cache({ localCacheRoot })` | Opens an isolated local cache at a caller-owned root. |
 | `new Cache({ workspaceRoot })` | Opens the cache the command line uses for this workspace. |
+| `new Cache({ infrastructure })` | Opens the cache your program [describes](#set-infrastructure-at-run-time), alone or with either option above. |
 | `version()` | Synchronously returns the linked Struo version. |
+
+### Set infrastructure at run time
+
+Pass `infrastructure` to choose the shared cache and the execution provider in your program, and to
+supply their credentials. The last line builds a [graph](#build-a-graph) there:
+
+```js
+const cache = new Cache({
+  infrastructure: {
+    providers: {
+      farm: {
+        kind: "reapi",
+        url: "grpcs://build.example.com",
+        platform: { OSFamily: "linux" },
+        auth: { kind: "bearer", token_env: "FARM_TOKEN" },
+      },
+    },
+    cache: "farm",
+    execution: "farm",
+    credentials: { FARM_TOKEN: token },
+  },
+});
+
+const result = await graph.build({ cache, remote: true });
+```
+
+It overrides what a workspace declares, for this cache and for the builds and commands that use it. See
+[infrastructure at run time](/reference/sdk#infrastructure-at-run-time) for the fields.
 
 ## Blobs
 
@@ -130,7 +159,7 @@ these options:
 | Option | Use |
 | --- | --- |
 | `targets` | Names what to build, with its dependencies. By default, every target you added. A workspace needs at least one name. |
-| `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |
+| `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the cache's infrastructure or the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |
 | `cache` | Uses this `Cache` instead of the one the directory configures. |
 | `config` | Sets build settings, such as `{ os: "linux" }`, as `--config` does. |
 | `memoryLimit` | Reserves this many bytes of [memory](/reference/sdk#memory-for-builds) for the build. |
@@ -188,9 +217,9 @@ if (run.result.exitCode === 0) {
 }
 ```
 
-Without options, `Compute` uses the execution provider of the cache's workspace.
-`new Compute({ provider: "farm" })` uses another infrastructure from it, and `new Compute({ pool })` takes
-providers in order of preference.
+Without options, `Compute` uses the execution provider of the cache's infrastructure or workspace.
+`new Compute({ provider: "farm" })` uses another infrastructure from either, and `new Compute({ pool })`
+takes providers in order of preference.
 
 | Property of the command | Use |
 | --- | --- |
@@ -271,7 +300,7 @@ removes only the action record.
 
 Browser caches differ from the Node.js cache:
 
-- They accept `databaseName` rather than `localCacheRoot` or `workspaceRoot`,
+- They accept `databaseName` rather than `localCacheRoot`, `workspaceRoot`, or `infrastructure`,
   and do not expose `putFile`, `getBlobToFile`, or remote providers.
 - Blob operations hold the complete payload in memory, so keep payloads small.
 - Call `free()` when finished with an `ActionKey` to release its Wasm hash

@@ -36,7 +36,36 @@ raise unless bytes == "hello"
 | `Struo::Cache.new` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `Struo::Cache.new(local_cache_root:)` | Opens an isolated local cache at a caller-owned root. |
 | `Struo::Cache.new(workspace_root:)` | Opens the cache the command line uses for this workspace. |
+| `Struo::Cache.new(infrastructure:)` | Opens the cache your program [describes](#set-infrastructure-at-run-time), alone or with either option above. |
 | `version` | Returns the linked Struo version. |
+
+### Set infrastructure at run time
+
+Pass `infrastructure` to choose the shared cache and the execution provider in your program, and to
+supply their credentials. The last line builds a [graph](#build-a-graph) there:
+
+```ruby
+cache = Struo::Cache.new(
+  infrastructure: {
+    providers: {
+      farm: {
+        kind: "reapi",
+        url: "grpcs://build.example.com",
+        platform: { "OSFamily" => "linux" },
+        auth: { kind: "bearer", token_env: "FARM_TOKEN" },
+      },
+    },
+    cache: "farm",
+    execution: "farm",
+    credentials: { "FARM_TOKEN" => token },
+  },
+)
+
+targets = graph.build(cache: cache, remote: true)
+```
+
+It overrides what a workspace declares, for this cache and for the builds and commands that use it. See
+[infrastructure at run time](/reference/sdk#infrastructure-at-run-time) for the fields.
 
 ## Blobs
 
@@ -109,7 +138,7 @@ targets.fetch("count").outputs.each_key { |path| puts File.read(File.join("/srv/
 | Option | Use |
 | --- | --- |
 | `targets:` | Names what to build, with its dependencies. By default, every target you added. A workspace needs at least one name. |
-| `remote:` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the workspace chooses, a string uses the infrastructure of that name, and a hash describes a provider. By default, commands run on this machine. |
+| `remote:` | `true` uses the [execution provider](/reference/sdk#where-commands-run) the cache's infrastructure or the workspace chooses, a string uses the infrastructure of that name, and a hash describes a provider. By default, commands run on this machine. |
 | `cache:` | Uses this `Struo::Cache` instead of the one the directory configures. |
 | `config:` | Sets build settings, such as `{ os: "linux" }`, as `--config` does. |
 | `memory_limit:` | Reserves this many bytes of [memory](/reference/sdk#memory-for-builds) for the build. |
@@ -163,8 +192,8 @@ run = Struo::Compute.new.run(
 cache.get_tree(run.result.outputs.fetch("out/app"), "app") if run.success?
 ```
 
-Without options, `Compute` uses the execution provider of the cache's workspace.
-`Struo::Compute.new(provider: "farm")` uses another infrastructure from it, and
+Without options, `Compute` uses the execution provider of the cache's infrastructure or workspace.
+`Struo::Compute.new(provider: "farm")` uses another infrastructure from either, and
 `Struo::Compute.new(pool: [...])` takes providers in order of preference.
 
 | Option of `run` | Use |

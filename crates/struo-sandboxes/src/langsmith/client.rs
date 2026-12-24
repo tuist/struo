@@ -20,17 +20,17 @@ pub(super) struct Config {
 impl Config {
     pub(super) fn from_env() -> Result<Self> {
         Ok(Self {
-            url: std::env::var("STRUO_LANGSMITH_API_URL")
+            url: struo_cas::credentials::var("STRUO_LANGSMITH_API_URL")
                 .unwrap_or_else(|_| "https://api.smith.langchain.com".into()),
-            api_key: std::env::var("STRUO_LANGSMITH_API_KEY")
-                .or_else(|_| std::env::var("LANGSMITH_API_KEY"))
+            api_key: struo_cas::credentials::var("STRUO_LANGSMITH_API_KEY")
+                .or_else(|_| struo_cas::credentials::var("LANGSMITH_API_KEY"))
                 .map_err(|_| config_error("set STRUO_LANGSMITH_API_KEY or LANGSMITH_API_KEY"))?,
-            workspace: std::env::var("STRUO_LANGSMITH_WORKSPACE_ID")
-                .or_else(|_| std::env::var("LANGSMITH_WORKSPACE_ID"))
+            workspace: struo_cas::credentials::var("STRUO_LANGSMITH_WORKSPACE_ID")
+                .or_else(|_| struo_cas::credentials::var("LANGSMITH_WORKSPACE_ID"))
                 .map_err(|_| {
                     config_error("set STRUO_LANGSMITH_WORKSPACE_ID or LANGSMITH_WORKSPACE_ID")
                 })?,
-            dataplane_origins: std::env::var("STRUO_LANGSMITH_DATAPLANE_ORIGINS")
+            dataplane_origins: struo_cas::credentials::var("STRUO_LANGSMITH_DATAPLANE_ORIGINS")
                 .unwrap_or_default()
                 .split(',')
                 .filter(|v| !v.trim().is_empty())

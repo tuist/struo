@@ -30,9 +30,9 @@ pub(super) struct Agent {
 
 impl Client {
     pub fn from_env() -> Result<Self> {
-        let key = std::env::var("STRUO_TOGETHER_API_KEY").or_else(|_| std::env::var("TOGETHER_API_KEY"))
+        let key = struo_cas::credentials::var("STRUO_TOGETHER_API_KEY").or_else(|_| struo_cas::credentials::var("TOGETHER_API_KEY"))
             .map_err(|_| config_error("set STRUO_TOGETHER_API_KEY or TOGETHER_API_KEY; your organization must have Together Code Sandbox access enabled"))?;
-        let url = std::env::var("STRUO_TOGETHER_API_URL")
+        let url = struo_cas::credentials::var("STRUO_TOGETHER_API_URL")
             .unwrap_or_else(|_| "https://api.bartender.codesandbox.io".into());
         Self::new(url, key)
     }

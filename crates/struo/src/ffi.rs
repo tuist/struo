@@ -16,16 +16,15 @@ use serde::{Deserialize, Serialize};
 use struo_cas::Digest;
 use tokio::runtime::Runtime;
 
-use crate::{digest_from_hex, ActionKeyBuilder, Cache};
+use crate::{digest_from_hex, ActionKeyBuilder};
 
 mod compute;
 mod protocol;
 
 use protocol::{
     ActionDigestRequest, ActionKeyInputRequest, ActionKeyRequest, ActionResultPutRequest,
-    BlobFileRequest, BlobPutRequest, BlobResponse, CacheRequest, CacheSelection,
-    CollectGarbageRequest, CollectGarbageResponse, DigestRequest, FfiResponse, FilePutRequest,
-    StatsResponse,
+    BlobFileRequest, BlobPutRequest, BlobResponse, CacheRequest, CollectGarbageRequest,
+    CollectGarbageResponse, DigestRequest, FfiResponse, FilePutRequest, StatsResponse,
 };
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -90,7 +89,7 @@ pub extern "C" fn struo_action_key_json(request_json: *const c_char) -> *mut c_c
 #[no_mangle]
 pub extern "C" fn struo_cache_put_blob_json(request_json: *const c_char) -> *mut c_char {
     run_json::<BlobPutRequest, _>(request_json, |request| {
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async {
             cache
                 .put_blob(&request.bytes)
@@ -104,7 +103,7 @@ pub extern "C" fn struo_cache_put_blob_json(request_json: *const c_char) -> *mut
 #[no_mangle]
 pub extern "C" fn struo_cache_put_file_json(request_json: *const c_char) -> *mut c_char {
     run_json::<FilePutRequest, _>(request_json, |request| {
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async {
             cache
                 .put_file(request.path)
@@ -119,7 +118,7 @@ pub extern "C" fn struo_cache_put_file_json(request_json: *const c_char) -> *mut
 pub extern "C" fn struo_cache_get_blob_json(request_json: *const c_char) -> *mut c_char {
     run_json::<DigestRequest, _>(request_json, |request| {
         let digest = digest_from_hex(&request.digest)?;
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async {
             cache
                 .get_blob(digest)
@@ -134,7 +133,7 @@ pub extern "C" fn struo_cache_get_blob_json(request_json: *const c_char) -> *mut
 pub extern "C" fn struo_cache_get_blob_to_file_json(request_json: *const c_char) -> *mut c_char {
     run_json::<BlobFileRequest, _>(request_json, |request| {
         let digest = digest_from_hex(&request.digest)?;
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async { cache.get_blob_to_file(digest, request.path).await })
     })
 }
@@ -144,7 +143,7 @@ pub extern "C" fn struo_cache_get_blob_to_file_json(request_json: *const c_char)
 pub extern "C" fn struo_cache_has_blob_json(request_json: *const c_char) -> *mut c_char {
     run_json::<DigestRequest, _>(request_json, |request| {
         let digest = digest_from_hex(&request.digest)?;
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async { cache.has_blob(digest).await })
     })
 }
@@ -154,7 +153,7 @@ pub extern "C" fn struo_cache_has_blob_json(request_json: *const c_char) -> *mut
 pub extern "C" fn struo_cache_put_action_result_json(request_json: *const c_char) -> *mut c_char {
     run_json::<ActionResultPutRequest, _>(request_json, |request| {
         let action = digest_from_hex(&request.action_digest)?;
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async {
             cache
                 .put_action_result(action, &request.result)
@@ -169,7 +168,7 @@ pub extern "C" fn struo_cache_put_action_result_json(request_json: *const c_char
 pub extern "C" fn struo_cache_get_action_result_json(request_json: *const c_char) -> *mut c_char {
     run_json::<ActionDigestRequest, _>(request_json, |request| {
         let action = digest_from_hex(&request.action_digest)?;
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async { cache.get_action_result(action).await })
     })
 }
@@ -179,7 +178,7 @@ pub extern "C" fn struo_cache_get_action_result_json(request_json: *const c_char
 pub extern "C" fn struo_cache_forget_action_json(request_json: *const c_char) -> *mut c_char {
     run_json::<ActionDigestRequest, _>(request_json, |request| {
         let action = digest_from_hex(&request.action_digest)?;
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async { cache.forget_action(action).await })
     })
 }
@@ -188,7 +187,7 @@ pub extern "C" fn struo_cache_forget_action_json(request_json: *const c_char) ->
 #[no_mangle]
 pub extern "C" fn struo_cache_stats_json(request_json: *const c_char) -> *mut c_char {
     run_json::<CacheRequest, _>(request_json, |request| {
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async {
             cache.stats().await.map(|stats| StatsResponse {
                 blob_count: stats.blob_count,
@@ -204,7 +203,7 @@ pub extern "C" fn struo_cache_stats_json(request_json: *const c_char) -> *mut c_
 #[no_mangle]
 pub extern "C" fn struo_cache_collect_garbage_json(request_json: *const c_char) -> *mut c_char {
     run_json::<CollectGarbageRequest, _>(request_json, |request| {
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async {
             cache
                 .collect_garbage(request.max_bytes)
@@ -222,7 +221,7 @@ pub extern "C" fn struo_cache_collect_garbage_json(request_json: *const c_char) 
 #[no_mangle]
 pub extern "C" fn struo_cache_put_tree_json(request_json: *const c_char) -> *mut c_char {
     run_json::<FilePutRequest, _>(request_json, |request| {
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async {
             cache
                 .put_tree(request.path)
@@ -237,7 +236,7 @@ pub extern "C" fn struo_cache_put_tree_json(request_json: *const c_char) -> *mut
 pub extern "C" fn struo_cache_get_tree_json(request_json: *const c_char) -> *mut c_char {
     run_json::<BlobFileRequest, _>(request_json, |request| {
         let digest = digest_from_hex(&request.digest)?;
-        let cache = cache_from_selection(request.cache)?;
+        let cache = request.cache.open()?;
         block_on(async { cache.get_tree(digest, request.path).await.map(|()| true) })
     })
 }
@@ -266,17 +265,6 @@ pub extern "C" fn struo_operation_wait_json(request_json: *const c_char) -> *mut
 #[no_mangle]
 pub extern "C" fn struo_operation_cancel_json(request_json: *const c_char) -> *mut c_char {
     run_json_here::<compute::OperationRequest, _>(request_json, |request| compute::cancel(&request))
-}
-
-fn cache_from_selection(selection: CacheSelection) -> crate::Result<Cache> {
-    match (selection.local_cache_root, selection.workspace_root) {
-        (None, None) => Ok(Cache::new()),
-        (Some(root), None) => Ok(Cache::local(root)),
-        (None, Some(workspace)) => Cache::from_workspace(workspace),
-        (Some(_), Some(_)) => Err(crate::Error::InvalidArgument(
-            "local_cache_root and workspace_root cannot be used together".into(),
-        )),
-    }
 }
 
 /// Run an operation on a thread of its own. Loading a workspace needs more

@@ -28,7 +28,7 @@ pub fn user_secret_sources(
     )
 }
 
-use user::{load_user_config, maybe_load_user_config, take_named_user_provider, UserCacheProvider};
+use user::{maybe_load_user_config, take_named_user_provider, UserCacheProvider};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedCacheProviderConfig {
@@ -132,15 +132,13 @@ fn resolve_provider_config(
             if let Some(provider) = workspace_providers.get(&binding.name) {
                 return resolve_named_workspace_provider(binding, provider.clone());
             }
-            let mut config = load_user_config(user_config_path)?;
-            let provider =
-                take_named_user_provider(&mut config, &binding.name).ok_or_else(|| {
-                    Error::CacheProvider {
-                        path: user_config_path.display().to_string(),
-                        kind: CacheProviderError::InfrastructureNotFound {
-                            name: binding.name.clone(),
-                        },
-                    }
+            let provider = maybe_load_user_config(user_config_path)?
+                .and_then(|mut config| take_named_user_provider(&mut config, &binding.name))
+                .ok_or_else(|| Error::CacheProvider {
+                    path: user_config_path.display().to_string(),
+                    kind: CacheProviderError::InfrastructureNotFound {
+                        name: binding.name.clone(),
+                    },
                 })?;
             Ok(resolve_named_provider(binding, provider))
         }

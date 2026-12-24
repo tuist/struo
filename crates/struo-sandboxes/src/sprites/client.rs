@@ -31,14 +31,14 @@ impl HostedSandbox for Sprite {
 
 impl Client {
     pub fn from_env() -> Result<Self> {
-        let token = std::env::var("STRUO_SPRITES_TOKEN")
-            .or_else(|_| std::env::var("SPRITES_TOKEN"))
+        let token = struo_cas::credentials::var("STRUO_SPRITES_TOKEN")
+            .or_else(|_| struo_cas::credentials::var("SPRITES_TOKEN"))
             .map_err(|_| Error::RemoteProviderConfig {
                 provider: "sprites".into(),
                 message: "set STRUO_SPRITES_TOKEN or SPRITES_TOKEN".into(),
             })?;
         Self::new(
-            &std::env::var("STRUO_SPRITES_API_URL")
+            &struo_cas::credentials::var("STRUO_SPRITES_API_URL")
                 .unwrap_or_else(|_| "https://api.sprites.dev".into()),
             token,
         )

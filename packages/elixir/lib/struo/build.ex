@@ -100,10 +100,10 @@ defmodule Struo.Build do
 
     * `:targets` - names of the targets to build, with what they depend on.
       Without it, a graph made with `Struo.Graph.new/1` builds all of its targets
-    * `:remote` - where commands run. `true` uses the provider the `struo.star` in
-      the graph's root chooses, a string uses the infrastructure of that name in
-      it, and a map is a `t:Struo.Compute.provider/0`. The default runs commands on
-      this machine
+    * `:remote` - where commands run. `true` uses the provider that the
+      infrastructure `:cache` was opened with chooses, or else the `struo.star` in the
+      graph's root. A string uses the infrastructure of that name in either, and a map
+      is a `t:Struo.Compute.provider/0`. The default runs commands on this machine
     * `:cache` - a `Struo.Cache` to use instead of the one the graph's root configures
     * `:config` - build settings such as `%{os: "linux"}`, as `--config` takes
     * `:memory_limit` - bytes of memory to reserve for this build's work on this
