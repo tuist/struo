@@ -219,7 +219,7 @@ root = pathlib.Path(spec_root)
 runtime = tempfile.TemporaryDirectory(dir='/tmp', prefix='struo-ct-')
 tracker_root = pathlib.Path(runtime.name)
 env = {**os.environ, 'TMPDIR': runtime.name, 'XDG_RUNTIME_DIR': runtime.name, 'STRUO_CHANGE_TRACKER': '1',
-       'STRUO_CACHE_PROVIDER': 'local', 'RUST_LOG': 'struo::commands::change_tracker::client=debug',
+       'STRUO_CACHE_PROVIDER': 'local', 'RUST_LOG': 'struo_engine=debug,struo_session=debug',
        'STRUO_CHANGE_TRACKER_WATCH_TIMEOUT_SECS': '10', 'STRUO_CHANGE_TRACKER_FENCE_TIMEOUT_SECS': '9'}
 
 def workspace(name):

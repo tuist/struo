@@ -226,10 +226,10 @@ pub fn execute_command<'a>(
 /// Bind Tuist execution to the image its service runs now when the binding
 /// does not pin one, so a worker image roll does not break it. Other
 /// bindings are returned unchanged.
-pub fn bind_execution_image<'a>(
+pub fn bind_execution_image(
     mut binding: RemoteExecution,
-    cache: &'a CacheProvider,
-) -> futures::future::BoxFuture<'a, Result<RemoteExecution>> {
+    cache: &CacheProvider,
+) -> futures::future::BoxFuture<'_, Result<RemoteExecution>> {
     Box::pin(async move {
         if binding.environment.is_some()
             || binding.executor.as_deref().unwrap_or(&binding.provider) != "tuist"

@@ -119,7 +119,7 @@ host_entries = target_kind(
 )
 STAR
     export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1
-    export NO_COLOR=1 RUST_LOG=struo::commands::graph::build_receipt=debug,struo::commands::change_tracker=debug
+    export NO_COLOR=1 RUST_LOG=struo_engine=debug,struo_session=debug
     export EXAMPLE_READ=first EXAMPLE_UNREAD=one
     export PATH="$observed/stable:$PATH"
     struo build entries --quiet >/dev/null 2> "$SPEC_ROOT/build.log" || {
@@ -192,7 +192,7 @@ STAR
     # Let the file's metadata settle even on a whole-second filesystem.
     sleep 3
     export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1
-    export NO_COLOR=1 RUST_LOG=struo::commands::graph::build_receipt=debug,struo::commands::change_tracker=debug
+    export NO_COLOR=1 RUST_LOG=struo_engine=debug,struo_session=debug
     struo build entries --quiet >/dev/null 2> "$SPEC_ROOT/build.log" || {
       cat "$SPEC_ROOT/build.log" >&2
       return 1
@@ -221,7 +221,7 @@ directory:present:not a file"
 
   exercise_opaque_command_path_obstruction() (
     export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1
-    export NO_COLOR=1 RUST_LOG=struo::commands::graph::build_receipt=debug
+    export NO_COLOR=1 RUST_LOG=struo_engine=debug,struo_session=debug
     export PROBE_ENTRY="$SPEC_ROOT/external-entry"
     mkdir -p "$WORKSPACE/modules" || return
     cat > "$WORKSPACE/struo.star" <<'STAR'
@@ -287,7 +287,7 @@ host_entries = target_kind(
 )
 STAR
     export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1 STRUO_RESOLUTION_CACHE=1
-    export NO_COLOR=1 RUST_LOG=struo::commands::graph=debug
+    export NO_COLOR=1 RUST_LOG=struo_engine=debug,struo_session=debug
     export EXAMPLE_READ=first EXAMPLE_UNREAD=one
     struo build entries --quiet >/dev/null 2> "$SPEC_ROOT/cold.log" || {
       cat "$SPEC_ROOT/cold.log" >&2

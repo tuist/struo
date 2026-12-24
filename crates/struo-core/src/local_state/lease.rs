@@ -145,10 +145,10 @@ impl WorkspaceExecutionLease {
     }
 
     /// Wait for a shared (stateless) or exclusive (stateful) workspace gate.
-    pub fn acquire<'a>(
-        workspace: &'a Path,
+    pub fn acquire(
+        workspace: &Path,
         exclusive: bool,
-    ) -> futures::future::BoxFuture<'a, Result<Arc<Self>>> {
+    ) -> futures::future::BoxFuture<'_, Result<Arc<Self>>> {
         Box::pin(async move {
             if !cfg!(unix) {
                 if !exclusive {
