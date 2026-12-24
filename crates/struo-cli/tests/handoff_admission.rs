@@ -75,6 +75,9 @@ noop(
 
 #[test]
 fn schedule_admission_rejects_before_batches_and_a_fitting_single_worker_runs() {
+    // Enough for discovery and for one worker to load the workspace, but too
+    // little for two workers to load it side by side.
+    let memory_limit = "700MiB";
     for workers in ["2", "1"] {
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -89,7 +92,7 @@ fn schedule_admission_rejects_before_batches_and_a_fitting_single_worker_runs() 
                 "--format",
                 "json",
                 "--memory-limit",
-                "1GiB",
+                memory_limit,
                 "--cpu-limit",
                 "2",
                 "test",

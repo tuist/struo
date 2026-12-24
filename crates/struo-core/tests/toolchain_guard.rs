@@ -257,7 +257,9 @@ async fn remote_executors_refuse_guarded_commands() {
     let (_, runner) = fixture.runner();
     let mut action = Fixture::action(SandboxMode::Off, fixture.manifest(None));
     if let Action::RunCommand { remote, .. } = &mut action {
-        *remote = Some(Box::new(RemoteExecution::provider("docker")));
+        let mut binding = RemoteExecution::provider("docker");
+        binding.environment = Some(format!("sha256:{}", "0".repeat(64)));
+        *remote = Some(Box::new(binding));
     }
     let error = runner.run(&action).await.unwrap_err();
     assert!(

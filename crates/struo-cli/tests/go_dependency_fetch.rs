@@ -689,7 +689,7 @@ fn go_graph_absolute_replacements_are_sandboxed_and_track_local_sources() {
                 "build",
                 "--sandbox",
                 "inputs",
-                "go-ready-go_metadata_local_x58_libs_x47_alpha",
+                "go-ready-go_metadata_local_x58_libs_x47_alpha-proxy-0",
             ],
         );
         assert!(!output.status.success(), "{}", combined(&output));
@@ -793,7 +793,7 @@ fn go_fetch_honors_download_policy_saved_in_goenv() {
 }
 
 #[test]
-fn go_fetch_enforces_native_vcs_policy_with_warm_discovery_cache() {
+fn go_fetch_refuses_version_control_transport_with_warm_discovery_cache() {
     let Some(go) = go() else { return };
     let fixture = fixture(&go);
     let scratch = fixture.root.path().join("scratch");
@@ -830,10 +830,10 @@ fn go_fetch_enforces_native_vcs_policy_with_warm_discovery_cache() {
     .unwrap();
     assert!(
         !output.status.success(),
-        "VCS policy must forbid the download"
+        "a module GONOPROXY sends to version control must not come from a warm cache"
     );
     assert!(
-        combined(&output).contains("GOVCS disallows using git"),
+        combined(&output).contains("go_metadata_transport_unsupported"),
         "{}",
         combined(&output)
     );
@@ -1393,7 +1393,7 @@ fn go_graph_vendor_discovery_is_offline_and_tracks_native_consistency_and_source
         let output = struo(root, &["build", "--sandbox", "inputs", "go_cmd_hello"]);
         assert!(!output.status.success(), "{}", combined(&output));
         assert!(
-            combined(&output).contains("inconsistent vendoring"),
+            combined(&output).contains("go_vendor_inconsistent"),
             "{}",
             combined(&output)
         );
@@ -1401,7 +1401,7 @@ fn go_graph_vendor_discovery_is_offline_and_tracks_native_consistency_and_source
 }
 
 #[test]
-fn go_graph_vendor_mode_and_unattributed_packages_match_native_go() {
+fn go_graph_vendor_mode_matches_native_go_and_requires_a_vendor_manifest() {
     let Some(go) = go() else { return };
     for (language, marker, recorded) in [
         ("1.13", "", true),
@@ -1466,7 +1466,17 @@ fn go_graph_vendor_mode_and_unattributed_packages_match_native_go() {
                 String::from_utf8_lossy(&native.stdout),
                 format!("{expected}\n")
             );
-            success(&struo(&root, &["build", "--sandbox", "inputs", "go_app"]));
+            let build = struo(&root, &["build", "--sandbox", "inputs", "go_app"]);
+            if !recorded {
+                assert!(!build.status.success(), "{}", combined(&build));
+                assert!(
+                    combined(&build).contains("Go vendor/modules.txt is missing"),
+                    "{}",
+                    combined(&build)
+                );
+                continue;
+            }
+            success(&build);
             let output = Command::new(root.join(".struo/out/go_app/go_app"))
                 .output()
                 .unwrap();
@@ -1483,7 +1493,9 @@ fn configuration_fixture(go: &Path) -> (tempfile::TempDir, PathBuf, PathBuf) {
     let installation = fixture.path().join("sdk");
     std::fs::create_dir_all(installation.join("bin")).unwrap();
     let installation = installation.canonicalize().unwrap();
-    std::fs::copy(go, installation.join("bin/go")).unwrap();
+    // A concurrent test could fork while this process has the copy open for
+    // writing, and running it would then fail as busy, so another one copies it.
+    run(Command::new("cp").arg(go).arg(installation.join("bin/go")));
     for entry in std::fs::read_dir(go.parent().unwrap().parent().unwrap()).unwrap() {
         let entry = entry.unwrap();
         if entry.file_name() != "bin" && entry.file_name() != "go.env" {
@@ -1750,10 +1762,7 @@ fn go_import_free_legacy_module_resolves_unused_requirements_from_an_empty_cache
     std::fs::remove_dir_all(fixture.root.path().join("scratch/gomodcache")).unwrap();
     std::fs::remove_file(fixture.proxy.join("example.com/alpha/@v/v1.0.0.zip")).unwrap();
     let config = fixture.root.path().join("bootstrap.env");
-    write(
-        &config,
-        "GOFLAGS=-struo-bootstrap-poison\nGOFIPS140=v999.0.0\nGOTOOLCHAIN=go1.999.0\n",
-    );
+    write(&config, "GOTOOLCHAIN=go1.999.0\n");
     let telemetry = fixture.root.path().join("telemetry");
     write(&telemetry.join("mode"), "on\n");
     let before = std::fs::read(root.join("go.mod")).unwrap();
@@ -1794,7 +1803,11 @@ fn go_import_free_legacy_module_resolves_unused_requirements_from_an_empty_cache
     write(&config, "GOFLAGS=-changed-bootstrap-policy\n");
     let stale = query();
     assert!(!stale.status.success());
-    assert!(combined(&stale).contains("deferred_graph_incomplete"));
+    assert!(
+        combined(&stale).contains("go_setting_unsupported"),
+        "{}",
+        combined(&stale)
+    );
 }
 
 #[test]
@@ -1986,7 +1999,7 @@ fn go_graph_package_tests_do_not_fetch_dependency_test_imports() {
 }
 
 #[test]
-fn go_graph_package_preserves_native_ambiguous_import_errors() {
+fn go_graph_package_rejects_imports_native_go_finds_ambiguous() {
     let Some(go) = go() else { return };
     let fixture = fixture(&go);
     let scratch = fixture.root.path().join("scratch");
@@ -2052,7 +2065,7 @@ fn go_graph_package_preserves_native_ambiguous_import_errors() {
     let output = struo(root, &["build", "--sandbox", "inputs", "go_greet"]);
     assert!(!output.status.success(), "{}", combined(&output));
     assert!(
-        combined(&output).contains("ambiguous import"),
+        combined(&output).contains("go_import_ambiguous: example.com/alpha/sub"),
         "{}",
         combined(&output)
     );

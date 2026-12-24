@@ -35,13 +35,20 @@ fn assert_graph_queries(workspace: &Path, home: &Path) {
     );
     assert!(affected.status.success(), "{affected:?}");
     let affected: serde_json::Value = serde_json::from_slice(&affected.stdout).unwrap();
-    let selected = affected
+    // No `srcs` claims the file, so every test is selected as well; only the
+    // tests that compile it name it as a changed dependency input.
+    let compiled_by = affected
         .as_array()
         .unwrap()
         .iter()
+        .filter(|record| {
+            record["reasons"].as_array().unwrap().iter().any(|reason| {
+                reason == "changed dependency `Library` input `src/commonMain/Platform.kt`"
+            })
+        })
         .map(|record| record["id"].as_str().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(selected, ["LibraryTests"], "{affected}");
+    assert_eq!(compiled_by, ["LibraryTests"], "{affected}");
 
     let tests = struo(workspace, home, &["--format", "json", "query", "tests"]);
     let tests: serde_json::Value = serde_json::from_slice(&tests.stdout).unwrap();

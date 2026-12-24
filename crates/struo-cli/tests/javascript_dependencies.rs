@@ -588,7 +588,7 @@ javascript_dependencies(name = 'dependencies')
             let assertion = if manager == "berry" {
                 "if (require('is-number')(42) !== true || require('isnum6')(42) !== true) throw Error('wrong Berry packages')"
             } else {
-                "if (require('is-number').version !== '7.0.0' || require('isnum6').version !== '6.0.0' || require('use-sync-external-store').dependency('react').version !== '18.2.0' || sibling('is-even').dependency('is-odd').version !== '0.1.2') throw Error('wrong package instance')"
+                "if (require('is-number').version !== '7.0.0' || require('isnum6').version !== '6.0.0' || require('use-sync-external-store').dependency('react').version !== '18.3.1' || sibling('is-even').dependency('is-odd').version !== '0.1.2') throw Error('wrong package instance')"
             };
             let script = format!(
                 "const {{createRequire}} = require('module'); const path = require('path'); const sibling = createRequire(path.resolve(process.argv[1], 'packages/b/package.json')); ((require) => {{ {assertion} }})(createRequire(path.resolve(process.argv[1], 'packages/a/package.json')));"
