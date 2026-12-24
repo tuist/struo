@@ -5,7 +5,7 @@ use struo_frontend::LoadingInputs;
 use super::{Arc, DiscoveryHandoff};
 
 #[derive(Debug, Clone)]
-pub(crate) struct DiscoveryAdmission {
+pub struct DiscoveryAdmission {
     resources: Arc<ResourcePool>,
     capacity: u64,
     _handoff: DiscoveryHandoff,
@@ -13,7 +13,7 @@ pub(crate) struct DiscoveryAdmission {
 }
 
 impl DiscoveryHandoff {
-    pub(crate) fn admission(
+    pub fn admission(
         &self,
         resources: &Arc<ResourcePool>,
         loading: &LoadingInputs,
@@ -41,7 +41,7 @@ impl DiscoveryHandoff {
 }
 
 impl DiscoveryAdmission {
-    pub(crate) fn ensure_fits(
+    pub fn ensure_fits(
         &self,
         resources: &Arc<ResourcePool>,
         request: &ResourceRequest,
@@ -70,7 +70,7 @@ impl DiscoveryAdmission {
     }
 }
 
-pub(in crate::commands::test_schedule) fn usable_memory(resources: &Arc<ResourcePool>) -> u64 {
+pub fn usable_memory(resources: &Arc<ResourcePool>) -> u64 {
     let limit = resources.limits().memory_bytes;
     if limit == 0 {
         return u64::MAX;
