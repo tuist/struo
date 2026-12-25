@@ -36,7 +36,7 @@ impl std::fmt::Display for StateUnavailable {
     }
 }
 
-fn requires_state(declared: &DeclaredAction) -> bool {
+pub(super) fn requires_state(declared: &DeclaredAction) -> bool {
     declared
         .local_state
         .as_ref()
