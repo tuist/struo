@@ -319,6 +319,15 @@ jobs:
         with:
           name: graph-tests-scope
           path: ${{ runner.temp }}
+      # Struo starts the test targets that took longest in earlier runs first, so
+      # that a long one does not run alone at the end. A clean checkout has no
+      # earlier runs. Struo cannot open a database that a newer schema wrote, so
+      # the key names the schema.
+      - uses: actions/cache/restore@v6
+        with:
+          path: .struo/struo.sqlite
+          key: test-timings-${{ matrix.os }}-${{ hashFiles('crates/struo-core/src/evidence/migration.rs', 'crates/struo-core/src/evidence/migration/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-timings-${{ matrix.os }}-${{ hashFiles('crates/struo-core/src/evidence/migration.rs', 'crates/struo-core/src/evidence/migration/**') }}-
       # `--all` leaves out the website tests, which the web workflow runs. A push
       # to main runs the tests of every target its changes can reach. Pull
       # requests also skip the tests that coverage shows their changes cannot
@@ -354,6 +363,25 @@ jobs:
           COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
           SCOPE: ${{ github.event_name == 'push' && needs.changes.outputs.graph_tests || 'all' }}
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
+      - name: Keep only the test timings
+        if: github.ref == 'refs/heads/main'
+        run: |
+          python3 - <<'EOF'
+          import sqlite3
+          db = sqlite3.connect(".struo/struo.sqlite", isolation_level=None)
+          tables = [name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+          for table in set(tables) - {"seaql_migrations", "test_batch_attempts"}:
+              db.execute(f'DELETE FROM "{table}"')
+          db.execute("""DELETE FROM test_batch_attempts WHERE id NOT IN (
+              SELECT id FROM test_batch_attempts ORDER BY started_at_unix_ms DESC LIMIT 1000)""")
+          db.execute("VACUUM")
+          db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+          EOF
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .struo/struo.sqlite
+          key: test-timings-${{ matrix.os }}-${{ hashFiles('crates/struo-core/src/evidence/migration.rs', 'crates/struo-core/src/evidence/migration/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Inspect failed graph tests
         if: failure() && steps.graph-tests.outcome == 'failure'
         run: |
