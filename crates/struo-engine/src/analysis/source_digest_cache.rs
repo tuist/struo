@@ -211,6 +211,17 @@ struct Fingerprint {
     unsettled: Option<u128>,
 }
 
+/// Git's own files, which the watcher ignores.
+fn is_repository_state(relative: &str) -> bool {
+    relative.starts_with(".git/")
+}
+
+/// Whether the watcher reports changes to what `relative` holds. It does not
+/// follow links.
+fn watched(relative: &str, entry: &Entry) -> bool {
+    !entry.linked && !is_repository_state(relative)
+}
+
 /// Whether a parent directory of `relative` is, or sits under, a symbolic link.
 fn reached_through_link(workspace: &Path, relative: &str) -> bool {
     let Some((parent, _)) = relative.rsplit_once('/') else {
@@ -287,18 +298,19 @@ impl SourceDigestCache {
     }
 
     /// Whether the watcher cannot speak for this path: it was last seen to be
-    /// a link or behind one, or this cache has no record of it at all.
+    /// a link or behind one, it is Git's own, or this cache has no record of
+    /// it at all.
     pub(super) fn watcher_cannot_vouch(&self, relative: &str) -> bool {
         self.inner
             .entries
             .read()
             .expect("source digest cache lock poisoned")
             .get(relative)
-            .is_none_or(|entry| entry.linked)
+            .is_none_or(|entry| !watched(relative, entry))
     }
 
-    /// Paths this invocation hashed that are links or behind one.
-    pub(super) fn observed_linked_paths(&self) -> Vec<String> {
+    /// Paths this invocation hashed whose changes the watcher does not report.
+    pub(super) fn observed_unwatched_paths(&self) -> Vec<String> {
         let entries = self
             .inner
             .entries
@@ -309,7 +321,11 @@ impl SourceDigestCache {
             .read()
             .expect("source digest observation lock poisoned")
             .keys()
-            .filter(|path| entries.get(*path).is_some_and(|entry| entry.linked))
+            .filter(|path| {
+                entries
+                    .get(*path)
+                    .map_or(is_repository_state(path), |entry| !watched(path, entry))
+            })
             .cloned()
             .collect()
     }
@@ -326,15 +342,20 @@ impl SourceDigestCache {
                 .read()
                 .expect("source digest cache lock poisoned")
                 .get(relative)
-                .filter(|entry| !entry.linked)
+                .filter(|entry| watched(relative, entry))
                 .map(|entry| entry.digest)
             {
                 self.record_observation(relative, digest);
                 return Ok(digest);
             }
         }
-        let absolute = workspace.join(relative);
-        let metadata = std::fs::symlink_metadata(&absolute)?;
+        let absolute = struo_core::source_path(workspace, relative);
+        let metadata = std::fs::symlink_metadata(&absolute).inspect_err(|_| {
+            // Git creates the file of a packed branch on its next commit.
+            if is_repository_state(relative) {
+                self.record_observation(relative, Digest::of_bytes(b""));
+            }
+        })?;
         let fingerprint = Fingerprint::from_metadata(&metadata)?;
         // A directory input is the expensive case by a wide margin: hashing one
         // reads every byte under it, and a graph derived from a package manifest

@@ -465,8 +465,9 @@ impl TargetOutcomes {
             tracing::trace!(target = %target.label.id, "a file this target reads moved");
             return None;
         }
-        // The watcher does not follow links, so a linked source, or one the
-        // cache has lost, is hashed again and compared with what was recorded.
+        // The watcher does not follow links or report Git's own files, so such
+        // a source, or one the cache has lost, is hashed again and compared
+        // with what was recorded.
         if let Some(cache) = source_digest_cache {
             let moved = record
                 .sources
@@ -485,7 +486,7 @@ impl TargetOutcomes {
                     })
                 });
             if moved {
-                tracing::trace!(target = %target.label.id, "a linked file this target reads moved");
+                tracing::trace!(target = %target.label.id, "an unwatched file this target reads moved");
                 return None;
             }
         }

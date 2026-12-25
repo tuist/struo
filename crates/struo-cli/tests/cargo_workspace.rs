@@ -719,6 +719,102 @@ fn main() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn worktrees_share_builds_and_keep_the_commit_a_build_script_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let main = home.path().canonicalize().unwrap().join("main");
+    write_files(
+        &main,
+        &[
+            ("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"version\", \"app\"]\n"),
+            (".gitignore", ".struo\n"),
+            ("version/Cargo.toml", "[package]\nname = \"version\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            (
+                "version/build.rs",
+                r#"fn git(arguments: &[&str]) -> String {
+    let output = std::process::Command::new("git").args(arguments).output().unwrap();
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+fn main() {
+    println!("cargo:rustc-env=COMMIT={}", git(&["rev-parse", "HEAD"]));
+    for name in ["HEAD".to_string(), git(&["rev-parse", "--symbolic-full-name", "HEAD"])] {
+        println!("cargo:rerun-if-changed={}", git(&["rev-parse", "--path-format=absolute", "--git-path", &name]));
+    }
+}
+"#,
+            ),
+            ("version/src/lib.rs", "pub const COMMIT: &str = env!(\"COMMIT\");\n"),
+            ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nversion = { path = \"../version\" }\n"),
+            ("app/src/main.rs", "fn main() { println!(\"{}\", version::COMMIT); }\n"),
+        ],
+    );
+    let git = |checkout: &std::path::Path, arguments: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(checkout)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        success(&output);
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let build = |checkout: &std::path::Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            .current_dir(checkout)
+            .args(["--format", "json", "build", "cargo_app_bin_app"])
+            .env("CARGO", env!("CARGO"))
+            .env("XDG_CACHE_HOME", home.path().join("cache"))
+            .env("XDG_STATE_HOME", home.path().join("state"))
+            .env("STRUO_CACHE_PROVIDER", "local")
+            .env("STRUO_CHANGE_TRACKER", "1")
+            .output()
+            .unwrap();
+        success(&output);
+        let binary = checkout.join(".struo/out/cargo_app_bin_app/app");
+        let printed = String::from_utf8(Command::new(binary).output().unwrap().stdout).unwrap();
+        (
+            cache_state(&output, "cargo_app_bin_app"),
+            printed.trim().to_string(),
+        )
+    };
+    let head = |checkout: &std::path::Path| git(checkout, &["rev-parse", "HEAD"]);
+    let commit = |checkout: &std::path::Path, message: &str| {
+        git(checkout, &["commit", "-q", "--allow-empty", "-m", message]);
+    };
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["add", "."]);
+    commit(&main, "first");
+    assert_eq!(build(&main).1, head(&main));
+
+    // The same commit in a worktree reruns the build script, whose answer is
+    // the same, so nothing that depends on it compiles again.
+    let same = home.path().canonicalize().unwrap().join("same");
+    git(
+        &main,
+        &["worktree", "add", "-q", "--detach", same.to_str().unwrap()],
+    );
+    assert_eq!(build(&same), ("hit".to_string(), head(&main)));
+
+    let other = home.path().canonicalize().unwrap().join("other");
+    git(
+        &main,
+        &["worktree", "add", "-q", "--detach", other.to_str().unwrap()],
+    );
+    commit(&other, "second");
+    assert_eq!(build(&other).1, head(&other));
+
+    // A commit changes no file outside Git's own directory, and creates the
+    // file of a packed branch.
+    git(&main, &["pack-refs", "--all"]);
+    assert_eq!(build(&main).1, head(&main));
+    for (checkout, message) in [(&same, "third"), (&main, "fourth")] {
+        commit(checkout, message);
+        assert_eq!(build(checkout).1, head(checkout));
+    }
+}
+
 #[test]
 fn cargo_dev_profile_settings_reach_the_compiler_and_build_script() {
     let root = tempfile::tempdir().unwrap();

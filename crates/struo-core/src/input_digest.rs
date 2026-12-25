@@ -58,7 +58,7 @@ pub fn digest_source_path<P: AsRef<Path>>(
     ws_rel: &str,
 ) -> std::io::Result<Digest> {
     let workspace_root = workspace_root.as_ref();
-    digest_source_abs(workspace_root, &workspace_root.join(ws_rel))
+    digest_source_abs(workspace_root, &crate::source_path(workspace_root, ws_rel))
 }
 
 fn digest_source_abs(workspace_root: &Path, abs: &Path) -> std::io::Result<Digest> {

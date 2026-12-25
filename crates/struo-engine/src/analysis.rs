@@ -2135,13 +2135,13 @@ impl BuildSession {
     pub fn observed_host_paths(&self) -> BTreeSet<OsString> {
         let mut paths = self.analyzer.observed_host_paths();
         paths.extend(self.tool_paths.values().map(OsString::from));
-        // The watcher does not follow links, so what a linked input resolves
-        // to is checked the way any other path outside its view is.
+        // The watcher does not follow links or report Git's own files, so
+        // those inputs are checked the way any other path outside its view is.
         paths.extend(
             self.source_digest_cache
-                .observed_linked_paths()
+                .observed_unwatched_paths()
                 .into_iter()
-                .map(|path| self.workspace.join(path).into_os_string()),
+                .map(|path| struo_core::source_path(&self.workspace, &path).into_os_string()),
         );
         paths
     }

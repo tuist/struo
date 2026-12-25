@@ -9,6 +9,8 @@
 //! cached result is reused only while each of those files still has its
 //! recorded digest, so an edit to a candidate the command never read keeps the
 //! hit, and an edit to one it did read, inside the candidates or not, misses.
+//! Files outside the workspace are not recorded, except the checkout's own Git
+//! state, such as `HEAD`, which a linked worktree keeps elsewhere.
 //!
 //! The record lives in the cache entry it describes and is checked on every
 //! reuse, so what an action depends on never comes from another run's history.
@@ -415,10 +417,12 @@ fn workspace_relative(
     path: &str,
 ) -> Option<String> {
     let path = normalize(&cwd.join(path));
-    let relative = path
+    let Ok(relative) = path
         .strip_prefix(workspace)
         .or_else(|_| path.strip_prefix(canonical))
-        .ok()?;
+    else {
+        return struo_core::repository_state_name(workspace, &path);
+    };
     let text = relative.to_str()?.replace('\\', "/");
     (!text.is_empty()).then_some(text)
 }

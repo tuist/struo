@@ -1523,6 +1523,12 @@ done < {stdout}
 
 _RUST_BUILD_SCRIPT_ROOT = "@STRUO_EXECUTION_ROOT@"
 
+# Where a run leaves the script's `rerun-if` lines for its own depfile.
+# Dependents never read them, and they can name the checkout, such as a
+# worktree's Git directory, so they stay out of the output dependents key on.
+def _rust_build_script_reruns(stdout):
+    return stdout if host_os() == "windows" else stdout + ".rerun-if"
+
 # Build scripts print absolute paths, such as `OUT_DIR` in
 # `rustc-link-search`, which would make every consumer's key name the
 # checkout. The stored output spells the execution root as a placeholder, as
@@ -1543,7 +1549,7 @@ def _rust_build_script_output_pipeline(runner, status, stdout, metadata_env = Fa
     # rules_rust keeps only the flags it parses, so a parallel `make` log or
     # compiler warnings that interleave differently on each run change no key. It names the placeholder only
     # where the root ends a path component, as action keys do.
-    program = """BEGIN { root = ENVIRON["STRUO_ROOT"]; n = length(root); file = ENVIRON["STRUO_STDOUT"]; printf "" > file }
+    program = """BEGIN { root = ENVIRON["STRUO_ROOT"]; n = length(root); file = ENVIRON["STRUO_STDOUT"]; reruns = ENVIRON["STRUO_RERUNS"]; printf "" > file; printf "" > reruns }
 {
   print; fflush()
   if ($0 !~ /^cargo:/ || $0 ~ /^cargo::?warning=/) next
@@ -1553,11 +1559,12 @@ def _rust_build_script_output_pipeline(runner, status, stdout, metadata_env = Fa
     out = out substr(line, 1, i - 1) (next_char == "" || next_char ~ /[\\\\\\/"':;=, \t]/ ? "MARKER" : root)
     line = substr(line, i + n)
   }
-  print out line > file
+  if ($0 ~ /^cargo::?rerun-if-/) print out line > reruns
+  else print out line > file
 }""".replace("MARKER", _RUST_BUILD_SCRIPT_ROOT)
     return (
         status_capture + " | STRUO_ROOT=" + _shell_quote(execution_path(".")) +
-        " STRUO_STDOUT=" + stdout_abs + " " + _shell_quote(_rust_which("awk")) + " " + _shell_quote(program)
+        " STRUO_STDOUT=" + stdout_abs + " STRUO_RERUNS=" + _shell_quote(execution_path(_rust_build_script_reruns(stdout))) + " " + _shell_quote(_rust_which("awk")) + " " + _shell_quote(program)
     )
 
 # Shell that restores the execution root in `$line`, read from a build
@@ -1589,7 +1596,7 @@ def _rust_glob_root(pattern):
 # action's input discovery. A script that prints neither `rerun-if-changed`
 # nor `rerun-if-env-changed` writes none, which leaves its whole package as
 # the dependency, as Cargo does.
-def _rust_build_script_depfile(stdout, manifest_dir, depfile):
+def _rust_build_script_depfile(reruns, manifest_dir, depfile):
     return """struo_rerun=no
 struo_deps=
 if [ "$code" = 0 ]; then
@@ -1610,13 +1617,13 @@ if [ "$code" = 0 ]; then
       esac
     done
     struo_deps="$struo_deps $struo_escaped"
-  done < {stdout}
+  done < {reruns}
   if [ "$struo_rerun" = yes ]; then
     printf '%s\\n' "build-script:$struo_deps" > {depfile}
   fi
 fi""".format(
         package_dir = _shell_quote(manifest_dir),
-        stdout = _shell_quote(execution_path(stdout)),
+        reruns = _shell_quote(execution_path(reruns)),
         depfile = _shell_quote(execution_path(depfile)),
         root = _rust_build_script_line_root(),
     )
@@ -1768,7 +1775,7 @@ def _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, me
         if search:
             run_env["PATH"] = ":".join(_unique(search))
     run_depfile = stdout + ".d"
-    run_script = _rust_build_script_run_shell(runner, stdout, run_env, metadata_exports, _rust_build_script_depfile(stdout, run_env["CARGO_MANIFEST_DIR"], run_depfile))
+    run_script = _rust_build_script_run_shell(runner, stdout, run_env, metadata_exports, _rust_build_script_depfile(_rust_build_script_reruns(stdout), run_env["CARGO_MANIFEST_DIR"], run_depfile))
     if bindings and host_os() == "linux":
         run_script = 'export LD_LIBRARY_PATH="${RUSTC%/*}/../lib"\n' + run_script
     # Cargo's default: a build script that prints no `rerun-if` directive

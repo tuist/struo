@@ -78,6 +78,7 @@ pub use remote::{
     bind_execution_image, executor_limits, static_executor_limits, with_operation_supervision,
     with_state_root, ExecutorLimits, Platform, TuistOrchestrator, TuistOrchestratorSpec,
 };
+mod repository_state;
 mod reproducibility;
 mod resource_scope;
 mod resources;
@@ -188,6 +189,7 @@ pub use proxy::{
     ProxyPolicy, ProxyRequestKind, StepProxy, UpstreamPolicy,
 };
 pub use remote::{MachineUse, Machines};
+pub use repository_state::{repository_state_name, source_path};
 pub use reproducibility::{
     verify_reproducible, ReproducibilityDifference, ReproducibilityReport, ReproducibilityTrial,
 };

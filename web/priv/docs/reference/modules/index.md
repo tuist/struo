@@ -775,7 +775,8 @@ Compilers often write a dependency file that lists what they read.
 The candidates leave the cache key. Struo reuses a result while every workspace
 file the command reported is unchanged, and keeps the last eight results. If the
 command writes no dependency file, all candidates count as read. Files outside the
-workspace and under `.struo/` are not recorded.
+workspace and under `.struo/` are not recorded, except the checkout's own Git files,
+such as `HEAD`, which a Git worktree keeps in the main repository.
 
 This applies to local actions without a sandbox. Otherwise every input stays in
 the cache key. `struo query affected-tests` looks at declared inputs only, so
