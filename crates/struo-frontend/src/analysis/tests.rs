@@ -110,6 +110,30 @@ fn execution_path_is_stable_and_rejects_workspace_escapes() {
 }
 
 #[test]
+fn portable_tool_paths_leave_the_home_directory_out_and_record_it() {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = std::env::var(name).unwrap();
+    let tool = format!("{home}/.tools/bin/compiler");
+    let tmp = TempDir::new().unwrap();
+    let (store, value) = with_active_store(store_for(tmp.path(), ""), || {
+        eval_string(&format!(
+            "value = portable_tool_path({})",
+            serde_json::to_string(&tool).unwrap()
+        ))
+        .unwrap()
+    });
+    assert_eq!(value, "{{struo.home}}/.tools/bin/compiler");
+    assert_eq!(
+        struo_core::resolve_execution_value(&value, tmp.path()),
+        tool
+    );
+    assert_eq!(
+        store.host_cache.observed_environment().get(name),
+        Some(&Some(home))
+    );
+}
+
+#[test]
 fn execution_tools_bind_prepared_workers_without_changing_local_actions() {
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().join("compiler");

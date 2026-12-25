@@ -310,6 +310,24 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         })
     }
 
+    /// Spell the directories in a tool's path that differ between users,
+    /// such as the home directory, with markers that resolve immediately
+    /// before process launch, so the action key is the same for all of them.
+    /// The key must identify the tool in another way, such as its version or
+    /// content digest.
+    #[allow(clippy::unnecessary_wraps)]
+    fn portable_tool_path(path: &str) -> anyhow::Result<String> {
+        let portable = struo_core::portable_tool_value(path);
+        if portable != path {
+            let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+            observe(Observation::Env {
+                name: name.to_string(),
+                value: std::env::var(name).ok(),
+            });
+        }
+        Ok(portable)
+    }
+
     /// Bind a host executable to an explicitly resolved prepared-worker tool.
     fn execution_tool<'v>(
         path: &str,
