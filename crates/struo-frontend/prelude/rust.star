@@ -2337,6 +2337,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     rustc_args.extend(_rust_codegen_flags(ctx))
     backend_args, backend_identity, jobs = _rust_codegen_configuration(ctx, rustc, crate_type, test, compile_env)
     rustc_args.extend(backend_args)
+    rustc_args.extend(_rust_frontend_threads_args(ctx, identity, crate_name, compile_env, backend_args))
     identity += backend_identity
     rustc_args.extend(_rust_cap_lints(ctx))
     rustc_args.extend(_rust_builtin_extern_args(crate_type))
@@ -4158,12 +4159,15 @@ def _cargo_shared_attrs(ctx):
         "build_script_jobs": _rust_attr(ctx, "build_script_jobs", 4),
         "cargo_config_env": _cargo_config_env(ctx),
         "rustflags": _cargo_config_rustflags(ctx),
+        "frontend_threads": _rust_attr(ctx, "frontend_threads", 1),
         "codegen_backend": _rust_codegen_backend(ctx),
         "codegen_backend_overrides": {name: _rust_codegen_backend_path(ctx, backend) for name, backend in _rust_attr(ctx, "codegen_backend_overrides", {}).items()},
     }
 
 def _cargo_apply_shared_attrs(attrs, shared):
     _cargo_codegen_attrs(attrs, shared)
+    if shared.get("frontend_threads", 1) != 1:
+        attrs["frontend_threads"] = shared["frontend_threads"]
     if shared["build_script_tools"] and attrs.get("build_script"):
         attrs["build_script_tools"] = shared["build_script_tools"]
     if attrs.get("build_script"):
@@ -6017,6 +6021,7 @@ _RUST_COMMON_ATTRS = [
     attr("rustc_env_files", "list<string>", default = "[]", docs = "Package-relative files containing `NAME=value` entries merged into the rustc environment before `env` and `rustc_env`.", configurable = False),
     attr("rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags appended after Struo-managed flags."),
     _RUST_CODEGEN_ATTR,
+    _RUST_FRONTEND_THREADS_ATTR,
     attr("coverage", "bool", default = "false", docs = "Compile this crate with LLVM source coverage and retain unused instrumented functions.", configurable = False),
     attr("cap_lints", "string", docs = "Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` to match Cargo dependency builds.", configurable = False),
     attr("linker", "string", docs = "Optional linker path passed as `-C linker=...`. Defaults to `cc` for host Unix binary-like targets and to the Android Native Development Kit clang wrapper for Android targets when ANDROID_NDK_HOME or android_ndk is set.", configurable = False),
@@ -6175,6 +6180,7 @@ cargo_workspace = target_kind(
     docs = "Cargo project seed. Its graph-owned resolver reads manifests and native locks and emits first-party libraries, binaries, tests, procedural macros, build scripts, and external packages as ordinary Struo targets.",
     attrs = [
         _RUST_CODEGEN_ATTR,
+        _RUST_FRONTEND_THREADS_ATTR,
         _CARGO_CODEGEN_OVERRIDES_ATTR,
         attr("toolchain", "string", docs = "system_dependency target ID, relative to the project root or, with ./, to this package, providing the Rust compiler, Cargo and linker before workspace resolution on x86_64 Linux. Every Cargo workspace built together must use the same distribution.", configurable = False),
         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
@@ -6263,6 +6269,7 @@ cargo_dependencies = target_kind(
     docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages resolve through graph actions, from the pins `struo lock` writes when there are any. Native Cargo selection is never invoked.",
     attrs = [
         _RUST_CODEGEN_ATTR,
+        _RUST_FRONTEND_THREADS_ATTR,
         _CARGO_CODEGEN_OVERRIDES_ATTR,
         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),

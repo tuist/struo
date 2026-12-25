@@ -54,6 +54,32 @@ def _rust_codegen_configuration(ctx, rustc, crate_type, test, env):
                 args.append("-Zthreads=" + str(jobs))
     return (args, "\x00struo.rust.codegen.v1\x00" + host_file_sha256(plugin), jobs)
 
+# Front-end threads change how fast rustc checks a crate, not what it writes.
+# The count is a declared constant rather than the host's core count, so every
+# machine keys the crate the same way. On compilers that only accept the option
+# on nightly, scope `RUSTC_BOOTSTRAP` to this crate and pass
+# `-Z allow-features=` so unstable `#![feature(...)]` gates remain rejected.
+def _rust_frontend_threads_args(ctx, identity, crate_name, env, backend_args):
+    threads = _rust_attr(ctx, "frontend_threads", 1)
+    if threads < 1:
+        fail(ctx["label"]["id"] + ": frontend_threads must be positive")
+    previous = ""
+    for flag in _rust_user_flags(ctx) + backend_args:
+        if flag.startswith("-Zthreads") or (previous == "-Z" and flag.startswith("threads")):
+            return []
+        previous = flag
+    release = _rustc_release_version(identity)
+    bootstrap = env.get("RUSTC_BOOTSTRAP")
+    if threads == 1 or not release or bootstrap in ("-1", "0"):
+        return []
+    args = ["-Zthreads=" + str(threads)]
+    if release[2] or bootstrap == "1" or (bootstrap and crate_name in bootstrap.split(",")):
+        return args
+    if bootstrap:
+        return []
+    env["RUSTC_BOOTSTRAP"] = crate_name
+    return args + ["-Zallow-features="]
+
 def _cargo_codegen_attrs(attrs, shared):
     name = attrs.get("package_name") or attrs.get("cargo_package") or ""
     version = attrs.get("version") or (attrs.get("rustc_env") or {}).get("CARGO_PKG_VERSION") or ""
@@ -62,3 +88,4 @@ def _cargo_codegen_attrs(attrs, shared):
 
 _RUST_CODEGEN_ATTR = attr("codegen_backend", "string", default = "llvm", docs = "Rust codegen backend: llvm (default), forge (installed with forge setup), or a plugin path relative to this package or absolute. External plugins require local execution and an exact rustc match. Build scripts and procedural macros keep LLVM but can link compatible native Forge dependencies.")
 _CARGO_CODEGEN_OVERRIDES_ATTR = attr("codegen_backend_overrides", "map<string, string>", default = "{}", docs = "Package name or name@version to codegen backend overrides. Use llvm to exclude packages unsupported by an external backend.", configurable = False)
+_RUST_FRONTEND_THREADS_ATTR = attr("frontend_threads", "int", default = "1", docs = "Threads rustc uses to parse, check and analyze one crate, passed as `-Zthreads`. Values above 1 shorten cold builds of large crates and use more CPU time in total. The option is unstable in rustc; on stable toolchains Struo enables it for that crate's compile only and keeps unstable language features rejected.", configurable = False)

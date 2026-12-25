@@ -455,3 +455,50 @@ fn rust_local_state_uses_portable_cwd_remapping_on_rustc_1_98_and_later() {
         Some("-1")
     );
 }
+
+#[test]
+fn rust_frontend_threads_reach_rustc_without_opening_unstable_features() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let build = |extra: serde_json::Value, variant: &str| {
+        let mut attrs = serde_json::json!({"crate_root": "lib.rs"});
+        attrs
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        compile(workspace.path(), false, attrs, variant).unwrap()
+    };
+    let options = |action: &DeclaredAction| {
+        action
+            .argv
+            .iter()
+            .filter(|arg| arg.starts_with("-Z"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let bootstrap = |action: &DeclaredAction| action.env.get("RUSTC_BOOTSTRAP").cloned();
+    let four = serde_json::json!({"frontend_threads": 4});
+
+    let default = build(serde_json::json!({}), "rustc-1.100-stable");
+    assert_eq!((options(&default), bootstrap(&default)), (vec![], None));
+
+    let stable = build(four.clone(), "rustc-1.100-stable");
+    assert_eq!(options(&stable), ["-Zthreads=4", "-Zallow-features="]);
+    assert_eq!(bootstrap(&stable).as_deref(), Some("app"));
+
+    let nightly = build(four, "rustc-1.103-nightly");
+    assert_eq!(options(&nightly), ["-Zthreads=4"]);
+    assert_eq!(bootstrap(&nightly), None);
+
+    let explicit = build(
+        serde_json::json!({"frontend_threads": 4, "rustc_flags": ["-Zthreads=2"]}),
+        "rustc-1.103-nightly",
+    );
+    assert_eq!(options(&explicit), ["-Zthreads=2"]);
+
+    let opted_out = build(
+        serde_json::json!({"frontend_threads": 4, "rustc_env": {"RUSTC_BOOTSTRAP": "-1"}}),
+        "rustc-1.100-stable",
+    );
+    assert_eq!(options(&opted_out), Vec::<String>::new());
+}
