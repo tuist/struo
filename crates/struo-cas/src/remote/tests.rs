@@ -482,6 +482,7 @@ struct BatchCountingState {
     heads: Vec<String>,
     head_batches: Vec<Vec<String>>,
     puts: Vec<String>,
+    fail_batch: bool,
 }
 
 #[derive(Debug)]
@@ -517,6 +518,14 @@ impl RemoteStore for BatchCountingStore {
     }
     async fn head_many(&self, keys: &[String]) -> Result<Vec<Option<u64>>> {
         self.state.lock().unwrap().head_batches.push(keys.to_vec());
+        if self.state.lock().unwrap().fail_batch {
+            return Err(Error::remote(
+                "memory",
+                "head_many",
+                ErrorKind::Unavailable,
+                "injected",
+            ));
+        }
         let mut results = Vec::with_capacity(keys.len());
         for key in keys {
             results.push(self.inner.head(key).await?);
@@ -536,6 +545,100 @@ impl RemoteStore for BatchCountingStore {
     }
     fn upload_memory(&self, size: u64) -> u64 {
         self.inner.upload_memory(size)
+    }
+}
+
+#[tokio::test]
+async fn deferred_publication_preserves_unrelated_blobs_when_local_content_is_missing() {
+    let root = TempDir::new().unwrap();
+    let store = BatchCountingStore::new();
+    let local = Cas::open(root.path());
+    let present = local.put_blob(b"available").await.unwrap();
+    let missing = Digest::of_bytes(b"evicted");
+    let cache =
+        RemoteCache::new(local, store.clone(), RemoteAccess::ReadWrite).deferring_publication();
+    cache.publish_local_blobs(&[missing, present]).await;
+    cache.flush_publications().await;
+    assert_eq!(store.state.lock().unwrap().puts, [blob_key(&present)]);
+}
+
+#[tokio::test]
+async fn deferred_publication_checks_individual_keys_after_a_failed_batch_lookup() {
+    let root = TempDir::new().unwrap();
+    let store = BatchCountingStore::new();
+    let base = RemoteCache::new(
+        Cas::open(root.path()),
+        store.clone(),
+        RemoteAccess::ReadWrite,
+    );
+    let existing = base.put_blob(b"existing").await.unwrap();
+    let new = base.local.put_blob(b"new").await.unwrap();
+    *store.state.lock().unwrap() = BatchCountingState {
+        fail_batch: true,
+        ..Default::default()
+    };
+    let cache = base.deferring_publication();
+    cache.publish_local_blobs(&[existing, new]).await;
+    cache.flush_publications().await;
+    let state = store.state.lock().unwrap();
+    assert_eq!(state.head_batches.len(), 1);
+    assert_eq!(state.heads.len(), 2);
+    assert_eq!(state.puts, [blob_key(&new)]);
+}
+
+#[tokio::test]
+async fn local_fallback_reports_no_uploads() {
+    for deferred in [false, true] {
+        let root = TempDir::new().unwrap();
+        let bucket = Bucket::new();
+        bucket.state.lock().unwrap().fail_reads = Some(ErrorKind::Unauthenticated);
+        let mut cache = client(&root, &bucket, RemoteAccess::ReadWrite);
+        if deferred {
+            cache = cache.deferring_publication();
+        }
+        let recorder = Arc::new(transfer::Recorder::default());
+        transfer::observe(recorder.clone(), cache.put_blob(b"local"))
+            .await
+            .unwrap();
+        cache.flush_publications().await;
+        assert!(bucket.puts().is_empty());
+        assert!(recorder.transfers().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn unobserved_duplicate_does_not_hide_an_observed_upload() {
+    let root = TempDir::new().unwrap();
+    let local = Cas::open(root.path());
+    let digest = local.put_blob(b"shared").await.unwrap();
+    let cache =
+        RemoteCache::new(local, Bucket::new(), RemoteAccess::ReadWrite).deferring_publication();
+    let recorder = Arc::new(transfer::Recorder::default());
+    cache.publish_local_blob(&digest).await;
+    transfer::observe(recorder.clone(), cache.publish_local_blob(&digest)).await;
+    cache.flush_publications().await;
+    assert_eq!(recorder.transfers().len(), 1);
+}
+
+#[tokio::test]
+async fn deferred_publication_reports_each_upload_to_its_observer() {
+    let root = TempDir::new().unwrap();
+    let cache = client(&root, &Bucket::new(), RemoteAccess::ReadWrite).deferring_publication();
+    let first = Arc::new(transfer::Recorder::default());
+    let second = Arc::new(transfer::Recorder::default());
+    let a = transfer::observe(first.clone(), cache.put_blob(b"first"))
+        .await
+        .unwrap();
+    let b = transfer::observe(second.clone(), cache.put_blob(b"second"))
+        .await
+        .unwrap();
+    cache.flush_publications().await;
+    for (recorder, digest, size) in [(first, a, 5), (second, b, 6)] {
+        let transfers = recorder.transfers();
+        assert_eq!(transfers.len(), 1);
+        assert_eq!(transfers[0].direction, TransferDirection::Upload);
+        assert_eq!(transfers[0].digest, digest);
+        assert_eq!(transfers[0].size_bytes, size);
     }
 }
 
