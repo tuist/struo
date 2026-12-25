@@ -78,6 +78,6 @@ jobs:
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - name: Check catalog isolation on main
         run: |
-          for i in {1..5}; do
+          for i in {1..100}; do
             mise exec -- shellspec spec/parallel_apple_resources_spec.sh || exit 1
           done
