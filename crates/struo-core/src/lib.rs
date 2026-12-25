@@ -151,8 +151,8 @@ pub use execute::{
     file_sha256_hex, unpack_nar_member, validate_download_executables, validate_local_zip_paths,
 };
 pub use execution_path::{
-    command_path, portable_host_value, resolve_execution_argv, resolve_execution_env,
-    resolve_execution_value, EXECUTION_ROOT_MARKER,
+    command_path, portable_host_value, portable_tool_value, resolve_execution_argv,
+    resolve_execution_env, resolve_execution_value, EXECUTION_ROOT_MARKER,
 };
 pub use executor::{ExecutionPermit, Executor, ExecutorResources, RemoteIoLimits, ResourceDomain};
 pub use fingerprint_store::{

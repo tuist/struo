@@ -579,6 +579,10 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Resolve a workspace-relative path against the local, sandbox, or remote execution root immediately before process launch.",
             ),
             entry(
+                "portable_tool_path(path)",
+                "Spell the home directory and Struo's data and cache directories in a tool path or search path with markers that resolve immediately before process launch, so action keys match between users. Use the result in argv, env and toolchain_identity only, and only when the key identifies the tool in another way, such as its version or SHA-256.",
+            ),
+            entry(
                 "write_path(path, content, *, display_name = None, source_files = [], presentation = None)",
                 "Declare a portable file-writing action.",
             ),

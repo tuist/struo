@@ -877,6 +877,7 @@ mod observation_completeness_tests {
     const RECORDED: &[&str] = &[
         "execution_platform",
         "execution_tool",
+        "portable_tool_path",
         "extract_zip",
         "host_arch",
         "host_cached_command",

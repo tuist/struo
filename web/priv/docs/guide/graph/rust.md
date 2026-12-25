@@ -371,7 +371,7 @@ default list, which is `cmake`, `nasm`, `perl`, `pkg-config`, `protoc`, and
 As in Cargo, a crate compiles again when a file the compiler read changes,
 including files embedded with `include_str!`. A build script runs again when a
 path it prints with `rerun-if-changed` changes. That includes Git's `HEAD` and
-branch files, also in a Git worktree. If it prints none, any file in its package
+branch files, also in a Git worktree, and files outside the workspace. If it prints none, any file in its package
 counts. In a sandbox or on a remote worker, any file in the package counts for the
 crate too.
 

@@ -354,7 +354,7 @@ def _rustc_toolchain(target):
     rustc = sysroot + "/bin/" + _host_exe("rustc")
     version = _rustc_verbose_version(rustc)
     host_triple = _rust_host_triple_from_version(version)
-    identity = "struo.rust.rustc.v3\x00" + rustc + "\x00" + version + "\x00target\x00" + target
+    identity = "struo.rust.rustc.v3\x00" + portable_tool_path(rustc) + "\x00" + version + "\x00target\x00" + target
     distribution = host_env("STRUO_BOOTSTRAP_ENVIRONMENT")
     if distribution:
         identity += "\x00distribution\x00" + distribution
@@ -364,6 +364,9 @@ def _rustc_toolchain(target):
     return (rustc, identity, host_triple)
 
 def _rust_execution_tool(rustc, name = "rustc"):
+    return portable_tool_path(_rust_bound_tool(rustc, name))
+
+def _rust_bound_tool(rustc, name):
     return execution_tool(
         _parent_dir(rustc) + "/" + _host_exe(name),
         resolve = ["rustc", "--print", "sysroot"],
@@ -1330,7 +1333,7 @@ def _rust_build_script_tool_identity(tool_paths):
         return ""
     parts = []
     for path in tool_paths:
-        parts.append(path)
+        parts.append(portable_tool_path(path))
         parts.append(host_file_sha256(path))
     return "\x00tools\x00" + "\x00".join(parts)
 
@@ -1430,7 +1433,8 @@ def _rust_native_prefix_map_env(ctx, env):
 def _rust_build_script_env(ctx, rustc, target, host_triple, out_dir, script_path, tool_paths = []):
     env = _rust_compile_env(ctx)
     _rust_merge_env_lower_precedence(env, _rust_c_tool_env(target or host_triple, host_triple))
-    tool_path = _rust_tool_path(tool_paths) if tool_paths else ""
+    # The action identity holds each tool's digest.
+    tool_path = portable_tool_path(_rust_tool_path(tool_paths)) if tool_paths else ""
     if tool_path:
         env["PATH"] = _rust_merge_paths(env.get("PATH") or "", tool_path)
     cfg = _rust_cfg_env(rustc, target)
@@ -1757,7 +1761,7 @@ def _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, me
             path = run_env.get(key) or ""
             if path.startswith("/") and host_file_exists(path):
                 helpers.append(path)
-        helpers.extend([run_env["RUSTC"], run_env["RUSTDOC"]])
+        helpers.extend([_rust_bound_tool(rustc, name) for name in ["rustc", "rustdoc"]])
         search = [_parent_dir(path) for path in tool_paths]
         if host_env("STRUO_BOOTSTRAP_ENVIRONMENT"):
             helpers.extend(_rust_distribution_dirs())

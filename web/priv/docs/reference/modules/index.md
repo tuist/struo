@@ -527,6 +527,7 @@ actions, such as `write_path` and `copy_path`, are shared between all computers.
 | --- | --- |
 | `declare_output(name)` | A path in the target's build directory, reserved for an output |
 | `execution_path(path)` | The absolute path of a workspace-relative path, wherever the command runs. Use it in `argv` and `env` for tools that need an absolute path, so the cache key does not contain your checkout's location |
+| `portable_tool_path(path)` | The path of a tool on this computer, or a search path, with your home directory replaced by a placeholder that Struo fills in when the command runs. Use it in `argv`, `env` and `toolchain_identity` so people with different home directories share results. The key must identify the tool in another way, such as by version or `host_file_sha256` |
 | `private_path(path)` | A path in the private scratch directory of a [read-only command](#read-only-commands). `""` is the directory itself |
 | `private_empty_file()` | An empty file, new for each read-only command |
 | `execution_tool(path, resolve, suffix = "")` | A tool on this computer, tied to the same tool on a prepared worker |
@@ -772,11 +773,12 @@ Compilers often write a dependency file that lists what they read.
 | `record` | Path where Struo writes what the command read. It is cached with the action, and must not be in `outputs` |
 | `candidates` | Files from `inputs` that the command may or may not read, such as a whole directory |
 
-The candidates leave the cache key. Struo reuses a result while every workspace
-file the command reported is unchanged, and keeps the last eight results. If the
-command writes no dependency file, all candidates count as read. Files outside the
-workspace and under `.struo/` are not recorded, except the checkout's own Git files,
-such as `HEAD`, which a Git worktree keeps in the main repository.
+The candidates leave the cache key. Struo reuses a result while every file the
+command reported has the same content, and keeps the last eight results. If the
+command writes no dependency file, all candidates count as read. That includes files
+outside the workspace: one in your home directory is compared with the file at the
+same place in the home directory of whoever reuses the result. Files under `.struo/`
+and directories that contain the workspace are not recorded.
 
 This applies to local actions without a sandbox. Otherwise every input stays in
 the cache key. `struo query affected-tests` looks at declared inputs only, so
