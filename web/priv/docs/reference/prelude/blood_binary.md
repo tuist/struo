@@ -12,9 +12,15 @@ files of LLVM's intermediate code. Clang compiles each file, and Struo caches ea
 on its own. Clang then links the program. After an edit, the first step runs again, and
 only the files that came out different are compiled.
 
+With [local execution state](/reference/manifest#local-execution-state), a build for your
+own platform is one step instead. Blood keeps its record of every function and compiles
+only the functions an edit affects. It uses the LLVM library of your system, version 18
+or newer, and otherwise Clang. The results stay on your computer, and Struo refuses
+`--remote`. Builds for another platform still use the three steps.
+
 Blood doesn't report errors in functions that the program never reaches. The
-[checks](/reference/prelude/blood_package) of its packages do, and a failed check fails the
-build.
+[checks](/reference/prelude/blood_package) of its packages do. `struo build` runs them,
+and building only the program doesn't.
 
 The program is linked against the system's C library and has no debug information.
 Choose a platform with `--config os=linux --config arch=arm64`. Struo builds for Linux on
@@ -36,7 +42,6 @@ Choose a platform with `--config os=linux --config arch=arm64`. Struo builds for
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `blood_toolchain`, `blood_packages` | The compiler, and packages from outside the project |
-| `checks` | `blood_package` | Checks of the packages it uses. They run at the same time |
 
 ## Providers
 

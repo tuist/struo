@@ -74,12 +74,12 @@ def _blood_root(ctx):
 def _blood_from(directory, path):
     return "../" * len(directory.split("/")) + path if _blood_worker() else execution_path(path)
 
-# Every command gets a store and a home of its own: two compilers that share a
-# store refuse each other's work, and a kept store would let results depend on
-# what this computer built before.
-def _blood_env(ctx, stage):
+# Every command gets a store and a home of its own, because two compilers that
+# share a store refuse each other's work. They start empty unless the project
+# turned on local execution state.
+def _blood_env(ctx, stage, state = None):
     env = {
-        "HOME": _blood_from(stage["directory"], ctx["scratch_dir"] + "/home"),
+        "HOME": _blood_from(stage["directory"], (state["path"] if state else ctx["scratch_dir"]) + "/home"),
         "TMPDIR": _blood_from(stage["directory"], ctx["scratch_dir"] + "/tmp"),
         "BLOOD_DAEMON": "0",
         "BLOOD_TOOLCHAIN": "local",
@@ -107,8 +107,23 @@ def _blood_run(ctx, step, argv, stage, inputs, outputs, display_name, memory_mib
         **options
     )
 
-def _blood_compiler(ctx, root, stage):
-    return [_blood_from(stage["directory"], root + "/blood"), "--db", _blood_from(stage["directory"], ctx["scratch_dir"] + "/store")]
+def _blood_compiler(ctx, root, stage, state = None):
+    return [_blood_from(stage["directory"], root + "/blood"), "--db", _blood_from(stage["directory"], (state["path"] if state else ctx["scratch_dir"]) + "/store")]
+
+# The kept store of one step, or None when every run starts from an empty one.
+# What the compiler finds in the store can change the bytes it writes, and Struo
+# keeps results that were made this way on this computer. It also refuses remote
+# execution while the setting is on.
+def _blood_state(ctx, step, identity, growth_mib):
+    if not local_execution_state_enabled():
+        return None
+    return local_execution_state(
+        namespace = "blood.store.v1",
+        key = [ctx["label"]["id"], step],
+        compatibility = [_blood_dep(ctx, "blood_toolchain")["blood_version"], host_os(), host_arch()] + identity,
+        estimated_growth_bytes = growth_mib * 1024 * 1024,
+        portable = True,
+    )
 
 def _blood_package_prefix(ctx):
     return ctx["label"]["package"] + "/" if ctx["label"]["package"] else ""
@@ -132,7 +147,10 @@ def _blood_member_files(member, step):
 # packages cannot affect the result. The compiler walks directories, so the name
 # of the layout depends on its list of files: a deleted source file cannot stay
 # behind from an earlier build.
-def _blood_stage(ctx, step):
+#
+# A kept store remembers the directory it last read and keeps reading that one,
+# so with `state` the directory keeps its name and is emptied first.
+def _blood_stage(ctx, step, state = None):
     prefix = _blood_package_prefix(ctx)
     files = []
     for member in json_decode(ctx["attr"]["_members"]):
@@ -147,6 +165,9 @@ def _blood_stage(ctx, step):
     if workspace:
         files = [path for path in files if path != prefix + "workspace.blood"]
     directory = ctx["build_dir"] + "/workspace-" + content_sha256("\n".join(files))[:16]
+    if state:
+        directory = ctx["build_dir"] + "/workspace"
+        prepare_path(directory, kind = "remove")
     staged = [directory + "/" + path[len(prefix):] for path in files]
     copy_path(files, directory, kind = "files", strip_prefix = prefix[:-1], identifier = ctx["label"]["id"] + ":stage", display_name = "Lay out Blood packages · " + ctx["label"]["name"])
     if workspace:
@@ -235,23 +256,73 @@ def _blood_check_impl(ctx):
     if ctx["verb"] != "build":
         return provider
     root = _blood_root(ctx)
-    stage = _blood_stage(ctx, "check")
+    state = _blood_state(ctx, "check", [], 128)
+    stage = _blood_stage(ctx, "check", state)
     log = declare_output("check.txt")
     _blood_run(
         ctx,
         "package.check",
-        _blood_compiler(ctx, root, stage) + ["check", ctx["attr"]["dir"] or "."],
+        _blood_compiler(ctx, root, stage, state) + ["check", ctx["attr"]["dir"] or "."],
         stage,
         [root],
         [log],
         "Check Blood package · " + ctx["attr"]["package"],
-        env = _blood_env(ctx, stage),
+        env = _blood_env(ctx, stage, state),
+        local_state = state,
         stdout = log,
         toolchain_identity = "struo.blood.check.v1",
         source_files = _action_source_files(stage["sources"]),
     )
     provider["default_output"] = log
     return provider
+
+# Where Blood 0.0.22 looks for the LLVM library that it compiles with when no
+# Clang is chosen, newest first.
+def _blood_llvm(platform):
+    if platform == "macos-arm64":
+        paths = ["/opt/homebrew/opt/llvm@23/lib/libLLVM.23.1.dylib", "/opt/homebrew/opt/llvm/lib/libLLVM.23.1.dylib", "/opt/homebrew/opt/llvm/lib/libLLVM.dylib"]
+    else:
+        paths = []
+        for version in range(23, 17, -1):
+            name = "libLLVM.so." + str(version) + ".1"
+            paths.extend(["/usr/lib/" + _BLOOD_TARGETS[platform].partition("-")[0] + "-linux-gnu/" + name, "/usr/lib/llvm-" + str(version) + "/lib/" + name])
+    for path in paths:
+        if host_file_exists(path):
+            return path
+    return ""
+
+# Builds the program in one step with the compiler's own store, which makes an
+# edit as fast as in `blood build`. The steps of the other way start over in the
+# compiler every time, but their results can be shared.
+def _blood_build_with_store(ctx, platform, clang, binary, presentation):
+    # Blood compiles in its own process with this library, which is faster than
+    # starting Clang for every file.
+    llvm = _blood_llvm(platform)
+    identity = [clang["identity"], clang.get("link_identity", ""), llvm, host_file_sha256(llvm) if llvm else ""]
+    state = _blood_state(ctx, "program", identity, 256)
+    root = _blood_root(ctx)
+    stage = _blood_stage(ctx, "program", state)
+    _blood_link_arguments({"stage": stage["directory"], "members": json_decode(ctx["attr"]["_members"]), "external": [], "os": platform.partition("-")[0]}, "")
+    env = _blood_env(ctx, stage, state)
+    env.update({"BLOOD_CC": clang["path"], "PATH": _blood_tool_path([clang["path"]])})
+    if llvm:
+        env.update({"BLOOD_LIBLLVM": llvm, "BLOOD_RELEASE_CC": "libllvm"})
+    _blood_run(
+        ctx,
+        "program.build",
+        _blood_compiler(ctx, root, stage, state) + ["build", ctx["attr"]["entry"], "-o", _blood_from(stage["directory"], binary), "--target", _BLOOD_TARGETS[platform]],
+        stage,
+        [root],
+        [binary],
+        "Build Blood program · " + (ctx["attr"].get("output_name") or ctx["attr"]["package"]),
+        env = env,
+        local_state = state,
+        clean_paths = [binary],
+        toolchain_identity = "\x00".join(["struo.blood.build.v1"] + identity),
+        source_files = _action_source_files(stage["sources"]),
+        presentation = presentation,
+        variants = [platform],
+    )
 
 def _blood_binary_impl(ctx):
     platform = _blood_target_platform(ctx)
@@ -267,9 +338,12 @@ def _blood_binary_impl(ctx):
         return provider
     clang = _blood_clang(ctx, platform)
     root = _blood_root(ctx)
+    presentation = _action_metadata(platforms = [_action_platform("blood", _BLOOD_TARGETS[platform])])
+    if local_execution_state_enabled() and platform == _blood_execution_platform(ctx):
+        _blood_build_with_store(ctx, platform, clang, binary, presentation)
+        return provider
     stage = _blood_stage(ctx, "program")
     ir = ctx["build_dir"] + "/ir"
-    presentation = _action_metadata(platforms = [_action_platform("blood", _BLOOD_TARGETS[platform])])
     _blood_run(
         ctx,
         "program.emit",
@@ -746,7 +820,6 @@ def _blood_workspace_resolver(ctx):
                 "kind": "blood_binary",
                 "srcs": sources,
                 "deps": deps,
-                "dependencies": {"checks": checks},
                 "attrs": dict(program, entry = member["entry"], clang = ctx["attr"].get("clang") or ""),
             })
             roots.append(program_name)
@@ -857,7 +930,7 @@ blood_binary = target_kind(
         attr("output_name", "string", docs = "File name of the program. Defaults to the package's name.", configurable = False),
         _BLOOD_CLANG_ATTR,
     ],
-    deps = [_BLOOD_DEPS, _BLOOD_CHECKS],
+    deps = [_BLOOD_DEPS],
     providers = ["blood_binary", "struo_executable"],
     verbs = [verb("build", ["binary"]), verb("run", ["default"], ["binary"])],
     examples = _BLOOD_EXAMPLES,

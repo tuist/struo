@@ -103,7 +103,9 @@ targets:
 ```
 
 Every package has a `.check` target, which looks for errors in all of its code, and a
-`.test` target. A program also has a target with the name of its package.
+`.test` target. A program also has a target with the name of its package. `struo build`
+builds and checks everything. `struo build hello` only builds the program, so it doesn't
+report errors in code the program never uses.
 
 Run the program and the tests:
 
@@ -132,10 +134,30 @@ Blood turns a whole program into many small files, and Clang compiles each of th
 Struo saves the result of every file. After an edit, Blood reads the program again, and
 Clang compiles only the files that came out different.
 
-This makes Struo useful when results come from somewhere else: a fresh checkout, a
-branch you built before, CI, or a teammate's computer. While you edit one program on
-one computer, `blood build` is faster, because Blood keeps its own record of every
-function. You can use both on the same project.
+This helps when results come from somewhere else: a fresh checkout, a branch you built
+before, CI, or a teammate's computer. While you edit on one computer, `blood build` is
+faster, because it keeps a record of every function. Struo can do the same.
+
+### Make edits faster on your computer
+
+Create a `struo.star` next to `workspace.blood` with this line, which lets Blood keep its
+record between builds:
+
+```starlark
+local_execution_state(enabled = True, max_size = "4GiB")
+```
+
+An edit then takes about as long as with `blood build`, and going back to code you built
+before takes no compiling. The first build in this mode compiles everything.
+
+Programs and checks built this way stay on the computer that built them, so they are not
+shared with your team or CI. The setting applies to everyone who has this `struo.star`,
+CI included, and Struo refuses `--remote` while it is on. Leave the change uncommitted if
+CI should keep sharing programs or you build on other computers. Test results are still
+shared.
+
+`max_size` guides cleanup and isn't a strict limit. The
+[manifest reference](/reference/manifest#local-execution-state) has the details.
 
 ## Share builds and run them on other computers
 

@@ -9,8 +9,10 @@ downloads the compiler your project names, and reuses results between checkouts,
 your team. With `--remote`, builds and tests run on your infrastructure provider.
 
 Struo saves the result of every file that Blood hands to Clang, so an edit compiles only
-the files it changes. Blood itself still reads the whole program again. While you
-edit one program on one computer, `blood build` is faster.
+the files it changes. While you edit on one computer, turn on
+[local execution state](/guide/graph/blood#make-edits-faster-on-your-computer): Blood then
+keeps its own record of every function, and an edit takes about as long as with
+`blood build`.
 
 Support is experimental and works with Blood 0.0.22. The [Blood guide](/guide/graph/blood)
 shows how to start.

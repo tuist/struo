@@ -60,8 +60,8 @@ fn a_program_is_built_from_its_dependencies_only() {
         serde_json::json!(["apps/shop/**/*.blood", "lib/cart/**/*.blood"])
     );
     assert_eq!(
-        shop["dependencies"]["checks"],
-        serde_json::json!(["./shop.check", "./cart.check"])
+        target(&graph, "shop.check")["dependencies"]["checks"],
+        serde_json::json!(["./cart.check"])
     );
     let excluded = shop["attrs"]["srcs_exclude"].to_string();
     for path in [

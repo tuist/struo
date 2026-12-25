@@ -45,7 +45,9 @@ A package with an `ffi` block that names C code or libraries always adds every f
 that lists `batches` also adds its tests, because Blood stops when a batch has no files.
 
 The Blood release, the version and content of Clang, the linker, the version of the C
-library, and the platform are part of the cache key.
+library, and the platform are part of the cache key. With
+[local execution state](/reference/manifest#local-execution-state), so is the content of
+the LLVM library that Blood compiles with.
 
 ## Remote execution
 

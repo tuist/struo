@@ -71,7 +71,7 @@ Describe 'Blood workspaces'
     blood_step build || return
     # Nothing calls this function, so only the package's check sees the error.
     printf 'namespace greeting\n\nfn broken() -> u64 { "text" }\n' > "$WORKSPACE/greeting/broken.blood"
-    refused_step build hello || return
+    refused_step build || return
     grep -q 'broken.blood' "$SPEC_ROOT/step.log" || { cat "$SPEC_ROOT/step.log"; return 1; }
     rm "$WORKSPACE/greeting/broken.blood"
     blood_step build hello || return
@@ -82,6 +82,46 @@ Describe 'Blood workspaces'
     ln -s ../linked.txt "$WORKSPACE/greeting/greeting.blood"
     refused_step build hello || return
     grep -q 'greeting/greeting.blood' "$SPEC_ROOT/step.log" || { cat "$SPEC_ROOT/step.log"; return 1; }
+  }
+
+  # Blood keeps reading the directory that its store has seen first, so a changed
+  # list of files must not give an old program.
+  keeps_the_compiler_store() {
+    printf 'local_execution_state(enabled = True, max_size = "4GiB")\n' > "$WORKSPACE/struo.star"
+    blood_step build hello || return
+    [ "$(program)" = 'Hello, Struo!' ] || { program; return 1; }
+    printf 'namespace greeting\n\npub fn name() -> str { "Blood" }\n' > "$WORKSPACE/greeting/name.blood"
+    perl -pi -e 's/greet\("Struo"\)/greet(greeting.name())/' "$WORKSPACE/hello/main.blood"
+    blood_step build hello || return
+    [ "$(program)" = 'Hello, Blood!' ] || { program; return 1; }
+    [ "$(ran :program.build)$(ran :compile:)" = 10 ] || { echo 'the compiler store was not used'; return 1; }
+
+    rm "$WORKSPACE/greeting/name.blood"
+    refused_step build hello || return
+    perl -pi -e 's/greet\(greeting.name\(\)\)/greet("Struo")/; s/main\(\) needs/main()  needs/' "$WORKSPACE/hello/main.blood"
+    blood_step build hello || return
+    [ "$(program)" = 'Hello, Struo!' ] || { program; return 1; }
+
+    # With packages from outside the project, Blood writes next to the sources.
+    mkdir "$WORKSPACE/rows" || return
+    cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/blood-package-with-dependency/"*[!r] "$WORKSPACE/rows" || return
+    cp "$WORKSPACE/struo.star" "$WORKSPACE/rows/struo.star" || return
+    "$STRUO_BIN" -C "$WORKSPACE/rows" --quiet build > "$SPEC_ROOT/step.log" 2>&1 || { cat "$SPEC_ROOT/step.log"; return 1; }
+    perl -pi -e 's/ rows\\n/ records\\n/' "$WORKSPACE/rows/main.blood"
+    "$STRUO_BIN" -C "$WORKSPACE/rows" --quiet build > "$SPEC_ROOT/step.log" 2>&1 || { cat "$SPEC_ROOT/step.log"; return 1; }
+    [ "$("$WORKSPACE/rows/.struo/out/rows/bin/rows")" = '2 records' ] || return
+    rm -rf "$WORKSPACE/rows"
+
+    # A new checkout starts from a copy of the store, not from its directory.
+    first="$WORKSPACE"
+    WORKSPACE="$SPEC_ROOT/second"
+    mkdir "$WORKSPACE" || return
+    (cd "$first" && cp -R hello greeting workspace.blood struo.star "$WORKSPACE") || return
+    perl -pi -e 's/Hello, \$/Howdy, \$/' "$WORKSPACE/greeting/greeting.blood"
+    blood_step build hello && [ "$(program)" = 'Howdy, Struo!' ]
+    status=$?
+    WORKSPACE="$first"
+    return "$status"
   }
 
   reports_each_test() {
@@ -112,6 +152,12 @@ Describe 'Blood workspaces'
   It 'checks code that no program reaches, and forgets deleted files, and refuses links'
     Skip if 'Clang or a Blood compiler for this computer is missing' blood_unavailable
     When call forgets_deleted_files
+    The status should be success
+  End
+
+  It 'keeps the store of the compiler between builds without giving an old program'
+    Skip if 'Clang or a Blood compiler for this computer is missing' blood_unavailable
+    When call keeps_the_compiler_store
     The status should be success
   End
 
