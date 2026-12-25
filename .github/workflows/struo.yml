@@ -987,17 +987,26 @@ jobs:
         run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Build Windows release binary with Struo
+      - name: Build the Windows binary with Struo
         run: |
           set -euo pipefail
 
           struo_bin="${{ steps.bootstrap.outputs.bin }}"
           target="x86_64-pc-windows-msvc"
           suffix="$(printf '%s' "${target}" | tr '.-' '__')"
-          target_id="crates/struo-cli/struo_cli_${suffix}"
+          # Optimizing Struo's own crates takes most of this job, so a push only
+          # proves that this checkout's Struo can compile and link the graph on
+          # Windows. The nightly run builds what the release ships.
+          if [[ "${{ github.event_name }}" == push ]]; then
+            target_id="crates/struo-cli/struo_cli_bootstrap_${suffix}"
+            flags=(--bootstrap)
+          else
+            target_id="crates/struo-cli/struo_cli_${suffix}"
+            flags=()
+          fi
           trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
           ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${target}"
-          ./mise/tasks/release/write-rust-release-manifests.sh --target "${target}" --version 0.0.0
+          ./mise/tasks/release/write-rust-release-manifests.sh "${flags[@]}" --target "${target}" --version 0.0.0
           "${struo_bin}" build "${target_id}" --format json --quiet
           test -f ".struo/out/${target_id}/struo.exe"
 
