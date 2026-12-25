@@ -1,0 +1,67 @@
+name: validation bootstrap
+on:
+  push:
+    branches: [validation-bootstrap]
+env:
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+jobs:
+  bootstrap:
+    name: bootstrap ${{ matrix.way }} ${{ matrix.edit }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [tuist-linux-large]
+        way: [tuist, cargo]
+        edit: [none, core]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap strace
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tests-${{ matrix.os }}
+          cache-on-failure: true
+          cache-bin: false
+        if: matrix.way == 'cargo'
+      - name: Edit struo-core
+        if: matrix.edit == 'core'
+        run: printf '\n#[allow(dead_code, missing_docs)]\npub fn validation_measure() -> u32 {\n    line!()\n}\n' >> crates/struo-core/src/lib.rs
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        if: matrix.way == 'tuist'
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STRUO_BOOTSTRAP_SOURCE: source
+      - name: Report
+        run: |
+          "${{ steps.bootstrap.outputs.bin }}" --version
+          echo "built by ${{ steps.bootstrap.outputs.bin }}"
+          "${{ steps.bootstrap.outputs.bin }}" query evidence --limit 10000 --format json > ev.json || true
+          wc -c ev.json
