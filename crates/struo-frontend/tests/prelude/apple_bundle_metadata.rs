@@ -509,7 +509,9 @@ fn native_swift_state_publishes_only_the_objects_the_linker_reads() {
             "",
         );
         let mut initial = store_for(workspace.path(), "");
-        initial.local_execution_state = enabled;
+        if enabled {
+            initial.local_execution_state = struo_frontend::analysis::LocalStateUse::Always;
+        }
         let (store, result) = with_active_store(initial, || eval_prelude_source_to_repr(source));
         result.unwrap();
         let compile = action_by_identifier(&store, "apple_framework_compile_Kit");

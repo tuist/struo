@@ -246,16 +246,28 @@ and the records can test a guessed value. See
 
 ## Local execution state
 
-Opt in with `local_execution_state`:
+Some compilers do less work when they keep their own files between builds. Struo
+keeps them for commands that can also build without them, which today means
+[Rust](/guide/graph/rust#local-incremental-compilation), on Linux and macOS and
+outside CI. Use `local_execution_state` to change that:
 
 ```starlark
 local_execution_state(enabled = True, max_size = "2GiB")
 ```
 
-`enabled` defaults to `False`. Enabling local execution state requires an
-explicit positive `max_size`, either a byte count or a size using the same
-units as `local_cache`. Missing budgets, zero, invalid sizes and unknown
-fields fail manifest loading. A budget alone does not enable the feature.
+| Setting | What keeps state |
+| --- | --- |
+| Not set | Commands that can build without it |
+| `enabled = True` | Every kind that supports it, also in CI |
+| `enabled = False` | Nothing |
+
+Without the setting, the files take up to about 10 GiB in each workspace. `enabled`
+defaults to `False` when you call `local_execution_state` without it.
+`enabled = True` requires an explicit positive `max_size`, either a byte count or a
+size using the same units as `local_cache`. Missing budgets, zero, invalid sizes and
+unknown fields fail manifest loading. It also makes builds of the same workspace wait
+for each other. Without the setting, a build that finds the state in use runs the
+ordinary commands instead.
 
 Struo retains mutable compiler state within the workspace under `.struo/`.
 This budget is separate from the machine-wide local cache budget. Growth
@@ -263,9 +275,10 @@ estimates and retention cleanup do not provide a hard filesystem quota;
 compiler processes can exceed their estimates before runtime checks intervene.
 
 Stateful actions, and actions that read their results, store their results
-in the machine's local cache and never publish them to a remote cache. For Rust,
-Struo first looks for a shared result, and compiles with state only when there is
-none. Other
+in the machine's local cache and never publish them to a remote cache. A command
+that can also build without state first looks for a shared result. On a miss it
+uses state only when this checkout has built the same target before, so first
+builds stay shareable. Other
 checkouts on the same machine reuse those results when they reach the same
 inputs. Each checkout keeps its own mutable compiler state; target kinds that
 declare portable state can seed empty state on the first edit by cloning from

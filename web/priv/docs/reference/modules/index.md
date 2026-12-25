@@ -1180,7 +1180,8 @@ to the workspace remain.
 ## Local execution state
 
 Some compilers keep their own files between runs to do less work. Local execution
-state gives an action a private directory for them. People turn it on in the
+state gives an action a private directory for them. When a command can't build without
+that directory, people turn state on in the
 [root manifest](/reference/manifest#local-execution-state). Check for it first, and
 keep the ordinary command when it is off:
 
@@ -1212,8 +1213,9 @@ run_action(argv, inputs = ["source"], outputs = [output], local_state = state)
 | `timestamp_inputs` | Inputs whose modification time the compiler checks. If the content changed but the time did not move to a later second, Struo clears the state |
 | `outputs` | Declared outputs mapped to files in the state directory. Struo copies them after the command succeeds. A missing file fails the action, and directories are not supported |
 | `portable` | `True` when the state still works after a copy to another checkout on this computer. A new checkout then starts from a copy. Cannot be combined with `timestamp_inputs` |
+| `intact_exit_codes` | Exit codes after which the state still works although the result can't be used, such as the one for errors in the source. List `0` if it also works when an input changed while the command ran. After any other such run, the next one starts from an empty directory |
 
-The last three collections hold at most 1024 entries and 64 KiB of paths each, and
+`compatibility_inputs`, `timestamp_inputs` and `outputs` hold at most 1024 entries and 64 KiB of paths each, and
 `compatibility_inputs` and `timestamp_inputs` must also be in `inputs`.
 
 Leave source and dependency contents out of `key` and `compatibility`, so an edit
@@ -1224,9 +1226,13 @@ declares need their own state.
 ### Share results before using state
 
 When the compiler builds an equivalent result without its state, pass the arguments
-that use the state as `local_args` instead of adding them to `argv`:
+that use the state as `local_args` instead of adding them to `argv`. People then get
+the state without turning it on, so check for it with `optional = True`:
 
 ```starlark
+state = None
+if local_execution_state_enabled(optional = True):
+    state = local_execution_state(...)
 run_action(
     ["compiler", "source", "-o", output],
     inputs = ["source"],
@@ -1237,8 +1243,10 @@ run_action(
 ```
 
 Struo then looks for a result of `argv` alone, which your team or CI may have built.
-It adds `local_args` and compiles with the state only when there is none. An action
-that reads a file made with state skips the shared cache.
+When there is none, it adds `local_args` and compiles with the state if this checkout
+has built the target before. The first build runs `argv` alone, so its result can be
+shared. If the state is in use, can't be written or doesn't fit on the disk, `argv`
+runs alone too. An action that reads a file made with state skips the shared cache.
 
 Both commands must produce outputs that behave the same, even if their bytes differ.
 Don't use `local_args` for options that change what a program does.
@@ -1246,7 +1254,8 @@ Don't use `local_args` for options that change what a program does.
 ### Where state works
 
 State works for local actions on Linux and macOS. For remote execution and sandboxes,
-`local_execution_state_enabled()` returns `False`, so the ordinary command runs. A
+`local_execution_state_enabled()` returns `False`, so the ordinary command runs. With
+`optional = True` it also returns `False` in CI, unless `struo.star` turns state on. A
 target kind that declares state without checking it fails there.
 Mutable state stays in the workspace. Results can use the machine's local cache.
 When an action declares the same generated file as an input and output, Struo

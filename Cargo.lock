@@ -6993,6 +6993,7 @@ dependencies = [
  "sha2 0.11.0",
  "struo-cas",
  "struo-core",
+ "struo-events-client",
  "struo-frontend",
  "struo-host-tree",
  "struo-session",

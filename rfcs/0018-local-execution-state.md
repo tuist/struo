@@ -1,6 +1,7 @@
 # Local execution state
 
-Status: implemented locally behind an opt-in configuration, under validation.
+Status: automatic for commands that can also build without state, which today
+means Rust. Every other target kind needs an opt-in configuration.
 
 ## Implementation status
 
@@ -215,6 +216,33 @@ In `rust.star`, reject conflicting unmanaged incremental-directory flags,
 including alternate codegen-flag spellings. Document that diagnostic when
 implementing the feature. Generic Rust execution code must not parse rustc
 flags or recognize Cargo package names.
+
+## Keep state without a setting
+
+Nobody should have to know about compiler state to get fast edits. When
+`struo.star` says nothing, the capability is on for actions that pass
+`local_args`, and `local_execution_state_enabled(optional = True)` tells the
+target kind so. Actions that always need their state still require the setting.
+
+- Use state for rebuilds only. A small record in the checkout names the families
+  it has resolved before. A first build runs the shareable command, so its result
+  can be shared and costs nothing extra.
+- Never fail or delay a build over state. The workspace gate stays shared, and one
+  process at a time owns the state through a separate lock. Another build runs the
+  shareable command. So does an action whose state can't be opened, admitted or
+  written. A result whose state can't be kept is still a result.
+- Leave CI alone. Its results are worth more to everyone else than to its own next
+  build.
+
+A shared gate is enough here. Family leases still exclude two writers of the same
+state, including a compiler that outlives its client, and output locks and input
+revalidation already protect concurrent stateless builds.
+
+A run without a usable result normally resets its state. A target kind can name the
+exit codes that leave it intact. `rustc` exits with 1 for errors in the source,
+drops the session it was writing and keeps the last complete one. It also names 0,
+for a source that changed while `rustc` ran: the result can't be used, but the
+session records the sources `rustc` read.
 
 ## State identity survives source edits
 

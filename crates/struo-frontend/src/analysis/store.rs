@@ -447,6 +447,11 @@ pub struct DeclaredLocalState {
     pub outputs: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub portable: bool,
+    /// Exit codes after which the state still works although the run gave no
+    /// usable result: the command failed, or for 0, an input changed while it
+    /// ran. After any other such run the next one starts from none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intact_exit_codes: Vec<i32>,
     /// Arguments that make the command use the state. Without any, it always
     /// needs the state. With them, the command as declared builds equivalent
     /// outputs that can be shared, and Struo adds these only to compile here.
@@ -883,6 +888,34 @@ impl AnalysisObservations {
     }
 }
 
+/// Which commands may keep state between runs.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalStateUse {
+    #[default]
+    Never,
+    /// Those that also build without it.
+    Optional,
+    Always,
+}
+
+impl LocalStateUse {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+    pub(super) fn is_never(&self) -> bool {
+        *self == Self::Never
+    }
+}
+
+impl From<Option<crate::LocalExecutionStateConfig>> for LocalStateUse {
+    fn from(config: Option<crate::LocalExecutionStateConfig>) -> Self {
+        match config {
+            None => Self::Never,
+            Some(config) if config.automatic => Self::Optional,
+            Some(_) => Self::Always,
+        }
+    }
+}
+
 /// Per-target collection of declared outputs, actions, and the host
 /// context the target kind impl needs (workspace root + package for globbing,
 /// build dir for output declaration).
@@ -894,7 +927,7 @@ pub struct AnalysisStore {
     pub resolving_graph: bool,
     pub execution: Option<struo_core::RemoteExecution>,
     pub event: Option<serde_json::Value>,
-    pub local_execution_state: bool,
+    pub local_execution_state: LocalStateUse,
     pub declared_outputs: Vec<String>,
     pub actions: Vec<DeclaredAction>,
     /// Files that `srcs` dependencies provide. `glob()` returns them as
@@ -934,7 +967,7 @@ impl AnalysisStore {
             resolving_graph: false,
             execution: None,
             event: None,
-            local_execution_state: false,
+            local_execution_state: LocalStateUse::Never,
             declared_outputs: Vec::new(),
             actions: Vec::new(),
             generated_sources: std::collections::BTreeSet::new(),

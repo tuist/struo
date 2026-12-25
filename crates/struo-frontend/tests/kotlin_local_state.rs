@@ -108,7 +108,9 @@ provider = _kotlin_jvm_compile(ctx, "kotlin_jvm_library")
         String::new(),
         ".struo/out/app".into(),
     );
-    store.local_execution_state = enabled;
+    if enabled {
+        store.local_execution_state = struo_frontend::analysis::LocalStateUse::Always;
+    }
     let (store, result) = with_active_store(store, || {
         Module::with_temp_heap(|module| {
             let ast = AstModule::parse("kotlin-test.star", source, &Dialect::Standard)
