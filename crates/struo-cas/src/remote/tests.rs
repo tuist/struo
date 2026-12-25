@@ -476,3 +476,150 @@ fn the_environment_can_only_narrow_access() {
         ErrorKind::Misconfigured
     );
 }
+
+#[derive(Debug, Default)]
+struct BatchCountingState {
+    heads: Vec<String>,
+    head_batches: Vec<Vec<String>>,
+    puts: Vec<String>,
+}
+
+#[derive(Debug)]
+struct BatchCountingStore {
+    inner: ObjectStoreRemote,
+    state: Mutex<BatchCountingState>,
+}
+
+impl BatchCountingStore {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: ObjectStoreRemote::new(
+                Arc::new(InMemory::new()),
+                ObjectPath::from("p"),
+                "memory",
+            ),
+            state: Mutex::default(),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl RemoteStore for BatchCountingStore {
+    fn provider(&self) -> &'static str {
+        "memory"
+    }
+    fn max_head_batch_keys(&self) -> usize {
+        64
+    }
+    async fn head(&self, key: &str) -> Result<Option<u64>> {
+        self.state.lock().unwrap().heads.push(key.to_string());
+        self.inner.head(key).await
+    }
+    async fn head_many(&self, keys: &[String]) -> Result<Vec<Option<u64>>> {
+        self.state.lock().unwrap().head_batches.push(keys.to_vec());
+        let mut results = Vec::with_capacity(keys.len());
+        for key in keys {
+            results.push(self.inner.head(key).await?);
+        }
+        Ok(results)
+    }
+    async fn get(&self, key: &str) -> Result<Option<RemoteBody>> {
+        self.inner.get(key).await
+    }
+    async fn put_bytes(&self, key: &str, bytes: Bytes) -> Result<()> {
+        self.state.lock().unwrap().puts.push(key.to_string());
+        self.inner.put_bytes(key, bytes).await
+    }
+    async fn put_file(&self, key: &str, path: &Path, size: u64) -> Result<()> {
+        self.state.lock().unwrap().puts.push(key.to_string());
+        self.inner.put_file(key, path, size).await
+    }
+    fn upload_memory(&self, size: u64) -> u64 {
+        self.inner.upload_memory(size)
+    }
+}
+
+#[tokio::test]
+async fn deferred_publication_batches_heads_and_repairs_evicted_blobs() {
+    let store = BatchCountingStore::new();
+    let writer_root = TempDir::new().unwrap();
+    let base = CacheProvider::remote(writer_root.path(), store.clone(), RemoteAccess::ReadWrite);
+    let deferred = base.deferring_publication();
+
+    let shared = deferred.put_blob(&vec![42; 256 * 1024]).await.unwrap();
+    let mut actions = Vec::new();
+    for index in 0..5u8 {
+        let unique = deferred
+            .put_blob(format!("unique output {index}").as_bytes())
+            .await
+            .unwrap();
+        let action = Digest::of_bytes(format!("action-{index}").as_bytes());
+        let result = ActionResult {
+            exit_code: 0,
+            stdout: Some(shared),
+            stderr: None,
+            outputs: BTreeMap::from([("out.txt".to_string(), unique)]),
+        };
+        deferred.put_action_result(&action, &result).await.unwrap();
+        actions.push((action, result));
+    }
+    deferred.flush_publications().await;
+
+    store
+        .inner
+        .store
+        .delete(&store.inner.location(&blob_key(&shared)))
+        .await
+        .unwrap();
+    let reused_action = Digest::of_bytes(b"action-reused");
+    let reused_result = ActionResult {
+        exit_code: 0,
+        stdout: Some(shared),
+        stderr: None,
+        outputs: actions[0].1.outputs.clone(),
+    };
+    deferred
+        .put_action_result(&reused_action, &reused_result)
+        .await
+        .unwrap();
+    deferred.flush_publications().await;
+
+    {
+        let observed = store.state.lock().unwrap();
+        assert!(
+            observed.heads.is_empty(),
+            "deferred publication should use batched head_many instead of individual HEADs: {:?}",
+            observed.heads
+        );
+        assert!(observed.head_batches.iter().any(|keys| keys.len() > 1));
+        let blob_puts: Vec<_> = observed
+            .puts
+            .iter()
+            .filter(|key| key.starts_with("cas/"))
+            .collect();
+        assert_eq!(
+            blob_puts.len(),
+            7,
+            "only the evicted blob needs a second upload: {blob_puts:?}"
+        );
+        let action_puts: Vec<_> = observed
+            .puts
+            .iter()
+            .filter(|key| key.starts_with("ac/"))
+            .collect();
+        assert_eq!(action_puts.len(), 6);
+    }
+
+    let reader_root = TempDir::new().unwrap();
+    let reader = CacheProvider::remote(reader_root.path(), store, RemoteAccess::ReadOnly);
+    for (action, expected) in &actions {
+        let hit = reader.lookup_action_result(action).await.unwrap().unwrap();
+        assert_eq!(&hit.result, expected);
+    }
+    let hit = reader
+        .lookup_action_result(&reused_action)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.result, reused_result);
+}

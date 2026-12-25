@@ -65,7 +65,11 @@ async fn opaque_paths_and_methods() {
         );
     }
     assert_eq!(server.request("DELETE", &key(1), b"").await.status, 405);
-    for path in [key(1), format!("/v1.ac.{:064x}", 1)] {
+    for path in [
+        key(1),
+        format!("/v1.ac.{:064x}", 1),
+        format!("/v1.ac-bundle.{:064x}", 1),
+    ] {
         assert_eq!(server.request("PUT", &path, b"ok").await.status, 204);
         assert_eq!(server.request("GET", &path, b"").await.body, b"ok");
         let head = server.request("HEAD", &path, b"").await;

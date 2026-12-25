@@ -1,10 +1,10 @@
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
-use tokio::fs::{self, File};
-use tokio::io::AsyncWriteExt;
+use tokio::fs;
 
 use crate::{Error, Result};
 
@@ -16,22 +16,33 @@ pub(crate) static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// that reuses thousands of entries from writing each one every time.
 const USE_RESOLUTION: Duration = Duration::from_mins(1);
 
-/// Record a use of the entry at `path` for garbage collection. Best effort:
-/// a missing entry or a store this process cannot write is left alone.
-pub(crate) fn mark_used_blocking(path: &Path) {
+/// Record a use of the entry at `path` for garbage collection. Returns `false`
+/// when `path` does not exist so callers can skip a redundant open on a miss.
+/// Best effort: a store this process cannot write is left alone.
+pub(crate) fn mark_used_if_exists_blocking(path: &Path) -> bool {
     let now = SystemTime::now();
-    let stale = std::fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
-        .is_ok_and(|modified| {
-            now.duration_since(modified)
-                .is_ok_and(|age| age >= USE_RESOLUTION)
-        });
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+    };
+    let stale = metadata.modified().is_ok_and(|modified| {
+        now.duration_since(modified)
+            .is_ok_and(|age| age >= USE_RESOLUTION)
+    });
     if stale {
         // Windows sets file times only through a handle opened for writing.
         if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
             let _ = file.set_modified(now);
         }
     }
+    true
+}
+
+/// Record a use of the entry at `path` for garbage collection. Best effort:
+/// a missing entry or a store this process cannot write is left alone.
+pub(crate) fn mark_used_blocking(path: &Path) {
+    let _ = mark_used_if_exists_blocking(path);
 }
 
 /// Whether a blob write that failed lost a race to a writer that placed the
@@ -59,38 +70,60 @@ enum Durability {
     ContentsAndDirectory,
 }
 
-pub(crate) async fn write_durably(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) async fn write_durably(path: &Path, bytes: Vec<u8>) -> Result<()> {
     write(path, bytes, Durability::ContentsAndDirectory).await
 }
 
-pub(crate) async fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) async fn write_atomically(path: &Path, bytes: Vec<u8>) -> Result<()> {
     write(path, bytes, Durability::Atomic).await
 }
 
-pub(crate) async fn write_with_durable_contents(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) async fn write_with_durable_contents(path: &Path, bytes: Vec<u8>) -> Result<()> {
     write(path, bytes, Durability::Contents).await
 }
 
-pub(crate) async fn establish_durably(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) async fn establish_durably(path: &Path, bytes: Vec<u8>) -> Result<()> {
+    let path = path.to_path_buf();
+    let error_path = path.clone();
+    tokio::task::spawn_blocking(move || establish_durably_blocking(&path, &bytes))
+        .await
+        .map_err(|source| Error::Io {
+            path: error_path,
+            source: std::io::Error::other(source.to_string()),
+        })?
+}
+
+fn establish_durably_blocking(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().expect("store entry has a parent");
-    ensure_dir(parent).await?;
-    let temporary = tempfile::NamedTempFile::new_in(parent).map_err(|source| Error::Io {
-        path: parent.to_path_buf(),
-        source,
-    })?;
-    let mut file = File::from_std(temporary.reopen().map_err(|source| Error::Io {
+    let temporary = match tempfile::NamedTempFile::new_in(parent) {
+        Ok(temporary) => temporary,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(parent).map_err(|source| Error::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+            tempfile::NamedTempFile::new_in(parent).map_err(|source| Error::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?
+        }
+        Err(source) => {
+            return Err(Error::Io {
+                path: parent.to_path_buf(),
+                source,
+            })
+        }
+    };
+    let mut file = temporary.as_file();
+    file.write_all(bytes).map_err(|source| Error::Io {
         path: temporary.path().to_path_buf(),
         source,
-    })?);
-    file.write_all(bytes).await.map_err(|source| Error::Io {
+    })?;
+    file.sync_all().map_err(|source| Error::Io {
         path: temporary.path().to_path_buf(),
         source,
     })?;
-    file.sync_all().await.map_err(|source| Error::Io {
-        path: temporary.path().to_path_buf(),
-        source,
-    })?;
-    match fs::hard_link(temporary.path(), path).await {
+    match std::fs::hard_link(temporary.path(), path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(source) => {
@@ -100,12 +133,22 @@ pub(crate) async fn establish_durably(path: &Path, bytes: &[u8]) -> Result<()> {
             })
         }
     }
-    fsync_dir(parent).await
+    fsync_dir_blocking(parent)
 }
 
-async fn write(path: &Path, bytes: &[u8], durability: Durability) -> Result<()> {
+async fn write(path: &Path, bytes: Vec<u8>, durability: Durability) -> Result<()> {
+    let path = path.to_path_buf();
+    let error_path = path.clone();
+    tokio::task::spawn_blocking(move || write_blocking(&path, &bytes, durability))
+        .await
+        .map_err(|source| Error::Io {
+            path: error_path,
+            source: std::io::Error::other(source.to_string()),
+        })?
+}
+
+fn write_blocking(path: &Path, bytes: &[u8], durability: Durability) -> Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    ensure_dir(parent).await?;
     let pid = process::id();
     let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let basename = path.file_name().map_or_else(
@@ -114,70 +157,142 @@ async fn write(path: &Path, bytes: &[u8], durability: Durability) -> Result<()> 
     );
     let tmp = parent.join(format!(".tmp-{basename}-{pid}-{seq}"));
 
-    let result = async {
-        let mut file = File::create(&tmp).await.map_err(|source| Error::Io {
+    let result = (|| {
+        let mut file = match std::fs::File::create(&tmp) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(parent).map_err(|source| Error::Io {
+                    path: parent.to_path_buf(),
+                    source,
+                })?;
+                std::fs::File::create(&tmp).map_err(|source| Error::Io {
+                    path: tmp.clone(),
+                    source,
+                })?
+            }
+            Err(source) => {
+                return Err(Error::Io {
+                    path: tmp.clone(),
+                    source,
+                })
+            }
+        };
+        file.write_all(bytes).map_err(|source| Error::Io {
             path: tmp.clone(),
             source,
         })?;
-        file.write_all(bytes).await.map_err(|source| Error::Io {
-            path: tmp.clone(),
-            source,
-        })?;
-        file.flush().await.map_err(|source| Error::Io {
+        file.flush().map_err(|source| Error::Io {
             path: tmp.clone(),
             source,
         })?;
         if !matches!(durability, Durability::Atomic) {
-            file.sync_all().await.map_err(|source| Error::Io {
+            file.sync_all().map_err(|source| Error::Io {
                 path: tmp.clone(),
                 source,
             })?;
         }
         drop(file);
-        fs::rename(&tmp, path).await.map_err(|source| Error::Io {
+        std::fs::rename(&tmp, path).map_err(|source| Error::Io {
             path: path.to_path_buf(),
             source,
         })?;
         if matches!(durability, Durability::ContentsAndDirectory) {
-            fsync_dir(parent).await?;
+            fsync_dir_blocking(parent)?;
         }
         Ok(())
-    }
-    .await;
+    })();
 
     if result.is_err() {
-        let _ = fs::remove_file(&tmp).await;
+        let _ = std::fs::remove_file(&tmp);
     }
     result
 }
 
 #[cfg(unix)]
-async fn fsync_dir(dir: &Path) -> Result<()> {
-    let file = File::open(dir).await.map_err(|source| Error::Io {
+fn fsync_dir_blocking(dir: &Path) -> Result<()> {
+    let file = std::fs::File::open(dir).map_err(|source| Error::Io {
         path: dir.to_path_buf(),
         source,
     })?;
-    file.sync_all().await.map_err(|source| Error::Io {
+    file.sync_all().map_err(|source| Error::Io {
         path: dir.to_path_buf(),
         source,
     })
 }
 
 #[cfg(not(unix))]
-async fn fsync_dir(_: &Path) -> Result<()> {
+fn fsync_dir_blocking(_: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn rename_into_place(tmp: &Path, final_path: &Path) -> Result<()> {
+fn rename_into_place_blocking(tmp: &Path, final_path: &Path) -> Result<()> {
     let parent = final_path.parent().expect("shard path has parent");
-    ensure_dir(parent).await?;
-    fs::rename(tmp, final_path)
+    if let Err(error) = std::fs::rename(tmp, final_path) {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            std::fs::create_dir_all(parent).map_err(|source| Error::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+            std::fs::rename(tmp, final_path).map_err(|source| Error::Io {
+                path: final_path.to_path_buf(),
+                source,
+            })?;
+        } else {
+            return Err(Error::Io {
+                path: final_path.to_path_buf(),
+                source: error,
+            });
+        }
+    }
+    fsync_dir_blocking(parent)
+}
+
+pub(crate) async fn rename_into_place(tmp: &Path, final_path: &Path) -> Result<()> {
+    let tmp = tmp.to_path_buf();
+    let final_path = final_path.to_path_buf();
+    let error_path = final_path.clone();
+    tokio::task::spawn_blocking(move || rename_into_place_blocking(&tmp, &final_path))
         .await
         .map_err(|source| Error::Io {
-            path: final_path.to_path_buf(),
+            path: error_path,
+            source: std::io::Error::other(source.to_string()),
+        })?
+}
+
+pub(crate) async fn sync_and_rename_into_place(
+    file: std::fs::File,
+    tmp: &Path,
+    final_path: &Path,
+) -> Result<()> {
+    let tmp = tmp.to_path_buf();
+    let final_path = final_path.to_path_buf();
+    let error_path = final_path.clone();
+    tokio::task::spawn_blocking(move || {
+        file.sync_all().map_err(|source| Error::Io {
+            path: tmp.clone(),
             source,
         })?;
-    fsync_dir(parent).await
+        drop(file);
+        rename_into_place_blocking(&tmp, &final_path)
+    })
+    .await
+    .map_err(|source| Error::Io {
+        path: error_path,
+        source: std::io::Error::other(source.to_string()),
+    })?
+}
+
+pub(crate) async fn exists_and_mark_used(path: PathBuf) -> bool {
+    tokio::task::spawn_blocking(move || {
+        if path.try_exists().unwrap_or(false) {
+            mark_used_blocking(&path);
+            true
+        } else {
+            false
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 pub(crate) async fn ensure_dir(path: &Path) -> Result<()> {
@@ -201,7 +316,7 @@ mod tests {
             Durability::ContentsAndDirectory,
         ] {
             fs::write(&path, b"old content").await.unwrap();
-            write(&path, b"new", durability).await.unwrap();
+            write(&path, b"new".to_vec(), durability).await.unwrap();
             assert_eq!(fs::read(&path).await.unwrap(), b"new");
             assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
         }
@@ -213,7 +328,7 @@ mod tests {
         let path = tmp.path().join("entry");
         let bytes = vec![0x5a; 4 * 1024 * 1024];
         for _ in 0..4 {
-            write_atomically(&path, &bytes).await.unwrap();
+            write_atomically(&path, bytes.clone()).await.unwrap();
             assert_eq!(fs::read(&path).await.unwrap(), bytes);
         }
     }
@@ -229,7 +344,9 @@ mod tests {
             Durability::Contents,
             Durability::ContentsAndDirectory,
         ] {
-            assert!(write(&path, b"replacement", durability).await.is_err());
+            assert!(write(&path, b"replacement".to_vec(), durability)
+                .await
+                .is_err());
             assert_eq!(fs::read(path.join("keep")).await.unwrap(), b"existing");
             assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
         }

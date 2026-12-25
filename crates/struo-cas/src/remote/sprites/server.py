@@ -12,7 +12,7 @@ import time
 
 CHUNK = 64 * 1024
 MIN_CHARGE = 4096
-KEY = re.compile(r"v1\.(?:cas|ac)\.[0-9a-f]{64}\Z")
+KEY = re.compile(r"v1\.(?:cas|ac|ac-bundle)\.[0-9a-f]{64}\Z")
 
 
 def charge(size):

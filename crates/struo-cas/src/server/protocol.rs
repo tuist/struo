@@ -28,6 +28,7 @@ pub(super) fn valid_key(key: &str) -> bool {
     let Some(digest) = key
         .strip_prefix("v1.cas.")
         .or_else(|| key.strip_prefix("v1.ac."))
+        .or_else(|| key.strip_prefix("v1.ac-bundle."))
     else {
         return false;
     };

@@ -167,6 +167,57 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+const LOGGED: &str = r#"
+def _impl(ctx):
+    out = declare_output("result.txt")
+    run_action(
+        argv = ["/bin/sh", "-c", "echo log; echo warning >&2; echo product > \"$1\"", "sh", out],
+        outputs = [out],
+    )
+    return {}
+distributed = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_logs_and_file_share_one_download() {
+    let server = tuist_execution::start().await;
+    let root = workspace(&server.url, LOGGED, "");
+    let home = tempfile::tempdir().unwrap();
+    let output = build(root.path(), home.path()).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let state = server.service.state.lock().await;
+    assert_eq!(state.batch_reads.len(), 1, "{:?}", state.batch_reads);
+    for content in ["log\n", "warning\n", "product\n"] {
+        let hash = sha256(content.as_bytes());
+        assert!(state.batch_reads[0]
+            .iter()
+            .any(|digest| digest.hash == hash));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_output_does_not_discard_remote_diagnostics() {
+    let server = tuist_execution::start().await;
+    let root = workspace(&server.url, LOGGED, "");
+    server
+        .service
+        .state
+        .lock()
+        .await
+        .faults
+        .push_back(tuist_execution::Fault::LoseOutput);
+    let home = tempfile::tempdir().unwrap();
+    let output = build(root.path(), home.path()).await;
+    assert!(!output.status.success());
+    let state = server.service.state.lock().await;
+    let logs = state.batch_reads.last().unwrap();
+    assert_eq!(logs.len(), 2, "{:?}", state.batch_reads);
+    assert!(logs
+        .iter()
+        .any(|digest| digest.hash == sha256(b"warning\n")));
+    assert!(logs.iter().any(|digest| digest.hash == sha256(b"log\n")));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn many_remote_output_files_are_verified_and_downloaded_in_bounded_batches() {
     let server = tuist_execution::start().await;

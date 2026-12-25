@@ -4451,3 +4451,81 @@ fn canonical_action_values_replace_only_the_whole_workspace_path() {
         "/usr/bin"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cache_miss_probes_remote_action_cache_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let action_gets = Arc::new(AtomicUsize::new(0));
+    let server_gets = Arc::clone(&action_gets);
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let gets = Arc::clone(&server_gets);
+            tokio::spawn(async move {
+                let mut request = String::new();
+                BufReader::new(&mut stream)
+                    .read_line(&mut request)
+                    .await
+                    .unwrap();
+                if request.starts_with("GET ") && request.contains("v1.ac.") {
+                    gets.fetch_add(1, Ordering::Relaxed);
+                }
+                let response =
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+
+    let workspace = tempfile::tempdir().unwrap();
+    let cache_root = tempfile::tempdir().unwrap();
+    let remote = Arc::new(
+        struo_cas::HttpCacheRemote::new(
+            &format!("http://{addr}"),
+            None,
+            struo_cas::HttpCacheAuth::None,
+        )
+        .unwrap(),
+    );
+    let cache = struo_cas::CacheProvider::remote(
+        cache_root.path(),
+        remote,
+        struo_cas::RemoteAccess::ReadOnly,
+    );
+    let target = cached_test_target();
+    std::fs::write(workspace.path().join("input.txt"), "input").unwrap();
+    let analysis = cached_test_analysis("input.txt");
+
+    let outcome = run_declared_actions(
+        None,
+        workspace.path(),
+        &cache,
+        module_digest(),
+        &target,
+        "build",
+        analysis,
+        &[],
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        None,
+        SandboxMode::default(),
+        test_resources(),
+        None,
+        None,
+        test_workers(),
+    )
+    .await
+    .unwrap();
+    server.abort();
+    assert_eq!(outcome.cache_state, struo_core::EvidenceCacheState::Miss);
+    assert_eq!(
+        action_gets.load(Ordering::Relaxed),
+        1,
+        "a cache miss should probe the remote action cache once, not again after admission"
+    );
+}

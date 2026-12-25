@@ -129,10 +129,12 @@ pub(super) async fn execute_command(
     let execute_ms = elapsed_ms(execute_started);
     let download_started = Instant::now();
     let result = executed.result;
-    let outputs = async {
-        if command.outputs.is_empty() || executed.timed_out {
-            return Ok(std::collections::BTreeMap::new());
-        }
+    check_log(result.stdout_digest.as_ref(), &result.stdout_raw, limits)?;
+    check_log(result.stderr_digest.as_ref(), &result.stderr_raw, limits)?;
+    let mut logs = Logs::default();
+    let outputs = if command.outputs.is_empty() || executed.timed_out {
+        Ok(std::collections::BTreeMap::new())
+    } else {
         install_outputs(
             &execution,
             cache,
@@ -141,12 +143,12 @@ pub(super) async fn execute_command(
             &result,
             limits,
             !bypass_cache,
+            &mut logs,
         )
         .instrument(tracing::debug_span!("remote_outputs", action_digest = %action_digest.hash))
         .await
     };
-    let (logs, outputs) = tokio::join!(mirror_logs(&execution, cache, &result, limits), outputs);
-    let (stdout, stderr) = logs?;
+    let (stdout, stderr) = logs.finish(&execution, cache, &result).await?;
     if parent || executed.timed_out {
         for (digest, stream) in [(&stdout, Stream::Stdout), (&stderr, Stream::Stderr)] {
             if let Some(digest) = digest {
@@ -671,38 +673,52 @@ impl<R: std::io::Read, W: std::io::Write> std::io::Read for Tee<'_, R, W> {
     }
 }
 
-/// Store what the command wrote to stdout and stderr.
-async fn mirror_logs(
-    execution: &TuistExecution,
-    cache: &CacheProvider,
-    result: &reapi::ActionResult,
-    limits: RemoteIoLimits,
-) -> Result<(Option<struo_cas::Digest>, Option<struo_cas::Digest>)> {
-    tokio::try_join!(
-        mirror_log(
-            execution,
-            cache,
-            result.stdout_digest.as_ref(),
-            &result.stdout_raw,
-            limits,
-        ),
-        mirror_log(
-            execution,
-            cache,
-            result.stderr_digest.as_ref(),
-            &result.stderr_raw,
-            limits,
-        ),
-    )
+#[derive(Default)]
+struct Logs {
+    stdout: Option<struo_cas::Digest>,
+    stderr: Option<struo_cas::Digest>,
+    fetched: bool,
 }
 
-async fn mirror_log(
-    execution: &TuistExecution,
-    cache: &CacheProvider,
-    digest: Option<&reapi::Digest>,
-    raw: &[u8],
-    limits: RemoteIoLimits,
-) -> Result<Option<struo_cas::Digest>> {
+impl Logs {
+    async fn download(
+        &mut self,
+        execution: &TuistExecution,
+        result: &reapi::ActionResult,
+        mut files: Vec<reapi::Digest>,
+    ) -> Result<Vec<struo_cas::Digest>> {
+        files.extend(
+            result
+                .stdout_digest
+                .iter()
+                .chain(&result.stderr_digest)
+                .cloned(),
+        );
+        let mut local = execution.mirror_blobs(&files).await?;
+        self.stderr = result.stderr_digest.as_ref().and_then(|_| local.pop());
+        self.stdout = result.stdout_digest.as_ref().and_then(|_| local.pop());
+        self.fetched = true;
+        Ok(local)
+    }
+
+    async fn finish(
+        mut self,
+        execution: &TuistExecution,
+        cache: &CacheProvider,
+        result: &reapi::ActionResult,
+    ) -> Result<(Option<struo_cas::Digest>, Option<struo_cas::Digest>)> {
+        // An invalid or missing output must not hide the worker's diagnostics.
+        if !self.fetched {
+            self.download(execution, result, Vec::new()).await?;
+        }
+        tokio::try_join!(
+            finish_log(cache, self.stdout, &result.stdout_raw),
+            finish_log(cache, self.stderr, &result.stderr_raw),
+        )
+    }
+}
+
+fn check_log(digest: Option<&reapi::Digest>, raw: &[u8], limits: RemoteIoLimits) -> Result<()> {
     let size = digest.map_or(raw.len() as u64, |digest| {
         u64::try_from(digest.size_bytes).unwrap_or(u64::MAX)
     });
@@ -713,8 +729,16 @@ async fn mirror_log(
             limit: limits.max_capture_bytes,
         });
     }
-    if let Some(digest) = digest {
-        return Ok(Some(execution.mirror_blob(digest).await?));
+    Ok(())
+}
+
+async fn finish_log(
+    cache: &CacheProvider,
+    digest: Option<struo_cas::Digest>,
+    raw: &[u8],
+) -> Result<Option<struo_cas::Digest>> {
+    if digest.is_some() {
+        return Ok(digest);
     }
     if raw.is_empty() {
         return Ok(None);
@@ -794,6 +818,7 @@ async fn output_entries(
     for link in &result.output_symlinks {
         entries.push(Entry::Link(at(&link.path)?, link.target.clone()));
     }
+    let mut trees = Vec::with_capacity(result.output_directories.len());
     for directory in &result.output_directories {
         let digest = directory
             .tree_digest
@@ -802,7 +827,10 @@ async fn output_entries(
         if u64::try_from(digest.size_bytes).map_or(true, |size| size > MAX_OUTPUT_TREE_BYTES) {
             return Err(tree::api_error("output tree exceeds 4 MiB".into()));
         }
-        let local = execution.mirror_blob(digest).await?;
+        trees.push(digest.clone());
+    }
+    let locals = execution.mirror_blobs(&trees).await?;
+    for (directory, local) in result.output_directories.iter().zip(locals) {
         let (bytes, truncated) = cache
             .read_blob_limited(&local, MAX_OUTPUT_TREE_BYTES, false)
             .await?;
@@ -836,6 +864,7 @@ async fn output_entries(
     Ok(entries)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn install_outputs(
     execution: &TuistExecution,
     cache: &CacheProvider,
@@ -844,6 +873,7 @@ async fn install_outputs(
     result: &reapi::ActionResult,
     limits: RemoteIoLimits,
     announced: bool,
+    logs: &mut Logs,
 ) -> Result<std::collections::BTreeMap<String, struo_cas::Digest>> {
     let metadata_started = Instant::now();
     let entries = output_entries(execution, cache, command, result, limits).await?;
@@ -894,7 +924,8 @@ async fn install_outputs(
     // Download every file into the local store before reserving staging, so
     // the reservation is not held across the network.
     let download_started = Instant::now();
-    let mut mirrored = execution.mirror_blobs(&digests).await?.into_iter();
+    let file_count = digests.len();
+    let mut mirrored = logs.download(execution, result, digests).await?.into_iter();
     let entries = entries
         .into_iter()
         .map(|entry| {
@@ -932,7 +963,7 @@ async fn install_outputs(
     let publish_started = Instant::now();
     staging.install_admitted(&outputs, workspace, phase).await?;
     tracing::debug!(
-        files = digests.len(),
+        files = file_count,
         bytes,
         metadata_ms,
         files_ms,

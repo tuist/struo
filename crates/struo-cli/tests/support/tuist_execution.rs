@@ -55,6 +55,8 @@ pub enum Fault {
     RejectToken,
     /// Run the action and report an output file far larger than any budget.
     Oversize,
+    /// Lose the output before the client downloads it, leaving the logs intact.
+    LoseOutput,
 }
 
 #[derive(Default)]
@@ -655,6 +657,12 @@ impl Service {
                     code: tonic::Code::DeadlineExceeded as i32,
                     ..Default::default()
                 });
+                vec![Ok(queued(&name)), Ok(done(&name, &response))]
+            }
+            Some(Fault::LoseOutput) => {
+                let result = response.result.as_ref().unwrap();
+                let file = result.output_files[0].digest.as_ref().unwrap();
+                self.state.lock().await.blobs.remove(&file.hash);
                 vec![Ok(queued(&name)), Ok(done(&name, &response))]
             }
             Some(Fault::Oversize) => {

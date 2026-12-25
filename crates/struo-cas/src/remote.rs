@@ -33,6 +33,7 @@ mod http;
 pub(crate) mod local_only;
 mod object_storage;
 pub(crate) mod oidc;
+mod publication;
 mod sprites;
 
 pub use self::bundle::PrefetchedFile;
@@ -263,6 +264,14 @@ pub struct RemoteCache {
     downloads: Arc<Flights>,
     bundles: Arc<bundle::BundleState>,
     local_only: Arc<local_only::LocalOnly>,
+    publications: Option<Arc<publication::Publications>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Publication {
+    Ordinary,
+    BlobsUploaded,
+    Immutable,
 }
 
 impl RemoteCache {
@@ -306,6 +315,7 @@ impl RemoteCache {
             downloads: Arc::default(),
             bundles: Arc::default(),
             local_only: state,
+            publications: None,
         }
     }
 
@@ -348,7 +358,7 @@ impl RemoteCache {
 
     pub(crate) async fn put_blob(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = self.local.put_blob(bytes).await?;
-        if self.publishes() {
+        if self.publishes() && !self.defer_blobs(&[digest]) {
             if let Err(error) = self.upload_bytes(&digest, bytes).await {
                 tracing::warn!(
                     provider = self.store.provider(),
@@ -363,7 +373,7 @@ impl RemoteCache {
 
     /// Publish a blob the local tier holds. Best effort.
     pub(crate) async fn publish_local_blob(&self, digest: &Digest) {
-        if !self.publishes() {
+        if !self.publishes() || self.defer_blobs(&[*digest]) {
             return;
         }
         if let Err(error) = self.upload_local_blob(digest).await {
@@ -377,7 +387,7 @@ impl RemoteCache {
     }
 
     pub(crate) async fn publish_local_blobs(&self, digests: &[Digest]) {
-        if !self.publishes() {
+        if !self.publishes() || self.defer_blobs(digests) {
             return;
         }
         if let Err(error) = self.upload_local_blobs(digests).await {
@@ -919,10 +929,13 @@ impl RemoteCache {
         self.local.put_action_result(action, result).await?;
         self.bundles.record_observed(*action, result);
         self.bundles.update_prefetched_action(*action, result);
-        if !self.publishes() {
+        if !self.publishes() || self.defer_result(action, result).await {
             return Ok(());
         }
-        if let Err(error) = self.put_action_result_remote(action, result).await {
+        if let Err(error) = self
+            .publish_action_result_remote(action, result, Publication::Ordinary)
+            .await
+        {
             tracing::warn!(
                 provider = self.store.provider(),
                 action_digest = %action,
@@ -971,7 +984,7 @@ impl RemoteCache {
             ));
         }
         let published = self
-            .publish_action_result_remote(action, result, true)
+            .publish_action_result_remote(action, result, Publication::Immutable)
             .await;
         if self.local_only.active() {
             return self.local.establish_action_result(action, result).await;
@@ -1148,21 +1161,19 @@ impl RemoteCache {
 
     /// Upload every referenced blob, then the record, so a reader never sees
     /// a record before its content.
-    async fn put_action_result_remote(&self, action: &Digest, result: &ActionResult) -> Result<()> {
-        self.publish_action_result_remote(action, result, false)
-            .await
-    }
-
     async fn publish_action_result_remote(
         &self,
         action: &Digest,
         result: &ActionResult,
-        conditional: bool,
+        publication: Publication,
     ) -> Result<()> {
         let mut digests: Vec<Digest> = referenced_blobs(result).copied().collect();
         digests.sort_unstable_by_key(|digest| *digest.as_bytes());
         digests.dedup();
-        self.upload_local_blobs(&digests).await?;
+        if publication != Publication::BlobsUploaded {
+            self.upload_local_blobs(&digests).await?;
+        }
+        let conditional = publication == Publication::Immutable;
         let mut base_size = RecordSize(0);
         serde_json::to_writer(&mut base_size, result).expect("ActionResult is serializable");
         if base_size.0 > MAX_ACTION_RECORD_BYTES {
@@ -1285,7 +1296,12 @@ impl RemoteCache {
     }
 
     async fn upload_local_blobs(&self, digests: &[Digest]) -> Result<()> {
-        for digests in digests.chunks(self.store.max_concurrent_transfers().max(1)) {
+        let chunk = self
+            .store
+            .max_head_batch_keys()
+            .max(self.store.max_concurrent_transfers())
+            .max(1);
+        for digests in digests.chunks(chunk) {
             let mut blobs = Vec::with_capacity(digests.len());
             for digest in digests {
                 if !is_empty_blob(digest) {

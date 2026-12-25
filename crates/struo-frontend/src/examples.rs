@@ -2,10 +2,11 @@
 //! example descriptors during discovery; the file tree is loaded only
 //! when a caller asks to materialize a specific starter.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
+use std::sync::LazyLock;
 
 use base64::Engine as _;
-use include_dir::{include_dir, Dir};
 use walkdir::WalkDir;
 
 use crate::error::{Error, Result};
@@ -14,7 +15,12 @@ use crate::graph::{
     TargetKindExampleSource, TargetKindSchema,
 };
 
-static PRELUDE_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/prelude");
+static PRELUDE_EXAMPLE_DIRS: &[&str] =
+    include!(concat!(env!("OUT_DIR"), "/prelude_example_dirs.rs"));
+static PRELUDE_EXAMPLES_ARCHIVE: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/prelude_examples.bin.zst"));
+static PRELUDE_EXAMPLE_FILES: LazyLock<BTreeMap<String, Box<[u8]>>> =
+    LazyLock::new(|| crate::prelude_archive::decode_bytes(PRELUDE_EXAMPLES_ARCHIVE));
 
 pub(crate) fn example_source(
     root: TargetKindExampleRoot,
@@ -63,7 +69,8 @@ pub(crate) fn validate_example_source(
 ) -> std::result::Result<(), String> {
     match &source.root {
         TargetKindExampleRoot::BuiltInPrelude => {
-            if PRELUDE_DIR.get_dir(&source.path).is_none() {
+            let normalized = source.path.trim_end_matches('/');
+            if PRELUDE_EXAMPLE_DIRS.binary_search(&normalized).is_err() {
                 return Err(format!(
                     "references missing built-in example directory `{}`",
                     source.path
@@ -76,28 +83,26 @@ pub(crate) fn validate_example_source(
 }
 
 fn load_included_files(path: &str) -> Result<Vec<TargetKindExampleFile>> {
-    let dir = PRELUDE_DIR.get_dir(path).ok_or_else(|| Error::Eval {
-        path: path.to_string(),
-        message: format!("example directory `{path}` is not bundled"),
-    })?;
+    let normalized = path.trim_end_matches('/');
+    if PRELUDE_EXAMPLE_DIRS.binary_search(&normalized).is_err() {
+        return Err(Error::Eval {
+            path: path.to_string(),
+            message: format!("example directory `{path}` is not bundled"),
+        });
+    }
+    let prefix = format!("{normalized}/");
     let mut files = Vec::new();
-    collect_included_files(dir, Path::new(path), &mut files);
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(files)
-}
-
-fn collect_included_files(dir: &Dir<'_>, root: &Path, out: &mut Vec<TargetKindExampleFile>) {
-    for file in dir.files() {
-        let path = file.path();
-        let relative = path.strip_prefix(root).unwrap_or(path);
-        if path_has_runtime_state(relative) {
+    for (key, contents) in PRELUDE_EXAMPLE_FILES.range(prefix.clone()..) {
+        let Some(relative) = key.strip_prefix(&prefix) else {
+            break;
+        };
+        if path_has_runtime_state(Path::new(relative)) {
             continue;
         }
-        out.push(example_file(display_path(relative), file.contents()));
+        files.push(example_file(relative.to_string(), contents));
     }
-    for sub in dir.dirs() {
-        collect_included_files(sub, root, out);
-    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
 }
 
 fn load_workspace_files(root: &Path, path: &str) -> Result<Vec<TargetKindExampleFile>> {

@@ -91,6 +91,7 @@ if [[ "${nif}" == true ]]; then
 fi
 dependency_flags="${release_flags}"
 crate_flags="${release_flags}"
+binary_flags='["-C", "strip=symbols"]'
 
 # The bootstrap Struo only drives graph builds, so its own crates skip
 # optimization like the Cargo bootstrap profile, while dependencies such
@@ -99,6 +100,7 @@ if [[ "${bootstrap}" == true ]]; then
   suffix="bootstrap_${suffix}"
   dependency_flags='["-C", "opt-level=3"]'
   crate_flags='[]'
+  binary_flags='[]'
 fi
 dependency_target="cargo_dependencies_${suffix}"
 
@@ -178,6 +180,7 @@ directory(
     deps = ["struo-toolchain-guard/struo_toolchain_guard"],
     srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
+    rustc_flags = ${binary_flags},
 )
 
 directory("crates/struo-presentation", release_target, rust_library, "struo_presentation", "struo_presentation")
@@ -338,6 +341,7 @@ directory(
     srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
     rustc_env = {"CARGO_PKG_VERSION": "0.0.0"},
+    rustc_flags = ${binary_flags},
 )
 # struo release generated targets end
 EOF

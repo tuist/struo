@@ -4,7 +4,8 @@ use tokio::fs::{self, File};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::filesystem::{
-    ensure_dir, mark_used, rename_into_place, write_durably, write_with_durable_contents,
+    ensure_dir, exists_and_mark_used, mark_used, mark_used_if_exists_blocking, rename_into_place,
+    sync_and_rename_into_place, write_durably, write_with_durable_contents,
 };
 use crate::integrity::{self, CorruptBlob};
 use crate::{blob, ActionResult, Digest, Error, Result};
@@ -121,15 +122,14 @@ impl Cas {
     pub async fn put_blob(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = Digest::of_bytes(bytes);
         let path = self.blob_path(&digest);
-        if fs::try_exists(&path).await.unwrap_or(false) {
-            mark_used(vec![path]).await;
+        if exists_and_mark_used(path.clone()).await {
             return Ok(digest);
         }
         let stored = blob::encode_bytes(bytes).map_err(|source| Error::Io {
             path: path.clone(),
             source,
         })?;
-        placed(write_durably(&path, stored.as_ref()).await, &path)?;
+        placed(write_durably(&path, stored.into_owned()).await, &path)?;
         Ok(digest)
     }
 
@@ -139,8 +139,7 @@ impl Cas {
             return Ok(digest);
         }
         let path = self.blob_path(&digest);
-        if fs::try_exists(&path).await.unwrap_or(false) {
-            mark_used(vec![path]).await;
+        if exists_and_mark_used(path.clone()).await {
             return Ok(digest);
         }
         let stored = blob::encode_bytes(bytes).map_err(|source| Error::Io {
@@ -148,7 +147,7 @@ impl Cas {
             source,
         })?;
         placed(
-            write_with_durable_contents(&path, stored.as_ref()).await,
+            write_with_durable_contents(&path, stored.into_owned()).await,
             &path,
         )?;
         Ok(digest)
@@ -197,17 +196,11 @@ impl Cas {
         ensure_dir(&scratch).await?;
         let (stored, digest, file) = stream::prepare(&scratch, reader, expected).await?;
         let final_path = self.blob_path(&digest);
-        if fs::try_exists(&final_path).await.unwrap_or(false) {
-            mark_used(vec![final_path]).await;
-        } else {
-            File::from_std(file)
-                .sync_all()
-                .await
-                .map_err(|source| Error::Io {
-                    path: stored.to_path_buf(),
-                    source,
-                })?;
-            placed(rename_into_place(&stored, &final_path).await, &final_path)?;
+        if !exists_and_mark_used(final_path.clone()).await {
+            placed(
+                sync_and_rename_into_place(file, &stored, &final_path).await,
+                &final_path,
+            )?;
         }
         Ok(digest)
     }
@@ -537,7 +530,7 @@ impl Cas {
     pub async fn put_action_result(&self, action: &Digest, result: &ActionResult) -> Result<()> {
         let path = self.action_path(action);
         let bytes = serde_json::to_vec(result).expect("ActionResult is serializable");
-        write_durably(&path, &bytes).await
+        write_durably(&path, bytes).await
     }
 
     /// Atomically retain the first complete result, returning the retained winner.
@@ -552,7 +545,7 @@ impl Cas {
     ) -> Result<ActionResult> {
         let path = self.action_path(action);
         let bytes = serde_json::to_vec(result).expect("ActionResult is serializable");
-        crate::filesystem::establish_durably(&path, &bytes).await?;
+        crate::filesystem::establish_durably(&path, bytes).await?;
         self.get_action_result(action)
             .await?
             .ok_or_else(|| Error::Io {
@@ -571,7 +564,7 @@ impl Cas {
     ) -> Result<()> {
         let path = self.action_path(action);
         let bytes = serde_json::to_vec(result).expect("ActionResult is serializable");
-        write_with_durable_contents(&path, &bytes).await
+        write_with_durable_contents(&path, bytes).await
     }
 
     pub(crate) async fn mirror_action_result_atomic(
@@ -581,7 +574,7 @@ impl Cas {
     ) -> Result<()> {
         let path = self.action_path(action);
         let bytes = serde_json::to_vec(result).expect("ActionResult is serializable");
-        crate::filesystem::write_atomically(&path, &bytes).await
+        crate::filesystem::write_atomically(&path, bytes).await
     }
 
     /// Look up a cached action result. `None` is a miss.
@@ -591,16 +584,26 @@ impl Cas {
     /// before deleting it keeps any result this call returns.
     pub async fn get_action_result(&self, action: &Digest) -> Result<Option<ActionResult>> {
         let path = self.action_path(action);
-        mark_used(vec![path.clone()]).await;
-        match fs::read(&path).await {
-            Ok(bytes) => {
-                let result =
-                    serde_json::from_slice(&bytes).map_err(|e| Error::Corrupt(path.clone(), e))?;
-                Ok(Some(result))
+        let error_path = path.clone();
+        tokio::task::spawn_blocking(move || {
+            if !mark_used_if_exists_blocking(&path) {
+                return Ok(None);
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(source) => Err(Error::Io { path, source }),
-        }
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let result = serde_json::from_slice(&bytes)
+                        .map_err(|e| Error::Corrupt(path.clone(), e))?;
+                    Ok(Some(result))
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(source) => Err(Error::Io { path, source }),
+            }
+        })
+        .await
+        .map_err(|source| Error::Io {
+            path: error_path,
+            source: io::Error::other(source.to_string()),
+        })?
     }
 
     /// Record a use of each action result that is present, for callers that

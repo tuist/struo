@@ -3,12 +3,11 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use crate::error::{Error, Result};
 use crate::manifest::load_module_paths_toml_str;
 use crate::STARLARK_BUILD_FILE_NAME;
-use include_dir::{include_dir, Dir};
 use starlark::environment::{GlobalsBuilder, Module};
 use starlark::syntax::{self, AstModule, Dialect};
 use starlark::values::dict::DictRef;
@@ -20,15 +19,34 @@ pub(crate) const COMBINED_MODULE_PATH: &str = "struo//modules/all.star";
 
 const PRELUDE_INDEX_PATH: &str = "index.star";
 const COMMON_PRELUDE_PATH: &str = "common.star";
-static PRELUDE_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/prelude");
+static PRELUDE_SOURCES_DATA: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/prelude_sources.bin.zst"));
+#[allow(clippy::unreadable_literal)]
+const PRELUDE_SOURCE_ENTRIES: &[(&str, usize, usize)] =
+    include!(concat!(env!("OUT_DIR"), "/prelude_source_entries.rs"));
+static PRELUDE_SOURCE_CACHE: LazyLock<Box<[OnceLock<Box<str>>]>> = LazyLock::new(|| {
+    (0..PRELUDE_SOURCE_ENTRIES.len())
+        .map(|_| OnceLock::new())
+        .collect()
+});
 static BUILT_IN_MODULE_SOURCE: LazyLock<String> = LazyLock::new(load_built_in_module_source);
 static MATCHED_PRELUDE: LazyLock<Option<EmbeddedPrelude>> = LazyLock::new(|| {
-    match_embedded_prelude(EMBEDDED_PRELUDE?, |path| {
-        prelude_file(path)?.contents_utf8()
-    })
+    let embedded = EMBEDDED_PRELUDE?;
+    let (digest, paths, _, _, _, _) = embedded;
+    if blake3::hash(prelude_file(PRELUDE_INDEX_PATH)?.as_bytes()).as_bytes() != &digest {
+        return None;
+    }
+    paths
+        .iter()
+        .all(|path| {
+            PRELUDE_SOURCE_ENTRIES
+                .binary_search_by_key(path, |(key, _, _)| *key)
+                .is_ok()
+        })
+        .then_some(embedded)
 });
 static PRELUDE_INDEX: LazyLock<PreludeIndex> = LazyLock::new(|| {
-    let Some((_, sources, dependencies, kinds, _)) = *MATCHED_PRELUDE else {
+    let Some((_, sources, dependencies, kinds, _, _)) = *MATCHED_PRELUDE else {
         return load_prelude_index();
     };
     for source in sources {
@@ -57,9 +75,10 @@ type EmbeddedPrelude = (
     &'static [&'static str],
     IndexEntries,
     IndexEntries,
-    &'static str,
+    [u8; 32],
+    usize,
 );
-#[allow(unexpected_cfgs)]
+#[allow(unexpected_cfgs, clippy::unreadable_literal)]
 const EMBEDDED_PRELUDE: Option<EmbeddedPrelude> = {
     #[cfg(struo_embedded_prelude_exports)]
     {
@@ -70,13 +89,13 @@ const EMBEDDED_PRELUDE: Option<EmbeddedPrelude> = {
         None
     }
 };
-/// Per prelude file: its content digest, names, and declaration-only source.
+/// Per prelude file: its content digest and exported/defined names.
+/// Declaration-only source lives in `PRELUDE_SOURCES` under `"declarations/<name>"`.
 type EmbeddedSource = (
     &'static str,
     [u8; 32],
     &'static [&'static str],
     &'static [&'static str],
-    &'static str,
 );
 #[allow(unexpected_cfgs)]
 const EMBEDDED_EXPORTS: &[EmbeddedSource] = {
@@ -122,7 +141,7 @@ pub(crate) fn embedded_function_names(path: &str, source: &str) -> Option<&'stat
 type EmbeddedNames = &'static [&'static str];
 
 fn embedded_definitions(path: &str, source: &str) -> Option<(EmbeddedNames, EmbeddedNames)> {
-    let (_, _, exports, functions, _) = embedded_source(path, source)?;
+    let (_, _, exports, functions) = embedded_source(path, source)?;
     Some((*exports, *functions))
 }
 
@@ -138,8 +157,9 @@ pub(crate) fn embedded_declarations(
     path: &str,
     source: &str,
 ) -> Option<(&'static str, EmbeddedNames)> {
-    let (_, _, _, functions, declarations) = embedded_source(path, source)?;
-    Some((*declarations, *functions))
+    let (_, _, _, functions) = embedded_source(path, source)?;
+    let declarations = prelude_file(&format!("declarations/{path}"))?;
+    Some((declarations, *functions))
 }
 
 struct PreludeIndex {
@@ -151,19 +171,40 @@ struct PreludeIndex {
 }
 
 pub(crate) fn built_in_module_source() -> &'static str {
-    if let Some((_, _, _, _, source)) = *MATCHED_PRELUDE {
-        LazyLock::force(&PRELUDE_INDEX);
-        source
-    } else {
-        BUILT_IN_MODULE_SOURCE.as_str()
+    LazyLock::force(&PRELUDE_INDEX);
+    BUILT_IN_MODULE_SOURCE.as_str()
+}
+
+pub(crate) fn built_in_module_source_len() -> usize {
+    if let Some((_, _, _, _, _, len)) = *MATCHED_PRELUDE {
+        return len;
     }
+    built_in_module_source().len()
+}
+
+pub(crate) fn built_in_module_source_digest() -> [u8; 32] {
+    if let Some((_, _, _, _, digest, _)) = *MATCHED_PRELUDE {
+        return digest;
+    }
+    *blake3::hash(built_in_module_source().as_bytes()).as_bytes()
+}
+
+pub(crate) fn is_built_in_module_source(source: &str) -> bool {
+    source.len() == built_in_module_source_len() && source == built_in_module_source()
+}
+
+pub(crate) fn starts_with_built_in_module_source(source: &str) -> bool {
+    source.len() >= built_in_module_source_len() && source.starts_with(built_in_module_source())
 }
 
 /// A prelude source as the files it was composed from, in evaluation order.
 /// Built-in files are borrowed from the binary; only text the caller supplied
 /// is copied.
 pub(crate) fn prelude_source_chunks(source: &str) -> Vec<(&'static str, Cow<'static, str>)> {
-    let Some(suffix) = source.strip_prefix(built_in_module_source()) else {
+    let Some(suffix) = (source.len() >= built_in_module_source_len())
+        .then(|| source.strip_prefix(built_in_module_source()))
+        .flatten()
+    else {
         return vec![(BUILT_IN_MODULE_PATH, Cow::Owned(source.to_owned()))];
     };
     let index: &'static PreludeIndex = &PRELUDE_INDEX;
@@ -585,9 +626,30 @@ fn is_native_project_value(value: Value<'_>) -> bool {
 }
 
 fn load_built_in_module_source() -> String {
-    compose_built_in_module_source(&PRELUDE_INDEX.sources)
+    let capacity = MATCHED_PRELUDE.map_or(0, |(_, _, _, _, _, len)| len);
+    let mut source = String::with_capacity(capacity);
+    for path in &PRELUDE_INDEX.sources {
+        append_prelude_source_without_caching(path, &mut source);
+        source.push('\n');
+    }
+    source
 }
 
+fn append_prelude_source_without_caching(path: &str, out: &mut String) {
+    let index = PRELUDE_SOURCE_ENTRIES
+        .binary_search_by_key(&path, |(key, _, _)| *key)
+        .unwrap_or_else(|_| panic!("built-in prelude source `{path}` is missing"));
+    if let Some(cached) = PRELUDE_SOURCE_CACHE[index].get() {
+        out.push_str(cached);
+        return;
+    }
+    let (_, start, len) = PRELUDE_SOURCE_ENTRIES[index];
+    let decoded =
+        crate::prelude_archive::decode_single_string(&PRELUDE_SOURCES_DATA[start..start + len]);
+    out.push_str(&decoded);
+}
+
+#[cfg(test)]
 fn compose_built_in_module_source(sources: &[String]) -> String {
     let mut source = String::with_capacity(sources.iter().fold(0, |length, path| {
         length.saturating_add(prelude_source(path).len() + 1)
@@ -660,40 +722,25 @@ fn valid_identifier(value: &str) -> bool {
         && chars.all(|char| char == '_' || char.is_ascii_alphanumeric())
 }
 
-fn prelude_file(path: &str) -> Option<&'static include_dir::File<'static>> {
-    PRELUDE_DIR
-        .files()
-        .find(|file| file.path().as_os_str() == path)
-        .or_else(|| PRELUDE_DIR.get_file(path))
+fn prelude_file(path: &str) -> Option<&'static str> {
+    let index = PRELUDE_SOURCE_ENTRIES
+        .binary_search_by_key(&path, |(key, _, _)| *key)
+        .ok()?;
+    let (_, start, len) = PRELUDE_SOURCE_ENTRIES[index];
+    let cached = PRELUDE_SOURCE_CACHE[index].get_or_init(|| {
+        crate::prelude_archive::decode_single_string(&PRELUDE_SOURCES_DATA[start..start + len])
+    });
+    Some(cached.as_ref())
 }
 
-fn match_embedded_prelude(
-    embedded: EmbeddedPrelude,
-    file: impl Fn(&str) -> Option<&'static str>,
-) -> Option<EmbeddedPrelude> {
-    let (digest, paths, _, _, source) = embedded;
-    if blake3::hash(file(PRELUDE_INDEX_PATH)?.as_bytes()).as_bytes() != &digest {
-        return None;
-    }
-    let mut rest = source;
-    for path in paths {
-        rest = rest.strip_prefix(file(path)?)?.strip_prefix('\n')?;
-    }
-    rest.is_empty().then_some(embedded)
-}
-
-fn prelude_source(path: &str) -> &'static str {
-    let file =
-        prelude_file(path).unwrap_or_else(|| panic!("built-in prelude source `{path}` is missing"));
-    file.contents_utf8()
-        .unwrap_or_else(|| panic!("built-in prelude source `{path}` is not UTF-8"))
+pub(crate) fn prelude_source(path: &str) -> &'static str {
+    prelude_file(path).unwrap_or_else(|| panic!("built-in prelude source `{path}` is missing"))
 }
 
 /// The sources of the prelude files the index's `MANIFEST_HELPER_SOURCES`
 /// lists, in order.
 pub(crate) static MANIFEST_HELPER_SOURCES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     let index = prelude_file(PRELUDE_INDEX_PATH)
-        .and_then(include_dir::File::contents_utf8)
         .unwrap_or_else(|| panic!("built-in prelude index `{PRELUDE_INDEX_PATH}` is missing"));
     Module::with_temp_heap(|module| {
         let ast = AstModule::parse(PRELUDE_INDEX_PATH, index.to_string(), &Dialect::Standard)
@@ -715,7 +762,6 @@ pub(crate) static MANIFEST_HELPER_SOURCES: LazyLock<Vec<&'static str>> = LazyLoc
                 let path = Value::unpack_str(value)
                     .unwrap_or_else(|| panic!("MANIFEST_HELPER_SOURCES entries must be strings"));
                 prelude_file(path)
-                    .and_then(include_dir::File::contents_utf8)
                     .unwrap_or_else(|| panic!("manifest helper source `{path}` is missing"))
             })
             .collect()
@@ -723,12 +769,8 @@ pub(crate) static MANIFEST_HELPER_SOURCES: LazyLock<Vec<&'static str>> = LazyLoc
 });
 
 fn load_prelude_index() -> PreludeIndex {
-    let index = PRELUDE_DIR
-        .get_file(PRELUDE_INDEX_PATH)
+    let source = prelude_file(PRELUDE_INDEX_PATH)
         .unwrap_or_else(|| panic!("built-in prelude index `{PRELUDE_INDEX_PATH}` is missing"));
-    let source = index
-        .contents_utf8()
-        .unwrap_or_else(|| panic!("built-in prelude index `{PRELUDE_INDEX_PATH}` is not UTF-8"));
     Module::with_temp_heap(|module| {
         let ast = AstModule::parse(PRELUDE_INDEX_PATH, source.to_string(), &Dialect::Standard)
             .unwrap_or_else(|error| panic!("built-in prelude index parse failed: {error:?}"));
@@ -865,27 +907,11 @@ mod tests {
     }
 
     #[test]
-    fn embedded_prelude_rejects_stale_index_or_source() {
-        let embedded = (
-            *blake3::hash(b"index").as_bytes(),
-            &["first.star", "second.star"][..],
-            &[][..],
-            &[][..],
-            "first\nsecond\n",
-        );
-        let check = |index, second| {
-            match_embedded_prelude(embedded, |path| match path {
-                PRELUDE_INDEX_PATH => Some(index),
-                "first.star" => Some("first"),
-                "second.star" => second,
-                _ => None,
-            })
-            .is_some()
-        };
-        assert!(check("index", Some("second")));
-        assert!(!check("different index", Some("second")));
-        assert!(!check("index", Some("second\n")));
-        assert!(!check("index", None));
+    fn embedded_prelude_identity_matches_decoded_sources() {
+        let source = built_in_module_source();
+        let (_, _, _, _, digest, len) = MATCHED_PRELUDE.expect("embedded index");
+        assert_eq!(len, source.len());
+        assert_eq!(digest, *blake3::hash(source.as_bytes()).as_bytes());
     }
 
     #[test]

@@ -903,3 +903,21 @@ async fn read_only_access_keeps_results_local_and_publishes_nothing() {
     server.abort();
     assert!(!service.0.lock().await.actions.is_empty());
 }
+
+#[tokio::test]
+async fn large_missing_blob_skips_redundant_find_missing_blobs() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (cache, service, server) = fixture(&temp).await;
+    let large = vec![0x5a_u8; 1_500_000];
+    let digest = cache.local.put_blob(&large).await.unwrap();
+    cache.publish_local_blobs(&[digest]).await;
+    let state = service.0.lock().await;
+    assert_eq!(
+        state.heads.len(),
+        1,
+        "confirmed-missing large blob should not issue a second FindMissingBlobs RPC"
+    );
+    assert_eq!(state.writes.len(), 1);
+    drop(state);
+    server.abort();
+}
