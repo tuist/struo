@@ -2181,6 +2181,7 @@ fn dockerfile_platform_rejects_multiple_values() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn oci_layer_consumes_the_cross_language_executable_provider() {
     let workspace = TempDir::new().unwrap();
     std::fs::create_dir_all(workspace.path().join("bin")).unwrap();
