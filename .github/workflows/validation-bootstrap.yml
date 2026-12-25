@@ -65,3 +65,8 @@ jobs:
           echo "built by ${{ steps.bootstrap.outputs.bin }}"
           "${{ steps.bootstrap.outputs.bin }}" query evidence --limit 10000 --format json > ev.json || true
           wc -c ev.json
+      - uses: actions/upload-artifact@v7
+        if: matrix.way == 'tuist'
+        with:
+          name: evidence-${{ matrix.edit }}
+          path: ev.json
