@@ -284,12 +284,20 @@ jobs:
           shared-key: tests-${{ matrix.os }}
           cache-on-failure: true
           cache-bin: false
+      # Signing in first lets the bootstrap build through the remote cache. Fork
+      # pull requests cannot mint an OpenID Connect token, so they fall back to
+      # the local cache and skip run reporting.
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       # The tests exercise this change's target kinds, so they run through a
       # Struo built from the checked-out source rather than the latest release.
       - name: Resolve bootstrap Struo
         id: bootstrap
         run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
         env:
+          GH_TOKEN: ${{ github.token }}
           STRUO_BOOTSTRAP_SOURCE: source
       - name: Materialize Rust graph dependencies
         run: ./mise/tasks/release/prepare-rust-graph-deps.sh
@@ -307,13 +315,6 @@ jobs:
             IO.inspect(Mix.path_for(:archives), label: "Hex archive directory")
             unless Code.ensure_loaded?(Hex.State), do: raise("Hex archive is not loadable")
           '
-      # Fork pull requests cannot mint an OpenID Connect token, so they
-      # fall back to the local cache and skip run reporting.
-      - name: Authenticate with Tuist
-        id: struo-cache-auth
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        run: '"${{ steps.bootstrap.outputs.bin }}" auth login --provider tuist --no-browser'
       - uses: actions/download-artifact@v8
         if: needs.changes.outputs.graph_tests == 'affected'
         with:
@@ -351,16 +352,13 @@ jobs:
             exit 1
           fi
         env:
-          COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
+          COVERAGE_FLAG: ${{ env.STRUO_CACHE_PROVIDER == 'tuist' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
           SCOPE: ${{ github.event_name == 'push' && needs.changes.outputs.graph_tests || 'all' }}
-          STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - name: Inspect failed graph tests
         if: failure() && steps.graph-tests.outcome == 'failure'
         run: |
           "${{ steps.bootstrap.outputs.bin }}" query evidence --limit 10000 --format json > struo-test-evidence.json || true
           find .struo/out -type f -exec wc -c {} + > struo-output-sizes.txt
-        env:
-          STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - name: Preserve failed test diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
@@ -416,19 +414,19 @@ jobs:
           shared-key: release-build-${{ matrix.os }}
           cache-on-failure: true
           cache-bin: false
+      # Signing in first lets the bootstrap build through the remote cache. Fork
+      # pull requests cannot mint an OpenID Connect token, so they fall back to
+      # the local cache and skip run reporting.
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Resolve bootstrap Struo
         id: bootstrap
         run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           STRUO_BOOTSTRAP_SOURCE: source
-      # Fork pull requests cannot mint an OpenID Connect token, so they
-      # fall back to the local cache and skip run reporting.
-      - name: Authenticate with Tuist
-        id: struo-cache-auth
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        run: '"${{ steps.bootstrap.outputs.bin }}" auth login --provider tuist --no-browser'
       - name: Build release binary with Struo
         run: |
           set -euo pipefail
@@ -448,7 +446,6 @@ jobs:
           cp ".struo/out/${guard_target_id}/struo_toolchain_guard" target/release/struo-toolchain-guard
         env:
           GH_TOKEN: ${{ github.token }}
-          STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - uses: actions/upload-artifact@v7
         with:
           name: struo-${{ matrix.os }}
