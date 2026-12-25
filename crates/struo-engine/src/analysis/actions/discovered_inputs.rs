@@ -25,6 +25,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use struo_cas::{ActionResult, CacheProvider, Digest};
@@ -88,7 +89,8 @@ pub(super) fn keyed(
         .cloned()
         .collect();
     let mut identity = declared.toolchain_identity.clone().unwrap_or_default();
-    identity.push_str("\0struo.input_discovery.v1\0");
+    // Earlier results could be recorded under sources saved while they ran.
+    identity.push_str("\0struo.input_discovery.v2\0");
     identity.push_str(&discovery.depfile);
     identity.push('\0');
     identity.push_str(&discovery.record);
@@ -96,16 +98,104 @@ pub(super) fn keyed(
     keyed
 }
 
-/// Remove a depfile a previous run left, so a command that writes none this
+/// What a command could read when it started, to tell whether an edit made
+/// while it ran reached the files it names afterwards.
+pub(super) struct Reading {
+    started: SystemTime,
+    /// The content of each candidate and when it last changed.
+    candidates: BTreeMap<String, (Digest, Option<SystemTime>)>,
+}
+
+/// Get ready to run the command: note the candidates it is about to read, and
+/// remove a depfile a previous run left, so a command that writes none this
 /// time is not credited with the last one's reads.
-pub(super) fn clear_depfile(workspace: &Path, discovery: &DeclaredInputDiscovery) -> Result<()> {
+pub(super) fn begin(
+    workspace: &Path,
+    source_digest_cache: Option<&SourceDigestCache>,
+    discovery: &DeclaredInputDiscovery,
+) -> Result<Reading> {
     let path = workspace_path(&discovery.depfile)?.resolve(workspace);
     match std::fs::remove_file(&path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            Err(error).with_context(|| format!("removing depfile `{}`", path.display()))
+            return Err(error).with_context(|| format!("removing depfile `{}`", path.display()));
         }
-        _ => Ok(()),
+        _ => {}
     }
+    Ok(Reading {
+        started: SystemTime::now(),
+        candidates: discovery
+            .candidates
+            .iter()
+            .map(|path| {
+                let changed = changed_at(workspace, path);
+                let digest = current_digest(workspace, source_digest_cache, path);
+                (path.clone(), (digest, changed))
+            })
+            .collect(),
+    })
+}
+
+impl Reading {
+    /// Whether the file or directory `path` changed after the command started,
+    /// so the command may have read another version than the one on disk. A
+    /// command that `reported` reading the path also gives away an edit that
+    /// was undone before it ended. One that reported nothing may have written
+    /// the file itself. Digests come from the disk, because
+    /// `source_digest_cache` may answer with what the watcher knew when the
+    /// build started.
+    fn missed_edit(
+        &self,
+        workspace: &Path,
+        source_digest_cache: Option<&SourceDigestCache>,
+        path: &str,
+        reported: bool,
+    ) -> bool {
+        let below = format!("{path}/");
+        let known = self
+            .candidates
+            .get_key_value(path)
+            .into_iter()
+            .chain(
+                self.candidates
+                    .range(below.clone()..)
+                    .take_while(|(candidate, _)| candidate.starts_with(&below)),
+            )
+            .collect::<Vec<_>>();
+        if known.iter().any(|(path, (digest, changed))| {
+            (reported && changed_at(workspace, path) != *changed)
+                || current_digest(workspace, None, path) != *digest
+        }) {
+            return true;
+        }
+        if self.candidates.contains_key(path) {
+            return false;
+        }
+        // Nothing noted this path before the command started, so only the
+        // clock can tell. File times trail it by up to one kernel tick.
+        (reported
+            && changed_at(workspace, path).is_some_and(|changed| {
+                changed + Duration::from_millis(20) >= self.started && changed <= SystemTime::now()
+            }))
+            || (known.is_empty()
+                && struo_core::source_path(workspace, path).is_file()
+                && current_digest(workspace, None, path)
+                    != current_digest(workspace, source_digest_cache, path))
+    }
+}
+
+/// When the file system last changed the file `path` names, or put another one
+/// in its place.
+fn changed_at(workspace: &Path, path: &str) -> Option<SystemTime> {
+    let metadata = std::fs::metadata(struo_core::source_path(workspace, path)).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let seconds = u64::try_from(metadata.ctime()).ok()?;
+        let nanos = u32::try_from(metadata.ctime_nsec()).ok()?;
+        Some(SystemTime::UNIX_EPOCH + Duration::new(seconds, nanos))
+    }
+    #[cfg(not(unix))]
+    metadata.modified().ok()
 }
 
 /// Whether every file a cached result recorded still has its recorded digest.
@@ -228,17 +318,21 @@ fn variant_index_key(action: &Digest) -> Digest {
     Digest::of_bytes(format!("struo.input_discovery.variants.v1\0{action}").as_bytes())
 }
 
-/// Record what the command read into `result`, as the output `record`.
+/// Record what the command read into `result`, as the output `record`. A
+/// result without that output describes no known version of its sources, so the
+/// caller must not store it.
 pub(super) async fn record(
     workspace: &Path,
     cache: &CacheProvider,
     source_digest_cache: Option<&SourceDigestCache>,
     cwd: Option<&str>,
     discovery: &DeclaredInputDiscovery,
+    reading: &Reading,
     result: &mut ActionResult,
 ) -> Result<()> {
     let depfile = workspace_path(&discovery.depfile)?.resolve(workspace);
     let mut names_checkout = false;
+    let mut reported = true;
     let paths = match std::fs::read_to_string(&depfile) {
         Ok(text) => {
             names_checkout = checkout::named(
@@ -256,14 +350,27 @@ pub(super) async fn record(
                 .filter_map(|path| workspace_relative(&cwd, workspace, &canonical, &path))
                 .collect::<Vec<_>>()
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => discovery.candidates.clone(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            reported = false;
+            discovery.candidates.clone()
+        }
         Err(error) => {
             return Err(error).with_context(|| format!("reading depfile `{}`", depfile.display()))
         }
     };
-    let mut recorded = paths
+    let paths = paths
         .into_iter()
         .filter(|path| !path.starts_with(".struo/") && path != ".struo")
+        .collect::<Vec<_>>();
+    if let Some(path) = paths
+        .iter()
+        .find(|path| reading.missed_edit(workspace, source_digest_cache, path, reported))
+    {
+        tracing::info!(path = %path, "source changed while the command ran; not caching its result");
+        return Ok(());
+    }
+    let mut recorded = paths
+        .into_iter()
         .map(|path| {
             let digest = current_digest(workspace, source_digest_cache, &path);
             (path, digest)
@@ -285,6 +392,12 @@ pub(super) async fn record(
         .context("storing discovered inputs")?;
     result.outputs.insert(discovery.record.clone(), digest);
     Ok(())
+}
+
+/// Whether `result` may be stored: [`record`] leaves its output out when a
+/// source changed while the command ran.
+pub(super) fn cacheable(discovery: Option<&DeclaredInputDiscovery>, result: &ActionResult) -> bool {
+    discovery.is_none_or(|discovery| result.outputs.contains_key(&discovery.record))
 }
 
 /// The files a cached record names, or `None` when its blob is gone.
