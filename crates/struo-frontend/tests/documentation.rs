@@ -37,6 +37,7 @@ fn guides_show_the_code_of_the_examples_they_are_based_on() {
         ("guide/graph/apple.md", "apple-application-macos"),
         ("guide/graph/apple.md", "apple-application-minimal"),
         ("guide/graph/apple/linux.md", "apple-application-linux"),
+        ("guide/graph/blood.md", "blood-workspace-native-project"),
         ("guide/graph/c.md", "c-library-minimal"),
         ("guide/graph/containers.md", "oci-image-minimal"),
         ("guide/graph/kotlin.md", "kotlin-jvm-binary-minimal"),

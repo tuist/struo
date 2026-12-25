@@ -44,6 +44,9 @@ mod github_expressions;
 #[path = "prelude/github_release.rs"]
 mod github_release;
 
+#[path = "prelude/blood.rs"]
+mod blood;
+
 #[path = "prelude/secret_providers.rs"]
 mod secret_providers;
 

@@ -200,6 +200,12 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             icon: "bazel"
           },
           %Item{
+            label: "Blood",
+            slug: "/docs/guide/graph/blood",
+            icon: "blood",
+            status: :experimental
+          },
+          %Item{
             label: "C and C++",
             slug: "/docs/guide/graph/c",
             icon: "cplusplus"
@@ -475,6 +481,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ~w(bazel_workspace bazel_target bazel_test bazel_binary
                 bazel_module_metadata bazel_module_resolution bazel_repository_content bazel_resolved_graph)
           ),
+          target_group("Blood", ~w(blood_workspace blood_binary blood_package blood_test
+                blood_toolchain blood_packages)),
           target_group("C and C++", ~w(c_library)),
           target_group(
             "CMake",

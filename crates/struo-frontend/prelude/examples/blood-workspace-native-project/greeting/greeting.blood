@@ -1,0 +1,6 @@
+namespace greeting
+
+/// One line that greets `name`.
+pub fn greet(name: str) -> str {
+    "Hello, ${name}!\n"
+}

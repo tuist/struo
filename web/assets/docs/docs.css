@@ -116,6 +116,9 @@ html[data-pointer] .noora-menu[data-trigger="split"]:has(:focus-visible) {
   mask: var(--nav-icon-mask) center / contain no-repeat;
 }
 
+#docs-sidebar [data-part="nav-item-icon"][data-icon="blood"] {
+  --nav-icon-mask: url("/images/languages/blood.svg");
+}
 #docs-sidebar [data-part="nav-item-icon"][data-icon="cplusplus"] {
   --nav-icon-mask: url("/images/languages/cplusplus.svg");
 }

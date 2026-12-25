@@ -292,6 +292,21 @@ you already have.
 - [`go_test`](/reference/prelude/go_test): compiled Go tests with exact
   filtering, normalized results, native events, and coverage
 
+## Blood target kinds
+
+A `workspace.blood` or `package.blood` needs no declaration. See the
+[Blood guide](/guide/graph/blood).
+
+- [`blood_workspace`](/reference/prelude/blood_workspace): finds the packages of a
+  workspace and creates the targets below
+- [`blood_binary`](/reference/prelude/blood_binary): program of a package
+- [`blood_package`](/reference/prelude/blood_package): check of a package
+- [`blood_test`](/reference/prelude/blood_test): tests of a package
+- [`blood_toolchain`](/reference/prelude/blood_toolchain): the compiler that the
+  workspace names
+- [`blood_packages`](/reference/prelude/blood_packages): packages from outside the
+  project
+
 ## C target kinds
 
 - [`c_library`](/reference/prelude/c_library): C and C++ static

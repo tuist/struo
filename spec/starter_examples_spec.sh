@@ -76,6 +76,9 @@ verify_portable_starter_examples() {
     verify_starter_example "$kind" "$slug" "$verb" || return
   done <<'EOF'
 archive_extract|archive-extract-minimal|build
+blood_binary|blood-workspace-native-project|build
+blood_test|blood-package-with-dependency|test
+blood_test|blood-workspace-native-project|test
 c_library|c-library-minimal|build
 cmake_project|cmake-project-minimal|build
 elixir_library|elixir-library-minimal|build

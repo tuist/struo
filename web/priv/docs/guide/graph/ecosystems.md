@@ -25,6 +25,7 @@ says that it found no project, look for your language in the second table.
 | `.xcodeproj` or `.xcworkspace` | [Xcode Projects](/guide/graph/apple/xcode) |
 | `Package.swift` | [Swift Packages](/guide/graph/swift-packages) |
 | `CMakeLists.txt` | [CMake](/guide/graph/cmake) |
+| `workspace.blood` or `package.blood` | [Blood](/guide/graph/blood) |
 | `nx.json` | [Nx](/guide/graph/nx) |
 | `turbo.json` | [Turborepo](/guide/graph/turborepo) |
 | `pnpm-workspace.yaml` | [JavaScript and TypeScript](/guide/graph/javascript) |

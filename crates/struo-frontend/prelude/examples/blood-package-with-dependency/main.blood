@@ -1,0 +1,15 @@
+namespace rows
+
+/// How many records `data` holds.
+fn count(data: [u8]) -> u64 fails { csv.Error } {
+    csv.count_rows(data, csv.Options.rfc4180())?
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, csv.Error } {
+    let rows = count("name,city\nAda,London\n")?
+    std.sys.Stdio.write_out("${rows} rows\n")?
+}
+
+test "a quoted line break stays in its record" {
+    assert count("a,\"b\nc\"\nd,e\n")? == 2
+}

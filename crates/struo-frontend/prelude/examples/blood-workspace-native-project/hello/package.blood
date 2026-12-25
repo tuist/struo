@@ -1,0 +1,5 @@
+Package {
+    name: "hello"
+    entry: "hello.main"
+    deps: [Dep { name: "greeting" }]
+}
