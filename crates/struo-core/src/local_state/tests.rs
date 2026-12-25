@@ -642,6 +642,27 @@ async fn uncertain_family_missing_data_dir_is_cleared_during_reserve() {
     second.commit().await.unwrap();
 }
 
+#[tokio::test]
+async fn idle_state_opens_beside_stateless_builds_and_remembers_built_steps() {
+    let workspace = tempfile::tempdir().unwrap();
+    let _build = WorkspaceExecutionLease::acquire(workspace.path(), false)
+        .await
+        .unwrap();
+    let open = || LocalExecutionState::open_if_idle(workspace.path(), BUDGET).unwrap();
+    let state = open().unwrap();
+    assert!(!state.has_built(A));
+    state.mark_built(A).unwrap();
+    assert!(state.has_built(A) && !state.has_built(B));
+    drop(state);
+    let elsewhere = fs::File::open(workspace.path().join(".struo/locks/local-state-owner.lock"));
+    let elsewhere = elsewhere.unwrap();
+    try_lock(&elsewhere, true).unwrap();
+    assert!(open().is_none());
+    drop(elsewhere);
+    let state = open().unwrap();
+    assert!(state.has_built(A) && !state.has_built(B));
+}
+
 #[test]
 fn boot_identity_is_a_stable_uuid_on_supported_hosts() {
     let boot = records::boot().unwrap();

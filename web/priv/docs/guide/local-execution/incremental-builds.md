@@ -85,9 +85,9 @@ You get the same result.
 ## Make a single step faster
 
 When a library changes, Struo compiles that library again, even for a one-line
-edit. If a large one takes too long, you can let its compiler keep its own state
-between edits. This is available for
-[Rust](/guide/graph/rust#local-incremental-compilation),
+edit. Some compilers can do less work by keeping their own files between edits. For
+[Rust](/guide/graph/rust#local-incremental-compilation), Struo does this by itself.
+If a large library in another language takes too long, you can turn it on for
 [Kotlin](/guide/graph/kotlin#local-incremental-compilation),
 [Swift on macOS](/guide/graph/apple/xcode#reuse-swift-objects-between-edits), and
 [Swift on Linux](/guide/graph/apple/linux#local-incremental-swift-compilation).

@@ -157,11 +157,19 @@ pub(in crate::analysis) struct Producers {
     inner: Arc<ProducersInner>,
 }
 
+/// Compiler state nobody asked for, opened when a command can first use it.
+struct OptionalState {
+    workspace: PathBuf,
+    max_size: u64,
+    opened: OnceLock<Option<struo_core::LocalExecutionState>>,
+}
+
 struct ProducersInner {
     snapshot_compressor: Mutex<Option<zstd::zstd_safe::CCtx<'static>>>,
     lock_plans: OnceLock<Arc<LockPlanCache>>,
     execution_lease: OnceLock<Arc<struo_core::WorkspaceExecutionLease>>,
     local_state: OnceLock<struo_core::LocalExecutionState>,
+    optional_state: OnceLock<Arc<OptionalState>>,
     /// Targets that may keep compiler state, or depend on one that may.
     workspace_targets: Mutex<HashSet<String>>,
     /// Targets with a private result in this invocation, and those results'
@@ -268,6 +276,7 @@ impl Producers {
                 lock_plans: OnceLock::new(),
                 execution_lease: OnceLock::new(),
                 local_state: OnceLock::new(),
+                optional_state: OnceLock::new(),
                 workspace_targets: Mutex::new(HashSet::new()),
                 private_targets: Mutex::new(HashSet::new()),
                 private_outputs: Mutex::new(BTreeSet::new()),
@@ -345,6 +354,9 @@ impl Producers {
         if let Some(lease) = prior.inner.execution_lease.get() {
             self.set_local_reuse(Arc::clone(lease), prior.local_state().cloned());
         }
+        if let Some(state) = prior.inner.optional_state.get() {
+            let _ = self.inner.optional_state.set(Arc::clone(state));
+        }
         lock(&self.inner.workspace_targets)
             .extend(lock(&prior.inner.workspace_targets).iter().cloned());
         lock(&self.inner.private_targets)
@@ -355,6 +367,32 @@ impl Producers {
 
     pub(in crate::analysis) fn local_state(&self) -> Option<&struo_core::LocalExecutionState> {
         self.inner.local_state.get()
+    }
+
+    pub(in crate::analysis) fn set_optional_state(&self, workspace: &Path, max_size: u64) {
+        let _ = self.inner.optional_state.set(Arc::new(OptionalState {
+            workspace: workspace.to_path_buf(),
+            max_size,
+            opened: OnceLock::new(),
+        }));
+    }
+
+    /// State for a command that also builds without it. `None` when another
+    /// process has it or it can't be opened, so the command runs without.
+    pub(super) fn optional_state(&self) -> Option<&struo_core::LocalExecutionState> {
+        self.local_state().or_else(|| {
+            let state = self.inner.optional_state.get()?;
+            state
+                .opened
+                .get_or_init(|| {
+                    struo_core::LocalExecutionState::open_if_idle(&state.workspace, state.max_size)
+                        .unwrap_or_else(|error| {
+                            tracing::warn!(error = %format!("{error:#}"), "building without local execution state");
+                            None
+                        })
+                })
+                .as_ref()
+        })
     }
 
     pub(in crate::analysis) fn mark_workspace_target(&self, target: &str) {

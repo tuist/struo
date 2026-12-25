@@ -60,7 +60,7 @@ pub use store::{
     CommandPolicy, DeclaredAction, DeclaredActionOperation, DeclaredArchiveEntry,
     DeclaredArchiveEntryKind, DeclaredArchiveFormat, DeclaredArgFile, DeclaredArgFileFormat,
     DeclaredCopyPathMode, DeclaredInputDiscovery, DeclaredLocalState, DeclaredPreparePathMode,
-    DeclaredReadyOutput, Observation, ReceiptHostObservations, SecretCaching,
+    DeclaredReadyOutput, LocalStateUse, Observation, ReceiptHostObservations, SecretCaching,
 };
 pub use transitive_set::{transitive_sets_available, Node, TransitiveSets};
 pub(crate) use values::json_to_value;

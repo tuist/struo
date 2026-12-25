@@ -25,7 +25,11 @@ fn compile(root: &std::path::Path, local_execution_state: bool) -> anyhow::Resul
     let result = AnalysisEngine::for_workspace_with_options(
         root,
         AnalysisOptions {
-            local_execution_state,
+            local_execution_state: if local_execution_state {
+                struo_frontend::analysis::LocalStateUse::Always
+            } else {
+                struo_frontend::analysis::LocalStateUse::Never
+            },
             ..AnalysisOptions::default()
         },
     )?
