@@ -13,9 +13,9 @@ defmodule StruoSiteWeb.Docs.OgImageRenderer do
   @pool __MODULE__.Pool
 
   @doc "Start the browser pool. Returns `{:ok, renderer}` or `{:error, reason}`."
-  def start(pool_size \\ 2) do
+  def start(pool_size \\ System.schedulers_online()) do
     case Browse.start_link(@pool, implementation: BrowseChrome.Browser, pool_size: pool_size) do
-      {:ok, pid} -> {:ok, %{pid: pid, pool: @pool}}
+      {:ok, pid} -> {:ok, %{pid: pid, pool: @pool, pool_size: pool_size}}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -72,6 +72,13 @@ defmodule StruoSiteWeb.Docs.OgImageRenderer do
       {:ok, result} -> {:error, {:font_load_failed, result}}
       {:error, _} = error -> error
     end
+  end
+
+  @doc "Call `fun` with every page, one page at a time per browser in the pool."
+  def each(%{pool_size: pool_size}, pages, fun) do
+    pages
+    |> Task.async_stream(fun, max_concurrency: pool_size, ordered: false, timeout: :infinity)
+    |> Stream.run()
   end
 
   @doc "Stop the browser pool."
