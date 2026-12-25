@@ -10,6 +10,7 @@ struct BlockingStore {
     started: Arc<Notify>,
     release: Arc<Mutex<std::sync::mpsc::Receiver<()>>>,
     payload: Arc<Mutex<Option<Vec<u8>>>>,
+    fail_after_start: Option<String>,
 }
 
 impl BlockingStore {
@@ -46,7 +47,16 @@ impl RemoteStore for BlockingStore {
     async fn put_bytes(&self, _: &str, bytes: Bytes) -> Result<()> {
         self.write(move || bytes.to_vec()).await
     }
-    async fn put_file(&self, _: &str, path: &Path, _: u64) -> Result<()> {
+    async fn put_file(&self, key: &str, path: &Path, _: u64) -> Result<()> {
+        if self.fail_after_start.as_deref() == Some(key) {
+            self.started.notified().await;
+            return Err(Error::remote(
+                "blocking",
+                "put",
+                ErrorKind::Unavailable,
+                "injected",
+            ));
+        }
         let path = path.to_path_buf();
         self.write(move || std::fs::read(path).unwrap()).await
     }
@@ -54,8 +64,45 @@ impl RemoteStore for BlockingStore {
         size
     }
     fn max_concurrent_transfers(&self) -> usize {
-        1
+        if self.fail_after_start.is_some() {
+            2
+        } else {
+            1
+        }
     }
+}
+
+#[tokio::test]
+async fn deferred_flush_waits_for_blocked_upload_after_sibling_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let local = Cas::open(root.path());
+    let blocked = local.put_blob(b"blocked").await.unwrap();
+    let failed = local.put_blob(b"failed").await.unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let store = Arc::new(BlockingStore {
+        started: Arc::default(),
+        release: Arc::new(Mutex::new(wait)),
+        payload: Arc::default(),
+        fail_after_start: Some(blob_key(&failed)),
+    });
+    let cache =
+        RemoteCache::new(local, store.clone(), RemoteAccess::ReadWrite).deferring_publication();
+    cache.publish_local_blobs(&[blocked, failed]).await;
+    let flush = cache.flush_publications();
+    tokio::pin!(flush);
+    let early = tokio::time::timeout(Duration::from_millis(250), &mut flush).await;
+    release.send(()).unwrap();
+    assert!(
+        early.is_err(),
+        "flush returned before the blocked PUT completed"
+    );
+    tokio::time::timeout(Duration::from_secs(5), flush)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.payload.lock().unwrap().as_deref(),
+        Some(&b"blocked"[..])
+    );
 }
 
 #[tokio::test]
@@ -67,6 +114,7 @@ async fn cancelled_uploads_retain_admission_and_files_until_backend_completion()
             started: Arc::default(),
             release: Arc::new(Mutex::new(wait)),
             payload: Arc::default(),
+            fail_after_start: None,
         });
         let budget = TransferBudget::new(DOWNLOAD_MEMORY_BYTES, 1024 * 1024);
         let mut cache = RemoteCache::new(

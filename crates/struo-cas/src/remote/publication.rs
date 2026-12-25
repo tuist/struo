@@ -27,6 +27,15 @@ enum Write {
 #[derive(Default)]
 struct Observers(HashMap<Digest, Option<Arc<dyn TransferObserver>>>);
 
+impl Observers {
+    fn register(&mut self, digest: Digest, observer: &Option<Arc<dyn TransferObserver>>) {
+        let slot = self.0.entry(digest).or_default();
+        if slot.is_none() {
+            slot.clone_from(observer);
+        }
+    }
+}
+
 impl TransferObserver for Observers {
     fn observe(&self, transfer: Transfer) {
         if let Some(Some(observer)) = self.0.get(&transfer.digest) {
@@ -97,18 +106,12 @@ impl RemoteCache {
                 match write {
                     Write::Blobs(blobs, observer) => {
                         for digest in blobs {
-                            observers
-                                .0
-                                .entry(digest)
-                                .or_insert_with(|| observer.clone());
+                            observers.register(digest, &observer);
                         }
                     }
                     Write::Result(action, result, observer) => {
                         for digest in referenced_blobs(&result) {
-                            observers
-                                .0
-                                .entry(*digest)
-                                .or_insert_with(|| observer.clone());
+                            observers.register(*digest, &observer);
                         }
                         results.insert(action, result);
                     }
@@ -127,21 +130,21 @@ impl RemoteCache {
                 write = next;
             }
             let blobs = observers.0.keys().copied().collect::<Vec<_>>();
-            let uploaded =
-                transfer::observe(Arc::new(observers), self.upload_local_blobs(&blobs)).await;
             let concurrency = self.store.max_concurrent_transfers().max(1);
             let cache = &self;
-            let publication = match uploaded {
-                Ok(()) => Publication::BlobsUploaded,
-                Err(error) => {
-                    tracing::warn!(%error, "remote batch upload failed");
-                    Publication::Ordinary
-                }
-            };
-            futures::stream::iter(results).for_each_concurrent(concurrency, |(action, result)| async move {
-                if let Err(error) = cache.publish_action_result_remote(&action, &result, publication).await {
-                    tracing::warn!(provider = cache.store.provider(), action_digest = %action, %error, "remote publication failed");
-                }
+            transfer::observe(Arc::new(observers), async {
+                let publication = match cache.upload_local_blobs(&blobs).await {
+                    Ok(()) => Publication::BlobsUploaded,
+                    Err(error) => {
+                        tracing::warn!(%error, "remote batch upload failed");
+                        Publication::Ordinary
+                    }
+                };
+                futures::stream::iter(results).for_each_concurrent(concurrency, |(action, result)| async move {
+                    if let Err(error) = cache.publish_action_result_remote(&action, &result, publication).await {
+                        tracing::warn!(provider = cache.store.provider(), action_digest = %action, %error, "remote publication failed");
+                    }
+                }).await;
             }).await;
             if let Some(done) = flush {
                 let _ = done.send(());

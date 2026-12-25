@@ -90,8 +90,25 @@ impl LocalOnlyStore {
         }
     }
 
-    fn skipped(&self, result: Result<()>) -> Result<()> {
+    fn finish_put(
+        &self,
+        key: &str,
+        size: u64,
+        started: std::time::Instant,
+        result: Result<()>,
+    ) -> Result<()> {
         match result {
+            Ok(()) => {
+                if let Some(digest) = key.strip_prefix("cas/").and_then(crate::Digest::from_hex) {
+                    crate::transfer::record(
+                        crate::transfer::TransferDirection::Upload,
+                        digest,
+                        size,
+                        started.elapsed(),
+                    );
+                }
+                Ok(())
+            }
             Err(error) if self.state.record(self.inner.provider(), &error) => Ok(()),
             result => result,
         }
@@ -152,7 +169,12 @@ impl RemoteStore for LocalOnlyStore {
         if self.state.active() {
             return Ok(());
         }
-        self.skipped(self.inner.put_bytes(key, bytes).await)
+        self.finish_put(
+            key,
+            bytes.len() as u64,
+            std::time::Instant::now(),
+            self.inner.put_bytes(key, bytes).await,
+        )
     }
 
     fn supports_conditional_create(&self) -> bool {
@@ -170,7 +192,12 @@ impl RemoteStore for LocalOnlyStore {
         if self.state.active() {
             return Ok(());
         }
-        self.skipped(self.inner.put_file(key, path, size).await)
+        self.finish_put(
+            key,
+            size,
+            std::time::Instant::now(),
+            self.inner.put_file(key, path, size).await,
+        )
     }
 
     fn upload_memory(&self, size: u64) -> u64 {

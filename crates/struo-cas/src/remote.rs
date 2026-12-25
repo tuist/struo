@@ -1269,13 +1269,9 @@ impl RemoteCache {
             .expect("transfer semaphore remains open");
         let bytes = Bytes::copy_from_slice(bytes);
         let store = Arc::clone(&self.store);
-        let digest = *digest;
         self.finish_upload(async move {
             let _owner = (memory, permit);
-            let started = Instant::now();
-            store.put_bytes(&key, bytes).await?;
-            transfer::record(TransferDirection::Upload, digest, size, started.elapsed());
-            Ok(())
+            store.put_bytes(&key, bytes).await
         })
         .await
     }
@@ -1296,16 +1292,17 @@ impl RemoteCache {
     }
 
     async fn upload_local_blobs(&self, digests: &[Digest]) -> Result<()> {
-        let chunk = self
-            .store
-            .max_head_batch_keys()
-            .max(self.store.max_concurrent_transfers())
-            .max(1);
+        let concurrency = self.store.max_concurrent_transfers().max(1);
+        let chunk = self.store.max_head_batch_keys().max(concurrency);
+        let mut outcome = Ok(());
         for digests in digests.chunks(chunk) {
             let mut blobs = Vec::with_capacity(digests.len());
             for digest in digests {
                 if !is_empty_blob(digest) {
-                    blobs.push((*digest, self.local.blob_size(digest).await?));
+                    match self.local.blob_size(digest).await {
+                        Ok(size) => blobs.push((*digest, size)),
+                        Err(error) => outcome = outcome.and(Err(error)),
+                    }
                 }
             }
             if blobs.is_empty() {
@@ -1315,21 +1312,38 @@ impl RemoteCache {
                 .iter()
                 .map(|(digest, _)| blob_key(digest))
                 .collect::<Vec<_>>();
-            let sizes = self.head_remote_many(&keys).await?;
-            let missing =
-                blobs
-                    .into_iter()
-                    .zip(sizes)
-                    .filter_map(|((digest, size), remote_size)| {
-                        (remote_size != Some(size)).then_some((digest, size))
-                    });
-            futures::stream::iter(missing)
-                .map(|(digest, size)| async move { self.upload_missing_local_blob(&digest, size).await })
-                .buffer_unordered(self.store.max_concurrent_transfers().max(1))
-                .try_collect::<()>()
-                .await?;
+            let sizes = match self.head_remote_many(&keys).await {
+                Ok(sizes) => Some(sizes),
+                Err(error) if blobs.len() == 1 => {
+                    outcome = outcome.and(Err(error));
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "batch lookup failed, checking blobs individually");
+                    None
+                }
+            };
+            // A failed sibling must not detach an in-flight PUT from the flush barrier.
+            let sizes = sizes.as_deref();
+            let keys = &keys;
+            outcome = futures::stream::iter(blobs.into_iter().enumerate())
+                .map(|(index, (digest, size))| async move {
+                    let remote_size = match sizes {
+                        Some(sizes) => sizes[index],
+                        None => self.head_remote(&keys[index]).await?,
+                    };
+                    if remote_size == Some(size) {
+                        return Ok(());
+                    }
+                    self.upload_missing_local_blob(&digest, size).await
+                })
+                .buffer_unordered(concurrency)
+                .fold(outcome, |prior, next| {
+                    futures::future::ready(prior.and(next))
+                })
+                .await;
         }
-        Ok(())
+        outcome
     }
 
     async fn upload_missing_local_blob(&self, digest: &Digest, size: u64) -> Result<()> {
@@ -1356,13 +1370,9 @@ impl RemoteCache {
             })
             .await?;
         let store = Arc::clone(&self.store);
-        let digest = *digest;
         self.finish_upload(async move {
             let _owner = owner;
-            let started = Instant::now();
-            store.put_file(&key, &path, size).await?;
-            transfer::record(TransferDirection::Upload, digest, size, started.elapsed());
-            Ok(())
+            store.put_file(&key, &path, size).await
         })
         .await
     }
@@ -1373,7 +1383,7 @@ impl RemoteCache {
     ) -> Result<()> {
         // Backends can detach blocking writes on cancellation. Keep their
         // future and admission alive until those writes actually finish.
-        tokio::spawn(upload)
+        tokio::spawn(transfer::propagate(upload))
             .await
             .map_err(|_| self.error("put", ErrorKind::Unavailable, "upload task failed".into()))?
     }
