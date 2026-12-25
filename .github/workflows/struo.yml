@@ -360,7 +360,7 @@ jobs:
             exit 1
           fi
         env:
-          COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
+          COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection --config test_coverage=true' || github.event_name != 'push' && '--coverage-report --config test_coverage=true') || '' }}
           SCOPE: ${{ github.event_name == 'push' && needs.changes.outputs.graph_tests || 'all' }}
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - name: Keep only the test timings
