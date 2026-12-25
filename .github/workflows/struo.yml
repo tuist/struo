@@ -94,7 +94,7 @@ jobs:
           rust_ci="${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
           while IFS= read -r path; do
             case "$path" in
-              .github/workflows/struo.yml|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.star|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
+              .github/workflows/struo.yml|.github/actions/*|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.star|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
                 rust_ci=true
                 ;;
             esac
@@ -443,10 +443,7 @@ jobs:
         with:
           version: "2026.12.14"
           install_args: "github:bazelbuild/bazelisk jq python@3.13.18"
-      - uses: actions/setup-java@v6
-        with:
-          distribution: zulu
-          java-version: "25"
+      - uses: ./.github/actions/java
       - uses: actions/setup-python@v7
         if: runner.os == 'Linux'
         with:
@@ -618,10 +615,7 @@ jobs:
       - run: mise exec -- mix local.hex --force
       # The Rebar compile-hook specs skip without Mix's local Rebar 3.
       - run: mise exec -- mix local.rebar --force
-      - uses: actions/setup-java@v6
-        with:
-          distribution: zulu
-          java-version: "25"
+      - uses: ./.github/actions/java
       - name: Provision Android SDK for artifact coverage
         run: mise exec -- mise run android:install-sdk
         env:
@@ -718,10 +712,7 @@ jobs:
       - run: chmod +x target/release/struo target/release/struo-toolchain-guard
       - run: mise exec -- mix local.hex --force
       - run: mise exec -- mix local.rebar --force
-      - uses: actions/setup-java@v6
-        with:
-          distribution: zulu
-          java-version: "25"
+      - uses: ./.github/actions/java
       - name: Provision Android SDK for artifact coverage
         run: mise exec -- mise run android:install-sdk
         env:

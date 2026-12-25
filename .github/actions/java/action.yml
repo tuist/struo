@@ -1,0 +1,29 @@
+name: Java
+description: |
+  Installs one exact Azul Zulu 25 build, checked by SHA-256, and puts it on
+  JAVA_HOME and PATH. actions/setup-java would install whichever build Azul's
+  API names that day, without checking it.
+
+  To bump it, take both hashes from Azul's metadata API
+  (https://api.azul.com/metadata/v1/zulu/packages/<package_uuid>).
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        ZULU: zulu25.38.201-ca-jdk25.0.5.1
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) platform=linux_x64 home="" sha256=fc7a3d9396b443134666b9cf7cd946b532dc1781f5350c725849ac50d16a7198 ;;
+          macOS-ARM64) platform=macosx_aarch64 home=/Contents/Home sha256=249d560d50703f71ae7c4f90c872a6e9c691e6207845786d5b18fd28d30b8fa3 ;;
+          *) echo "::error::No Java build is pinned for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        curl -fsSL --retry 3 -o jdk.tar.gz "https://cdn.azul.com/zulu/bin/$ZULU-$platform.tar.gz"
+        echo "$sha256  jdk.tar.gz" | shasum -a 256 -c -
+        tar -xzf jdk.tar.gz
+        java_home="$PWD/$ZULU-$platform$home"
+        "$java_home/bin/java" -version
+        echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
+        echo "$java_home/bin" >> "$GITHUB_PATH"
