@@ -97,7 +97,7 @@ fn below_output_tree(rest: &str) -> bool {
 
 /// Whether any output file, or the target of any output link, holds the
 /// workspace path as commands see it or as the filesystem resolves it.
-fn held<'a>(workspace: &Path, outputs: impl Iterator<Item = &'a str>) -> Result<bool> {
+pub(crate) fn held<'a>(workspace: &Path, outputs: impl Iterator<Item = &'a str>) -> Result<bool> {
     let mut spellings = vec![struo_core::command_path(workspace)];
     if let Ok(canonical) = std::fs::canonicalize(workspace) {
         spellings.push(struo_core::command_path(&canonical));

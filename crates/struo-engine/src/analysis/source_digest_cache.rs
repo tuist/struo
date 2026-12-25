@@ -459,7 +459,7 @@ impl SourceDigestCache {
         })
     }
 
-    pub(super) async fn materialize_outputs(
+    pub(crate) async fn materialize_outputs(
         &self,
         result: &struo_cas::ActionResult,
         workspace: &Path,

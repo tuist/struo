@@ -30,6 +30,7 @@ use super::{AvailableInput, BuildOutcome, PerActionOutcome};
 mod ahead;
 mod completed_outputs;
 mod discovered_inputs;
+pub(crate) use discovered_inputs::outputs_hold_checkout;
 mod input_sets;
 pub(super) mod legacy_outputs;
 mod lint_report;

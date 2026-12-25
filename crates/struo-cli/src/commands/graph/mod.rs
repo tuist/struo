@@ -22,9 +22,9 @@ pub use verification::verify_build;
 
 pub(crate) use struo_engine::analysis::prepare_graph_tools;
 pub(crate) use struo_engine::{
-    analysis, build_receipt, configuration, resolve_definitions, resolve_invocation_configuration,
-    validate_test_child_admission, verb, DefinitionScope, InventoryProjection,
-    ResolvedConfiguration,
+    analysis, build_receipt, build_receipt::shared, configuration, resolve_definitions,
+    resolve_invocation_configuration, validate_test_child_admission, verb, DefinitionScope,
+    InventoryProjection, ResolvedConfiguration,
 };
 
 use std::path::Path;
@@ -264,10 +264,45 @@ impl BuildReporters {
         Self { local, live }
     }
 
+    /// Whether a remembered record holds what this run has to report.
+    fn can_report(&self, record: &VerbRunRecord) -> bool {
+        !self.live.supports(struo_core::DEPENDENCY_INVENTORY_FEATURE)
+            || record
+                .dependency_inventory
+                .as_ref()
+                .is_some_and(|inventory| inventory.schema == 1)
+    }
+
     async fn finish(self) {
         finish_live_reporter(self.live).await;
         finish_reporter(self.local).await;
     }
+}
+
+/// Report a build that a receipt answered without loading the graph.
+async fn finish_receipt_hit(
+    bus: &RunEventBus,
+    reporters: BuildReporters,
+    output: Output,
+    target_id: &str,
+    started_at: Instant,
+    record: &VerbRunRecord,
+) -> Result<()> {
+    let duration_ms = started_at
+        .elapsed()
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX);
+    if reporters
+        .live
+        .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE)
+    {
+        analysis::dependencies::report_record(bus, record).await;
+    }
+    bus_events::target_finished(bus, target_id, duration_ms, &record.cache, 0);
+    write_record(output, record).await?;
+    reporters.finish().await;
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -370,6 +405,28 @@ pub async fn build(
         )
         .await
     };
+    let sharing = if graph_inventory.is_some() {
+        shared::Mode::Off
+    } else {
+        shared::mode()
+    };
+    let shared_request = shared::Request {
+        workspace,
+        target: target_id,
+        sandbox,
+        configuration_path_suffix: &resolved.path_suffix,
+        configuration_digest: resolved.digest,
+    };
+    if sharing == shared::Mode::On && stored_receipt.is_none() {
+        if let Some(record) = shared::restore(shared_request, cache, &xdg, &resources)
+            .await
+            .filter(|record| reporters.can_report(record))
+        {
+            finish_receipt_hit(&bus, reporters, output, target_id, started_at, &record).await?;
+            shared::continue_in_background(shared::Mode::Off);
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
     let receipt_position = stored_receipt.as_ref().map(build_receipt::position);
     // Two things want to know what moved and they were last written at
     // different moments: this target's receipt, and the workspace's recorded
@@ -403,29 +460,12 @@ pub async fn build(
             stored_receipt,
         )
         .await
-        .filter(|record| {
-            !reporters
-                .live
-                .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE)
-                || record
-                    .dependency_inventory
-                    .as_ref()
-                    .is_some_and(|inventory| inventory.schema == 1)
-        }) {
-            let duration_ms: u64 = started_at
-                .elapsed()
-                .as_millis()
-                .try_into()
-                .unwrap_or(u64::MAX);
-            if reporters
-                .live
-                .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE)
-            {
-                analysis::dependencies::report_record(&bus, &record).await;
+        .filter(|record| reporters.can_report(record))
+        {
+            finish_receipt_hit(&bus, reporters, output, target_id, started_at, &record).await?;
+            if sharing == shared::Mode::Publish {
+                shared::publish(shared_request, cache, &xdg, &resources).await;
             }
-            bus_events::target_finished(&bus, target_id, duration_ms, &record.cache, 0);
-            write_record(output, &record).await?;
-            reporters.finish().await;
             return Ok(ExitCode::SUCCESS);
         }
         let changes = analysis::known_changes(initial_snapshot.as_ref(), digest_position.as_ref());
@@ -545,6 +585,7 @@ pub async fn build(
         initial_snapshot.as_ref().map(|snapshot| &snapshot.position),
     )
     .await;
+    let mut receipt_written = false;
     if let Some(final_snapshot) = final_snapshot {
         // The recorded digests now describe the workspace as of this position,
         // which is what the next invocation asks the watcher about.
@@ -602,6 +643,7 @@ pub async fn build(
             let _ = h2.join();
             let _ = h3.join();
         });
+        receipt_written = should_write_receipt;
     }
     bus_events::target_capturing(&bus, target_id);
     bus_events::target_publishing(&bus, target_id);
@@ -620,6 +662,9 @@ pub async fn build(
     }
     reporters.finish().await;
     written?;
+    if receipt_written && sharing == shared::Mode::On {
+        shared::continue_in_background(shared::Mode::Publish);
+    }
     Ok(ExitCode::SUCCESS)
 }
 

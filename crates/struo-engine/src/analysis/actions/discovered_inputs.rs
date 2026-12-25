@@ -31,6 +31,7 @@ use struo_core::{SandboxMode, WorkspacePath};
 use struo_frontend::analysis::{DeclaredAction, DeclaredInputDiscovery};
 
 mod checkout;
+pub(crate) use checkout::held as outputs_hold_checkout;
 
 use super::lowering::effective_sandbox;
 use super::recovery::Producers;

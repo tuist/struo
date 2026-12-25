@@ -1,4 +1,5 @@
 mod path_fingerprint;
+pub mod shared;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -92,10 +93,24 @@ pub fn read<'a>(
     resources: &'a std::sync::Arc<struo_core::ResourcePool>,
 ) -> futures::future::BoxFuture<'a, Option<BuildReceipt>> {
     Box::pin(async move {
+        let path = receipt_path(workspace, target, sandbox, configuration_path_suffix);
+        let (mut receipt, permit): (BuildReceipt, _) = read_path(&path, resources).await?;
+        if let Some(inventory) = &mut receipt.record.dependency_inventory {
+            inventory.reservation = Some(permit);
+        }
+        Some(receipt)
+    })
+}
+
+/// Read a record within the memory budget, and the reservation it holds.
+fn read_path<'a, T: serde::de::DeserializeOwned + Send + 'a>(
+    path: &'a Path,
+    resources: &'a std::sync::Arc<struo_core::ResourcePool>,
+) -> futures::future::BoxFuture<'a, Option<(T, struo_core::ResourcePermit)>> {
+    Box::pin(async move {
         use tokio::io::AsyncReadExt;
 
-        let path = receipt_path(workspace, target, sandbox, configuration_path_suffix);
-        let file = tokio::fs::File::open(&path).await.ok()?;
+        let file = tokio::fs::File::open(path).await.ok()?;
         let length = file.metadata().await.ok()?.len();
         let reserved = length.checked_mul(16)?.checked_add(64 * 1024)?;
         if reserved > resources.limits().memory_bytes / 16 {
@@ -110,11 +125,7 @@ pub fn read<'a>(
         if raw.len() as u64 != length {
             return None;
         }
-        let mut receipt: BuildReceipt = serde_json::from_slice(&raw).ok()?;
-        if let Some(inventory) = &mut receipt.record.dependency_inventory {
-            inventory.reservation = Some(permit);
-        }
-        Some(receipt)
+        Some((serde_json::from_slice(&raw).ok()?, permit))
     })
 }
 
