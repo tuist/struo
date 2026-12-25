@@ -37,6 +37,10 @@ file. You can commit it safely.
 Struo still keeps its local cache and checks it first. It asks the shared cache
 only for results your computer doesn't have.
 
+Computers reuse each other's command results only when they have the same operating system
+and architecture. If your team works on Macs and CI runs on Linux, let a CI job on macOS
+fill the cache for them.
+
 ### Use one provider for all your projects
 
 You can also describe a provider for yourself, in `~/.config/struo/config.toml`. This

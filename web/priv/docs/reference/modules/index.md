@@ -516,6 +516,11 @@ files, environment, working directory, setup paths, tool identity, input content
 and, by default, the target's earlier actions. Editing a module without changing
 what an action declares keeps its results.
 
+The key of a command also holds the operating system and architecture of the computer
+that runs it, so an arm64 computer never reuses a command's result from an x86-64 one.
+For remote execution, the provider's settings are in the key instead. Downloads and file
+actions, such as `write_path` and `copy_path`, are shared between all computers.
+
 ### Outputs and paths
 
 | Function | Returns |

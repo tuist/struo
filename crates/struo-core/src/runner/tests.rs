@@ -2043,6 +2043,7 @@ fn digest_includes_domain_prefix() {
         let body = serde_json::to_vec(&action).unwrap();
         let mut buf = Vec::with_capacity(ACTION_DIGEST_DOMAIN.len() + body.len());
         buf.extend_from_slice(ACTION_DIGEST_DOMAIN);
+        buf.extend_from_slice(format!("{}\0", crate::Platform::host()).as_bytes());
         buf.extend_from_slice(&body);
         Digest::of_bytes(&buf)
     };

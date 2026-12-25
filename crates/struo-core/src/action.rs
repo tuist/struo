@@ -812,7 +812,39 @@ impl Action {
             }
             _ => ACTION_DIGEST_DOMAIN,
         };
-        self.digest_in(domain)
+        match self.implicit_platform() {
+            Some(platform) => {
+                self.digest_in(&[domain, platform.to_string().as_bytes(), b"\0"].concat())
+            }
+            None => self.digest_in(domain),
+        }
+    }
+
+    /// The platform a command runs on because of the machine Struo is on,
+    /// when nothing else in the action says so. A cached result must not
+    /// reach a machine of another kind: `uname -m`, or a compiler at the same
+    /// path, answers differently there.
+    fn implicit_platform(&self) -> Option<crate::Platform> {
+        let Action::RunCommand { remote, .. } = self else {
+            return None;
+        };
+        let Some(remote) = remote else {
+            return Some(crate::Platform::host());
+        };
+        match crate::Executor::from_binding(remote).ok()? {
+            crate::Executor::Local => Some(crate::Platform::host()),
+            // Its Linux guest uses this machine's architecture unless the
+            // binding, which is part of the key, names another.
+            crate::Executor::Microsandbox
+                if crate::static_executor_limits(remote)
+                    .ok()?
+                    .platforms
+                    .is_none() =>
+            {
+                Some(crate::Platform::new("linux", std::env::consts::ARCH))
+            }
+            _ => None,
+        }
     }
 
     fn digest_in(&self, domain: &[u8]) -> Digest {
@@ -1171,15 +1203,49 @@ mod tests {
         for codes in [vec![0], vec![0, 7], vec![7], vec![]] {
             let mut action = action(OutputSymlinkMode::default());
             if let Action::RunCommand {
-                success_exit_codes, ..
+                success_exit_codes,
+                remote,
+                ..
             } = &mut action
             {
                 *success_exit_codes = codes.clone();
+                *remote = Some(Box::new(crate::RemoteExecution::provider("reapi")));
             }
             let mut encoded = ACTION_DIGEST_DOMAIN.to_vec();
             serde_json::to_writer(&mut encoded, &action).unwrap();
             let legacy = Digest::of_bytes(&encoded);
             assert_eq!(action.digest() == legacy, codes.contains(&0));
+        }
+    }
+
+    #[test]
+    fn a_command_is_keyed_by_the_machine_that_runs_it() {
+        let host = crate::Platform::host().to_string();
+        let guest = format!("linux/{}", std::env::consts::ARCH);
+        let sandbox = crate::RemoteExecution::provider("microsandbox");
+        let mut declared = sandbox.clone();
+        declared.properties.insert(
+            "platform".into(),
+            serde_json::json!({"OSFamily": "linux", "Arch": "arm64"}),
+        );
+        for (binding, platform) in [
+            (None, Some(&host)),
+            (Some(crate::RemoteExecution::provider("local")), Some(&host)),
+            (Some(sandbox), Some(&guest)),
+            (Some(declared), None),
+            (Some(crate::RemoteExecution::provider("reapi")), None),
+        ] {
+            let mut action = action(OutputSymlinkMode::default());
+            if let Action::RunCommand { remote, .. } = &mut action {
+                *remote = binding.map(Box::new);
+            }
+            let mut encoded = ACTION_DIGEST_DOMAIN.to_vec();
+            if let Some(platform) = platform {
+                encoded.extend_from_slice(platform.as_bytes());
+                encoded.push(0);
+            }
+            serde_json::to_writer(&mut encoded, &action).unwrap();
+            assert_eq!(action.digest(), Digest::of_bytes(&encoded), "{action:?}");
         }
     }
 
@@ -1237,7 +1303,7 @@ mod tests {
     }
 
     #[test]
-    fn default_network_policy_keeps_action_digest_stable() {
+    fn default_network_policy_is_left_out_of_the_action_key() {
         // A RunCommand whose network policy is the default must serialize
         // identically to before the field existed, so old cache entries
         // stay valid.
@@ -1259,10 +1325,7 @@ mod tests {
             remote: None,
             toolchain_guard: None,
         };
-        // Snapshot taken before the network field landed on this digest
-        // domain. Updating the domain above invalidates this value.
-        let expected = "99a5b6997531aa51ecc6c2b32c98948766e73a7a2ad4c5b0e2af724f94773daf";
-        assert_eq!(base.digest().to_string(), expected);
+        assert!(!serde_json::to_string(&base).unwrap().contains("network"));
     }
 
     #[test]

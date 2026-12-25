@@ -6,11 +6,12 @@ use struo_core::{
 };
 
 #[test]
-fn legacy_command_encoding_uses_the_composed_input_digest_domain() {
+fn legacy_command_encoding_is_keyed_by_domain_and_host_platform() {
     let wire = br#"{"kind":"run_command","argv":["tool"]}"#;
     let action: Action = serde_json::from_slice(wire).unwrap();
     assert_eq!(serde_json::to_vec(&action).unwrap(), wire);
     let mut expected = b"struo.action.v12\0".to_vec();
+    expected.extend_from_slice(format!("{}\0", struo_core::Platform::host()).as_bytes());
     expected.extend_from_slice(wire);
     assert_eq!(action.digest(), Digest::of_bytes(&expected));
 }
