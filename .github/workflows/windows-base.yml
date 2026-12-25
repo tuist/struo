@@ -1,0 +1,76 @@
+name: Windows bootstrap baseline
+on:
+  push:
+    branches: [verify/windows-base-1225]
+jobs:
+  windows-release-build:
+    name: release graph build (windows-latest)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      MISE_VERSION: "2026.4.18"
+      MISE_GITHUB_ATTESTATIONS: 0
+      MISE_AUTO_INSTALL: "false"
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_NOT_FOUND_AUTO_INSTALL: "false"
+      MISE_EXEC_AUTO_INSTALL: "false"
+      STRUO_BOOTSTRAP_SOURCE: source
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 23fa7f405e78eaa6f4cc343df5259192b3a10363
+      - name: Set HOME for mise templates
+        shell: pwsh
+        run: '"HOME=$env:USERPROFILE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: "rust jq"
+      - name: Add Rust target
+        run: mise exec -- rustup target add x86_64-pc-windows-msvc
+      - name: Check Rust toolchain
+        run: mise exec -- rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-graph-build-windows
+          cache-on-failure: true
+          cache-bin: false
+      # Signing in first lets the bootstrap build through the remote cache.
+      # Fork pull requests cannot mint an OpenID Connect token, so they fall
+      # back to the local cache.
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build the Windows binary with Struo
+        run: |
+          set -euo pipefail
+
+          struo_bin="${{ steps.bootstrap.outputs.bin }}"
+          target="x86_64-pc-windows-msvc"
+          suffix="$(printf '%s' "${target}" | tr '.-' '__')"
+          # Optimizing Struo's own crates takes most of this job, so a push only
+          # proves that this checkout's Struo can compile and link the graph on
+          # Windows. The nightly run builds what the release ships.
+          if [[ "${{ github.event_name }}" == push ]]; then
+            target_id="crates/struo-cli/struo_cli_bootstrap_${suffix}"
+            flags=(--bootstrap)
+          else
+            target_id="crates/struo-cli/struo_cli_${suffix}"
+            flags=()
+          fi
+          trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
+          ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${target}"
+          ./mise/tasks/release/write-rust-release-manifests.sh "${flags[@]}" --target "${target}" --version 0.0.0
+          "${struo_bin}" build "${target_id}" --format json --quiet
+          test -f ".struo/out/${target_id}/struo.exe"
