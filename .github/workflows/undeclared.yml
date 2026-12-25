@@ -1,0 +1,91 @@
+name: undeclared tests
+on:
+  push:
+    branches: [validation-undeclared]
+env:
+  CARGO_NET_RETRY: "10"
+jobs:
+  tests:
+    name: undeclared tests
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Rust tests run on Linux only, on every event: macOS runners
+        # are kept for the jobs that need an Apple toolchain.
+        os: ["tuist-linux-large"]
+    steps:
+      - uses: actions/checkout@v7
+      # pipx tools link to the python3 they were installed with, which on
+      # macOS lives inside the runner's Xcode, so key the cache on it.
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap strace
+      # llvm-cov and llvm-profdata measure the targets with coverage_per_test.
+      - run: mise exec -- rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tests-${{ matrix.os }}
+          cache-on-failure: true
+          cache-bin: false
+      # The tests exercise this change's target kinds, so they run through a
+      # Struo built from the checked-out source rather than the latest release.
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          STRUO_BOOTSTRAP_SOURCE: source
+      - name: Materialize Rust graph dependencies
+        run: ./mise/tasks/release/prepare-rust-graph-deps.sh
+      - name: Provision Gradle for graph discovery
+        run: |
+          mise use --global gradle@8.14.3
+          mise bin-paths gradle@8.14.3 >> "$GITHUB_PATH"
+          mise exec -- gradle --version
+      - name: Provision and verify Hex for graph discovery
+        run: |
+          mise exec -- mix local.hex --force
+          mise exec -- elixir -e '
+            Mix.start()
+            Mix.Local.append_archives()
+            IO.inspect(Mix.path_for(:archives), label: "Hex archive directory")
+            unless Code.ensure_loaded?(Hex.State), do: raise("Hex archive is not loadable")
+          '
+      - name: Provision Android SDK
+        run: mise exec -- mise run android:install-sdk
+        env:
+          STRUO_ANDROID_SDK_ONLY: "1"
+      - name: Compile
+        run: |
+          declared=$(grep -o 'crate_root = "tests/[^"]*' struo.star | sed 's/.*tests.//')
+          args=()
+          for f in crates/{struo-cli,struo-core,struo-frontend,struo-toolchain-guard}/tests/*.rs; do
+            n=$(basename "$f"); grep -qx "$n" <<<"$declared" || args+=(--test "${n%.rs}")
+          done
+          printf '%s\n' "${args[@]}" > "$RUNNER_TEMP/args"
+          time mise exec -- cargo test --locked --config 'profile.dev.package."*".opt-level=3' -p struo-cli -p struo-core -p struo-frontend -p struo-toolchain-guard "${args[@]}" --no-run
+          df -h . ; du -sh target
+      - name: Run
+        run: |
+          mapfile -t args < "$RUNNER_TEMP/args"
+          export RUSTC_BOOTSTRAP=1
+          time mise exec -- cargo test --locked --no-fail-fast --config 'profile.dev.package."*".opt-level=3' -p struo-cli -p struo-core -p struo-frontend -p struo-toolchain-guard "${args[@]}" -- -Zunstable-options --report-time
