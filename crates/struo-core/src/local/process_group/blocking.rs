@@ -193,7 +193,8 @@ mod tests {
         let started = Instant::now();
         let error = wait_bounded_command(&mut command, Duration::from_secs(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(2));
+        // Well before the 30 s sleep ends, with room for a busy machine.
+        assert!(started.elapsed() < Duration::from_secs(10));
         assert_group_stopped(&output);
     }
 

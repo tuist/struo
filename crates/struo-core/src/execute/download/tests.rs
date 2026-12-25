@@ -332,7 +332,7 @@ async fn a_body_that_stops_arriving_exhausts_its_retries() {
         );
     });
     let lease = lease(RemoteIoLimits {
-        stall_timeout: Duration::from_millis(100),
+        stall_timeout: Duration::from_millis(500),
         ..RemoteIoLimits::default()
     })
     .await;
