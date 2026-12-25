@@ -2326,7 +2326,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     rustc_args.extend(_rust_extra_filename_args(ctx, crate_type))
     rustc_args.extend(_rust_output_args(crate_type, output))
     outputs = [output]
-    if crate_type == "bin" and (target or host_triple).endswith("-windows-msvc") and "link-arg=/DEBUG:FULL" in _rust_user_flags(ctx):
+    if crate_type == "bin" and (target or host_triple).endswith("-windows-msvc") and _rust_attr(ctx, "msvc_pdb", False):
         outputs.append(declare_output(_rust_declared_output(ctx, output_name.removesuffix(".exe") + ".pdb")))
     metadata = None
     ready_outputs = []
@@ -6388,6 +6388,7 @@ rust_binary = target_kind(
     accepts_ready_dependencies = True,
     docs = "Rust executable compiled with rustc from a main crate and Rust crate deps.",
     attrs = _RUST_COMMON_ATTRS + [
+        attr("msvc_pdb", "bool", default = "false", docs = "Declare the default .pdb beside the executable when the MSVC linker produces it.", configurable = False),
         attr("args", "list<string>", default = "[]", docs = "Arguments passed to the executable during `struo run`, before any arguments supplied on the command line.", configurable = False),
         attr("run_env", "map<string, string>", default = "{}", docs = "Environment variables passed to the executable during `struo run`.", configurable = False),
         attr("env_inherit", "list<string>", default = "[]", docs = "Host environment variable names inherited during `struo run` before `run_env` overrides.", configurable = False),

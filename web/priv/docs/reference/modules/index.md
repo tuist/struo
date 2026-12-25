@@ -523,6 +523,11 @@ actions, such as `write_path` and `copy_path`, are shared between all computers.
 
 ### Outputs and paths
 
+Declare only outputs the command will write. For example,
+[`rust_binary`](/reference/prelude/rust_binary) requires the default Windows
+symbol file only when `msvc_pdb = True`. A build script can redirect that file
+even when the compiler flags request debug information.
+
 | Function | Returns |
 | --- | --- |
 | `declare_output(name)` | A path in the target's build directory, reserved for an output |

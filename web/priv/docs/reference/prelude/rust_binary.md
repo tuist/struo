@@ -23,6 +23,7 @@ identity.
 | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Bazel-compatible rustc environment variables |
 | `rustc_env_files` | list&lt;string&gt; | no | `[]` | Files with `NAME=value` entries merged into the rustc environment before `env` and `rustc_env` |
 | `rustc_flags` | list&lt;string&gt; | no | `[]` | Additional `rustc` flags appended after Struo-managed flags |
+| `msvc_pdb` | bool | no | `false` | Declare the `.pdb` beside the `.exe` as a required output on Windows MSVC. This does not enable debug information. Set it only when the linker writes symbols to that default path. |
 | `codegen_backend` | string | no | `llvm` | `llvm`, installed `forge`, or an absolute or package-relative plugin path; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
 | `frontend_threads` | int | no | `1` | Threads rustc uses to parse, check and analyze one crate. Values above 1 shorten cold builds of large crates and use more CPU time in total |
 | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
