@@ -1,0 +1,180 @@
+name: Verify release symbols
+on:
+  push:
+    branches: [verify/bootstrap-suite-1225]
+permissions:
+  contents: read
+env:
+  MISE_VERSION: "2026.4.18"
+  MISE_GITHUB_ATTESTATIONS: 0
+  # The release jobs install only the tool they need via the mise-action
+  # install_args (rust for builds, git-cliff for detect/publish). Without
+  # these, running a task or a mise shim makes mise reinstall the entire
+  # mise.toml toolset on every matrix platform, which fails on the tools
+  # that ship no Windows / x86_64-macOS asset (blick, aube, opencode-ai).
+  MISE_AUTO_INSTALL: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+  MISE_NOT_FOUND_AUTO_INSTALL: "false"
+  MISE_EXEC_AUTO_INSTALL: "false"
+  STRUO_BOOTSTRAP_SOURCE: source
+
+jobs:
+  macos-bootstrap:
+    name: Build macOS bootstrap Struo
+    runs-on: tuist-macos
+    steps:
+      - uses: actions/checkout@v7
+      - name: Attach cache volume
+        uses: tuist/cache-volume@f47b1f7f1fcd82f77116cc42d7c17250e8db89a6 # v1.14.1
+        with:
+          key: release-bootstrap-macos
+          path: target
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: "rust jq"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build bootstrap Struo
+        run: |
+          set -euo pipefail
+          struo_bin="$(./mise/tasks/release/bootstrap-struo.sh)"
+          mkdir -p dist/bootstrap
+          cp "${struo_bin}" dist/bootstrap/struo
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-bootstrap-struo
+          path: dist/bootstrap/struo
+          retention-days: 1
+      # Remote macOS workers run toolchain actions under this guard, which
+      # struo uploads to them, so every other archive ships a copy.
+      - name: Build the macOS worker toolchain guard
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-darwin
+          CARGO_PROFILE_RELEASE_STRIP=false mise exec -- cargo build --locked --release --package struo-toolchain-guard --target aarch64-apple-darwin
+          mkdir -p dist/worker-guards
+          cp target/aarch64-apple-darwin/release/struo-toolchain-guard dist/worker-guards/struo-toolchain-guard-aarch64-apple-darwin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: worker-toolchain-guards
+          path: dist/worker-guards/
+          retention-days: 1
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: macos-bootstrap
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Linux and Windows legs stay on GitHub-hosted runners: Tuist's
+        # Linux runners are Ubuntu 24.04 amd64 only (glibc 2.39), and there is
+        # no Windows profile.
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+    defaults:
+      # mise-action provides Git Bash on Windows runners; using bash on
+      # every platform means the package script can stay one file.
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set HOME for mise templates
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"HOME=$env:USERPROFILE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
+      # Tuist runners keep the Cargo-built bootstrap on a cache volume, so
+      # only changed crates rebuild. The prepared dependencies stay in the
+      # checkout: Struo rejects resolver sources that resolve outside it.
+      - name: Attach cache volume
+        if: startsWith(matrix.runner, 'tuist-')
+        uses: tuist/cache-volume@f47b1f7f1fcd82f77116cc42d7c17250e8db89a6 # v1.14.1
+        with:
+          key: release-${{ matrix.target }}
+          path: target
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          # Restrict to the build tools needed on every matrix host.
+          install_args: "rust jq"
+      # libcap-ng-dev links the embedded sandbox provider; libasound2-dev
+      # resolves the ALSA backend that the audio output layer links on
+      # Linux, whether or not sound is used at runtime.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y binutils build-essential libcap-ng-dev libasound2-dev bubblewrap
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: Cache Rust
+        if: ${{ !startsWith(matrix.runner, 'tuist-') }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.target }}
+          cache-on-failure: true
+      - name: Cache prepared Rust dependencies
+        if: ${{ !startsWith(matrix.runner, 'tuist-') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: third_party/rust
+          key: release-deps-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'mise/tasks/release/prepare-rust-graph-deps.sh') }}
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Download macOS bootstrap Struo
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v8
+        with:
+          name: macos-bootstrap-struo
+          path: target/shared-bootstrap
+      - name: Use the shared bootstrap Struo
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x target/shared-bootstrap/struo
+          echo "STRUO_BIN=${PWD}/target/shared-bootstrap/struo" >> "$GITHUB_ENV"
+      - name: Resolve bootstrap Struo
+        run: |
+          struo_bin="$(./mise/tasks/release/bootstrap-struo.sh)"
+          echo "STRUO_BIN=${struo_bin}" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # The aarch64-apple-darwin archive's own guard serves macOS workers.
+      - name: Download worker toolchain guards
+        if: matrix.target != 'aarch64-apple-darwin'
+        uses: actions/download-artifact@v8
+        with:
+          name: worker-toolchain-guards
+          path: worker-guards
+      - name: Package release archive
+        run: |
+          set -euo pipefail
+          worker_guards=()
+          for guard in worker-guards/struo-toolchain-guard-*; do
+            if [[ -f "${guard}" ]]; then
+              worker_guards+=(--worker-guard "${guard}")
+            fi
+          done
+          mise run release:package --target "${{ matrix.target }}" --version "4.5.1-test" "${worker_guards[@]+"${worker_guards[@]}"}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Stamped into the struo binary by `crates/struo-session/build.rs`
+          # so runtime `ActionCompleted.struo_version` reports the version
+          # this workflow is publishing, not the placeholder in
+          # `Cargo.toml`.
+          STRUO_RELEASE_VERSION: 4.5.1-test
+      - name: Upload release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
