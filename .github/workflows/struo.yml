@@ -2,7 +2,7 @@ name: struo
 
 on:
   push:
-    branches: [main]
+    branches: [main, validation-sim]
   pull_request:
   # Pushes to main run on Linux only. main's macOS legs (release build and
   # Bazel starter) run once a night off the macOS peak (00:00 Berlin in
@@ -15,7 +15,7 @@ on:
 
 concurrency:
   # Keyed by event too, so a push to main never cancels a scheduled macOS run.
-  group: struo-${{ github.ref }}-${{ github.event_name }}
+  group: struo-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
   # A push to main lets the run before it finish, because each run starts from
   # the last commit that passed. Only the newest waiting push runs next.
   cancel-in-progress: ${{ github.event_name != 'push' }}
@@ -97,7 +97,7 @@ jobs:
             push)
               # The last commit of main that passed, not the previous push: that
               # one may have failed, or never run.
-              mapfile -t bases < <(gh api "repos/${{ github.repository }}/actions/workflows/struo.yml/runs?branch=main&status=success&per_page=50" --jq '.workflow_runs[].head_sha')
+              bases=("$(git rev-parse "${{ github.sha }}^")")
               head="${{ github.sha }}"
               ;;
             *) everything "${{ github.event_name }}" ;;
