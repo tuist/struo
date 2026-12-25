@@ -66,7 +66,8 @@ impl ResolvedConfiguration {
     }
 
     /// The compiler state this build may keep. Remote workers and sandboxes
-    /// can't reach it, so their builds use the shareable commands.
+    /// can't reach it, so their builds use the shareable commands. So does CI,
+    /// whose results are worth more to everyone else than to its next build.
     pub(crate) fn local_execution_state(
         &self,
         workspace: &Path,
@@ -79,7 +80,11 @@ impl ResolvedConfiguration {
             .map(struo_core::Executor::from_binding)
             .transpose()?
             .is_none_or(|executor| executor == struo_core::Executor::Local);
-        Ok(config.filter(|_| local && sandbox == struo_core::SandboxMode::Off))
+        let automatic = cfg!(any(target_os = "linux", target_os = "macos"))
+            && !struo_events_client::environment::is_ci();
+        Ok(config.filter(|config| {
+            local && sandbox == struo_core::SandboxMode::Off && (automatic || !config.automatic)
+        }))
     }
 
     /// Run for `event`. Resolvers may answer differently for each event, so

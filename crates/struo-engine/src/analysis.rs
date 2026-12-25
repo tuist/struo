@@ -584,7 +584,7 @@ impl BuildSession {
                 AnalysisOptions {
                     execution: resolved.execution.clone(),
                     event: resolved.event.clone(),
-                    local_execution_state: local_state.is_some(),
+                    local_execution_state: local_state.into(),
                     ..AnalysisOptions::default()
                 },
                 &target_kinds,
@@ -600,7 +600,7 @@ impl BuildSession {
                 workspace,
                 resolved.digest,
                 &identity,
-                local_state.is_some(),
+                local_state.into(),
                 &[
                     workspace_targets.as_slice(),
                     resolved.native_deferred_targets.as_slice(),
@@ -864,7 +864,7 @@ impl BuildSession {
             let options = AnalysisOptions {
                 execution: resolved.execution.clone(),
                 event: resolved.event.clone(),
-                local_execution_state: local_state.is_some(),
+                local_execution_state: local_state.into(),
                 ..options
             };
             let analyzer = AnalysisEngine::for_target_kinds_recorded(
@@ -994,12 +994,21 @@ impl BuildSession {
         &self,
         config: Option<struo_frontend::LocalExecutionStateConfig>,
     ) -> Result<()> {
+        // Automatic state must not make other builds of the workspace wait.
+        let (requested, automatic) = match config {
+            Some(config) if config.automatic => (None, Some(config.max_size)),
+            config => (config, None),
+        };
         let lease =
-            struo_core::WorkspaceExecutionLease::acquire(&self.workspace, config.is_some()).await?;
-        let state = config
+            struo_core::WorkspaceExecutionLease::acquire(&self.workspace, requested.is_some())
+                .await?;
+        let state = requested
             .map(|config| struo_core::LocalExecutionState::open(&self.workspace, config.max_size))
             .transpose()?;
         self.producers.set_local_reuse(lease, state);
+        if let Some(max_size) = automatic {
+            self.producers.set_optional_state(&self.workspace, max_size);
+        }
         Ok(())
     }
 

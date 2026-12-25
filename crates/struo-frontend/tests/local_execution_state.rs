@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use starlark::environment::Module;
 use starlark::eval::Evaluator;
 use starlark::syntax::{AstModule, Dialect};
@@ -12,7 +14,9 @@ const STATE: &str = "state = local_execution_state(namespace = 'fixture.state.v1
 fn declare(source: &str, enabled: bool, build_dir: &str) -> Result<AnalysisStore, String> {
     let workspace = TempDir::new().unwrap();
     let mut store = AnalysisStore::new(workspace.path().into(), String::new(), build_dir.into());
-    store.local_execution_state = enabled;
+    if enabled {
+        store.local_execution_state = struo_frontend::analysis::LocalStateUse::Always;
+    }
     let (store, result) = with_active_store(store, || {
         Module::with_temp_heap(|module| {
             let ast = AstModule::parse("test.star", source.into(), &Dialect::Standard)
@@ -30,7 +34,14 @@ fn declare(source: &str, enabled: bool, build_dir: &str) -> Result<AnalysisStore
 fn local_execution_state_configuration_is_explicit_positive_and_root_only() {
     let workspace = TempDir::new().unwrap();
     let manifest = workspace.path().join("struo.star");
-    assert_eq!(load_local_execution_state(workspace.path()).unwrap(), None);
+    let automatic = |workspace: &Path| {
+        load_local_execution_state(workspace)
+            .unwrap()
+            .is_some_and(|state| state.automatic && state.max_size > 0)
+    };
+    assert!(automatic(workspace.path()));
+    std::fs::write(&manifest, "").unwrap();
+    assert!(automatic(workspace.path()));
     for fields in [
         "",
         "enabled = False",
@@ -47,13 +58,10 @@ fn local_execution_state_configuration_is_explicit_positive_and_root_only() {
     ] {
         let source = format!("local_execution_state(enabled = True, max_size = {value})");
         std::fs::write(&manifest, format!("{source}\n")).unwrap();
-        assert_eq!(
-            load_local_execution_state(workspace.path())
-                .unwrap()
-                .unwrap()
-                .max_size,
-            bytes
-        );
+        let state = load_local_execution_state(workspace.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!((state.max_size, state.automatic), (bytes, false));
         std::fs::write(&manifest, format!("directory('pkg', lambda: {source})\n")).unwrap();
         assert!(load_workspace(workspace.path())
             .unwrap_err()
@@ -110,11 +118,11 @@ fn local_execution_state_public_descriptor_round_trips_and_legacy_defaults_survi
         .is_none());
     assert_eq!(
         serde_json::to_value(AnalysisOptions {
-            local_execution_state: true,
+            local_execution_state: struo_frontend::analysis::LocalStateUse::Always,
             ..AnalysisOptions::default()
         })
         .unwrap()["local_execution_state"],
-        true
+        "always"
     );
     assert!(declare(
         "value = local_execution_state_enabled()\nrun_action(['plain'], local_state = None)\n",

@@ -992,34 +992,66 @@ fn aggregate_declared_action_cache_state(
 /// Resolve one declared action. Only [`ResolvePhase::Lookup`] returns no
 /// outcome, for an action without a reusable result.
 ///
-/// A command that can also run without its state reuses a shared result first.
-/// It skips that lookup when it reads private bytes, because no other machine
-/// has results for them.
-async fn run_declared_action(
-    mut run: DeclaredActionRun<'_>,
+/// A command that can also run without its state looks for a shared result
+/// first, then for one this machine built with state. It skips the first lookup
+/// when it reads private bytes, because no other machine has results for them.
+/// On a miss it uses the state only in a checkout that resolved it before:
+/// state pays off when the same step is rebuilt, and a first build is worth
+/// more as a result everyone can share.
+async fn run_declared_action<'a>(
+    mut run: DeclaredActionRun<'a>,
 ) -> Result<Option<DeclaredActionOutcome>> {
     let reads_private = run.producers.reads_private(run.target_id, &run.declared);
-    let local_args = run
+    let Some(state) = run
         .declared
         .local_state
-        .as_mut()
-        .map(|state| std::mem::take(&mut state.args))
-        .unwrap_or_default();
-    if !local_args.is_empty() {
-        if !reads_private && run.phase != ResolvePhase::AfterMiss {
-            let mut shareable = run.clone();
-            shareable.phase = ResolvePhase::Lookup;
-            shareable.declared.local_state = None;
-            if let Some(outcome) = Box::pin(run_planned_action(shareable, false)).await? {
-                return Ok(Some(outcome));
-            }
+        .clone()
+        .filter(|state| !state.args.is_empty())
+    else {
+        let private = reads_private || run.declared.local_state.is_some();
+        return Box::pin(run_planned_action(run, private)).await;
+    };
+    let producers = run.producers;
+    let phase = run.phase;
+    let mut shareable = run.clone();
+    shareable.declared.local_state = None;
+    for arg in state.args {
+        run.declared.argv.push(arg);
+    }
+    let resolve = |run: &DeclaredActionRun<'a>, phase, private| {
+        let mut run = run.clone();
+        run.phase = phase;
+        Box::pin(run_planned_action(run, private))
+    };
+    let mut outcome = None;
+    if phase != ResolvePhase::AfterMiss {
+        if !reads_private {
+            outcome = resolve(&shareable, ResolvePhase::Lookup, false).await?;
         }
-        for arg in local_args {
-            run.declared.argv.push(arg);
+        if outcome.is_none() {
+            outcome = resolve(&run, ResolvePhase::Lookup, true).await?;
+        }
+        if outcome.is_none() && phase == ResolvePhase::Lookup {
+            return Ok(None);
         }
     }
-    let private = reads_private || run.declared.local_state.is_some();
-    Box::pin(run_planned_action(run, private)).await
+    let manager = producers.optional_state();
+    if outcome.is_none() && manager.is_some_and(|manager| manager.has_built(&state.path)) {
+        outcome = match resolve(&run, ResolvePhase::AfterMiss, true).await {
+            Err(error) if error.is::<local_reuse::StateUnavailable>() => {
+                tracing::warn!(error = %format!("{error:#}"), target = %run.target_id, "building without local execution state");
+                None
+            }
+            outcome => outcome?,
+        };
+    }
+    if outcome.is_none() {
+        outcome = resolve(&shareable, ResolvePhase::AfterMiss, reads_private).await?;
+    }
+    if let Some(Err(error)) = manager.map(|manager| manager.mark_built(&state.path)) {
+        tracing::warn!(error = %format!("{error:#}"), "could not record a local build");
+    }
+    Ok(outcome)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1079,7 +1111,9 @@ async fn run_planned_action(
             &workspace_path(destination, "ZIP output")?,
         )?;
     }
-    if private {
+    // Before anything can read what the command writes. A lookup that misses
+    // writes nothing, and the command may then run without private bytes.
+    if private && phase != ResolvePhase::Lookup {
         producers.mark_private(target_id, &declared.outputs);
     }
     let secrets_stay_local =
@@ -1300,6 +1334,9 @@ async fn run_planned_action(
     );
     outcome.map(|outcome| {
         outcome.map(|mut o| {
+            if private {
+                producers.mark_private(target_id, o.result.outputs.keys());
+            }
             o.prepare_ms = prepare_ms;
             o.execute_ms = execute_ms;
             o
@@ -2062,14 +2099,17 @@ async fn execute_declared_cache_miss(
         if let Err(error) =
             local_reuse::complete(context, action, declared, &mut result, &lease, expected).await
         {
+            // An input changed while the command ran. The result is lost, but
+            // the state may not be.
+            local_reuse::commit_intact(declared, state, 0).await?;
             return Err(explain_missing_output(error, result.stderr, context.cache).await);
         }
     }
-    if result.exit_code == 0 {
+    if result.exit_code != 0 {
+        local_reuse::commit_intact(declared, state, result.exit_code).await?;
+    } else {
         lint_report::check(context, &result).await?;
-        if let Some(state) = state {
-            state.commit().await?;
-        }
+        local_reuse::commit(declared, state).await?;
         if context.private {
             context
                 .producers

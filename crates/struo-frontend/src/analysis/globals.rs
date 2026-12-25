@@ -497,7 +497,7 @@ fn validate_network(value: Option<&str>) -> Result<()> {
     }
 }
 
-fn unpack_i32_list(value: Value<'_>, field: &str) -> anyhow::Result<Vec<i32>> {
+pub(super) fn unpack_i32_list(value: Value<'_>, field: &str) -> anyhow::Result<Vec<i32>> {
     let list = ListRef::from_value(value).ok_or_else(|| {
         anyhow!(
             "expected `{field}` to be a list of integers, got `{}`",
