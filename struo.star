@@ -253,6 +253,8 @@ def crates_struo_cli():
             "cargo_dependencies",
         ],
         cargo_package = "struo-cli",
+        # A unit test compares this page with the server's catalog.
+        compile_data = ["../../web/priv/docs/reference/mcp/tools.md"],
         crate_name = "struo_cli",
         crate_root = "src/lib.rs",
         edition = "2021",
@@ -593,7 +595,18 @@ def crates_struo_frontend():
     # which are not declared inputs, so their results are never replayed.
     rust_test(
         name = "prelude_tests",
-        srcs = ["tests/prelude.rs", "tests/prelude/**/*.rs", "prelude/**"],
+        srcs = [
+            "tests/prelude.rs",
+            "tests/prelude/**/*.rs",
+            "prelude/**",
+            "../../fixtures/gradle_locked/**",
+            "../../fixtures/gradle_owned/**",
+            "../../fixtures/native_graphs/mix/**",
+            "../../fixtures/test_selection/**",
+            "../../fixtures/xcode_alternate_app_icons/**",
+            "../../fixtures/xcode_embed_only_frameworks/**",
+            "../../fixtures/xcode_metal_shaders/**",
+        ],
         deps = [
             "crates/struo-frontend/struo_frontend",
             "crates/struo-host-tree/struo_host_tree",
