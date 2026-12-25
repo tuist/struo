@@ -28,7 +28,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY third_party/libsqlite3-sys third_party/libsqlite3-sys
-RUN cargo build --locked --release -p struo-cli
+# The binary only prints the CLI reference, so skip optimizing it.
+RUN CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p struo-cli
 
 # ---- Elixir builder ----
 FROM ${BUILDER_IMAGE} AS builder
@@ -66,7 +67,7 @@ COPY crates/struo-events-client/proto /crates/struo-events-client/proto
 
 # The reference generator (Mix.Tasks.Compile.StruoReference) runs during
 # `mix compile`; point it at the binary built in the Rust stage.
-COPY --from=struo-builder /src/target/release/struo /usr/local/bin/struo
+COPY --from=struo-builder /src/target/debug/struo /usr/local/bin/struo
 ENV STRUO_BIN=/usr/local/bin/struo
 
 RUN mix compile
