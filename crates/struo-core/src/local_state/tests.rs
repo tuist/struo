@@ -572,6 +572,76 @@ async fn portable_state_seeds_new_checkout_without_sharing_inodes_or_blocking_bu
     drop(tx);
 }
 
+#[tokio::test]
+async fn failed_begin_preserves_prior_family_usage_for_later_eviction() {
+    let (workspace, _lease, state) = setup().await;
+    let first = state.begin(A, "compat-v1", 1024, false).await.unwrap();
+    let payload = workspace.path().join(A).join("retained.bin");
+    fs::write(&payload, vec![b'x'; 90 * 1024]).unwrap();
+    first.commit().await.unwrap();
+    assert!(payload.exists());
+
+    // Incompatible attempt that fails budget admission must not zero out A's
+    // tracked usage while its 90 KiB directory is still on disk.
+    let err = state
+        .begin(A, "compat-v2", BUDGET + 1, false)
+        .await
+        .err()
+        .expect("growth above budget should fail");
+    assert!(err.to_string().contains("disk budget"), "{err:#}");
+    assert!(payload.exists());
+
+    // Family B requesting 60 KiB pushes total (90 + 60 = 150 KiB) past the
+    // 128 KiB budget and must evict A.
+    let second = state.begin(B, "compat-v1", 60 * 1024, false).await.unwrap();
+    assert!(
+        !payload.exists(),
+        "retained bytes of family A should have been evicted after failed begin"
+    );
+    drop(second);
+}
+
+#[tokio::test]
+async fn failed_prepare_without_data_dir_does_not_poison_later_begin() {
+    let (workspace, _lease, state) = setup().await;
+    // Block persisting records/a.json with a directory so prepared fails before
+    // data/a is ever created (works regardless of filesystem permissions or UID).
+    let record_blocker = workspace
+        .path()
+        .join(".struo/local-execution-state/records/a.json");
+    fs::create_dir(&record_blocker).unwrap();
+    let err = state
+        .begin(A, "compat-v1", 1024, false)
+        .await
+        .err()
+        .expect("persisting a record over a directory should fail");
+    assert!(
+        !workspace.path().join(A).exists(),
+        "data dir should not exist after write failure: {err:#}"
+    );
+
+    let tx = state
+        .begin(B, "compat-v1", 1024, false)
+        .await
+        .expect("subsequent begin for another family must not fail with ENOENT");
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn uncertain_family_missing_data_dir_is_cleared_during_reserve() {
+    let (workspace, _lease, state) = setup().await;
+    let first = state.begin(A, "compat-v1", 1024, false).await.unwrap();
+    // Simulate a failed reset or external removal before an uncommitted drop.
+    fs::remove_dir_all(workspace.path().join(A)).unwrap();
+    drop(first);
+
+    let second = state
+        .begin(B, "compat-v1", 1024, false)
+        .await
+        .expect("reserve must drop missing uncertain family instead of failing");
+    second.commit().await.unwrap();
+}
+
 #[test]
 fn boot_identity_is_a_stable_uuid_on_supported_hosts() {
     let boot = records::boot().unwrap();

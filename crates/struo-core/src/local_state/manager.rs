@@ -162,7 +162,7 @@ impl BudgetLedger {
         self.entries.get(family).is_some_and(|e| e.is_active())
     }
 
-    fn begin_active(&mut self, family: String, used: u64, touched: u64) {
+    fn begin_active(&mut self, family: String, used: u64, touched: u64) -> Option<EntryState> {
         self.entries.insert(
             family,
             EntryState::Active {
@@ -170,7 +170,18 @@ impl BudgetLedger {
                 growth: 0,
                 touched,
             },
-        );
+        )
+    }
+
+    fn restore_entry(&mut self, family: &str, previous: Option<EntryState>) {
+        match previous {
+            Some(entry) => {
+                self.entries.insert(family.to_owned(), entry);
+            }
+            None => {
+                self.entries.remove(family);
+            }
+        }
     }
 
     fn set_active_growth(&mut self, family: &str, new_growth: u64) {
@@ -526,9 +537,9 @@ impl LocalExecutionState {
         } else {
             records::usage(&path, 0)?
         };
-        ledger.begin_active(family.clone(), used, now());
+        let previous = ledger.begin_active(family.clone(), used, now());
         if let Err(error) = self.reserve(&mut ledger, &family, growth, true) {
-            ledger.finish_active(&family, true);
+            ledger.restore_entry(&family, previous);
             return Err(error);
         }
         let record = Record {
@@ -547,7 +558,14 @@ impl LocalExecutionState {
             records::directory(&path)
         });
         if let Err(error) = prepared {
-            ledger.finish_active(&family, true);
+            if matches!(
+                fs::symlink_metadata(&path),
+                Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound
+            ) {
+                ledger.remove(&family);
+            } else {
+                ledger.finish_active(&family, false);
+            }
             return Err(error);
         }
         ledger.set_active_growth(&family, growth);
@@ -576,7 +594,15 @@ impl LocalExecutionState {
             // Dropped attempts can have grown since their last recorded size.
             let _lease =
                 KernelLease::acquire(&self.0.workspace, &self.lock_path(&name), false, true)?;
-            let used = records::usage(&self.data_path(&name), 0)?;
+            let data_path = self.data_path(&name);
+            if matches!(
+                fs::symlink_metadata(&data_path),
+                Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound
+            ) {
+                ledger.remove(&name);
+                continue;
+            }
+            let used = records::usage(&data_path, 0)?;
             ledger.mark_measured(&name, used);
         }
         loop {
@@ -793,5 +819,30 @@ mod ledger_tests {
                 reserved_growth: 65
             }
         );
+    }
+
+    #[test]
+    fn restore_entry_recovers_prior_state_and_removes_new_entries() {
+        let mut ledger = BudgetLedger::new(
+            100,
+            BTreeMap::from([(
+                "existing".into(),
+                EntryState::Idle {
+                    used: 60,
+                    touched: 1,
+                },
+            )]),
+        );
+        let prior = ledger.begin_active("existing".into(), 0, 10);
+        ledger.restore_entry("existing", prior);
+        assert_eq!(
+            ledger.plan_reservation("other", 50, false),
+            ReservationStep::Evict("existing".into())
+        );
+
+        let absent = ledger.begin_active("brand-new".into(), 0, 11);
+        assert!(ledger.contains("brand-new"));
+        ledger.restore_entry("brand-new", absent);
+        assert!(!ledger.contains("brand-new"));
     }
 }
