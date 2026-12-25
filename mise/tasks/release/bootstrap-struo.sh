@@ -197,7 +197,9 @@ case "${STRUO_BOOTSTRAP_SOURCE:-release}" in
   source)
     # A graph build only beats Cargo when the remote cache already holds
     # the dependencies; with a cold local cache both compile everything.
-    if [[ "${STRUO_CACHE_PROVIDER:-}" == "tuist" ]]; then
+    # On Windows the released bootstrap can reuse a prelude from a different
+    # checkout. Build the driver with Cargo before using the shared cache.
+    if [[ "${STRUO_CACHE_PROVIDER:-}" == "tuist" && "${OS:-}" != Windows_NT ]]; then
       graph_bootstrap || fallback_cargo_build
     else
       fallback_cargo_build
