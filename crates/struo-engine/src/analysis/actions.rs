@@ -1525,7 +1525,13 @@ async fn run_cacheable_declared_action(
     }
     record_producer(&context, &action, outcome.action, declared, &outcome.result);
     let cache_tag = struo_session::commands::util::cache_tag(outcome.cache);
-    let cache_state = EvidenceCacheState::from(outcome.cache);
+    // The next build has to run this command again, so nothing that covers the
+    // whole target may stand in for it.
+    let cache_state = if discovered_inputs::cacheable(context.input_discovery, &outcome.result) {
+        EvidenceCacheState::from(outcome.cache)
+    } else {
+        EvidenceCacheState::Bypass
+    };
     tracing::debug!(
         target = %context.target_id,
         action_index = context.index,
@@ -2033,9 +2039,17 @@ async fn execute_declared_cache_miss(
     let started = std::time::Instant::now();
     preparation::setup(context, action, declared, &lease).await?;
     let setup_ms = started.elapsed().as_millis();
+    // `Reading` checks discovered candidates and keeps the result out of the
+    // cache when one changed, so saving a source does not stop the build. A
+    // command that requires state has no such fallback and checks them all.
+    let keyed = context
+        .input_discovery
+        .filter(|_| !local_reuse::requires_state(declared))
+        .map(|discovery| discovered_inputs::keyed(declared, discovery));
+    let validated = keyed.as_ref().unwrap_or(declared);
     let validation = context
         .private
-        .then(|| local_reuse::before_execution(context, declared))
+        .then(|| local_reuse::before_execution(context, validated))
         .transpose()?;
     let inputs_ms = started.elapsed().as_millis() - setup_ms;
     let state = local_reuse::begin(context, declared).await?;
@@ -2047,9 +2061,12 @@ async fn execute_declared_cache_miss(
         state_ms = started.elapsed().as_millis() - setup_ms - inputs_ms,
         "prepared declared action execution"
     );
-    if let Some(discovery) = context.input_discovery {
-        discovered_inputs::clear_depfile(context.workspace, discovery)?;
-    }
+    let reading = context
+        .input_discovery
+        .map(|discovery| {
+            discovered_inputs::begin(context.workspace, context.source_digest_cache, discovery)
+        })
+        .transpose()?;
     let local = struo_core::Executor::resolve(action)? == struo_core::Executor::Local;
     let label = struo_cas::request_metadata::ActionLabel {
         mnemonic: action_mnemonic(context.target_id, context.identifier, context.verb),
@@ -2078,13 +2095,16 @@ async fn execute_declared_cache_miss(
         .await?;
     }
     let action_digest = action.digest();
-    if let (0, Some(discovery)) = (result.exit_code, context.input_discovery) {
+    if let (0, Some(discovery), Some(reading)) =
+        (result.exit_code, context.input_discovery, &reading)
+    {
         discovered_inputs::record(
             context.workspace,
             context.cache,
             context.source_digest_cache,
             declared.cwd.as_deref(),
             discovery,
+            reading,
             &mut result,
         )
         .await
@@ -2097,7 +2117,7 @@ async fn execute_declared_cache_miss(
     }
     if let (0, Some(expected)) = (result.exit_code, validation) {
         if let Err(error) =
-            local_reuse::complete(context, action, declared, &mut result, &lease, expected).await
+            local_reuse::complete(context, action, validated, &mut result, &lease, expected).await
         {
             // An input changed while the command ran. The result is lost, but
             // the state may not be.
@@ -2115,16 +2135,18 @@ async fn execute_declared_cache_miss(
                 .producers
                 .mark_private(context.target_id, result.outputs.keys());
         }
-        context
-            .cache
-            .put_action_result(&action_digest, &result)
-            .await
-            .with_context(|| {
-                format!(
-                    "caching action {} for {} ({})",
-                    context.index, context.target_id, context.identifier
-                )
-            })?;
+        if discovered_inputs::cacheable(context.input_discovery, &result) {
+            context
+                .cache
+                .put_action_result(&action_digest, &result)
+                .await
+                .with_context(|| {
+                    format!(
+                        "caching action {} for {} ({})",
+                        context.index, context.target_id, context.identifier
+                    )
+                })?;
+        }
         if let Some(discovery) = context.input_discovery {
             discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
                 .await

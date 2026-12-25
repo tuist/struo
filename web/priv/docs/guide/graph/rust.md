@@ -568,8 +568,9 @@ macOS. It doesn't apply to release builds, tests, or dependencies. Struo compile
 full when your compiler flags set `-C incremental` or when another build of the same
 workspace is using the compiler's earlier work.
 
-If you save a file while it compiles, Struo stops and asks you to build again, because
-the result could mix both versions.
+If you save a source while it compiles, the build finishes, but Struo doesn't cache
+that crate, because the result could mix both versions. The next build compiles it
+again.
 
 The files are in `.struo/` and take up to about 10 GiB in each workspace. Struo
 removes the ones you used longest ago first, and compiles in full if the disk is
