@@ -189,7 +189,7 @@ pub use proxy::{
     ProxyPolicy, ProxyRequestKind, StepProxy, UpstreamPolicy,
 };
 pub use remote::{MachineUse, Machines};
-pub use repository_state::{repository_state_name, source_path};
+pub use repository_state::{is_outside_name, outside_name, repository_state_name, source_path};
 pub use reproducibility::{
     verify_reproducible, ReproducibilityDifference, ReproducibilityReport, ReproducibilityTrial,
 };

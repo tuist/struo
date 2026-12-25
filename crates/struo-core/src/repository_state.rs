@@ -57,9 +57,25 @@ impl GitDirectories {
     }
 }
 
-/// Where the workspace-relative source `relative` is on disk.
+/// The name of `path`, a file outside the workspace, in a record that is
+/// compared on other computers: the home directory is spelled with a marker.
+#[must_use]
+pub fn outside_name(path: &Path) -> Option<String> {
+    Some(crate::portable_tool_value(path.to_str()?))
+}
+
+/// Whether `name` is a source outside the workspace, from [`outside_name`].
+#[must_use]
+pub fn is_outside_name(name: &str) -> bool {
+    name.starts_with("{{struo.") || Path::new(name).is_absolute()
+}
+
+/// Where the source a record calls `relative` is on disk.
 #[must_use]
 pub fn source_path(workspace: &Path, relative: &str) -> PathBuf {
+    if is_outside_name(relative) {
+        return PathBuf::from(crate::resolve_execution_value(relative, workspace));
+    }
     relative
         .strip_prefix(".git/")
         .and_then(|name| Some(GitDirectories::outside(workspace)?.resolve(name)))
@@ -129,6 +145,17 @@ mod tests {
             repository_state_name(&linked, Path::new("/etc/hosts")),
             None
         );
+    }
+
+    #[test]
+    fn a_file_outside_the_workspace_keeps_its_place_below_the_home_directory() {
+        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        let path = Path::new(&home).join("notes.txt");
+        let name = outside_name(&path).unwrap();
+        assert!(name.starts_with("{{struo.home}}"), "{name}");
+        assert!(is_outside_name(&name));
+        assert_eq!(source_path(Path::new("/w"), &name), path);
+        assert!(!is_outside_name("src/lib.rs"));
     }
 
     #[test]

@@ -816,6 +816,48 @@ fn main() {
 }
 
 #[test]
+fn a_build_script_reruns_for_a_file_it_reports_outside_the_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let input = outside.path().join("value.txt");
+    std::fs::write(&input, "one\n").unwrap();
+    let build = format!(
+        "fn main() {{\n    let input = {input:?};\n    println!(\"cargo:rerun-if-changed={{input}}\");\n    let value = std::fs::read_to_string(input).unwrap_or(\"gone\".into());\n    println!(\"cargo:rustc-env=VALUE={{}}\", value.trim());\n}}\n"
+    );
+    write_files(
+        root.path(),
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("build.rs", &build),
+            (
+                "src/main.rs",
+                "fn main() { println!(\"{}\", env!(\"VALUE\")); }\n",
+            ),
+        ],
+    );
+    let printed = || {
+        success(&struo(
+            root.path(),
+            "never",
+            &["build", "cargo_app_bin_app"],
+        ));
+        let binary = root.path().join(".struo/out/cargo_app_bin_app/app");
+        String::from_utf8(Command::new(binary).output().unwrap().stdout).unwrap()
+    };
+
+    assert_eq!(printed(), "one\n");
+    std::fs::write(&input, "two\n").unwrap();
+    assert_eq!(printed(), "two\n");
+    std::fs::remove_file(&input).unwrap();
+    assert_eq!(printed(), "gone\n");
+    std::fs::write(&input, "one\n").unwrap();
+    assert_eq!(printed(), "one\n");
+}
+
+#[test]
 fn cargo_dev_profile_settings_reach_the_compiler_and_build_script() {
     let root = tempfile::tempdir().unwrap();
     // What a build script sees, in the form Cargo produces: `OPT_LEVEL`,

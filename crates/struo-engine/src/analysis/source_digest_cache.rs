@@ -211,15 +211,16 @@ struct Fingerprint {
     unsettled: Option<u128>,
 }
 
-/// Git's own files, which the watcher ignores.
-fn is_repository_state(relative: &str) -> bool {
-    relative.starts_with(".git/")
+/// Git's own files, which the watcher ignores, and files outside the
+/// workspace, which it does not see.
+fn never_watched(relative: &str) -> bool {
+    relative.starts_with(".git/") || struo_core::is_outside_name(relative)
 }
 
 /// Whether the watcher reports changes to what `relative` holds. It does not
 /// follow links.
 fn watched(relative: &str, entry: &Entry) -> bool {
-    !entry.linked && !is_repository_state(relative)
+    !entry.linked && !never_watched(relative)
 }
 
 /// Whether a parent directory of `relative` is, or sits under, a symbolic link.
@@ -298,8 +299,8 @@ impl SourceDigestCache {
     }
 
     /// Whether the watcher cannot speak for this path: it was last seen to be
-    /// a link or behind one, it is Git's own, or this cache has no record of
-    /// it at all.
+    /// a link or behind one, it is Git's own or outside the workspace, or this
+    /// cache has no record of it at all.
     pub(super) fn watcher_cannot_vouch(&self, relative: &str) -> bool {
         self.inner
             .entries
@@ -324,7 +325,7 @@ impl SourceDigestCache {
             .filter(|path| {
                 entries
                     .get(*path)
-                    .map_or(is_repository_state(path), |entry| !watched(path, entry))
+                    .map_or(never_watched(path), |entry| !watched(path, entry))
             })
             .cloned()
             .collect()
@@ -351,8 +352,9 @@ impl SourceDigestCache {
         }
         let absolute = struo_core::source_path(workspace, relative);
         let metadata = std::fs::symlink_metadata(&absolute).inspect_err(|_| {
-            // Git creates the file of a packed branch on its next commit.
-            if is_repository_state(relative) {
+            // The file can appear later: Git creates the file of a packed
+            // branch on its next commit.
+            if never_watched(relative) {
                 self.record_observation(relative, Digest::of_bytes(b""));
             }
         })?;

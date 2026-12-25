@@ -9,8 +9,9 @@
 //! cached result is reused only while each of those files still has its
 //! recorded digest, so an edit to a candidate the command never read keeps the
 //! hit, and an edit to one it did read, inside the candidates or not, misses.
-//! Files outside the workspace are not recorded, except the checkout's own Git
-//! state, such as `HEAD`, which a linked worktree keeps elsewhere.
+//! Files outside the workspace are recorded too, by names that mean the same
+//! on another computer: Git state as `.git/HEAD` wherever a linked worktree
+//! keeps it, and the home directory as a marker.
 //!
 //! The record lives in the cache entry it describes and is checked on every
 //! reuse, so what an action depends on never comes from another run's history.
@@ -39,9 +40,9 @@ use super::DeclaredActionContext;
 use crate::analysis::source_digest_cache::SourceDigestCache;
 
 const ABSENT: &[u8] = b"struo.discovered_input.absent.v1\0";
-/// The record entry for a checkout an output names. Recorded files are
-/// workspace-relative, so an absolute key never collides with one.
-const CHECKOUT: &str = "/checkout";
+/// The record entry for a checkout an output names. Recorded files can be
+/// anywhere on the host, so the key is not a path one of them can have.
+const CHECKOUT: &str = "{{struo.checkout}}";
 
 /// The discovery the action declares, when this run can honor it: a command
 /// that runs locally with the whole workspace visible, so it can read files
@@ -286,7 +287,7 @@ pub(super) async fn record(
     Ok(())
 }
 
-/// The workspace files a cached record names, or `None` when its blob is gone.
+/// The files a cached record names, or `None` when its blob is gone.
 pub(in crate::analysis) async fn recorded_paths(
     cache: &CacheProvider,
     record: &Digest,
@@ -422,7 +423,13 @@ fn workspace_relative(
         .strip_prefix(workspace)
         .or_else(|_| path.strip_prefix(canonical))
     else {
-        return struo_core::repository_state_name(workspace, &path);
+        // A directory that holds the workspace holds this build's outputs, so
+        // its content never settles.
+        if workspace.starts_with(&path) || canonical.starts_with(&path) {
+            return None;
+        }
+        return struo_core::repository_state_name(workspace, &path)
+            .or_else(|| struo_core::outside_name(&path));
     };
     let text = relative.to_str()?.replace('\\', "/");
     (!text.is_empty()).then_some(text)
@@ -483,7 +490,12 @@ mod tests {
             resolve("/w/crates/a", "../../proto").as_deref(),
             Some("proto")
         );
-        assert_eq!(resolve("/w", "/usr/include/stdio.h"), None);
+        assert_eq!(
+            resolve("/w", "/usr/include/stdio.h").as_deref(),
+            Some("/usr/include/stdio.h")
+        );
+        assert_ne!(resolve("/w", "/checkout").as_deref(), Some(CHECKOUT));
         assert_eq!(resolve("/w", "/w"), None);
+        assert_eq!(resolve("/w", "/"), None);
     }
 }
