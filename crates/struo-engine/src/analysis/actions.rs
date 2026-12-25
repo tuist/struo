@@ -1449,7 +1449,13 @@ async fn run_cacheable_declared_action(
     }
     record_producer(&context, &action, outcome.action, declared, &outcome.result);
     let cache_tag = struo_session::commands::util::cache_tag(outcome.cache);
-    let cache_state = EvidenceCacheState::from(outcome.cache);
+    // The next build has to run this command again, so nothing that covers the
+    // whole target may stand in for it.
+    let cache_state = if discovered_inputs::cacheable(context.input_discovery, &outcome.result) {
+        EvidenceCacheState::from(outcome.cache)
+    } else {
+        EvidenceCacheState::Bypass
+    };
     tracing::debug!(
         target = %context.target_id,
         action_index = context.index,
@@ -1972,9 +1978,12 @@ async fn execute_declared_cache_miss(
         state_ms = started.elapsed().as_millis() - setup_ms - inputs_ms,
         "prepared declared action execution"
     );
-    if let Some(discovery) = context.input_discovery {
-        discovered_inputs::clear_depfile(context.workspace, discovery)?;
-    }
+    let reading = context
+        .input_discovery
+        .map(|discovery| {
+            discovered_inputs::begin(context.workspace, context.source_digest_cache, discovery)
+        })
+        .transpose()?;
     let local = struo_core::Executor::resolve(action)? == struo_core::Executor::Local;
     let label = struo_cas::request_metadata::ActionLabel {
         mnemonic: action_mnemonic(context.target_id, context.identifier, context.verb),
@@ -2003,13 +2012,16 @@ async fn execute_declared_cache_miss(
         .await?;
     }
     let action_digest = action.digest();
-    if let (0, Some(discovery)) = (result.exit_code, context.input_discovery) {
+    if let (0, Some(discovery), Some(reading)) =
+        (result.exit_code, context.input_discovery, &reading)
+    {
         discovered_inputs::record(
             context.workspace,
             context.cache,
             context.source_digest_cache,
             declared.cwd.as_deref(),
             discovery,
+            reading,
             &mut result,
         )
         .await
@@ -2037,16 +2049,18 @@ async fn execute_declared_cache_miss(
                 .producers
                 .mark_workspace_outputs(result.outputs.keys());
         }
-        context
-            .cache
-            .put_action_result(&action_digest, &result)
-            .await
-            .with_context(|| {
-                format!(
-                    "caching action {} for {} ({})",
-                    context.index, context.target_id, context.identifier
-                )
-            })?;
+        if discovered_inputs::cacheable(context.input_discovery, &result) {
+            context
+                .cache
+                .put_action_result(&action_digest, &result)
+                .await
+                .with_context(|| {
+                    format!(
+                        "caching action {} for {} ({})",
+                        context.index, context.target_id, context.identifier
+                    )
+                })?;
+        }
         if let Some(discovery) = context.input_discovery {
             discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
                 .await

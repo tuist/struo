@@ -657,14 +657,21 @@ history_fixture(name = 'producer')
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let mut queued = false;
-    while Instant::now() < deadline {
+    let holds_locks = |child: &std::process::Child| {
         let opened = std::fs::read_dir(format!("/proc/{}/fd", child.id()))
             .unwrap()
             .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
             .collect::<std::collections::BTreeSet<_>>();
-        if lock_paths.is_subset(&opened) {
+        lock_paths.is_subset(&opened)
+    };
+    // A new process still has this one's descriptors, locks included, for an
+    // instant after `spawn` returns.
+    let inherited = Instant::now() + Duration::from_secs(1);
+    while holds_locks(&child) && Instant::now() < inherited {}
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut queued = false;
+    while Instant::now() < deadline {
+        if holds_locks(&child) {
             queued = true;
             break;
         }
@@ -693,29 +700,27 @@ history_fixture(name = 'producer')
     assert_eq!(std::fs::read(root.path().join("runs.log")).unwrap(), b"pp");
 }
 
-#[test]
-fn a_discovered_source_edited_during_execution_cannot_publish_a_working_result() {
+/// Edit `source` after a command has read it and before the command ends.
+/// Returns what that build reported.
+fn edit_source_during_build(root: &Path, home: &Path, state: &str, candidates: &str) -> Output {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
-    let root = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("fixture.star"), r#"
+    std::fs::write(root.join("fixture.star"), format!(r#"
 def _impl(ctx):
-    state = local_execution_state("fixture.race.v1", ["compile"], "v1", 1024)
     out = ctx["build_dir"] + "/value"
     depfile = ctx["build_dir"] + "/reads.d"
     run_action(
         argv = ["/bin/sh", "-c", 'cat source > "$1"; printf "value: source\\n" > "$2"; touch started; i=0; while [ ! -f release ] && [ "$i" -lt 500 ]; do sleep 0.01; i=$((i+1)); done; [ -f release ]', "sh", out, depfile],
-        inputs = ["source"], outputs = [out], create_dirs = [ctx["build_dir"]],
-        local_state = state,
-        input_discovery = {"depfile": depfile, "record": ctx["build_dir"] + "/reads.json", "candidates": ["source"]},
+        inputs = {candidates}, outputs = [out], create_dirs = [ctx["build_dir"]],
+        local_state = {state},
+        input_discovery = {{"depfile": depfile, "record": ctx["build_dir"] + "/reads.json", "candidates": {candidates}}},
     )
-    return {}
+    return {{}}
 race_fixture = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
-"#).unwrap();
+"#)).unwrap();
     std::fs::write(
-        root.path().join("struo.star"),
+        root.join("struo.star"),
         r#"load("fixture.star", "race_fixture")
 
 local_execution_state(
@@ -733,23 +738,38 @@ race_fixture(
 "#,
     )
     .unwrap();
-    std::fs::write(root.path().join("source"), "A").unwrap();
-    let child = command(root.path(), home.path(), "app")
+    std::fs::write(root.join("unrelated"), "").unwrap();
+    std::fs::write(root.join("source"), "A").unwrap();
+    // Far enough back that only the edit below counts as recent.
+    std::thread::sleep(Duration::from_millis(100));
+    let child = command(root, home, "app")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
-    while !root.path().join("started").exists() && Instant::now() < deadline {
+    while !root.join("started").exists() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(
-        root.path().join("started").exists(),
+        root.join("started").exists(),
         "fixture did not read its source"
     );
-    std::fs::write(root.path().join("source"), "B").unwrap();
-    std::fs::write(root.path().join("release"), "").unwrap();
-    let output = child.wait_with_output().unwrap();
+    std::fs::write(root.join("source"), "B").unwrap();
+    std::fs::write(root.join("release"), "").unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_discovered_source_edited_during_execution_cannot_publish_a_working_result() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let output = edit_source_during_build(
+        root.path(),
+        home.path(),
+        r#"local_execution_state("fixture.race.v1", ["compile"], "v1", 1024)"#,
+        r#"["source"]"#,
+    );
     assert!(!output.status.success());
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("inputs changed"),
@@ -761,4 +781,38 @@ race_fixture(
         std::fs::read(root.path().join(".struo/out/app/value")).unwrap(),
         b"B"
     );
+}
+
+/// The command read the old source, so its result must not be stored as the
+/// result of the new one, whether or not the source was declared.
+#[test]
+fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
+    for candidates in [r#"["source"]"#, r#"["unrelated"]"#] {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let build = |expected: &str| {
+            success(&command(root.path(), home.path(), "app").output().unwrap());
+            assert_eq!(
+                std::fs::read_to_string(root.path().join(".struo/out/app/value")).unwrap(),
+                expected,
+                "candidates {candidates}"
+            );
+        };
+        success(&edit_source_during_build(
+            root.path(),
+            home.path(),
+            "None",
+            candidates,
+        ));
+        build("B");
+        std::fs::write(root.path().join("source"), "A").unwrap();
+        build("A");
+        // Both versions were built from settled sources, so both are cached.
+        std::fs::remove_file(root.path().join("started")).unwrap();
+        for source in ["B", "A"] {
+            std::fs::write(root.path().join("source"), source).unwrap();
+            build(source);
+        }
+        assert!(!root.path().join("started").exists(), "{candidates}");
+    }
 }

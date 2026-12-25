@@ -19,7 +19,7 @@ use struo_session::commands::change_tracker::{ChangePosition, ChangeSnapshot};
 
 use self::path_fingerprint::PathFingerprint;
 
-const SCHEMA: &str = "struo.build-receipt.v10";
+const SCHEMA: &str = "struo.build-receipt.v11";
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct BuildReceipt {
