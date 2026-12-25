@@ -1,0 +1,175 @@
+name: validation measure
+on:
+  push:
+    branches: [validation-profile]
+env:
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+jobs:
+  replay:
+    name: replay ${{ matrix.kind }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Rust tests run on Linux only, on every event: macOS runners
+        # are kept for the jobs that need an Apple toolchain.
+        include:
+          - {os: tuist-linux-large, kind: core-opt0, commit: f4b36ddb, opt: '0', workers: ''}
+          - {os: tuist-linux-large, kind: core-opt1, commit: f4b36ddb, opt: '1', workers: ''}
+          - {os: tuist-linux-large, kind: core-opt1-w2, commit: f4b36ddb, opt: '1', workers: '--jobs=2'}
+          - {os: tuist-linux-large, kind: core-opt1-w1, commit: f4b36ddb, opt: '1', workers: '--jobs=1'}
+          - {os: tuist-linux-large, kind: leaf-opt0, commit: 9d1d56a9, opt: '0', workers: ''}
+          - {os: tuist-linux-large, kind: leaf-opt1, commit: 9d1d56a9, opt: '1', workers: ''}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Change the files the commit changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/ci_scope.py --head ${{ matrix.commit }} --base "$(git rev-parse ${{ matrix.commit }}^)" --rust-jobs "$RUNNER_TEMP/rust-jobs.txt" --graph-tests "$RUNNER_TEMP/graph-tests.txt"
+          while IFS= read -r f; do
+            [[ -f "$f" ]] || { echo "gone: $f"; continue; }
+            case "$f" in
+              *.rs) printf '\n#[allow(dead_code, missing_docs, clippy::all)]\npub fn validation_measure() -> &\x27static str {\n    "${{ matrix.kind }}-${{ github.run_id }}"\n}\n' >> "$f" ;;
+              *) printf '\n# validation measure ${{ matrix.kind }}-${{ github.run_id }}\n' >> "$f" ;;
+            esac
+          done < "$RUNNER_TEMP/graph-tests.txt"
+          git diff --stat
+      # pipx tools link to the python3 they were installed with, which on
+      # macOS lives inside the runner's Xcode, so key the cache on it.
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap strace
+      # llvm-cov and llvm-profdata measure the targets with coverage_per_test.
+      - run: mise exec -- rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tests-${{ matrix.os }}
+          cache-on-failure: true
+          cache-bin: false
+      # The tests exercise this change's target kinds, so they run through a
+      # Struo built from the checked-out source rather than the latest release.
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          STRUO_BOOTSTRAP_SOURCE: source
+          CARGO_PROFILE_BOOTSTRAP_OPT_LEVEL: ${{ matrix.opt }}
+      - name: Materialize Rust graph dependencies
+        run: ./mise/tasks/release/prepare-rust-graph-deps.sh
+      - name: Provision Gradle for graph discovery
+        run: |
+          mise use --global gradle@8.14.3
+          mise bin-paths gradle@8.14.3 >> "$GITHUB_PATH"
+          mise exec -- gradle --version
+      - name: Provision and verify Hex for graph discovery
+        run: |
+          mise exec -- mix local.hex --force
+          mise exec -- elixir -e '
+            Mix.start()
+            Mix.Local.append_archives()
+            IO.inspect(Mix.path_for(:archives), label: "Hex archive directory")
+            unless Code.ensure_loaded?(Hex.State), do: raise("Hex archive is not loadable")
+          '
+      # Fork pull requests cannot mint an OpenID Connect token, so they
+      # fall back to the local cache and skip run reporting.
+      - name: Authenticate with Tuist
+        id: struo-cache-auth
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        run: '"${{ steps.bootstrap.outputs.bin }}" auth login --provider tuist --no-browser'
+      # `--all` leaves out the website tests, which the web workflow runs. A push
+      # to main runs the tests of every target its changes can reach. Pull
+      # requests also skip the tests that coverage shows their changes cannot
+      # affect. Nightly and dispatched runs run every test and record the
+      # commit's coverage for those selections. Without Tuist, every test runs
+      # unreported. Struo reports coverage only from a clean checkout, so the
+      # results are written outside it.
+      - name: Test with Struo
+        id: graph-tests
+        # Cancelling a job signals only this shell, so forward it to Struo,
+        # which then reports the run as cancelled before the runner kills it.
+        # SIGTERM because background jobs start with SIGINT ignored.
+        run: |
+          vmstat -t 5 > "$RUNNER_TEMP/vmstat.txt" 2>&1 &
+          selection=(--all)
+          if [[ "$SCOPE" == affected ]]; then
+            selection=()
+            while IFS= read -r path; do selection+=("--changed-path=$path"); done < "$RUNNER_TEMP/graph-tests.txt"
+          fi
+          "${{ steps.bootstrap.outputs.bin }}" test "${selection[@]}" ${{ matrix.workers }} $COVERAGE_FLAG --format json > "$RUNNER_TEMP/struo-tests.json" &
+          struo_pid=$!
+          trap 'kill -s TERM "$struo_pid" 2>/dev/null || true' INT TERM
+          status=0
+          wait "$struo_pid" || status=$?
+          while kill -0 "$struo_pid" 2>/dev/null; do
+            status=0
+            wait "$struo_pid" || status=$?
+          done
+          if [ "$status" -ne 0 ]; then
+            jq '.. | .runs? // empty | .[] | select(.success != true)' "$RUNNER_TEMP/struo-tests.json" || cat "$RUNNER_TEMP/struo-tests.json"
+            exit 1
+          fi
+        env:
+          COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
+          SCOPE: affected
+          STRUO_LOG_RETAINED_SESSIONS: '100000'
+          STRUO_LOG_RETAINED_BYTES: '20000000000'
+          STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
+      - name: Inspect failed graph tests
+        if: failure() && steps.graph-tests.outcome == 'failure'
+        run: |
+          "${{ steps.bootstrap.outputs.bin }}" query evidence --limit 10000 --format json > struo-test-evidence.json || true
+          find .struo/out -type f -exec wc -c {} + > struo-output-sizes.txt
+        env:
+          STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
+      - name: Preserve failed test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: struo-test-diagnostics-${{ matrix.kind }}
+          path: |
+            ${{ runner.temp }}/struo-tests.json
+            struo-test-evidence.json
+            struo-output-sizes.txt
+            ~/.local/state/struo/logs/**
+            ~/Library/Logs/Struo/**
+            .struo/out/**/test/**/*.log
+            .struo/out/**/test/**/test_results.json
+          include-hidden-files: true
+      - name: Collect the profile
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/profile"
+          cp -r ~/.local/state/struo/logs "$RUNNER_TEMP/profile/" || true
+          cp "$RUNNER_TEMP/struo-tests.json" "$RUNNER_TEMP/vmstat.txt" "$RUNNER_TEMP/profile/" || true
+          nproc; free -m; grep -m1 'model name' /proc/cpuinfo; cat /sys/fs/cgroup/cpu.max || true
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/profile.tgz" profile
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: profile-${{ matrix.kind }}
+          path: ${{ runner.temp }}/profile.tgz
+          retention-days: 3
