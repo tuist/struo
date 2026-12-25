@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use struo_core::SecretSpec;
+use struo_foundation::SecretSpec;
 
 pub use crate::starlark_manifest::{
     Call, CallKind, CallOutcome, LoopFunction, Progress, RecordedCall,

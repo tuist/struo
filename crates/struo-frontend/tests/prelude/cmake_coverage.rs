@@ -94,7 +94,8 @@ fn ctest_coverage_preserves_invocation_identity_and_rejects_child_work() {
         );
         observations.push(Ok(report));
     }
-    let merged = struo_core::merge_test_coverage("Tests", &inventory, observations, false).unwrap();
+    let merged =
+        struo_foundation::merge_test_coverage("Tests", &inventory, observations, false).unwrap();
     assert_eq!(
         merged["coverage_evidence"]["scopes"]
             .as_array()
@@ -113,7 +114,7 @@ fn ctest_coverage_preserves_invocation_identity_and_rejects_child_work() {
         assert_eq!(output.status.success(), success, "{output:?}");
         let report = read();
         assert_eq!(report["coverage"]["partial"], true, "{report}");
-        let merged = struo_core::merge_test_coverage(
+        let merged = struo_foundation::merge_test_coverage(
             "Tests", &json!({"schema":"struo.test_inventory.v1","target":"Tests","units":["Tests::alpha.one"]}),
             [Ok(report)], false,
         ).unwrap();

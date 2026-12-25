@@ -1,6 +1,6 @@
 //! Translates loop run events into their wire messages.
 
-use struo_core::{Attribution, LoopEvent, LoopEventKind, LoopWait};
+use struo_foundation::{Attribution, LoopEvent, LoopEventKind, LoopWait};
 
 use crate::proto::{
     run_event::Payload, LoopFinding, LoopGrantObserved, LoopGrantRequested, LoopReason,

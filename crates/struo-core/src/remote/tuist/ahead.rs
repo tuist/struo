@@ -65,7 +65,7 @@ pub(in crate::remote) async fn execute_ahead(
         return Ok(None);
     };
     if !matches!(
-        Executor::resolve(action)?,
+        crate::resolve_executor(action)?,
         Executor::Tuist | Executor::Reapi
     ) || env.contains_key(crate::local::tools::POLICY)
         || inputs

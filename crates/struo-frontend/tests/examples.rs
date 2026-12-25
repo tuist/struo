@@ -32,7 +32,7 @@ use tempfile::TempDir;
 fn main() -> std::process::ExitCode {
     use clap::{CommandFactory, FromArgMatches};
 
-    if let Some(code) = struo_core::maybe_run_read_only_helper() {
+    if let Some(code) = struo_foundation::maybe_run_read_only_helper() {
         return std::process::ExitCode::from(u8::try_from(code).unwrap_or(126));
     }
 

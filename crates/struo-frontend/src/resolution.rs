@@ -1544,7 +1544,7 @@ def _resolve(ctx):
 resolved_set = target_kind(attrs = [attr("selected", "string")], resolver = _resolve)
 "#,
         );
-        let mut binding = struo_core::RemoteExecution::provider("workers");
+        let mut binding = struo_foundation::RemoteExecution::provider("workers");
         binding
             .properties
             .insert("program".into(), serde_json::json!("/worker/tool"));

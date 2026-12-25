@@ -449,11 +449,12 @@ fn runaway_evaluation_and_recursion_fail() {
 
 #[test]
 fn evaluation_requires_available_shared_memory() {
-    let resources =
-        std::sync::Arc::new(struo_core::ResourcePool::new(struo_core::ResourceLimits {
+    let resources = std::sync::Arc::new(struo_foundation::ResourcePool::new(
+        struo_foundation::ResourceLimits {
             memory_bytes: 1024,
             ..Default::default()
-        }));
+        },
+    ));
     let error = struo_frontend::analysis::with_analysis_resources_blocking(resources, || {
         run(&call("value = 1", BTreeMap::new())).unwrap_err()
     });

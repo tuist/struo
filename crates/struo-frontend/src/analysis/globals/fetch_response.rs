@@ -119,7 +119,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
                 "fetch_response file URL must name an absolute local path without a query"
             );
         }
-        let path = struo_core::WorkspacePath::try_from(destination)?;
+        let path = struo_foundation::WorkspacePath::try_from(destination)?;
         ensure!(
             !path.as_str().is_empty(),
             "fetch_response destination must not be the workspace root"

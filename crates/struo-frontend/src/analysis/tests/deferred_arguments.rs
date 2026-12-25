@@ -37,8 +37,8 @@ custom = target_kind(impl = _impl)
 "#;
 
 fn requests() -> BTreeMap<String, DeferredGraph> {
-    let pool = Arc::new(struo_core::ResourcePool::new(
-        struo_core::ResourceLimits::new(1, 1024 * 1024 * 1024),
+    let pool = Arc::new(struo_foundation::ResourcePool::new(
+        struo_foundation::ResourceLimits::new(1, 1024 * 1024 * 1024),
     ));
     crate::analysis::with_analysis_resources_blocking(pool, expand)
 }
@@ -154,8 +154,8 @@ def first(ctx):
     return {"targets": [{"name": "now", "kind": "custom"}], "deferred": [untouched, popped_req, updated]}
 custom = target_kind(impl = _impl)
 "#;
-    let pool = Arc::new(struo_core::ResourcePool::new(
-        struo_core::ResourceLimits::new(1, 1024 * 1024 * 1024),
+    let pool = Arc::new(struo_foundation::ResourcePool::new(
+        struo_foundation::ResourceLimits::new(1, 1024 * 1024 * 1024),
     ));
     let requests: BTreeMap<String, DeferredGraph> =
         crate::analysis::with_analysis_resources_blocking(pool, || {

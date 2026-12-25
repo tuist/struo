@@ -222,7 +222,7 @@ impl Sandboxes for Adapters {
                     ))
                     .await
                 }
-                _ => Err(executor.unsupported("sandbox execution")),
+                _ => Err(executor.unsupported("sandbox execution").into()),
             }
         };
         // Clients read their keys when they are created, inside `run`.

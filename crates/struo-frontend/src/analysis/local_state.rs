@@ -212,7 +212,7 @@ pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
                 "local_state {name} exceeds its bound"
             );
             for path in paths {
-                struo_core::WorkspacePath::try_from(path.as_str())?;
+                struo_foundation::WorkspacePath::try_from(path.as_str())?;
                 ensure!(
                     action.inputs.iter().any(|input| input == path),
                     "local_state {name} must be declared action inputs: `{path}`"
@@ -230,8 +230,8 @@ pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
             "local_state outputs exceeds its bound"
         );
         for (output, source) in &state.outputs {
-            struo_core::WorkspacePath::try_from(output.as_str())?;
-            struo_core::WorkspacePath::try_from(source.as_str())?;
+            struo_foundation::WorkspacePath::try_from(output.as_str())?;
+            struo_foundation::WorkspacePath::try_from(source.as_str())?;
             ensure!(
                 !source.is_empty()
                     && source

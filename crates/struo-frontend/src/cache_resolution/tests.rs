@@ -160,7 +160,7 @@ source = { file = "/home/dev/.codex/auth.json", json_path = "tokens.access" }
     let sources = user_secret_sources(&user_config).unwrap();
     assert_eq!(
         sources["forge-write"],
-        struo_core::SecretSource::Command {
+        struo_foundation::SecretSource::Command {
             json_path: None,
             version_json_path: None,
             argv: vec![
@@ -173,7 +173,7 @@ source = { file = "/home/dev/.codex/auth.json", json_path = "tokens.access" }
     );
     assert_eq!(
         sources["model"],
-        struo_core::SecretSource::File {
+        struo_foundation::SecretSource::File {
             version_json_path: None,
             path: "/home/dev/.codex/auth.json".into(),
             json_path: Some("tokens.access".into()),

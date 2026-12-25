@@ -22,7 +22,7 @@ pub(super) async fn execute(
     let result = if (matches!(
         capture,
         struo_core::OutputCapture::WorkspacePrivateArtifacts { .. }
-    ) || struo_core::Executor::resolve(action)? != struo_core::Executor::Local
+    ) || struo_core::resolve_executor(action)? != struo_core::Executor::Local
         || matches!(
             action,
             Action::RunCommand {

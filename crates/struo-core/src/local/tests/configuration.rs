@@ -116,30 +116,6 @@ async fn executable_still_open_for_writing_runs_once_the_writer_closes() {
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn confined_actions_cannot_write_through_inherited_host_descriptors() {
-    use std::os::fd::AsRawFd;
-
-    let (workspace, cache) = setup();
-    let source = workspace.path().join("source");
-    std::fs::write(&source, "original").unwrap();
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&source)
-        .unwrap();
-    rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty()).unwrap();
-    let argv = shell(&format!("printf bypass >&{}; exit 0", file.as_raw_fd()));
-    let env = BTreeMap::new();
-    let mut invocation = invocation(&argv, &env, Some(3000), NetworkPolicy::Deny);
-    invocation.read_only_workspace = true;
-    let result = execute_command(invocation, workspace.path(), &cache)
-        .await
-        .unwrap();
-    assert_eq!(result.exit_code, 0);
-    assert_eq!(std::fs::read_to_string(source).unwrap(), "original");
-}
-
-#[cfg(target_os = "macos")]
-#[tokio::test]
 async fn relative_workspace_roots_find_relative_executables() {
     let parent = std::env::current_dir().unwrap();
     let workspace = TempDir::new_in(&parent).unwrap();

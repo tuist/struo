@@ -19,20 +19,7 @@ pub(super) struct Record {
     pub touched: u64,
 }
 
-pub(super) fn directory(path: &Path) -> Result<()> {
-    match fs::create_dir(path) {
-        Ok(()) => File::open(path.parent().unwrap())?.sync_all()?,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            ensure!(
-                fs::symlink_metadata(path)?.is_dir(),
-                "managed path {} must be a real directory, not a symlink",
-                path.display()
-            );
-        }
-        Err(error) => return Err(error.into()),
-    }
-    Ok(())
-}
+pub(super) use struo_foundation::local_state::directory;
 
 pub(super) fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     ensure!(

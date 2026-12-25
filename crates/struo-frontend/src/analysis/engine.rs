@@ -53,7 +53,7 @@ pub struct AnalysisOptions {
     pub local_execution_state: LocalStateUse,
     /// Selected execution binding, independent of the coordinator platform.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub execution: Option<struo_core::RemoteExecution>,
+    pub execution: Option<struo_foundation::RemoteExecution>,
     /// The event `struo run --event` runs the target for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<JsonValue>,
@@ -740,7 +740,7 @@ impl AnalysisEngine {
     }
 
     #[must_use]
-    pub fn with_resource_pool(mut self, resources: Arc<struo_core::ResourcePool>) -> Self {
+    pub fn with_resource_pool(mut self, resources: Arc<struo_foundation::ResourcePool>) -> Self {
         self.host_cache.resources = resources;
         self
     }
@@ -2084,8 +2084,8 @@ mod tests {
     fn unrecorded_resolver_releases_loading_memory_before_expanding() {
         let workspace = tempfile::tempdir().unwrap();
         let capacity = 256 * 1024 * 1024;
-        let pool = Arc::new(struo_core::ResourcePool::new(
-            struo_core::ResourceLimits::new(1, capacity + 1024),
+        let pool = Arc::new(struo_foundation::ResourcePool::new(
+            struo_foundation::ResourceLimits::new(1, capacity + 1024),
         ));
         super::super::with_analysis_resources_blocking(Arc::clone(&pool), || {
             AnalysisEngine::resolve_workspace_targets(

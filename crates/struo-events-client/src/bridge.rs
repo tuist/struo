@@ -1,4 +1,4 @@
-//! Bridge from the internal [`struo_core::RunEvent`] bus to the wire
+//! Bridge from the internal [`struo_foundation::RunEvent`] bus to the wire
 //! proto payloads consumed by [`EventSession`].
 //!
 //! The internal bus carries a compact, evolving enum. The wire proto
@@ -6,7 +6,7 @@
 //! them for the variants we already emit today; new variants land in
 //! both places as fire-points multiply.
 
-use struo_core::{
+use struo_foundation::{
     LogStream as CoreStream, Phase as CorePhase, RunEvent as CoreEvent, TargetResult as CoreResult,
     TestCaseResult as CoreCaseResult, TestTotals as CoreTestTotals,
 };
@@ -432,9 +432,9 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
     }
 }
 
-fn wire_secret_access(access: struo_core::SecretAccessEvent) -> SecretAccessed {
+fn wire_secret_access(access: struo_foundation::SecretAccessEvent) -> SecretAccessed {
     let subject = match access.subject {
-        struo_core::AccessSubject::Action {
+        struo_foundation::AccessSubject::Action {
             target_id,
             verb,
             action_index,
@@ -445,7 +445,7 @@ fn wire_secret_access(access: struo_core::SecretAccessEvent) -> SecretAccessed {
             action_index,
             attempt,
         }),
-        struo_core::AccessSubject::Step(step) => {
+        struo_foundation::AccessSubject::Step(step) => {
             secret_accessed::Subject::Step(SecretStepSubject {
                 loop_run_id: step.run_id,
                 step: step.step,
@@ -458,9 +458,9 @@ fn wire_secret_access(access: struo_core::SecretAccessEvent) -> SecretAccessed {
     SecretAccessed {
         secret: access.secret,
         outcome: match access.outcome {
-            struo_core::AccessOutcome::Granted => SecretAccessOutcome::Granted,
-            struo_core::AccessOutcome::Unavailable => SecretAccessOutcome::Unavailable,
-            struo_core::AccessOutcome::Failed => SecretAccessOutcome::Failed,
+            struo_foundation::AccessOutcome::Granted => SecretAccessOutcome::Granted,
+            struo_foundation::AccessOutcome::Unavailable => SecretAccessOutcome::Unavailable,
+            struo_foundation::AccessOutcome::Failed => SecretAccessOutcome::Failed,
         } as i32,
         source_kind: access.source_kind.unwrap_or_default().to_owned(),
         provider: access.provider.unwrap_or_default(),
@@ -469,8 +469,8 @@ fn wire_secret_access(access: struo_core::SecretAccessEvent) -> SecretAccessed {
         fingerprint: access.fingerprint.unwrap_or_default(),
         fingerprint_scope: match access.fingerprint_scope {
             None => SecretFingerprintScope::Unspecified,
-            Some(struo_core::FingerprintScope::Shared) => SecretFingerprintScope::Shared,
-            Some(struo_core::FingerprintScope::Machine) => SecretFingerprintScope::Machine,
+            Some(struo_foundation::FingerprintScope::Shared) => SecretFingerprintScope::Shared,
+            Some(struo_foundation::FingerprintScope::Machine) => SecretFingerprintScope::Machine,
         } as i32,
         version: access.version.unwrap_or_default(),
         subject: Some(subject),

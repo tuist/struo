@@ -6,8 +6,8 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
-use struo_core::{RunEvent, RunEventBus};
 use struo_events_client::{EventClient, TransportConfig};
+use struo_foundation::{RunEvent, RunEventBus};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
@@ -434,14 +434,14 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
         {
             let mut server = recorded.lock().await;
             server.supported_features = if enabled {
-                vec![struo_core::DEPENDENCY_INVENTORY_FEATURE.into()]
+                vec![struo_foundation::DEPENDENCY_INVENTORY_FEATURE.into()]
             } else {
                 vec![]
             };
             if licenses {
                 server
                     .supported_features
-                    .push(struo_core::DECLARED_LICENSE_FEATURE.into());
+                    .push(struo_foundation::DECLARED_LICENSE_FEATURE.into());
             }
             server.max_event_bytes = Some(512);
         }
@@ -461,8 +461,8 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
             vec![]
         } else {
             vec![
-                struo_core::DEPENDENCY_INVENTORY_FEATURE.into(),
-                struo_core::DECLARED_LICENSE_FEATURE.into(),
+                struo_foundation::DEPENDENCY_INVENTORY_FEATURE.into(),
+                struo_foundation::DECLARED_LICENSE_FEATURE.into(),
             ]
         };
         let bus = RunEventBus::new(16);
@@ -471,7 +471,7 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
         bus.publish(RunEvent::DependencyResolved {
             at_epoch_ms: 2,
             scope_id: "build:app".into(),
-            dependency: Arc::new(struo_core::ResolvedDependency {
+            dependency: Arc::new(struo_foundation::ResolvedDependency {
                 namespace: "registry-fixture".into(),
                 name: if oversized {
                     "x".repeat(900)
@@ -481,12 +481,12 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
                 version: "2.3.4".into(),
                 source_id: "ab".repeat(32),
                 revision: String::new(),
-                osv: Some(struo_core::OsvCoordinate {
+                osv: Some(struo_foundation::OsvCoordinate {
                     ecosystem: "example".into(),
                     name: "library".into(),
                     version: "2.3.4".into(),
                 }),
-                declared_license: Some(struo_core::DeclaredLicense {
+                declared_license: Some(struo_foundation::DeclaredLicense {
                     declaration: if long_license {
                         "x".repeat(1000)
                     } else {
@@ -573,7 +573,7 @@ async fn secret_access_reaches_only_servers_that_record_it() {
     for enabled in [false, true] {
         let (channel, recorded) = start_server().await;
         recorded.lock().await.supported_features = if enabled {
-            vec![struo_core::SECRET_ACCESS_FEATURE.into()]
+            vec![struo_foundation::SECRET_ACCESS_FEATURE.into()]
         } else {
             vec![]
         };
@@ -592,17 +592,17 @@ async fn secret_access_reaches_only_servers_that_record_it() {
         let delivery = client.run_with_bus(bus.clone());
         bus.publish(RunEvent::RunStarted { at_epoch_ms: 1 });
         for (index, outcome, reason) in [
-            (0, struo_core::AccessOutcome::Granted, None),
+            (0, struo_foundation::AccessOutcome::Granted, None),
             (
                 1,
-                struo_core::AccessOutcome::Unavailable,
+                struo_foundation::AccessOutcome::Unavailable,
                 Some("`CI_REGISTRY_TOKEN` is not set".to_owned()),
             ),
         ] {
             bus.publish(RunEvent::SecretAccessed(Box::new(
-                struo_core::SecretAccessEvent {
+                struo_foundation::SecretAccessEvent {
                     at_epoch_ms: 2,
-                    subject: struo_core::AccessSubject::Action {
+                    subject: struo_foundation::AccessSubject::Action {
                         target_id: "app".into(),
                         verb: "release".into(),
                         action_index: index,
@@ -616,7 +616,7 @@ async fn secret_access_reaches_only_servers_that_record_it() {
                     fingerprint: reason.is_none().then(|| "hmac-sha256:ab12".to_owned()),
                     fingerprint_scope: reason
                         .is_none()
-                        .then_some(struo_core::FingerprintScope::Shared),
+                        .then_some(struo_foundation::FingerprintScope::Shared),
                     version: reason.is_none().then(|| "7".to_owned()),
                     reason,
                 },
@@ -718,7 +718,7 @@ async fn delivers_run_lifecycle_and_target_events() {
     producer_bus.publish(RunEvent::TargetCompleted {
         at_epoch_ms: 110,
         target_id: "//foo:bar".into(),
-        result: struo_core::TargetResult::Succeeded,
+        result: struo_foundation::TargetResult::Succeeded,
         was_cached: false,
         duration_ms: 8,
     });
@@ -816,7 +816,7 @@ async fn authenticated_shutdown_drains_individual_actions_and_metadata() {
             verb: "build".into(),
             action_index: index,
             attempt: 1,
-            result: struo_core::TargetResult::Succeeded,
+            result: struo_foundation::TargetResult::Succeeded,
             exit_code: 0,
             duration_ms: 15,
             was_cached: index == 0,
@@ -827,12 +827,12 @@ async fn authenticated_shutdown_drains_individual_actions_and_metadata() {
             verb: "build".into(),
             action_index: index,
             identifier: Some(format!("action-{index}")),
-            history: Some(Box::new(struo_core::ActionHistoryKey {
+            history: Some(Box::new(struo_foundation::ActionHistoryKey {
                 namespace: "test.history.v1".into(),
                 key: format!("action-{index}"),
             })),
-            presentation: Some(Box::new(struo_core::ActionPresentation {
-                context: vec![struo_core::ActionContext {
+            presentation: Some(Box::new(struo_foundation::ActionPresentation {
+                context: vec![struo_foundation::ActionContext {
                     key: "custom.mode".into(),
                     value: "release".into(),
                     label: "Release".into(),
@@ -847,7 +847,7 @@ async fn authenticated_shutdown_drains_individual_actions_and_metadata() {
             } else {
                 vec![format!("src/source-{index}.c")]
             },
-            result: struo_core::TargetResult::Succeeded,
+            result: struo_foundation::TargetResult::Succeeded,
             was_cached: index == 0,
             duration_ms: 15,
             exit_code: 0,
@@ -866,7 +866,7 @@ async fn authenticated_shutdown_drains_individual_actions_and_metadata() {
         name: "case".into(),
         suite_id: "parser".into(),
         attempt: 1,
-        result: struo_core::TestCaseResult::Unknown,
+        result: struo_foundation::TestCaseResult::Unknown,
         duration_ms: 0,
         duration_known: false,
         failure_message: None,
@@ -1017,7 +1017,7 @@ async fn paced_test_reports_survive_slow_acks_and_shutdown() {
         let completed = RunEvent::TestSuiteCompleted {
             at_epoch_ms: 3,
             target_id: "tests".into(),
-            totals: struo_core::TestTotals {
+            totals: struo_foundation::TestTotals {
                 failed: case_count,
                 ..Default::default()
             },
@@ -1104,7 +1104,7 @@ fn test_case_with_log(index: u32, message_size: usize) -> impl Iterator<Item = R
         name: format!("case-{index}"),
         suite_id: "suite".into(),
         attempt: 1,
-        result: struo_core::TestCaseResult::Failed,
+        result: struo_foundation::TestCaseResult::Failed,
         duration_ms: 0,
         duration_known: true,
         failure_message: Some("x".repeat(message_size)),
@@ -1112,7 +1112,7 @@ fn test_case_with_log(index: u32, message_size: usize) -> impl Iterator<Item = R
     let log = (message_size > 0 && index.is_multiple_of(8)).then(|| RunEvent::LogChunk {
         at_epoch_ms: 2,
         target_id: "tests".into(),
-        stream: struo_core::LogStream::Stdout,
+        stream: struo_foundation::LogStream::Stdout,
         bytes: vec![b'x'; RunEventBus::MAX_LOG_CHUNK_BYTES].into(),
     });
     std::iter::once(case).chain(log)
@@ -1187,7 +1187,7 @@ async fn shutdown_drains_cached_action_burst_beyond_two_seconds() {
                 source_files: Vec::new(),
                 history: None,
                 presentation: None,
-                result: struo_core::TargetResult::Succeeded,
+                result: struo_foundation::TargetResult::Succeeded,
                 was_cached: true,
                 duration_ms: 0,
                 exit_code: 0,
@@ -1858,7 +1858,7 @@ async fn the_planned_graph_reaches_only_servers_that_draw_it() {
     for enabled in [false, true] {
         let (channel, recorded) = start_server().await;
         recorded.lock().await.supported_features = if enabled {
-            vec![struo_core::GRAPH_PLAN_FEATURE.into()]
+            vec![struo_foundation::GRAPH_PLAN_FEATURE.into()]
         } else {
             vec![]
         };
@@ -1878,7 +1878,7 @@ async fn the_planned_graph_reaches_only_servers_that_draw_it() {
         bus.publish(RunEvent::RunStarted { at_epoch_ms: 1 });
         bus.publish(RunEvent::GraphPlanned {
             at_epoch_ms: 2,
-            targets: std::sync::Arc::new(vec![struo_core::PlannedTarget {
+            targets: std::sync::Arc::new(vec![struo_foundation::PlannedTarget {
                 target_id: "app".into(),
                 kind: "rust_binary".into(),
                 deps: vec!["core".into(), "net".into()],

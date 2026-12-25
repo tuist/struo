@@ -97,7 +97,7 @@ pub(super) async fn verify(runner: &Runner, action: &Action) -> Result<Reproduci
         outputs::restore_admitted(&snapshot, &workspace, runner.cache(), Some(permit)).await?;
         let permit = runner
             .resources
-            .acquire(Executor::resolve(action)?, action.resource_request())
+            .acquire(crate::resolve_executor(action)?, action.resource_request())
             .await
             .with_lifetime_owner(temporary.clone());
         let result = execute::run_admitted(

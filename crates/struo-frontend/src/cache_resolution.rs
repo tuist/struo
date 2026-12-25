@@ -21,7 +21,7 @@ pub use execution::{
 /// machine, by secret name. A missing file sets none.
 pub fn user_secret_sources(
     user_config: &Path,
-) -> Result<BTreeMap<String, struo_core::SecretSource>> {
+) -> Result<BTreeMap<String, struo_foundation::SecretSource>> {
     maybe_load_user_config(user_config)?.map_or_else(
         || Ok(BTreeMap::new()),
         |config| config.secret_sources(user_config),

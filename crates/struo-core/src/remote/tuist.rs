@@ -318,7 +318,7 @@ async fn prepare(
     {
         return Err(Executor::Reapi.unsupported(
             "execution-root paths with a working directory unless the infrastructure sets execution_root",
-        ));
+        ).into());
     }
     let output_paths = command::output_roots(command.outputs)
         .iter()
@@ -381,7 +381,9 @@ async fn prepare(
 
     let timeout = command.timeout_ms.map(Duration::from_millis);
     if !generic && timeout.is_some_and(|timeout| timeout > MAX_TIMEOUT) {
-        return Err(Executor::Tuist.unsupported("action timeouts longer than ten minutes"));
+        return Err(Executor::Tuist
+            .unsupported("action timeouts longer than ten minutes")
+            .into());
     }
     let command_bytes = remote_command.encode_to_vec();
     let command_digest = tree::digest_bytes(&command_bytes);

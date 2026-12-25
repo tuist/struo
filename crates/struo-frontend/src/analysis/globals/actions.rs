@@ -102,7 +102,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     presentation,
                     history: None,
                     local_state: None,
-                    resources: struo_core::ResourceRequest::default(),
+                    resources: struo_foundation::ResourceRequest::default(),
                     operation: Some(DeclaredActionOperation::ExpandActions {
                         implementation: implementation.to_string(),
                         args,
@@ -322,11 +322,11 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             .map(super::toolchain_path::unpack_action_env)
             .transpose()?
             .unwrap_or_default();
-        let sandbox = if let Some(policy) = env.get_mut(struo_core::TOOL_SANDBOX_POLICY) {
+        let sandbox = if let Some(policy) = env.get_mut(struo_foundation::TOOL_SANDBOX_POLICY) {
             let mut runtimes: BTreeMap<String, String> = serde_json::from_str(policy)?;
             let entry = argv.args.iter().next().context("missing tool command")?;
             let paths = crate::analysis::store::with_store(|store| {
-                struo_core::tool_runtime_files(
+                struo_foundation::tool_runtime_files(
                     entry,
                     store.and_then(|store| store.execution.as_ref()),
                 )
@@ -339,7 +339,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     *digest =
                         super::host::observed_runtime_tree_sha256(path.trim_end_matches('/'))?;
                 } else if digest.is_empty() {
-                    *digest = match struo_core::execution_tool::ExecutionTool::find(path)
+                    *digest = match struo_foundation::execution_tool::ExecutionTool::find(path)
                         .map_err(anyhow::Error::msg)?
                         .as_slice()
                     {
@@ -389,7 +389,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                 .literals()
                 .chain(argv.arg_files.iter().flat_map(|file| file.args.literals()))
                 .chain(env.values().map(String::as_str))
-                .any(struo_core::contains_secret_marker),
+                .any(struo_foundation::contains_secret_marker),
             "run_action argv and env can't name a secret directly; pass it through secrets = {{\"VAR\": secret(...)}}"
         );
         if secrets.is_empty() {
@@ -424,7 +424,10 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     !env.contains_key(variable),
                     "run_action sets `{variable}` in both env and secrets; keep it in secrets"
                 );
-                env.insert(variable.clone(), struo_core::secret_marker(&spec.name));
+                env.insert(
+                    variable.clone(),
+                    struo_foundation::secret_marker(&spec.name),
+                );
             }
         }
         anyhow::ensure!(
@@ -518,7 +521,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             .unwrap_or_default();
         let mut ready_paths = std::collections::BTreeSet::new();
         for ready in &ready_outputs {
-            struo_core::WorkspacePath::try_from(ready.path.as_str())?;
+            struo_foundation::WorkspacePath::try_from(ready.path.as_str())?;
             anyhow::ensure!(
                 outputs.contains(&ready.path),
                 "ready_outputs path must be a declared output"
@@ -616,8 +619,8 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
     }
 }
 
-fn unpack_machine(value: Value<'_>) -> anyhow::Result<struo_core::MachineUse> {
-    let machine: struo_core::MachineUse = serde_json::from_value(value.to_json_value()?)
+fn unpack_machine(value: Value<'_>) -> anyhow::Result<struo_foundation::MachineUse> {
+    let machine: struo_foundation::MachineUse = serde_json::from_value(value.to_json_value()?)
         .context("run_action machine must be a dict with `name` and optional `image`, `disk_mib`, `user` and `stop`")?;
     anyhow::ensure!(
         !machine.name.is_empty(),

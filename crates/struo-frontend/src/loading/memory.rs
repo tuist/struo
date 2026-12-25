@@ -1,7 +1,7 @@
 use std::mem::size_of;
 use std::sync::Arc;
 
-use struo_core::{ResourcePermit, ResourcePool};
+use struo_foundation::{ResourcePermit, ResourcePool};
 
 use super::{LoadingData, LoadingInputs, LoadingMembership, ADMISSION_BYTES};
 use crate::Result;
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn validated_records_keep_unused_string_and_vector_capacity_charged() {
-        let pool = Arc::new(ResourcePool::new(struo_core::ResourceLimits::new(
+        let pool = Arc::new(ResourcePool::new(struo_foundation::ResourceLimits::new(
             1,
             384 << 20,
         )));

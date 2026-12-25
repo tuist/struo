@@ -66,7 +66,7 @@ fn ruby_coverage_measures_native_units_without_promoting_file_aggregates() {
                 .unwrap();
         assert_eq!(report["cases"].as_array().unwrap().len(), 1, "{report}");
         assert_eq!(report["cases"][0]["id"], format!("tests::{unit}"));
-        let merged = struo_core::merge_test_coverage("tests", &json!({"schema":"struo.test_inventory.v1","target":"tests","units":[format!("tests::{unit}")]}), [Ok(report)], false).unwrap();
+        let merged = struo_foundation::merge_test_coverage("tests", &json!({"schema":"struo.test_inventory.v1","target":"tests","units":[format!("tests::{unit}")]}), [Ok(report)], false).unwrap();
         assert_eq!(merged["coverage"]["partial"], false, "{kind}: {merged}");
         assert_eq!(merged["coverage"]["files"][1]["path"], "unused.rb");
         assert_eq!(merged["coverage"]["files"][1]["covered_lines"], 0);

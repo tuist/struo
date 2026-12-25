@@ -7,4 +7,4 @@ pub mod staging;
 
 pub use admission::{ExecutionPermit, ExecutorResources};
 pub use io::RemoteIoLimits;
-pub use selection::{Executor, ResourceDomain};
+pub use selection::{resolve_executor, Executor, ResourceDomain};

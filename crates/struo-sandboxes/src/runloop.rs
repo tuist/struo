@@ -53,7 +53,9 @@ async fn execute_with_client(
         .as_ref()
         .map_or_else(crate::RemoteIoLimits::default, ExecutionPermit::io_limits);
     if client.limits.command_idle_timeout.is_some() {
-        return Err(crate::Executor::Runloop.unsupported("command output idle timeout"));
+        return Err(crate::Executor::Runloop
+            .unsupported("command output idle timeout")
+            .into());
     }
     let mut deadline = super::phase::Deadline::new(command.timeout_ms.or(Some(600_000)));
     let (archive, input_phase) = deadline

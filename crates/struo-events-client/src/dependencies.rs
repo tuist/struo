@@ -18,7 +18,7 @@ impl EventSession {
     pub(crate) fn push_dependency(
         &mut self,
         scope_id: &str,
-        dependency: &struo_core::ResolvedDependency,
+        dependency: &struo_foundation::ResolvedDependency,
         epoch_ms: i64,
     ) {
         if !self.dependency_inventory_enabled || scope_id.len() > 1024 {

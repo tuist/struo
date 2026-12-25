@@ -15,8 +15,8 @@ use starlark::starlark_module;
 use starlark::values::dict::{AllocDict, DictRef};
 use starlark::values::tuple::UnpackTuple;
 use starlark::values::{Heap, Value, ValueLike};
-use struo_core::toolchain_guard::Root as GuardRoot;
-use struo_core::toolchain_path::{
+use struo_foundation::toolchain_guard::Root as GuardRoot;
+use struo_foundation::toolchain_path::{
     is_toolchain_name, toolchain_root_marker, toolchain_roots, TOOLCHAIN_PLACEHOLDER_PREFIX,
 };
 
@@ -82,7 +82,7 @@ mod value {
         /// The placeholder text the guard expands.
         pub(in crate::analysis) fn render(&self) -> String {
             let marker =
-                struo_core::toolchain_path::toolchain_root_marker(&self.instance, &self.root);
+                struo_foundation::toolchain_path::toolchain_root_marker(&self.instance, &self.root);
             if self.path.is_empty() {
                 marker
             } else {

@@ -40,7 +40,7 @@ impl UserConfig {
     pub(super) fn secret_sources(
         &self,
         path: &Path,
-    ) -> Result<BTreeMap<String, struo_core::SecretSource>> {
+    ) -> Result<BTreeMap<String, struo_foundation::SecretSource>> {
         self.secrets
             .iter()
             .map(|(name, entry)| {
@@ -57,10 +57,10 @@ impl UserConfig {
                 } = entry.source.clone();
                 let source = match (env, command, file) {
                     (Some(name), None, None) if timeout_seconds.is_none() && json_path.is_none() => {
-                        struo_core::SecretSource::Env { name }
+                        struo_foundation::SecretSource::Env { name }
                     }
                     (None, Some(argv), None) if json_path.is_none() => {
-                        struo_core::SecretSource::Command {
+                        struo_foundation::SecretSource::Command {
                             argv,
                             timeout_seconds: timeout_seconds
                                 .unwrap_or(DEFAULT_SECRET_COMMAND_TIMEOUT_SECONDS),
@@ -69,7 +69,7 @@ impl UserConfig {
                         }
                     }
                     (None, None, Some(path)) if timeout_seconds.is_none() => {
-                        struo_core::SecretSource::File {
+                        struo_foundation::SecretSource::File {
                             path,
                             json_path,
                             version_json_path: None,

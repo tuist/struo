@@ -435,7 +435,7 @@ async fn execute_portable_action(
             let destination = output.clone();
             let partial = *partial;
             let passed = spawn_admitted(lease, move || {
-                crate::test_results::merge_files(
+                crate::coverage_io::merge_files(
                     &root,
                     &target,
                     &inventory,
@@ -681,9 +681,11 @@ fn execute_command<'a>(
             if let OutputCapture::WorkspacePrivateArtifacts { limits, receipts } = capture {
                 local::validate_workspace_artifacts(action, setup, limits)?;
                 if validate_contract || receipts.get().is_some() {
-                    return Err(Executor::Local.unsupported(
-                        "workspace private artifact capture with auditing or reused receipts",
-                    ));
+                    return Err(Executor::Local
+                        .unsupported(
+                            "workspace private artifact capture with auditing or reused receipts",
+                        )
+                        .into());
                 }
                 Some((limits, receipts))
             } else {
@@ -697,11 +699,13 @@ fn execute_command<'a>(
                 || validate_contract
                 || capture != OutputCapture::Store)
         {
-            return Err(Executor::Local.unsupported(
-                "read-only-workspace with filesystem setup, staging, or access auditing",
-            ));
+            return Err(Executor::Local
+                .unsupported(
+                    "read-only-workspace with filesystem setup, staging, or access auditing",
+                )
+                .into());
         }
-        let executor = Executor::resolve(action)?;
+        let executor = crate::resolve_executor(action)?;
         let guarded = guard_manifest
             .as_deref()
             .filter(|_| executor == Executor::Local)
@@ -753,7 +757,9 @@ fn execute_command<'a>(
                         || !outputs.contains(path)
                 })
             {
-                return Err(executor.unsupported("private artifact capture for this command"));
+                return Err(executor
+                    .unsupported("private artifact capture for this command")
+                    .into());
             }
         }
         if let OutputCapture::PrivateArtifacts { limits, .. }
@@ -784,13 +790,13 @@ fn execute_command<'a>(
             }
         }
         if executor != Executor::Local && capture == OutputCapture::Leave {
-            return Err(executor.unsupported("leaving outputs uncaptured"));
+            return Err(executor.unsupported("leaving outputs uncaptured").into());
         }
         if executor != Executor::Local && validate_contract {
-            return Err(executor.unsupported("filesystem contract auditing"));
+            return Err(executor.unsupported("filesystem contract auditing").into());
         }
         if executor != Executor::Local && observer.is_some() {
-            return Err(executor.unsupported("live output observers"));
+            return Err(executor.unsupported("live output observers").into());
         }
         let result = match (executor, stream_to_parent, sandbox) {
             (
@@ -883,6 +889,7 @@ fn execute_command<'a>(
                     None => local::execute_command(invocation, workspace_root, cache).await,
                 }
             }
+            _ => return Err(executor.unsupported("command execution").into()),
         };
         verdict()?;
         let result = result?;

@@ -280,32 +280,7 @@ async fn fetch_verified(
 
 /// Checks the names of a download's `executables`: normal relative paths, and
 /// without an archive the single name of the downloaded file.
-pub fn validate_executables(
-    extract: Option<ExtractFormat>,
-    executables: &[String],
-) -> std::result::Result<(), String> {
-    for name in executables {
-        let path = Path::new(name);
-        if name.is_empty()
-            || !path
-                .components()
-                .all(|component| matches!(component, Component::Normal(_)))
-        {
-            return Err(format!(
-                "download executables must be paths below the destination, got `{name}`"
-            ));
-        }
-        if extract.is_none() && path.components().count() != 1 {
-            return Err(format!(
-                "a download without extract names its file, got the path `{name}`"
-            ));
-        }
-    }
-    if extract.is_none() && executables.len() > 1 {
-        return Err("a download without extract holds one executable".into());
-    }
-    Ok(())
-}
+pub use struo_foundation::validate_download_executables as validate_executables;
 
 /// The environment variable an `authorization_env` names: `NAME`, which holds
 /// the whole header, or `SCHEME NAME`, which holds only the credential.

@@ -35,7 +35,7 @@ pub(in crate::analysis::actions) async fn complete(
     if let Some(state) = &declared.local_state {
         publish(context.workspace, state).await?;
     }
-    if struo_core::Executor::resolve(action)? == struo_core::Executor::Local
+    if struo_core::resolve_executor(action)? == struo_core::Executor::Local
         && completed_outputs::enabled(context, action, declared)
     {
         completed_outputs::capture(context, declared, result, lease).await?;
@@ -88,7 +88,7 @@ pub(in crate::analysis::actions) fn uncompressed_capture(
                 ..
             }
         )
-        && struo_core::Executor::resolve(action)? == struo_core::Executor::Local)
+        && struo_core::resolve_executor(action)? == struo_core::Executor::Local)
 }
 
 /// Store regular-file outputs via the fast local path; anything else is captured.

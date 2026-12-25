@@ -17,6 +17,7 @@ struo-cache-core.workspace = true
 struo-cas.workspace = true
 struo-core.workspace = true
 struo-engine.workspace = true
+struo-foundation.workspace = true
 struo-frontend.workspace = true
 struo-host-tree.workspace = true
 struo-session.workspace = true

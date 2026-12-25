@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use struo_core::RemoteExecution;
+use struo_foundation::RemoteExecution;
 
 use super::user::{
     maybe_load_user_config, take_named_user_provider, UserCacheProvider, UserConfig,

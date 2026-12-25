@@ -19,7 +19,7 @@ pub(in crate::analysis) fn validate(files: &BTreeMap<String, String>) -> Result<
             bytes <= 16 * 1024 * 1024,
             "private command files exceed 16 MiB"
         );
-        let path = struo_core::WorkspacePath::try_from(name.as_str())?;
+        let path = struo_foundation::WorkspacePath::try_from(name.as_str())?;
         ensure!(
             !name.is_empty() && path.as_str() == name,
             "private command file must name a canonical relative file path"

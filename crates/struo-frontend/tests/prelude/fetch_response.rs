@@ -149,7 +149,7 @@ fn network_fetches_reserve_the_memory_their_kind_declares() {
     result.unwrap();
     assert_eq!(
         store.actions[0].resources,
-        struo_core::ResourceRequest::network(65536)
+        struo_foundation::ResourceRequest::network(65536)
     );
     let (store, result) = declaration(
         r#"url = "https://example.invalid/index", destination = "out/index",
@@ -158,7 +158,7 @@ fn network_fetches_reserve_the_memory_their_kind_declares() {
     result.unwrap();
     assert_eq!(
         store.actions[0].resources,
-        struo_core::ResourceRequest::default()
+        struo_foundation::ResourceRequest::default()
     );
     for memory in ["0", "-1"] {
         let (_, result) = declaration(&format!(
@@ -193,7 +193,7 @@ fn network_fetches_reserve_the_memory_their_kind_declares() {
     result.unwrap();
     assert_eq!(
         store.actions[0].resources,
-        struo_core::ResourceRequest::network(1_048_576)
+        struo_foundation::ResourceRequest::network(1_048_576)
     );
 }
 
@@ -229,10 +229,10 @@ result = repr("ok")
     // A fetch buffers at most a sixteenth of its reservation: 8 MiB here.
     assert_eq!(
         memory("fetch_response"),
-        struo_core::ResourceRequest::network(128 * 1024 * 1024)
+        struo_foundation::ResourceRequest::network(128 * 1024 * 1024)
     );
     assert_eq!(
         memory("download"),
-        struo_core::ResourceRequest::network(64 * 1024 * 1024)
+        struo_foundation::ResourceRequest::network(64 * 1024 * 1024)
     );
 }

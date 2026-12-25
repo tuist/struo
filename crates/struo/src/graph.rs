@@ -758,6 +758,12 @@ impl BuildFailure {
 fn service_error_kind(cause: &(dyn std::error::Error + 'static)) -> Option<ErrorKind> {
     let kind = if let Some(error) = cause.downcast_ref::<struo_core::Error>() {
         error.kind()
+    } else if let Some(error) = cause.downcast_ref::<struo_foundation::Error>() {
+        if error.is_misconfigured() {
+            ErrorKind::Misconfigured
+        } else {
+            ErrorKind::Other
+        }
     } else if let Some(error) = cause.downcast_ref::<struo_cas::Error>() {
         error.kind()
     } else if let Some(Error::Configuration(_)) = cause.downcast_ref::<Error>() {

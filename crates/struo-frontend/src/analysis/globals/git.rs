@@ -57,7 +57,7 @@ pub(super) fn git_globals(builder: &mut GlobalsBuilder) {
         } else {
             ensure!(!authority.is_empty(), "git_acquire HTTPS URL needs a host");
         }
-        let path = struo_core::WorkspacePath::try_from(destination)?;
+        let path = struo_foundation::WorkspacePath::try_from(destination)?;
         ensure!(
             !path.as_str().is_empty(),
             "git_acquire destination must not be the workspace root"
@@ -67,7 +67,7 @@ pub(super) fn git_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::GitAcquire {
                 url: url.to_string(),

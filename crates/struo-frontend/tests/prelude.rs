@@ -17817,12 +17817,12 @@ result = repr("ok")
         store.actions[0].operation,
         Some(DeclaredActionOperation::Download {
             urls: vec!["https://downloads.example.test/Vendor.zip".to_string()],
-            integrity: struo_core::Integrity::new(
+            integrity: struo_foundation::Integrity::new(
                 "sha256",
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             )
             .unwrap(),
-            extract: Some(struo_core::ExtractFormat::Zip),
+            extract: Some(struo_foundation::ExtractFormat::Zip),
             strip_components: 0,
             executables: Vec::new(),
             request_headers: BTreeMap::new(),

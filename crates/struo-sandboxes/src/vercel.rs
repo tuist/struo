@@ -5,6 +5,7 @@ use struo_cas::{ActionResult, CacheProvider};
 
 use super::archive::create_input_archive_limited;
 use super::PreparedCommand;
+use crate::Executor::Vercel;
 use crate::{ExecutionPermit, RemoteExecution, Result};
 
 mod capture;
@@ -43,7 +44,7 @@ async fn execute(
         .as_ref()
         .map_or_else(crate::RemoteIoLimits::default, ExecutionPermit::io_limits);
     if client.limits.command_idle_timeout.is_some() {
-        return Err(crate::Executor::Vercel.unsupported("command output-idle timeout"));
+        return Err(Vercel.unsupported("command output-idle timeout").into());
     }
     let timeout = command.timeout_ms.unwrap_or(600_000);
     let lifetime = timeout

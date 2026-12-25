@@ -1,5 +1,5 @@
 pub(crate) fn to_wire(
-    value: struo_core::ActionPresentation,
+    value: struo_foundation::ActionPresentation,
 ) -> Option<crate::proto::ActionPresentation> {
     let value = value.normalized()?;
     Some(crate::proto::ActionPresentation {

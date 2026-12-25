@@ -104,7 +104,7 @@ fn executable_identity() -> Option<&'static str> {
 
 fn path(source: &str) -> Option<PathBuf> {
     executable_identity().map(|identity| {
-        struo_core::Xdg::from_env()
+        struo_foundation::Xdg::from_env()
             .cache_home
             .join("struo/schemas")
             .join(key(source, identity))
@@ -113,7 +113,7 @@ fn path(source: &str) -> Option<PathBuf> {
 
 fn path_for_digest(source_digest: &[u8; 32]) -> Option<PathBuf> {
     executable_identity().map(|identity| {
-        struo_core::Xdg::from_env()
+        struo_foundation::Xdg::from_env()
             .cache_home
             .join("struo/schemas")
             .join(key_for_digest(source_digest, identity))

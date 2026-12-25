@@ -1,4 +1,4 @@
-use struo_core::SecretSource;
+use struo_foundation::SecretSource;
 use struo_frontend::analysis::{secret_provider_kinds, secret_provider_source};
 
 use super::*;

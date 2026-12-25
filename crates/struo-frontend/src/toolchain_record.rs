@@ -91,8 +91,8 @@ pub fn seal_scope_evidence(scope: &mut Map<String, JsonValue>) -> Result<(), Str
 pub fn scope_guard_roots(
     instance: &str,
     scope: &Map<String, JsonValue>,
-) -> Result<Vec<struo_core::toolchain_guard::Root>, String> {
-    use struo_core::toolchain_guard::{Entry, EntryKind, Root};
+) -> Result<Vec<struo_foundation::toolchain_guard::Root>, String> {
+    use struo_foundation::toolchain_guard::{Entry, EntryKind, Root};
     let combined = checked_evidence_digest(scope)?;
     let evidence = scope.get("evidence").and_then(JsonValue::as_object);
     if evidence
@@ -155,7 +155,7 @@ pub fn scope_guard_roots(
             within: rule
                 .get("within")
                 .and_then(JsonValue::as_str)
-                .map(|within| struo_core::toolchain_guard::Within {
+                .map(|within| struo_foundation::toolchain_guard::Within {
                     root: within.to_string(),
                     path: rule
                         .get("path")
@@ -186,10 +186,10 @@ fn checked_evidence_digest(scope: &Map<String, JsonValue>) -> Result<String, Str
         .get("format")
         .and_then(JsonValue::as_str)
         .ok_or("has no evidence `format`")?;
-    if format != struo_core::toolchain_guard::EVIDENCE_FORMAT {
+    if format != struo_foundation::toolchain_guard::EVIDENCE_FORMAT {
         return Err(format!(
             "uses evidence format `{format}`, and this Struo computes `{}`",
-            struo_core::toolchain_guard::EVIDENCE_FORMAT
+            struo_foundation::toolchain_guard::EVIDENCE_FORMAT
         ));
     }
     let names: Vec<&String> = scope

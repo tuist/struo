@@ -124,7 +124,7 @@ fn portable_tool_paths_leave_the_home_directory_out_and_record_it() {
     });
     assert_eq!(value, "{{struo.home}}/.tools/bin/compiler");
     assert_eq!(
-        struo_core::resolve_execution_value(&value, tmp.path()),
+        struo_foundation::resolve_execution_value(&value, tmp.path()),
         tool
     );
     assert_eq!(
@@ -144,26 +144,26 @@ fn execution_tools_bind_prepared_workers_without_changing_local_actions() {
     );
     assert_eq!(eval_string(&source).unwrap(), path.to_string_lossy());
     let mut store = store_for(tmp.path(), "");
-    store.execution = Some(struo_core::RemoteExecution {
+    store.execution = Some(struo_foundation::RemoteExecution {
         provider: "workers".into(),
         properties: BTreeMap::from([("worker_pool".into(), serde_json::json!({}))]),
-        ..struo_core::RemoteExecution::provider("workers")
+        ..struo_foundation::RemoteExecution::provider("workers")
     });
     let (_, first) = with_active_store(store, || eval_string(&source).unwrap());
-    let (_, tool) = struo_core::execution_tool::ExecutionTool::find(&first)
+    let (_, tool) = struo_foundation::execution_tool::ExecutionTool::find(&first)
         .unwrap()
         .remove(0);
     assert_eq!(tool.resolve, ["compiler", "--root"]);
     assert_eq!(
-        struo_core::resolve_execution_value(&first, tmp.path()),
+        struo_foundation::resolve_execution_value(&first, tmp.path()),
         path.to_string_lossy()
     );
     std::fs::write(&path, "compiler-two").unwrap();
     let mut store = store_for(tmp.path(), "");
-    store.execution = Some(struo_core::RemoteExecution {
+    store.execution = Some(struo_foundation::RemoteExecution {
         provider: "workers".into(),
         properties: BTreeMap::from([("worker_pool".into(), serde_json::json!({}))]),
-        ..struo_core::RemoteExecution::provider("workers")
+        ..struo_foundation::RemoteExecution::provider("workers")
     });
     let (_, second) = with_active_store(store, || eval_string(&source).unwrap());
     assert_ne!(first, second);
@@ -178,9 +178,9 @@ fn isolated_actions_keep_worker_bindings_for_entry_and_runtime_files() {
     std::fs::write(&compiler, "compiler").unwrap();
     std::fs::write(&library, "runtime").unwrap();
     let mut store = store_for(tmp.path(), "");
-    store.execution = Some(struo_core::RemoteExecution {
+    store.execution = Some(struo_foundation::RemoteExecution {
         properties: BTreeMap::from([("worker_pool".into(), serde_json::json!({}))]),
-        ..struo_core::RemoteExecution::provider("sprites")
+        ..struo_foundation::RemoteExecution::provider("sprites")
     });
     let source = format!(
         r#"
@@ -190,20 +190,20 @@ run_action([value], env = {{"STRUO_TOOL_SANDBOX_V3": '{{"' + lib + '":""}}'}})
 "#
     );
     let (store, entry) = with_active_store(store, || eval_string(&source).unwrap());
-    let policy = &store.actions[0].env[struo_core::TOOL_SANDBOX_POLICY];
+    let policy = &store.actions[0].env[struo_foundation::TOOL_SANDBOX_POLICY];
     let mut relocated = policy.clone();
-    for (marker, tool) in struo_core::execution_tool::ExecutionTool::find(policy).unwrap() {
+    for (marker, tool) in struo_foundation::execution_tool::ExecutionTool::find(policy).unwrap() {
         relocated = relocated.replace(&marker, &format!("/worker/{}", tool.suffix));
     }
     assert_eq!(store.actions[0].argv[0], entry);
     let files: BTreeMap<String, String> = serde_json::from_str(&relocated).unwrap();
     assert_eq!(
         files["/worker/bin/compiler"],
-        struo_core::file_sha256_hex(&compiler).unwrap()
+        struo_foundation::file_sha256_hex(&compiler).unwrap()
     );
     assert_eq!(
         files["/worker/lib/library"],
-        struo_core::file_sha256_hex(&library).unwrap()
+        struo_foundation::file_sha256_hex(&library).unwrap()
     );
 }
 
@@ -2488,12 +2488,12 @@ fn download_and_extract_records_a_checksum_pinned_operation() {
         action.operation,
         Some(DeclaredActionOperation::Download {
             urls: vec!["https://downloads.example.test/Vendor.zip".to_string()],
-            integrity: struo_core::Integrity::new(
+            integrity: struo_foundation::Integrity::new(
                 "sha256",
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             )
             .unwrap(),
-            extract: Some(struo_core::ExtractFormat::Zip),
+            extract: Some(struo_foundation::ExtractFormat::Zip),
             strip_components: 0,
             executables: Vec::new(),
             request_headers: BTreeMap::new(),
@@ -2527,12 +2527,12 @@ fn download_records_mirrors_and_an_sri_pin() {
                 "file:///cache/left-pad-1.3.0.tgz".to_string(),
                 "https://registry.example.test/left-pad.tgz".to_string(),
             ],
-            integrity: struo_core::Integrity::new(
+            integrity: struo_foundation::Integrity::new(
                 "sha1",
                 "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
             )
             .unwrap(),
-            extract: Some(struo_core::ExtractFormat::TarGz),
+            extract: Some(struo_foundation::ExtractFormat::TarGz),
             strip_components: 1,
             executables: Vec::new(),
             request_headers: BTreeMap::new(),
@@ -3829,7 +3829,7 @@ def impl(ctx):
     return {"platform": execution_platform(), "is_host": execution_platform() == host}
 custom = {"_struo_target_kind": True, "kind": "custom", "impl": impl}
 "#;
-    let mut worker = struo_core::RemoteExecution::provider("workers");
+    let mut worker = struo_foundation::RemoteExecution::provider("workers");
     worker.executor = Some("reapi".into());
     let mut declared = worker.clone();
     declared.properties.insert(
@@ -3879,7 +3879,7 @@ def impl(ctx):
 custom = {"_struo_target_kind": True, "kind": "custom", "impl": impl}
 "#;
     let target = target("custom");
-    let mut binding = struo_core::RemoteExecution::provider("workers");
+    let mut binding = struo_foundation::RemoteExecution::provider("workers");
     binding.environment = Some("immutable-environment".into());
     binding
         .properties

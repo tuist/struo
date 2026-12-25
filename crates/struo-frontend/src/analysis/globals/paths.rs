@@ -14,12 +14,12 @@ use crate::analysis::values::unpack_string_list;
 #[starlark_module]
 pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
     fn private_path(path: &str) -> anyhow::Result<String> {
-        Ok(struo_core::private_path(path)?)
+        Ok(struo_foundation::private_path(path)?)
     }
 
     #[allow(clippy::unnecessary_wraps)]
     fn private_empty_file() -> anyhow::Result<String> {
-        Ok(struo_core::private_empty_file())
+        Ok(struo_foundation::private_empty_file())
     }
 
     fn glob_components<'v>(

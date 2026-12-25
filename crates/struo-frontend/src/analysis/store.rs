@@ -84,7 +84,7 @@ pub enum DeclaredActionOperation {
     ExtractArchive {
         source: String,
         destination: String,
-        format: struo_core::ExtractFormat,
+        format: struo_foundation::ExtractFormat,
         #[serde(default)]
         strip_components: u32,
     },
@@ -118,7 +118,7 @@ pub enum DeclaredActionOperation {
         capture_errors: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         follow_redirects: bool,
-        integrity: Option<struo_core::Integrity>,
+        integrity: Option<struo_foundation::Integrity>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         record_sha256: bool,
         authorization_env: Option<String>,
@@ -130,9 +130,9 @@ pub enum DeclaredActionOperation {
     /// are, so they stay out of the action's cache key.
     Download {
         urls: Vec<String>,
-        integrity: struo_core::Integrity,
+        integrity: struo_foundation::Integrity,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        extract: Option<struo_core::ExtractFormat>,
+        extract: Option<struo_foundation::ExtractFormat>,
         #[serde(default)]
         strip_components: u32,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -173,7 +173,7 @@ pub(super) fn validate_artifact_limits(limits: &BTreeMap<String, u32>) -> Result
         "read_artifacts total limit exceeds 8 MiB"
     );
     for path in limits.keys() {
-        let normalized = struo_core::WorkspacePath::try_from(path.as_str())?;
+        let normalized = struo_foundation::WorkspacePath::try_from(path.as_str())?;
         anyhow::ensure!(
             !path.is_empty() && normalized.as_str() == path,
             "read_artifacts requires canonical workspace path `{path}`"
@@ -256,7 +256,7 @@ pub enum DeclaredPreparePathMode {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ActionSecrets {
     /// Declarations by environment variable.
-    pub by_variable: BTreeMap<String, struo_core::SecretSpec>,
+    pub by_variable: BTreeMap<String, struo_foundation::SecretSpec>,
     pub caching: SecretCaching,
 }
 
@@ -292,7 +292,7 @@ pub enum SecretCaching {
 pub struct DeclaredAction {
     /// Run the command on a machine that other commands of the run share.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub machine: Option<struo_core::MachineUse>,
+    pub machine: Option<struo_foundation::MachineUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_state: Option<DeclaredLocalState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -301,9 +301,9 @@ pub struct DeclaredAction {
     pub history: Option<struo_presentation::ActionHistoryKey>,
     #[serde(
         default,
-        skip_serializing_if = "struo_core::ResourceRequest::is_default"
+        skip_serializing_if = "struo_foundation::ResourceRequest::is_default"
     )]
-    pub resources: struo_core::ResourceRequest,
+    pub resources: struo_foundation::ResourceRequest,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<DeclaredActionOperation>,
     #[serde(default, skip_serializing_if = "super::DeclaredArgs::is_empty")]
@@ -430,7 +430,7 @@ pub struct DeclaredToolchainRequirement {
     /// instances, with how the guard locates it and the evidence digest it
     /// must find there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub guard_roots: Vec<struo_core::toolchain_guard::Root>,
+    pub guard_roots: Vec<struo_foundation::toolchain_guard::Root>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -549,7 +549,7 @@ pub enum Observation {
     },
     EnvState {
         name: String,
-        state: struo_core::SourceState,
+        state: struo_foundation::SourceState,
     },
     EnvironmentDigest {
         sha256: String,
@@ -925,7 +925,7 @@ pub struct AnalysisStore {
     pub package: String,
     pub build_dir: String,
     pub resolving_graph: bool,
-    pub execution: Option<struo_core::RemoteExecution>,
+    pub execution: Option<struo_foundation::RemoteExecution>,
     pub event: Option<serde_json::Value>,
     pub local_execution_state: LocalStateUse,
     pub declared_outputs: Vec<String>,
@@ -1158,7 +1158,7 @@ impl HostToolFailure {
 
 pub(super) struct HostCache {
     pub(super) source_files: Arc<super::presentation::SourceFileCache>,
-    pub(super) resources: Arc<struo_core::ResourcePool>,
+    pub(super) resources: Arc<struo_foundation::ResourcePool>,
     which: Arc<SingleFlight<String, Option<String>>>,
     /// The most recent command that exited non-zero. Read only on the error
     /// path, to describe a failure the traceback would otherwise obscure.
@@ -1234,7 +1234,7 @@ impl HostCache {
             globs: Arc::new(SingleFlight::new()),
             host_file_digests: Arc::new(SingleFlight::new()),
             file_digest_cache: Arc::new(struo_host_tree::TreeDigestCache::open(
-                struo_core::Xdg::from_env()
+                struo_foundation::Xdg::from_env()
                     .cache_home
                     .join("struo/host-file-digests"),
             )),
@@ -1799,7 +1799,8 @@ pub(super) fn capture_host_command_output(
     command.stdin(Stdio::null());
     command.stdout(Stdio::from(stdout.try_clone()?));
     command.stderr(Stdio::from(stderr.try_clone()?));
-    let status = struo_core::wait_bounded_command(command, std::time::Duration::from_secs(300))?;
+    let status =
+        struo_foundation::wait_bounded_command(command, std::time::Duration::from_secs(300))?;
     let stdout = read_host_command_output(stdout, max_output_bytes)?;
     let stderr = read_host_command_output(stderr, max_output_bytes)?;
     Ok((status, stdout, stderr))

@@ -67,7 +67,7 @@ pub(super) fn test_action_globals(builder: &mut GlobalsBuilder) {
             source_files: Vec::new(),
             presentation: None,
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
         });
         Ok(NoneType)
     }

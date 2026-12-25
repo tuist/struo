@@ -126,7 +126,8 @@ fn exunit_coverage_isolates_duplicate_names_and_rejects_external_work() {
         }
         observations.push(Ok(report));
     }
-    let merged = struo_core::merge_test_coverage("Tests", &inventory, observations, false).unwrap();
+    let merged =
+        struo_foundation::merge_test_coverage("Tests", &inventory, observations, false).unwrap();
     assert_eq!(
         merged["coverage_evidence"]["paths"],
         json!(["lib/alpha.ex", "lib/beta.ex"])

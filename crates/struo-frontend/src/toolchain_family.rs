@@ -15,7 +15,7 @@ use starlark::eval::Evaluator;
 use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::DictRef;
 use starlark::values::Value;
-use struo_core::toolchain_guard::{
+use struo_foundation::toolchain_guard::{
     placeholder, root_digest, survey, Candidate, DigestRequest, Entry, EntryKind, Manifest,
     MeasuredRoot, Root, Within, EVIDENCE_FORMAT, PROTOCOL,
 };

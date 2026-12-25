@@ -71,6 +71,12 @@ impl Error {
             Self::Cache(error) => error_kind_name(error.kind()),
             Self::Execution(error) => match error.downcast_ref::<struo_core::Error>() {
                 Some(error) if error.kind() != ErrorKind::Other => error_kind_name(error.kind()),
+                _ if error
+                    .downcast_ref::<struo_foundation::Error>()
+                    .is_some_and(struo_foundation::Error::is_misconfigured) =>
+                {
+                    error_kind_name(ErrorKind::Misconfigured)
+                }
                 _ => "execution",
             },
             Self::Build(failure) => failure.kind.name(),

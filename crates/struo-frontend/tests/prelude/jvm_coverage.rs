@@ -126,7 +126,8 @@ public class Suite {
             assert_eq!(read()["coverage"]["partial"], true);
         }
     }
-    let merged = struo_core::merge_test_coverage("Tests", &inventory, observations, false).unwrap();
+    let merged =
+        struo_foundation::merge_test_coverage("Tests", &inventory, observations, false).unwrap();
     assert_eq!(merged["coverage"]["partial"], false, "{merged}");
     assert_eq!(merged["coverage"]["files"][2]["covered_lines"], 0);
     assert_eq!(

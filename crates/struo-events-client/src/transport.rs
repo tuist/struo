@@ -1,7 +1,7 @@
 //! Live gRPC transport that drives an [`EventSession`] over the
 //! wire.
 //!
-//! Subscribes to an [`struo_core::RunEventBus`], translates each
+//! Subscribes to an [`struo_foundation::RunEventBus`], translates each
 //! internal event into a wire payload via [`crate::bridge`], feeds
 //! the session, and pushes batches through a bidirectional
 //! `PublishRunEvents` stream. Server acks flow back through the
@@ -18,7 +18,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use struo_core::{RunEvent as CoreEvent, RunEventBus, DEPENDENCY_INVENTORY_FEATURE};
+use struo_foundation::{RunEvent as CoreEvent, RunEventBus, DEPENDENCY_INVENTORY_FEATURE};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
@@ -520,19 +520,19 @@ impl EventClient {
                 && capabilities
                     .supported_features
                     .iter()
-                    .any(|feature| feature == struo_core::DECLARED_LICENSE_FEATURE);
+                    .any(|feature| feature == struo_foundation::DECLARED_LICENSE_FEATURE);
             session.secret_access_enabled = capabilities
                 .supported_features
                 .iter()
-                .any(|feature| feature == struo_core::SECRET_ACCESS_FEATURE);
+                .any(|feature| feature == struo_foundation::SECRET_ACCESS_FEATURE);
             session.loop_runs_enabled = capabilities
                 .supported_features
                 .iter()
-                .any(|feature| feature == struo_core::LOOP_RUNS_FEATURE);
+                .any(|feature| feature == struo_foundation::LOOP_RUNS_FEATURE);
             session.graph_plan_enabled = capabilities
                 .supported_features
                 .iter()
-                .any(|feature| feature == struo_core::GRAPH_PLAN_FEATURE);
+                .any(|feature| feature == struo_foundation::GRAPH_PLAN_FEATURE);
             let mut backoff = policy.initial_backoff;
             for attempt in 0..policy.max_attempts.max(1) {
                 if attempt > 0 {

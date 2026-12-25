@@ -5,6 +5,7 @@ use struo_cas::{ActionResult, CacheProvider};
 
 use super::archive::create_input_archive_limited;
 use super::PreparedCommand;
+use crate::Executor::Together;
 use crate::{ExecutionPermit, RemoteExecution, Result};
 
 mod client;
@@ -62,7 +63,7 @@ async fn execute_with_client(
         .as_ref()
         .map_or_else(crate::RemoteIoLimits::default, ExecutionPermit::io_limits);
     if client.limits.command_idle_timeout.is_some() {
-        return Err(crate::Executor::Together.unsupported("command output idle timeout"));
+        return Err(Together.unsupported("command output idle timeout").into());
     }
     let mut deadline = super::phase::Deadline::new(command.timeout_ms);
     let (archive, input_phase, capture) = deadline

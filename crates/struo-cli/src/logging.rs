@@ -10,11 +10,12 @@ use uuid::Uuid;
 mod retention;
 
 const INTERNAL_DEFAULT_FILTER: &str =
-    "struo=debug,struo_cli=debug,struo_core=debug,struo_cas=debug,struo_frontend=debug,warn";
+    "struo=debug,struo_cli=debug,struo_core=debug,struo_foundation=debug,struo_cas=debug,struo_frontend=debug,warn";
 const STDERR_STRUO_TARGETS: &[&str] = &[
     "struo",
     "struo_cli",
     "struo_core",
+    "struo_foundation",
     "struo_cas",
     "struo_frontend",
 ];
@@ -252,7 +253,7 @@ mod tests {
     fn stderr_default_filter_scopes_dependency_warnings() {
         assert_eq!(
             stderr_default_filter(0),
-            "struo=warn,struo_cli=warn,struo_core=warn,struo_cas=warn,struo_frontend=warn,error"
+            "struo=warn,struo_cli=warn,struo_core=warn,struo_foundation=warn,struo_cas=warn,struo_frontend=warn,error"
         );
     }
 

@@ -17,37 +17,23 @@
 
 mod capacity;
 mod donors;
-mod lease;
 mod manager;
 mod records;
 
-pub use lease::WorkspaceExecutionLease;
 pub use manager::{LocalExecutionState, LocalStateTransaction};
-
-pub(crate) use lease::{attach, inheritance, inheritance_scoped, KernelLease};
-
-/// Controls which local-state family leases a spawned command inherits.
-///
-/// Storing a `Weak` handle ensures clones of an [`crate::ExecutionPermit`] can
-/// never keep a family lease alive past [`LocalStateTransaction::commit`].
-#[derive(Debug, Clone, Default)]
-pub(crate) enum LeaseInheritance {
-    #[default]
-    AllActive,
-    Scoped(Option<std::sync::Weak<KernelLease>>),
-}
-
-/// Attach registered workspace and active family leases to a direct local
-/// command. Call before spawning and drop the command builder before committing
-/// state. Unregistered workspaces are unchanged. Trusted children must preserve
-/// inherited descriptors for as long as they or their descendants can write.
-pub fn inherit_workspace_execution_lease(
-    workspace: &std::path::Path,
-    command: &mut tokio::process::Command,
-) -> std::io::Result<()> {
-    attach(command, inheritance(workspace)?);
-    Ok(())
-}
+pub use struo_foundation::local_state::{
+    inherit_workspace_execution_lease, WorkspaceExecutionLease,
+};
+pub(crate) use struo_foundation::local_state::{lease, LeaseInheritance};
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
+
+#[cfg(all(test, not(unix)))]
+mod non_unix_tests {
+    #[tokio::test]
+    async fn unsupported_hosts_reject_local_execution_state() {
+        let workspace = tempfile::tempdir().unwrap();
+        assert!(crate::LocalExecutionState::open(workspace.path(), 1024).is_err());
+    }
+}

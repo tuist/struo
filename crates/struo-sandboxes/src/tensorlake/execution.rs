@@ -26,7 +26,9 @@ pub(super) async fn execute_with_client(
         .as_ref()
         .map_or_else(crate::RemoteIoLimits::default, ExecutionPermit::io_limits);
     if client.limits.command_idle_timeout.is_some() {
-        return Err(crate::Executor::Tensorlake.unsupported("command output idle timeout"));
+        return Err(crate::Executor::Tensorlake
+            .unsupported("command output idle timeout")
+            .into());
     }
     let mut deadline = phase::Deadline::new(Some(command.timeout_ms.unwrap_or(600_000)));
     let capture_budget = command.lease.as_ref().map(ExecutionPermit::capture_budget);

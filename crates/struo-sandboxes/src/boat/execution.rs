@@ -25,7 +25,9 @@ pub(super) async fn execute_with_client(
         .as_ref()
         .map_or_else(crate::RemoteIoLimits::default, ExecutionPermit::io_limits);
     if client.limits.command_idle_timeout.is_some() {
-        return Err(crate::Executor::Boat.unsupported("command output idle timeout"));
+        return Err(crate::Executor::Boat
+            .unsupported("command output idle timeout")
+            .into());
     }
     let ttl = client::lifetime(command.timeout_ms)?;
     let mut deadline = phase::Deadline::new(command.timeout_ms);

@@ -189,6 +189,20 @@ directory(
 directory("crates/struo-presentation", release_target, rust_library, "struo_presentation", "struo_presentation")
 
 directory(
+    "crates/struo-foundation",
+    release_target,
+    rust_library,
+    "struo_foundation",
+    "struo_foundation",
+    deps = [
+        "struo-cache-core/struo_cache_core",
+        "struo-host-tree/struo_host_tree",
+        "struo-presentation/struo_presentation",
+        "struo-toolchain-guard/struo_toolchain_guard",
+    ],
+)
+
+directory(
     "crates/struo-core",
     release_target,
     rust_library,
@@ -197,6 +211,7 @@ directory(
     deps = [
         "struo-presentation/struo_presentation",
         "struo-cas/struo_cas",
+        "struo-foundation/struo_foundation",
         "struo-host-tree/struo_host_tree",
         "struo-toolchain-guard/struo_toolchain_guard",
     ],
@@ -222,7 +237,7 @@ directory(
     rust_library,
     "struo_events_client",
     "struo_events_client",
-    deps = ["struo-core/struo_core"],
+    deps = ["struo-foundation/struo_foundation"],
     srcs = ["src/**/*.rs", "proto/**/*.proto", "build.rs"],
     build_script = "build.rs",
 )
@@ -236,7 +251,7 @@ directory(
     deps = [
         "struo-presentation/struo_presentation",
         "struo-host-tree/struo_host_tree",
-        "struo-core/struo_core",
+        "struo-foundation/struo_foundation",
     ],
     srcs = ["src/**/*.rs", "prelude/**/*.star", "prelude/examples/**", "build.rs"],
     build_script = "build.rs",
@@ -253,6 +268,7 @@ def release_sdk():
                 "struo-cas/struo_cas",
                 "struo-host-tree/struo_host_tree",
                 "struo-core/struo_core",
+                "struo-foundation/struo_foundation",
                 "struo-frontend/struo_frontend",
                 "struo-session/struo_session",
                 "struo-engine/struo_engine",

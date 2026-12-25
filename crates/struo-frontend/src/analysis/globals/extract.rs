@@ -36,7 +36,7 @@ pub(super) fn extract_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::ExtractArchive {
                 source: source.to_string(),

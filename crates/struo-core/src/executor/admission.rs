@@ -133,7 +133,7 @@ impl ExecutorResources {
                     .acquire_with_priority(request.clone(), priority)
                     .await,
             ),
-            ResourceDomain::Remote => {
+            ResourceDomain::Remote | _ => {
                 // Remote first: a queued remote request must not pin host memory.
                 let remote = Arc::clone(&self.remote)
                     .acquire_owned()

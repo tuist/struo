@@ -86,9 +86,10 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         let remote = with_store(|store| store.and_then(|store| store.execution.clone()));
         let (os, arch) = match remote {
             Some(remote)
-                if struo_core::Executor::from_binding(&remote)? != struo_core::Executor::Local =>
+                if struo_foundation::Executor::from_binding(&remote)?
+                    != struo_foundation::Executor::Local =>
             {
-                let platforms = struo_core::static_executor_limits(&remote)?.platforms;
+                let platforms = struo_foundation::static_executor_limits(&remote)?.platforms;
                 let Some(platform) = platforms.and_then(|platforms| platforms.into_iter().next())
                 else {
                     return Ok(Value::new_none());
@@ -199,8 +200,8 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         };
         let state = raw
             .as_ref()
-            .map_or(struo_core::SourceState::Absent, |value| {
-                struo_core::SourceState::of_bytes(value.as_encoded_bytes())
+            .map_or(struo_foundation::SourceState::Absent, |value| {
+                struo_foundation::SourceState::of_bytes(value.as_encoded_bytes())
             });
         if analysis_active() {
             observe(Observation::EnvState {
@@ -240,7 +241,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         }
         with_store(|store| -> Result<String> {
             let store = store.ok_or_else(|| anyhow!("workspace_root called outside analysis"))?;
-            Ok(struo_core::command_path(&store.workspace_root))
+            Ok(struo_foundation::command_path(&store.workspace_root))
         })
     }
 
@@ -317,7 +318,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
     /// content digest.
     #[allow(clippy::unnecessary_wraps)]
     fn portable_tool_path(path: &str) -> anyhow::Result<String> {
-        let portable = struo_core::portable_tool_value(path);
+        let portable = struo_foundation::portable_tool_value(path);
         if portable != path {
             let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
             observe(Observation::Env {
@@ -342,14 +343,14 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         if !pooled {
             return Ok(path.to_string());
         }
-        let tool = struo_core::execution_tool::ExecutionTool {
+        let tool = struo_foundation::execution_tool::ExecutionTool {
             path: path.to_string(),
             resolve: unpack_string_list(resolve, "resolve")?,
             suffix: suffix.unwrap_or("").to_string(),
             sha256: observed_file_sha256(path)?,
         };
         let marker = tool.marker();
-        struo_core::execution_tool::ExecutionTool::find(&marker)
+        struo_foundation::execution_tool::ExecutionTool::find(&marker)
             .map_err(|message| anyhow!(message))?;
         Ok(marker)
     }
@@ -508,12 +509,12 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             let cwd = cwd.map_or_else(|| workspace.clone(), PathBuf::from);
             let output = std::thread::scope(|scope| {
                 scope
-                    .spawn(|| -> Result<(std::process::Output, Option<Vec<struo_core::TrackedAccess>>)> {
+                    .spawn(|| -> Result<(std::process::Output, Option<Vec<struo_foundation::TrackedAccess>>)> {
                         let runtime = tokio::runtime::Builder::new_current_thread()
                             .enable_all()
                             .build()?;
-                        let (output, reads) = runtime.block_on(struo_core::track_reads(
-                            struo_core::capture_read_only_command(
+                        let (output, reads) = runtime.block_on(struo_foundation::track_reads(
+                            struo_foundation::capture_read_only_command(
                                 &argv,
                                 &env,
                                 &workspace,

@@ -10,32 +10,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures::future::BoxFuture;
-use serde::{Deserialize, Serialize};
 use struo_cas::{ActionResult, CacheProvider};
 
 use super::{PreparedCommand, Sandboxes};
 use crate::{Action, ActionOutputObserver, Error, ExecutionPermit, Executor, Result};
 
-/// How a command uses a machine that outlives it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct MachineUse {
-    /// Names the machine within one run.
-    pub name: String,
-    /// Start the machine from this image before the command. Without it, the
-    /// machine must already be running.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image: Option<String>,
-    /// Size of the writable disk of a machine this command starts.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disk_mib: Option<u32>,
-    /// The guest user that runs the command.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user: Option<String>,
-    /// Stop and remove the machine after the command.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stop: bool,
-}
+pub use struo_foundation::MachineUse;
 
 /// A running machine. Dropping it without [`stop`](Self::stop) must still
 /// remove the machine in the end.

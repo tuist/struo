@@ -1,31 +1,11 @@
 use std::future::Future;
-use std::sync::Arc;
 
+#[cfg(test)]
 use crate::ResourcePermit;
-
-tokio::task_local! {
-    static PERMIT: Arc<ResourcePermit>;
-    static PRIORITY: usize;
-}
-
-/// Associate a scheduling priority with all resource acquisitions made while
-/// `future` is polled. Higher values are admitted ahead of lower ones; equal
-/// priorities stay FIFO.
-pub async fn with_scheduling_priority<F: Future>(priority: usize, future: F) -> F::Output {
-    PRIORITY.scope(priority, future).await
-}
-
-pub(crate) fn current_priority() -> usize {
-    PRIORITY.try_with(|priority| *priority).unwrap_or(0)
-}
-
-/// Retain an admitted reservation for execution and any owned blocking work.
-///
-/// Blocking workers explicitly clone the reservation before spawning. Dropping
-/// this future cancels the caller without releasing resources still in use.
-pub async fn with_resource_permit<F: Future>(permit: ResourcePermit, future: F) -> F::Output {
-    PERMIT.scope(Arc::new(permit), future).await
-}
+#[cfg(test)]
+use std::sync::Arc;
+pub(crate) use struo_foundation::resource_scope::{current, current_priority, owned_blocking};
+pub use struo_foundation::{with_resource_permit, with_scheduling_priority};
 
 /// Scope filesystem workers to an existing executor lease without acquiring again.
 /// Owned workers also retain the lease's domain reservations and lifetime owners.
@@ -36,21 +16,6 @@ pub async fn with_execution_permit<F: Future>(
     with_resource_permit(permit.scoped_host(), future).await
 }
 
-pub(crate) fn current() -> Option<Arc<ResourcePermit>> {
-    PERMIT.try_with(Arc::clone).ok()
-}
-
-pub(crate) fn owned_blocking<F, O>(operation: F) -> impl FnOnce() -> O
-where
-    F: FnOnce() -> O,
-{
-    let owner = current();
-    move || {
-        let _owner = owner;
-        operation()
-    }
-}
-
 #[cfg(test)]
 mod execution_tests;
 
@@ -59,6 +24,7 @@ mod tests {
     use super::*;
     use crate::{ResourceLimits, ResourcePool, ResourceRequest};
     use futures::FutureExt;
+    use std::sync::Arc;
 
     #[tokio::test]
     async fn cancelled_validation_keeps_its_owned_reservation_until_worker_completion() {

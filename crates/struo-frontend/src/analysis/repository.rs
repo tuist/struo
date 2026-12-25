@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
-use struo_core::{ResourcePool, ResourceRequest};
+use struo_foundation::{ResourcePool, ResourceRequest};
 
 use super::globals::sha256_hex;
 use super::store::{capture_host_command_output, HOST_COMMAND_OUTPUT_LIMIT};

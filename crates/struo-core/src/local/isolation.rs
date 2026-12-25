@@ -15,12 +15,7 @@ use crate::{NetworkPolicy, Result};
 /// is reached over a Unix socket and would resolve names on the action's
 /// behalf, so it stays denied. Executors that supervise commands on remote
 /// macOS workers apply the same rules there.
-pub(crate) const DENY_NETWORK_RULES: &str = concat!(
-    " (deny network*)",
-    " (allow network* (local unix-socket))",
-    " (allow network* (remote unix-socket))",
-    " (deny network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")))",
-);
+pub(crate) use struo_foundation::local::isolation::DENY_NETWORK_RULES;
 
 /// The command that runs `program` under `network`.
 pub(super) fn command(network: NetworkPolicy, program: &str, args: &[String]) -> Result<Command> {
@@ -90,5 +85,5 @@ fn unenforceable(program: &str, requirement: &'static str) -> crate::Error {
         requirement,
         "network `deny` cannot be enforced here; refusing to run the action"
     );
-    crate::Executor::Local.unsupported(requirement)
+    crate::Executor::Local.unsupported(requirement).into()
 }

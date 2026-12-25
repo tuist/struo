@@ -14,7 +14,7 @@ use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::DictRef;
 use starlark::values::list::ListRef;
 use starlark::values::{Value, ValueLike};
-use struo_core::{SecretSource, SecretSpec};
+use struo_foundation::{SecretSource, SecretSpec};
 
 use crate::analysis::values::{json_to_value, unpack_string_list};
 
@@ -279,7 +279,7 @@ mod value {
         starlark_value, NoSerialize, ProvidesStaticType, StarlarkPagablePanic, StarlarkValue,
         Value, ValueLike,
     };
-    use struo_core::{SecretSource, SecretSpec};
+    use struo_foundation::{SecretSource, SecretSpec};
 
     /// A place a secret's value can come from.
     #[derive(Debug, Clone, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]

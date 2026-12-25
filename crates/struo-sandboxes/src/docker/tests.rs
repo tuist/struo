@@ -55,10 +55,11 @@ fn requires_an_explicit_immutable_image_and_shares_host_capacity() {
         "sha256:short",
         &format!("sha256:{}", "x".repeat(64)),
     ] {
-        assert!(Executor::resolve(&action(&["true"], image.into())).is_err());
+        assert!(struo_core::resolve_executor(&action(&["true"], image.into())).is_err());
     }
     assert_eq!(
-        Executor::resolve(&action(&["true"], format!("sha256:{}", "a".repeat(64)))).unwrap(),
+        struo_core::resolve_executor(&action(&["true"], format!("sha256:{}", "a".repeat(64))))
+            .unwrap(),
         Executor::Docker
     );
 }
@@ -70,7 +71,7 @@ fn unsupported_requirements_fail_before_contacting_docker() {
         *network = NetworkPolicy::Deny;
     }
     assert!(matches!(
-        Executor::resolve(&action),
+        struo_core::resolve_executor(&action),
         Err(Error::UnsupportedExecutorRequirement {
             requirement: "network denial",
             ..
@@ -85,7 +86,7 @@ fn unsupported_requirements_fail_before_contacting_docker() {
         *network = NetworkPolicy::default();
         *stdout_path = Some(Box::new(WorkspacePath::try_from("stdout").unwrap()));
     }
-    assert!(Executor::resolve(&action).is_err());
+    assert!(struo_core::resolve_executor(&action).is_err());
 }
 
 #[tokio::test]

@@ -25,8 +25,8 @@ use crate::analysis::store::{
 use crate::analysis::values::{unpack_string_dict, unpack_string_list};
 
 fn validate_zip_paths(source: &str, destination: &str) -> anyhow::Result<()> {
-    let source = struo_core::WorkspacePath::try_from(source)?;
-    let destination = struo_core::WorkspacePath::try_from(destination)?;
+    let source = struo_foundation::WorkspacePath::try_from(source)?;
+    let destination = struo_foundation::WorkspacePath::try_from(destination)?;
     let workspace = with_store(|store| store.unwrap().workspace_root.clone());
     let source = source.resolve(&workspace);
     let destination = destination.resolve(&workspace);
@@ -67,7 +67,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         }
         let bytes = unpack_write_content(content)?;
         anyhow::ensure!(
-            !struo_core::toolchain_path::contains_toolchain_placeholder([
+            !struo_foundation::toolchain_path::contains_toolchain_placeholder([
                 String::from_utf8_lossy(&bytes).as_ref()
             ]),
             "write_path content cannot contain toolchain placeholders; only argv, env and argument files resolve them"
@@ -78,7 +78,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::WriteFile {
                 path: path.to_string(),
@@ -165,7 +165,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::CopyPath {
                 sources,
@@ -255,7 +255,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::MaterializeHostFile {
                 source: source.to_string(),
@@ -346,7 +346,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::MaterializeHostTree {
                 source: source.to_string(),
@@ -414,7 +414,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::LinkPath {
                 source: source.to_string(),
@@ -484,7 +484,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::PreparePath {
                 path: path.to_string(),
@@ -568,7 +568,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::WriteTreeDigest {
                 root: root.to_string(),
@@ -661,7 +661,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::WriteArchive {
                 entries,
@@ -791,7 +791,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: None,
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::ExtractZip {
                 source: source.to_string(),
@@ -851,7 +851,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         if url.trim().is_empty() {
             return Err(anyhow!("download_file url must not be empty"));
         }
-        struo_core::Integrity::new("sha256", sha256).map_err(|_| {
+        struo_foundation::Integrity::new("sha256", sha256).map_err(|_| {
             anyhow!("download_file sha256 must be exactly 64 hexadecimal characters")
         })?;
         if authorization_env
@@ -865,7 +865,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: struo_foundation::ResourceRequest::default(),
             local_state: None,
             operation: Some(DeclaredActionOperation::DownloadFile {
                 url: url.to_owned(),
@@ -929,14 +929,14 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         if !analysis_active() {
             return Ok(NoneType);
         }
-        let integrity = struo_core::Integrity::new("sha256", sha256).map_err(|_| {
+        let integrity = struo_foundation::Integrity::new("sha256", sha256).map_err(|_| {
             anyhow!("download_and_extract sha256 must be exactly 64 hexadecimal characters")
         })?;
         record_download(
             DownloadDeclaration {
                 urls: vec![url.to_string()],
                 integrity,
-                extract: Some(struo_core::ExtractFormat::Zip),
+                extract: Some(struo_foundation::ExtractFormat::Zip),
                 strip_components: 0,
                 executables: Vec::new(),
                 destination,
@@ -955,8 +955,8 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
 
 struct DownloadDeclaration<'a> {
     urls: Vec<String>,
-    integrity: struo_core::Integrity,
-    extract: Option<struo_core::ExtractFormat>,
+    integrity: struo_foundation::Integrity,
+    extract: Option<struo_foundation::ExtractFormat>,
     strip_components: u32,
     executables: Vec<String>,
     destination: &'a str,
@@ -971,11 +971,11 @@ struct DownloadDeclaration<'a> {
 /// positive `memory_bytes`. Unset keeps the default action estimate.
 /// Only the declared memory reaches the network action; leaving it undeclared
 /// keeps the stored declaration unchanged.
-pub(super) fn network_resources(memory_bytes: u64) -> struo_core::ResourceRequest {
+pub(super) fn network_resources(memory_bytes: u64) -> struo_foundation::ResourceRequest {
     if memory_bytes == 0 {
-        struo_core::ResourceRequest::default()
+        struo_foundation::ResourceRequest::default()
     } else {
-        struo_core::ResourceRequest::network(memory_bytes)
+        struo_foundation::ResourceRequest::network(memory_bytes)
     }
 }
 
@@ -1006,7 +1006,7 @@ fn record_download(
         cacheable,
         memory_bytes,
     } = declaration;
-    struo_core::validate_download_executables(extract, &executables)
+    struo_foundation::validate_download_executables(extract, &executables)
         .map_err(|error| anyhow!(error))?;
     if urls.is_empty() || urls.iter().any(|url| url.trim().is_empty()) {
         return Err(anyhow!(
@@ -1080,14 +1080,15 @@ fn record_download(
     Ok(NoneType)
 }
 
-pub(super) fn unpack_integrity(value: Value<'_>) -> anyhow::Result<struo_core::Integrity> {
+pub(super) fn unpack_integrity(value: Value<'_>) -> anyhow::Result<struo_foundation::Integrity> {
     if let Some(sri) = value.unpack_str() {
-        return struo_core::Integrity::from_sri(sri).map_err(|error| anyhow!("download {error}"));
+        return struo_foundation::Integrity::from_sri(sri)
+            .map_err(|error| anyhow!("download {error}"));
     }
     let entries = unpack_string_dict(value, "integrity")?;
     let mut entries = entries.into_iter();
     match (entries.next(), entries.next()) {
-        (Some((algorithm, hex)), None) => struo_core::Integrity::new(&algorithm, &hex)
+        (Some((algorithm, hex)), None) => struo_foundation::Integrity::new(&algorithm, &hex)
             .map_err(|error| anyhow!("download {error}")),
         _ => Err(anyhow!(
             "download integrity must be an SRI string or a one-entry dict such as {{\"sha256\": hex}}"
@@ -1095,15 +1096,15 @@ pub(super) fn unpack_integrity(value: Value<'_>) -> anyhow::Result<struo_core::I
     }
 }
 
-pub(super) fn parse_extract_format(value: &str) -> anyhow::Result<struo_core::ExtractFormat> {
+pub(super) fn parse_extract_format(value: &str) -> anyhow::Result<struo_foundation::ExtractFormat> {
     match value {
-        "zip" => Ok(struo_core::ExtractFormat::Zip),
-        "tar" => Ok(struo_core::ExtractFormat::Tar),
-        "tar.gz" => Ok(struo_core::ExtractFormat::TarGz),
-        "tar.xz" => Ok(struo_core::ExtractFormat::TarXz),
-        "tar.zst" => Ok(struo_core::ExtractFormat::TarZst),
-        "nar.xz" => Ok(struo_core::ExtractFormat::NarXz),
-        "nar" => Ok(struo_core::ExtractFormat::Nar),
+        "zip" => Ok(struo_foundation::ExtractFormat::Zip),
+        "tar" => Ok(struo_foundation::ExtractFormat::Tar),
+        "tar.gz" => Ok(struo_foundation::ExtractFormat::TarGz),
+        "tar.xz" => Ok(struo_foundation::ExtractFormat::TarXz),
+        "tar.zst" => Ok(struo_foundation::ExtractFormat::TarZst),
+        "nar.xz" => Ok(struo_foundation::ExtractFormat::NarXz),
+        "nar" => Ok(struo_foundation::ExtractFormat::Nar),
         other => Err(anyhow!(
             "archive format must be zip, tar, tar.gz, tar.xz, tar.zst, nar.xz, or nar, got `{other}`"
         )),

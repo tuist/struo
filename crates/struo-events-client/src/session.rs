@@ -142,7 +142,7 @@ impl EventSession {
 
     pub(crate) fn can_receive(&self) -> bool {
         // A producer log chunk can become several encoded events.
-        let log_fragments = struo_core::RunEventBus::MAX_LOG_CHUNK_BYTES
+        let log_fragments = struo_foundation::RunEventBus::MAX_LOG_CHUNK_BYTES
             .div_ceil(self.limits.max_log_chunk_bytes.max(1));
         let headroom = self.limits.max_event_bytes.saturating_mul(log_fragments);
         self.ring.ordinary_len() < (self.limits.ordinary_capacity / 2).max(1)

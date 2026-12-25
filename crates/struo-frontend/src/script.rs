@@ -78,7 +78,7 @@ pub fn parse_script_annotations(path: &Path, display_name: &str) -> Result<Scrip
         {
             return Err(invalid());
         }
-        if matches!(name, "PATH" | struo_core::TOOL_SANDBOX_POLICY)
+        if matches!(name, "PATH" | struo_foundation::TOOL_SANDBOX_POLICY)
             || !names.insert(name)
             || annotations.env_vars.iter().any(|key| key == name)
         {

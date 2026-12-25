@@ -125,10 +125,11 @@ pub fn install_sandboxes(sandboxes: &'static dyn Sandboxes) {
 }
 
 fn sandboxes(executor: Executor) -> Result<&'static dyn Sandboxes> {
-    SANDBOXES
-        .get()
-        .copied()
-        .ok_or_else(|| executor.unsupported("sandbox execution in this program"))
+    SANDBOXES.get().copied().ok_or_else(|| {
+        executor
+            .unsupported("sandbox execution in this program")
+            .into()
+    })
 }
 
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
@@ -146,7 +147,9 @@ pub fn execute_command<'a>(
 ) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
     Box::pin(async move {
         if guard.is_some() && executor != Executor::TuistSandbox {
-            return Err(executor.unsupported("actions that require a toolchain"));
+            return Err(executor
+                .unsupported("actions that require a toolchain")
+                .into());
         }
         if !matches!(
             executor,
@@ -159,7 +162,9 @@ pub fn execute_command<'a>(
             || !setup.create_dirs.is_empty()
             || !setup.post_setup_inputs.is_empty())
         {
-            return Err(executor.unsupported("explicit command filesystem setup"));
+            return Err(executor
+                .unsupported("explicit command filesystem setup")
+                .into());
         }
         let wrapped;
         let command = if command.env.contains_key(crate::local::tools::POLICY) {
@@ -202,9 +207,9 @@ pub fn execute_command<'a>(
                 .await
             }
             #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-            Executor::Tuist | Executor::Reapi => {
-                Err(executor.unsupported("REAPI remote execution on this host"))
-            }
+            Executor::Tuist | Executor::Reapi => Err(executor
+                .unsupported("REAPI remote execution on this host")
+                .into()),
             Executor::TuistSandbox => {
                 Box::pin(tuist_sandbox::execute_command(
                     remote,

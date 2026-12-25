@@ -87,7 +87,8 @@ fn zig_coverage_preserves_atomic_boundary_and_rejects_incomplete_execution() {
         report["coverage"]["files"][1]["execution_counts"],
         json!([0, 0])
     );
-    let merged = struo_core::merge_test_coverage("Tests", &inventory, [Ok(report)], false).unwrap();
+    let merged =
+        struo_foundation::merge_test_coverage("Tests", &inventory, [Ok(report)], false).unwrap();
     assert_eq!(
         merged["coverage_evidence"]["scopes"][0]["name"],
         "Tests::suite"

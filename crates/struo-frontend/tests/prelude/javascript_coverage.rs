@@ -105,7 +105,7 @@ fs.writeFileSync(args.find(arg => arg.startsWith('--outputFile=')).split('=')[1]
                 &std::fs::read(dir.path().join("out/results.json")).unwrap(),
             )
             .unwrap();
-            let merged = struo_core::merge_test_coverage(
+            let merged = struo_foundation::merge_test_coverage(
                 "tests",
                 &json!({"schema":"struo.test_inventory.v1", "target":"tests", "units":[unit]}),
                 [Ok(report)],

@@ -114,7 +114,8 @@ fn shellspec_coverage_includes_lifecycle_and_rejects_incomplete_invocations() {
                 );
             }
             let merged =
-                struo_core::merge_test_coverage("Tests", &inventory, [Ok(report)], false).unwrap();
+                struo_foundation::merge_test_coverage("Tests", &inventory, [Ok(report)], false)
+                    .unwrap();
             assert_eq!(
                 merged["coverage_evidence"]["scopes"][0]["name"],
                 "Tests::invocation"

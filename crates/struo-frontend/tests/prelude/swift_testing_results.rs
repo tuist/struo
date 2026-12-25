@@ -189,7 +189,7 @@ fn complete_xctest_results_override_conditional_source_declarations() {
         assert_eq!(results["summary"]["passed"], u8::from(status == "passed"));
         assert_eq!(results["summary"]["failed"], u8::from(status == "failed"));
         assert_eq!(results["cases"][0]["status"], status);
-        struo_core::validate_test_results(&results, "tests/Bundle").unwrap();
+        struo_foundation::validate_test_results(&results, "tests/Bundle").unwrap();
         if total == 2 {
             assert_eq!(results["cases"][1]["status"], "unknown");
         }
@@ -535,7 +535,7 @@ class Legacy: XCTestCase {
         let results: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.path().join("results.json")).unwrap())
                 .unwrap();
-        struo_core::validate_test_results(&results, "tests/Bundle").unwrap();
+        struo_foundation::validate_test_results(&results, "tests/Bundle").unwrap();
         assert_eq!(results["summary"]["total"], 5, "{results}");
         assert_eq!(results["summary"]["failed"], 2, "{results}");
         let cases = results["cases"].as_array().unwrap();

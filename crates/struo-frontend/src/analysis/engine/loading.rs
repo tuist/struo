@@ -42,8 +42,8 @@ mod tests {
     #[test]
     fn direct_analysis_and_graph_expansion_reject_loading_pool_replacement() {
         for constructor_record in [true, false] {
-            let pool = Arc::new(struo_core::ResourcePool::new(
-                struo_core::ResourceLimits::new(1, 1024 * 1024 * 1024),
+            let pool = Arc::new(struo_foundation::ResourcePool::new(
+                struo_foundation::ResourceLimits::new(1, 1024 * 1024 * 1024),
             ));
             super::super::super::with_analysis_resources_blocking(Arc::clone(&pool), || {
                 let temp = tempfile::tempdir().unwrap();
@@ -89,7 +89,8 @@ mod tests {
                     .unwrap()
                     .targets
                     .is_empty());
-                let replacement = Arc::new(struo_core::ResourcePool::new(pool.limits().clone()));
+                let replacement =
+                    Arc::new(struo_foundation::ResourcePool::new(pool.limits().clone()));
                 let engine = engine.with_resource_pool(replacement);
                 for error in [
                     engine

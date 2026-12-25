@@ -136,7 +136,10 @@ impl LoadingMembership {
 }
 
 impl LoadingInputs {
-    pub fn validate_resource_pool(&self, resources: &Arc<struo_core::ResourcePool>) -> Result<()> {
+    pub fn validate_resource_pool(
+        &self,
+        resources: &Arc<struo_foundation::ResourcePool>,
+    ) -> Result<()> {
         if self.0.admission.as_ref().is_some_and(|memory| {
             !memory
                 .lock()
@@ -538,7 +541,7 @@ fn membership_untouched(
 
 struct SizeLimit(usize);
 
-fn reserve() -> Result<struo_core::ResourcePermit> {
+fn reserve() -> Result<struo_foundation::ResourcePermit> {
     crate::analysis::analysis_resource_pool().try_reserve_memory(ADMISSION_BYTES)
         .ok_or_else(|| Error::Eval { path: "workspace loading".into(), message: format!("loading input snapshot requires a {ADMISSION_BYTES}-byte memory reservation; increase --memory-limit or reduce the workspace") })
 }
@@ -658,8 +661,8 @@ mod tests {
 
     #[test]
     fn shared_configuration_reads_require_scratch_admission() {
-        let pool = Arc::new(struo_core::ResourcePool::new(
-            struo_core::ResourceLimits::new(1, 2 * ADMISSION_BYTES + 1024),
+        let pool = Arc::new(struo_foundation::ResourcePool::new(
+            struo_foundation::ResourceLimits::new(1, 2 * ADMISSION_BYTES + 1024),
         ));
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("struo.star");
@@ -692,8 +695,8 @@ mod tests {
     #[test]
     fn validated_loading_keeps_provenance_without_retaining_parsing_scratch() {
         let required = 2_u64 << 30;
-        let pool = Arc::new(struo_core::ResourcePool::new(
-            struo_core::ResourceLimits::new(1, required + (192 << 20)),
+        let pool = Arc::new(struo_foundation::ResourcePool::new(
+            struo_foundation::ResourceLimits::new(1, required + (192 << 20)),
         ));
         crate::analysis::with_analysis_resources_blocking(pool.clone(), || {
             let temp = tempfile::tempdir().unwrap();
@@ -722,7 +725,9 @@ mod tests {
             assert!(clone.validate_current().is_err());
             assert!(snapshots[0].validate_current().is_err());
             assert!(snapshots[1]
-                .validate_resource_pool(&Arc::new(struo_core::ResourcePool::new(pool.limits()),))
+                .validate_resource_pool(&Arc::new(struo_foundation::ResourcePool::new(
+                    pool.limits()
+                ),))
                 .is_err());
             drop(snapshots);
             let almost_all = pool.limits().memory_bytes - 1024;
@@ -734,8 +739,8 @@ mod tests {
 
     #[test]
     fn validation_releases_scratch_before_replacing_retained_admission() {
-        let pool = Arc::new(struo_core::ResourcePool::new(
-            struo_core::ResourceLimits::new(1, 2 * ADMISSION_BYTES + 256),
+        let pool = Arc::new(struo_foundation::ResourcePool::new(
+            struo_foundation::ResourceLimits::new(1, 2 * ADMISSION_BYTES + 256),
         ));
         crate::analysis::with_analysis_resources_blocking(pool.clone(), || {
             let temp = tempfile::tempdir().unwrap();
@@ -752,8 +757,8 @@ mod tests {
 
     #[test]
     fn merging_compacted_records_admits_scratch_even_for_duplicate_membership() {
-        let pool = Arc::new(struo_core::ResourcePool::new(
-            struo_core::ResourceLimits::new(1, 4 * ADMISSION_BYTES),
+        let pool = Arc::new(struo_foundation::ResourcePool::new(
+            struo_foundation::ResourceLimits::new(1, 4 * ADMISSION_BYTES),
         ));
         crate::analysis::with_analysis_resources_blocking(pool.clone(), || {
             let temp = tempfile::tempdir().unwrap();
@@ -777,8 +782,8 @@ mod tests {
 
     #[test]
     fn retained_snapshots_are_admitted_and_clones_share_reservations() {
-        let pool = Arc::new(struo_core::ResourcePool::new(
-            struo_core::ResourceLimits::new(1, 2 * ADMISSION_BYTES + 1024),
+        let pool = Arc::new(struo_foundation::ResourcePool::new(
+            struo_foundation::ResourceLimits::new(1, 2 * ADMISSION_BYTES + 1024),
         ));
         crate::analysis::with_analysis_resources_blocking(pool.clone(), || {
             let temp = tempfile::tempdir().unwrap();
@@ -792,7 +797,7 @@ mod tests {
             assert!(Arc::ptr_eq(&loading.0, &cloned.0));
             cloned.validate_resource_pool(&pool).unwrap();
             assert!(cloned
-                .validate_resource_pool(&Arc::new(struo_core::ResourcePool::new(
+                .validate_resource_pool(&Arc::new(struo_foundation::ResourcePool::new(
                     pool.limits().clone(),
                 )))
                 .is_err());

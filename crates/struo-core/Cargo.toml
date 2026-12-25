@@ -8,10 +8,11 @@ repository.workspace = true
 
 [features]
 default = []
-linux-posix-spawn = []
+linux-posix-spawn = ["struo-foundation/linux-posix-spawn"]
 
 [dependencies]
 struo-cas.workspace = true
+struo-foundation.workspace = true
 struo-host-tree.workspace = true
 struo-presentation.workspace = true
 struo-toolchain-guard.workspace = true
@@ -24,7 +25,6 @@ fd-lock.workspace = true
 futures.workspace = true
 hex.workspace = true
 httparse = "1"
-rustc-demangle = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true

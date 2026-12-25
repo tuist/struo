@@ -112,8 +112,8 @@ pub(super) fn run_event<'v>(eval: &Evaluator<'v, '_, '_>) -> Value<'v> {
     })
 }
 
-fn unpack_resources(value: Option<Value<'_>>) -> Result<struo_core::ResourceRequest> {
-    let mut request = struo_core::ResourceRequest::default();
+fn unpack_resources(value: Option<Value<'_>>) -> Result<struo_foundation::ResourceRequest> {
+    let mut request = struo_foundation::ResourceRequest::default();
     let Some(value) = value.filter(|value| !value.is_none()) else {
         return Ok(request);
     };
@@ -321,12 +321,12 @@ fn copy_path_outputs(
     };
     let sources = sources
         .iter()
-        .map(|source| struo_core::WorkspacePath::try_from(source.as_str()))
+        .map(|source| struo_foundation::WorkspacePath::try_from(source.as_str()))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let destinations = struo_core::copy_files_destinations(
+    let destinations = struo_foundation::copy_files_destinations(
         &sources,
-        &struo_core::WorkspacePath::try_from(destination)?,
-        &struo_core::WorkspacePath::try_from(strip_prefix.as_str())?,
+        &struo_foundation::WorkspacePath::try_from(destination)?,
+        &struo_foundation::WorkspacePath::try_from(strip_prefix.as_str())?,
     )
     .map_err(|reason| anyhow!("`copy_path`: {reason}"))?;
     Ok(destinations
@@ -750,7 +750,7 @@ pub fn flush_host_tree_digest_caches() {
 /// a fresh checkout does not re-read them; each entry is still checked against
 /// the tree's stat description before it is reused.
 fn host_tree_digest_cache() -> Arc<struo_host_tree::TreeDigestCache> {
-    let path = struo_core::Xdg::from_env()
+    let path = struo_foundation::Xdg::from_env()
         .cache_home
         .join("struo")
         .join("host-tree-digests");
@@ -1010,8 +1010,8 @@ run_action(["tool"], resources = {"memory_bytes": 18446744073709551615})
 "#,
         )
         .unwrap();
-        let expected =
-            struo_core::ResourceRequest::new(2, 4 * 1024 * 1024 * 1024).with_slot("device", 1);
+        let expected = struo_foundation::ResourceRequest::new(2, 4 * 1024 * 1024 * 1024)
+            .with_slot("device", 1);
         assert_eq!(actions[0].resources, expected);
         let json = serde_json::to_value(&actions[0]).unwrap();
         let decoded: DeclaredAction = serde_json::from_value(json).unwrap();
@@ -1019,11 +1019,17 @@ run_action(["tool"], resources = {"memory_bytes": 18446744073709551615})
         let legacy_json = serde_json::to_value(&actions[1]).unwrap();
         assert!(legacy_json.get("resources").is_none());
         for action in &actions[1..5] {
-            assert_eq!(action.resources, struo_core::ResourceRequest::default());
+            assert_eq!(
+                action.resources,
+                struo_foundation::ResourceRequest::default()
+            );
             assert_eq!(serde_json::to_value(action).unwrap(), legacy_json);
         }
         let legacy: DeclaredAction = serde_json::from_value(legacy_json).unwrap();
-        assert_eq!(legacy.resources, struo_core::ResourceRequest::default());
+        assert_eq!(
+            legacy.resources,
+            struo_foundation::ResourceRequest::default()
+        );
         assert_eq!(actions[5].resources.memory_bytes, u64::MAX);
     }
 

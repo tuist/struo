@@ -14,7 +14,7 @@ blake3.workspace = true
 futures.workspace = true
 glob.workspace = true
 ignore.workspace = true
-struo-core.workspace = true
+struo-foundation.workspace = true
 struo-host-tree.workspace = true
 struo-presentation.workspace = true
 plist = { version = "1.10", default-features = false }

@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
 
-use struo_core::{ResourceLimits, ResourcePool};
+use struo_foundation::{ResourceLimits, ResourcePool};
 
 tokio::task_local! {
     static RESOURCES: Arc<ResourcePool>;

@@ -1,10 +1,7 @@
 //! Blocking filesystem helpers that portable actions run on admitted
 //! blocking tasks: copying, removing, linking, and digesting trees.
 
-use std::io::Read as _;
 use std::path::Path;
-
-use sha2::Digest as ShaDigest;
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 pub(super) fn unlink_without_following(root: &Path, path: &Path) -> std::io::Result<()> {
@@ -306,14 +303,4 @@ pub(super) fn collect_tree_files(
     Ok(())
 }
 
-pub fn file_sha256_hex(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = sha2::Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        match file.read(&mut buf)? {
-            0 => return Ok(hex::encode(hasher.finalize())),
-            read => hasher.update(&buf[..read]),
-        }
-    }
-}
+pub use struo_foundation::file_sha256_hex;

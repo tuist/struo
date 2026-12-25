@@ -1233,13 +1233,13 @@ async fn run_planned_action(
         }
     }
     action.validate_workspace_paths(workspace)?;
-    struo_core::Executor::resolve(&action)?;
+    struo_core::resolve_executor(&action)?;
     if declared.local_state.is_some() {
         anyhow::ensure!(
             private
                 && cacheable
                 && declared.operation.is_none()
-                && struo_core::Executor::resolve(&action)? == struo_core::Executor::Local
+                && struo_core::resolve_executor(&action)? == struo_core::Executor::Local
                 && matches!(
                     &action,
                     Action::RunCommand {
@@ -1736,7 +1736,7 @@ async fn resolve_cacheable_declared_action(
         ..context.clone()
     };
     let local_context = &local_context;
-    let executor = struo_core::Executor::resolve(action)?;
+    let executor = struo_core::resolve_executor(action)?;
     let overlaps = reusable
         && context.phase == ResolvePhase::Whole
         && remote_lookup::is_remote_execution_api(executor)
@@ -2067,7 +2067,7 @@ async fn execute_declared_cache_miss(
             discovered_inputs::begin(context.workspace, context.source_digest_cache, discovery)
         })
         .transpose()?;
-    let local = struo_core::Executor::resolve(action)? == struo_core::Executor::Local;
+    let local = struo_core::resolve_executor(action)? == struo_core::Executor::Local;
     let label = struo_cas::request_metadata::ActionLabel {
         mnemonic: action_mnemonic(context.target_id, context.identifier, context.verb),
         target: context.target_id.to_string(),
@@ -2280,7 +2280,7 @@ async fn run_uncacheable_declared_action(
         action.validate_execution_policy()?;
     }
     let resources = context.producers.executors(context.resources)?;
-    let executor = struo_core::Executor::resolve(&action)?;
+    let executor = struo_core::resolve_executor(&action)?;
     let requested: BTreeMap<_, _> = declared
         .outputs
         .iter()

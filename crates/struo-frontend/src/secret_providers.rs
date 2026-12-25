@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use struo_core::SecretSource;
+use struo_foundation::SecretSource;
 
 use crate::error::{Error, ManifestSchemaError, Result};
 
@@ -28,7 +28,7 @@ pub struct SecretProvider {
 }
 
 /// The root manifest's secret providers, by name. Implements
-/// [`struo_core::SecretProviders`] by calling each kind's Starlark module.
+/// [`struo_foundation::SecretProviders`] by calling each kind's Starlark module.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SecretProviders(pub BTreeMap<String, SecretProvider>);
 
@@ -46,7 +46,7 @@ pub(crate) fn validate(
     let kinds = crate::analysis::secret_provider_kinds();
     let mut validated = BTreeMap::new();
     for (name, raw) in providers {
-        if !struo_core::valid_provider_name(name) {
+        if !struo_foundation::valid_provider_name(name) {
             return Err(invalid(
                 name,
                 "name must use ASCII letters, digits, `-`, `_` or `.`".into(),
@@ -77,7 +77,7 @@ pub(crate) fn validate(
     Ok(SecretProviders(validated))
 }
 
-impl struo_core::SecretProviders for SecretProviders {
+impl struo_foundation::SecretProviders for SecretProviders {
     fn source(&self, provider: &str, reference: &str) -> std::result::Result<SecretSource, String> {
         let Some(entry) = self.0.get(provider) else {
             let declared: Vec<&str> = self.0.keys().map(String::as_str).collect();
@@ -100,7 +100,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsString;
 
-    use struo_core::{resolve_secret, SecretContext, SecretProviders as _, SecretSpec};
+    use struo_foundation::{resolve_secret, SecretContext, SecretProviders as _, SecretSpec};
 
     use super::*;
 
@@ -185,7 +185,9 @@ settings = { vault = "ci" }
                 user_sources: &BTreeMap::new(),
                 excluded_dirs: &[workspace],
                 providers: &providers,
-                subject: &struo_core::AccessSubject::Step(struo_core::Attribution::default()),
+                subject: &struo_foundation::AccessSubject::Step(
+                    struo_foundation::Attribution::default(),
+                ),
             },
         )
         .await

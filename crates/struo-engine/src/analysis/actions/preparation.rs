@@ -65,7 +65,7 @@ pub(super) async fn setup(
             sandbox: struo_core::SandboxMode::Off,
             ..
         }
-    ) && struo_core::Executor::resolve(action)? == struo_core::Executor::Local
+    ) && struo_core::resolve_executor(action)? == struo_core::Executor::Local
     {
         super::prepare_command_setup_admitted(
             context.workspace,
@@ -98,7 +98,7 @@ pub(super) fn private_arg_files(action: &struo_core::Action) -> Result<bool> {
             sandbox: struo_core::SandboxMode::Inputs | struo_core::SandboxMode::CopiedInputs,
             ..
         }
-    ) && struo_core::Executor::resolve(action)? == struo_core::Executor::Local)
+    ) && struo_core::resolve_executor(action)? == struo_core::Executor::Local)
 }
 
 pub(super) async fn output_parents(

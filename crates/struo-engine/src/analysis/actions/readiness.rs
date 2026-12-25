@@ -455,7 +455,7 @@ impl ExecutionInputs {
         action: &Action,
         declared: &DeclaredAction,
     ) -> Result<Self> {
-        let locality = if struo_core::Executor::resolve(action)? != struo_core::Executor::Local {
+        let locality = if struo_core::resolve_executor(action)? != struo_core::Executor::Local {
             ActionLocality::Remote
         } else if matches!(
             action,

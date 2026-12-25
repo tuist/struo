@@ -92,7 +92,8 @@ fn bazel_coverage_preserves_native_invocation_and_rejects_incomplete_runs() {
                 json!([0])
             );
             let merged =
-                struo_core::merge_test_coverage("Tests", &inventory, [Ok(report)], false).unwrap();
+                struo_foundation::merge_test_coverage("Tests", &inventory, [Ok(report)], false)
+                    .unwrap();
             assert_eq!(
                 merged["coverage_evidence"]["scopes"][0]["name"],
                 "Tests::invocation"

@@ -6968,7 +6968,7 @@ result = repr([_apple_declared_source_paths(ctx), _apple_header_inputs(ctx, ["..
                 },
             ) => {
                 assert!(
-                    struo_core::WorkspacePath::try_from(destination.as_str()).is_ok(),
+                    struo_foundation::WorkspacePath::try_from(destination.as_str()).is_ok(),
                     "{destination}"
                 );
                 assert!(
@@ -7017,7 +7017,7 @@ result = repr([sorted(files), catalog, _apple_is_directory(catalog)])
     for action in &store.actions {
         for path in action.inputs.iter().chain(action.outputs.iter()) {
             assert!(
-                struo_core::WorkspacePath::try_from(path.as_str()).is_ok(),
+                struo_foundation::WorkspacePath::try_from(path.as_str()).is_ok(),
                 "{path}"
             );
         }

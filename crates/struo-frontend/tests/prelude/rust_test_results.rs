@@ -361,7 +361,8 @@ mod first; mod second; mod unused;
         serde_json::from_slice(&std::fs::read(dir.path().join("out/functions.json")).unwrap())
             .unwrap();
     let merged =
-        struo_core::merge_test_coverage("tests", &measured_inventory, observations, false).unwrap();
+        struo_foundation::merge_test_coverage("tests", &measured_inventory, observations, false)
+            .unwrap();
     // Discovery lists every function and each test adds the calls it made,
     // so the function no test ran is still reported, at zero.
     let functions = |index: usize| merged["coverage"]["files"][index]["functions"].clone();

@@ -115,16 +115,16 @@ impl Runner {
         remote_cacheable: bool,
     ) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
         Box::pin(async move {
-            let executor = Executor::resolve(action)?;
+            let executor = crate::resolve_executor(action)?;
             if !matches!(action, Action::RunCommand { .. }) {
-                return Err(
-                    executor.unsupported("command filesystem setup on a non-command action")
-                );
+                return Err(executor
+                    .unsupported("command filesystem setup on a non-command action")
+                    .into());
             }
             if lease.executor() != Some(executor) {
-                return Err(
-                    executor.unsupported("execution permit does not match the resolved executor")
-                );
+                return Err(executor
+                    .unsupported("execution permit does not match the resolved executor")
+                    .into());
             }
             let input_sandbox = matches!(
                 action,
@@ -134,7 +134,9 @@ impl Runner {
                 }
             ) && executor == Executor::Local;
             if !input_sandbox && !inline_files.is_empty() {
-                return Err(executor.unsupported("inline files outside native input sandboxes"));
+                return Err(executor
+                    .unsupported("inline files outside native input sandboxes")
+                    .into());
             }
             if !matches!(
                 executor,
@@ -142,7 +144,9 @@ impl Runner {
             ) && !input_sandbox
                 && !post_setup_inputs.is_empty()
             {
-                return Err(executor.unsupported("restoring inputs after command filesystem setup"));
+                return Err(executor
+                    .unsupported("restoring inputs after command filesystem setup")
+                    .into());
             }
             if matches!(
                 action,
@@ -152,9 +156,9 @@ impl Runner {
                 }
             ) && (!clean_paths.is_empty() || !create_dirs.is_empty())
             {
-                return Err(
-                    executor.unsupported("explicit filesystem setup in native input sandboxes")
-                );
+                return Err(executor
+                    .unsupported("explicit filesystem setup in native input sandboxes")
+                    .into());
             }
             execute::run_admitted_with_setup(
                 action,
@@ -280,7 +284,7 @@ impl Runner {
         Box::pin(async move {
             reject_uncached_observation(action)?;
             action.validate_execution_policy()?;
-            let executor = Executor::resolve(action)?;
+            let executor = crate::resolve_executor(action)?;
             let permit = self
                 .resources
                 .acquire(executor, action.resource_request())
@@ -306,7 +310,7 @@ impl Runner {
     }
 
     async fn run_placed(&self, action: &Action, stream_to_parent: bool) -> Result<Outcome> {
-        let executor = Executor::resolve(action)?;
+        let executor = crate::resolve_executor(action)?;
         let key = action.digest();
         let _download_slot = if matches!(
             action,
@@ -457,11 +461,11 @@ pub fn run_uncached_admitted<'a>(
 ) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
     Box::pin(async move {
         reject_uncached_observation(action)?;
-        let executor = Executor::resolve(action)?;
+        let executor = crate::resolve_executor(action)?;
         if matches!(action, Action::RunCommand { .. }) && lease.executor() != Some(executor) {
-            return Err(
-                executor.unsupported("execution permit does not match the resolved executor")
-            );
+            return Err(executor
+                .unsupported("execution permit does not match the resolved executor")
+                .into());
         }
         execute::run_admitted(
             action,
@@ -489,14 +493,14 @@ pub fn run_uncached_admitted_leaving_outputs<'a>(
 ) -> futures::future::BoxFuture<'a, Result<ActionResult>> {
     Box::pin(async move {
         reject_uncached_observation(action)?;
-        let executor = Executor::resolve(action)?;
+        let executor = crate::resolve_executor(action)?;
         if lease
             .as_ref()
             .is_some_and(|lease| lease.executor() != Some(executor))
         {
-            return Err(
-                executor.unsupported("execution permit does not match the resolved executor")
-            );
+            return Err(executor
+                .unsupported("execution permit does not match the resolved executor")
+                .into());
         }
         execute::run_admitted_with_setup(
             action,

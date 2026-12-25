@@ -367,7 +367,7 @@ result = repr(_apple_application_impl({{
         for path in &action.outputs {
             std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         }
-        let argv = struo_core::resolve_execution_argv(
+        let argv = struo_foundation::resolve_execution_argv(
             &action.argv.to_vec(),
             &root.canonicalize().unwrap(),
         );

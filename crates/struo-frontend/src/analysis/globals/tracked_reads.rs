@@ -9,7 +9,7 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use struo_core::{AccessKind, TrackedAccess};
+use struo_foundation::{AccessKind, TrackedAccess};
 
 use super::file_sha256_hex;
 use super::observation::read_host_dir_names;

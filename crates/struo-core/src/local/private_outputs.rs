@@ -43,9 +43,9 @@ pub(crate) fn validate_workspace_artifacts(
         ..
     } = action
     else {
-        return Err(
-            Executor::Local.unsupported("workspace private artifacts on a non-command action")
-        );
+        return Err(Executor::Local
+            .unsupported("workspace private artifacts on a non-command action")
+            .into());
     };
     if *sandbox != SandboxMode::Off
         || remote.is_some()
@@ -54,13 +54,16 @@ pub(crate) fn validate_workspace_artifacts(
         || !setup.post_setup_inputs.is_empty()
         || limits.is_empty()
     {
-        return Err(Executor::Local.unsupported(
-            "workspace private artifacts require local sandbox off and no argument files",
-        ));
+        return Err(Executor::Local
+            .unsupported(
+                "workspace private artifacts require local sandbox off and no argument files",
+            )
+            .into());
     }
     if success_exit_codes != &[0] {
         return Err(Executor::Local
-            .unsupported("workspace private artifacts require success_exit_codes = [0]"));
+            .unsupported("workspace private artifacts require success_exit_codes = [0]")
+            .into());
     }
     let redirects = stdout_path
         .iter()
@@ -74,9 +77,9 @@ pub(crate) fn validate_workspace_artifacts(
             .zip(stderr_path.as_deref())
             .is_some_and(|(out, err)| out != err && overlaps(out, err))
     {
-        return Err(
-            Executor::Local.unsupported("workspace private artifact and redirect paths overlap")
-        );
+        return Err(Executor::Local
+            .unsupported("workspace private artifact and redirect paths overlap")
+            .into());
     }
     if argv
         .first()
@@ -99,9 +102,9 @@ pub(crate) fn validate_workspace_artifacts(
                     .is_some_and(|value| limits.keys().any(|path| path.as_str() == value))
         })
     {
-        return Err(
-            Executor::Local.unsupported("private paths must be whole declared report arguments")
-        );
+        return Err(Executor::Local
+            .unsupported("private paths must be whole declared report arguments")
+            .into());
     }
     if limits.iter().any(|(path, limit)| {
         *limit == 0
@@ -120,7 +123,7 @@ pub(crate) fn validate_workspace_artifacts(
             .iter()
             .any(|path| !limits.contains_key(path) && !redirects.clone().any(|pipe| pipe == path))
     {
-        return Err(Executor::Local.unsupported("workspace private artifacts require bounded, non-overlapping report outputs and declared redirects"));
+        return Err(Executor::Local.unsupported("workspace private artifacts require bounded, non-overlapping report outputs and declared redirects").into());
     }
     Ok(())
 }

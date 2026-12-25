@@ -612,8 +612,8 @@ pub fn receipt_observation_holds(observation: &Observation) -> bool {
         Observation::EnvState { name, state } => {
             std::env::var_os(name)
                 .as_ref()
-                .map_or(struo_core::SourceState::Absent, |value| {
-                    struo_core::SourceState::of_bytes(value.as_encoded_bytes())
+                .map_or(struo_foundation::SourceState::Absent, |value| {
+                    struo_foundation::SourceState::of_bytes(value.as_encoded_bytes())
                 })
                 == *state
         }
@@ -637,8 +637,8 @@ pub(super) fn observation_holds(
         }
         Observation::EnvState { name, state } => host_cache.raw_env(name).is_ok_and(|raw| {
             raw.as_ref()
-                .map_or(struo_core::SourceState::Absent, |value| {
-                    struo_core::SourceState::of_bytes(value.as_encoded_bytes())
+                .map_or(struo_foundation::SourceState::Absent, |value| {
+                    struo_foundation::SourceState::of_bytes(value.as_encoded_bytes())
                 })
                 == *state
         }),

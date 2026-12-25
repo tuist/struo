@@ -797,7 +797,7 @@ exit "$status"
 #[test]
 fn batch_git_acquisition_shares_memory_and_cpu_admission_and_reuses_offline_checkouts() {
     use std::sync::Arc;
-    use struo_core::{ResourceLimits, ResourcePool, ResourceRequest};
+    use struo_foundation::{ResourceLimits, ResourcePool, ResourceRequest};
     let temporary = TempDir::new().unwrap();
     let root = temporary.path();
     let remotes: Vec<_> = (0..3)

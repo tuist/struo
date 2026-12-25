@@ -122,7 +122,7 @@ pub(super) async fn execute_declared(
         }
         return Ok(result);
     }
-    if struo_core::Executor::resolve(action)? == struo_core::Executor::Local {
+    if struo_core::resolve_executor(action)? == struo_core::Executor::Local {
         return struo_core::with_execution_permit(
             lease.clone(),
             Box::pin(run_uncached_action_admitted(
@@ -235,7 +235,7 @@ async fn execute_with_secrets(
         "an action that uses secrets can't inherit this process's environment; declare the variables it needs in env"
     );
     anyhow::ensure!(
-        struo_core::Executor::resolve(action)? == struo_core::Executor::Local,
+        struo_core::resolve_executor(action)? == struo_core::Executor::Local,
         "actions that use secrets run only on this machine, so their values never leave it; run this target without a remote execution provider"
     );
     let broker = context
@@ -330,7 +330,7 @@ async fn run_uncached_action_admitted(
             // that asks for it must not take the direct spawn below.
             if *sandbox != SandboxMode::Off
                 || network.is_denied()
-                || struo_core::Executor::resolve(action)? != struo_core::Executor::Local
+                || struo_core::resolve_executor(action)? != struo_core::Executor::Local
             {
                 if inherit_parent_env {
                     anyhow::bail!(if network.is_denied() {
@@ -342,7 +342,7 @@ async fn run_uncached_action_admitted(
                 // Intermediate outputs are read only by later actions of the
                 // same target, so they need no restorable copy in the cache.
                 if intermediate
-                    && struo_core::Executor::resolve(action)? == struo_core::Executor::Local
+                    && struo_core::resolve_executor(action)? == struo_core::Executor::Local
                 {
                     return run_sandboxed(action, outputs, workspace, cache, lease, producers)
                         .await;

@@ -1191,7 +1191,7 @@ impl Repair<'_> {
         }
         let reporting = self.producers.inner.reporting.get();
         let resources = self.producers.executors(self.resources)?;
-        let executor = struo_core::Executor::resolve(action)?;
+        let executor = struo_core::resolve_executor(action)?;
         if executor.resource_domain() == struo_core::ResourceDomain::Host {
             self.producers
                 .ensure_memory_admission(self.resources, action.resource_request())?;
@@ -1308,7 +1308,7 @@ impl Repair<'_> {
                     sandbox: struo_core::SandboxMode::Off,
                     ..
                 }
-            ) && struo_core::Executor::resolve(action)? == struo_core::Executor::Local
+            ) && struo_core::resolve_executor(action)? == struo_core::Executor::Local
             {
                 super::prepare_command_setup_admitted(
                     self.workspace,

@@ -46,7 +46,7 @@ result = _json_encode({kind}["impl"](ctx)["test_info"]["command"]["env"])
             let env: std::collections::BTreeMap<String, String> =
                 serde_json::from_str(&super::eval_prelude_source_to_repr(source).unwrap()).unwrap();
             for root in ["/first-checkout", "/second-checkout"] {
-                let resolved = struo_core::resolve_execution_env(&env, Path::new(root));
+                let resolved = struo_foundation::resolve_execution_env(&env, Path::new(root));
                 let expected = if override_home {
                     "/custom/home".to_owned()
                 } else {
@@ -309,7 +309,7 @@ fs.writeFileSync(output, JSON.stringify({ testResults: [
         let output = execute("");
         assert!(output.status.success(), "{output:?}");
         let report = read_report(&results);
-        struo_core::validate_test_results_for_units(
+        struo_foundation::validate_test_results_for_units(
             &report,
             "tests",
             &[first.into(), third.into()],
@@ -455,7 +455,7 @@ process.exit(failed ? 1 : 0)
                     assertions[1]["status"],
                     if failed { "failed" } else { "passed" }
                 );
-                struo_core::validate_test_results(&report, "pkg/tests").unwrap();
+                struo_foundation::validate_test_results(&report, "pkg/tests").unwrap();
                 assert_eq!(report["selection_supported"], false);
                 assert_eq!(report["summary"]["total"], 1);
                 assert_eq!(report["cases"][0]["id"], "pkg/tests::suite");
@@ -839,7 +839,7 @@ def test_measurements():
         .current_dir(dir.path()));
     assert!(output.status.success(), "{output:?}");
     let inventory = serde_json::json!({"schema":"struo.test_inventory.v1", "target":"tests", "units":["tests::test_cases.py::test_alpha", "tests::test_cases.py::test_beta"]});
-    let result = struo_core::merge_test_coverage(
+    let result = struo_foundation::merge_test_coverage(
         "tests",
         &inventory,
         [
@@ -863,7 +863,7 @@ def test_measurements():
         serde_json::json!([1])
     );
     let skipped = read_report(&dir.path().join("out/skipped.json"));
-    let result = struo_core::merge_test_coverage("tests", &serde_json::json!({"schema":"struo.test_inventory.v1","target":"tests","units":["tests::test_cases.py::test_skipped"]}), [Ok(skipped)], false).unwrap();
+    let result = struo_foundation::merge_test_coverage("tests", &serde_json::json!({"schema":"struo.test_inventory.v1","target":"tests","units":["tests::test_cases.py::test_skipped"]}), [Ok(skipped)], false).unwrap();
     assert_eq!(result["status"], "passed");
     assert_eq!(result["coverage"]["partial"], true);
     assert_eq!(result["coverage_evidence"]["scopes"], serde_json::json!([]));

@@ -9,6 +9,7 @@ members = [
     "crates/struo-cas",
     "crates/struo-engine",
     "crates/struo-events-client",
+    "crates/struo-foundation",
     "crates/struo-frontend",
     "crates/struo-host-tree",
     "crates/struo-nif",
@@ -27,6 +28,7 @@ default-members = [
     "crates/struo-cas",
     "crates/struo-engine",
     "crates/struo-events-client",
+    "crates/struo-foundation",
     "crates/struo-frontend",
     "crates/struo-host-tree",
     "crates/struo-presentation",
@@ -47,6 +49,7 @@ struo-cache-core = { version = "0.0.0", path = "crates/struo-cache-core" }
 struo-core = { version = "0.0.0", path = "crates/struo-core", default-features = false }
 struo-cas = { version = "0.0.0", path = "crates/struo-cas" }
 struo-engine = { version = "0.0.0", path = "crates/struo-engine" }
+struo-foundation = { version = "0.0.0", path = "crates/struo-foundation", default-features = false }
 struo-frontend = { version = "0.0.0", path = "crates/struo-frontend" }
 struo-host-tree = { version = "0.0.0", path = "crates/struo-host-tree" }
 struo-presentation = { version = "0.0.0", path = "crates/struo-presentation" }
@@ -139,6 +142,7 @@ struo-cache-core.opt-level = 3
 struo-cas.opt-level = 3
 struo-core.opt-level = 3
 struo-engine.opt-level = 3
+struo-foundation.opt-level = 3
 struo-frontend.opt-level = 3
 struo-host-tree.opt-level = 3
 struo-session.opt-level = 3

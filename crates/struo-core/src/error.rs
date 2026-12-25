@@ -164,6 +164,49 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl From<struo_foundation::Error> for Error {
+    fn from(error: struo_foundation::Error) -> Self {
+        match error {
+            struo_foundation::Error::Spawn { program, source } => Self::Spawn { program, source },
+            struo_foundation::Error::Wait { program, source } => Self::Wait { program, source },
+            struo_foundation::Error::UnsupportedRemoteProvider { provider } => {
+                Self::UnsupportedRemoteProvider { provider }
+            }
+            struo_foundation::Error::UnsupportedExecutorRequirement {
+                executor,
+                requirement,
+            } => Self::UnsupportedExecutorRequirement {
+                executor,
+                requirement,
+            },
+            struo_foundation::Error::RemoteProviderConfig { provider, message } => {
+                Self::RemoteProviderConfig { provider, message }
+            }
+            struo_foundation::Error::ResourceRequirementUnsatisfied {
+                resource,
+                requested,
+                capacity,
+            } => Self::ResourceRequirementUnsatisfied {
+                resource,
+                requested,
+                capacity,
+            },
+            struo_foundation::Error::ExecutorResourceLimit {
+                executor,
+                resource,
+                limit,
+            } => Self::ExecutorResourceLimit {
+                executor,
+                resource,
+                limit,
+            },
+            struo_foundation::Error::EmptyArgv => Self::EmptyArgv,
+            struo_foundation::Error::Timeout(timeout) => Self::Timeout(timeout),
+            struo_foundation::Error::InvalidPath(error) => Self::InvalidPath(error),
+        }
+    }
+}
+
 impl Error {
     /// Whether the toolchain guard found no matching installation where the
     /// action was placed. Nothing ran, so the action can be placed elsewhere

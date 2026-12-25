@@ -47,7 +47,7 @@ result = "ok"
             "profile={profile}, dep_debug={dep_debug}, flags={user_flags}: {:?}",
             app.argv
         );
-        let resolve = |value: &str| struo_core::resolve_execution_value(value, root);
+        let resolve = |value: &str| struo_foundation::resolve_execution_value(value, root);
         for action in &store.actions {
             for path in &action.outputs {
                 std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
@@ -204,7 +204,7 @@ fn run_declared_actions(root: &Path, store: &AnalysisStore, context: &str) {
 
 // Runs a command action; a file action is applied without a process.
 fn run_declared_action(root: &Path, action: &DeclaredAction) -> Option<std::process::Output> {
-    let resolve = |value: &str| struo_core::resolve_execution_value(value, root);
+    let resolve = |value: &str| struo_foundation::resolve_execution_value(value, root);
     for output in &action.outputs {
         std::fs::create_dir_all(root.join(output).parent().unwrap()).unwrap();
     }
@@ -462,7 +462,7 @@ result = repr("ok")
     let expected = format!("{}/lib:/usr/local/lib:/usr/lib", sysroot.display());
     assert_eq!(compile.env["DYLD_FALLBACK_LIBRARY_PATH"], expected);
     assert_ne!(compile.argv[0], rustc.to_str().unwrap(), "{compile:?}");
-    let resolve = |value: &str| struo_core::resolve_execution_value(value, root);
+    let resolve = |value: &str| struo_foundation::resolve_execution_value(value, root);
     // Launch the action the way macOS launches a SIP-protected /bin/sh: with
     // every DYLD_* variable removed from its environment.
     let output = Command::new(resolve(&compile.argv[0]))

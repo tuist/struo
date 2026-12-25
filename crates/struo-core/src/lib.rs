@@ -5,18 +5,17 @@
 //! work. Subprocess output is streamed through the CAS rather than
 //! buffered.
 
-mod access_trace;
-pub use access_trace::tracked::{track_reads, TrackedAccess};
-pub use access_trace::{
-    run_helper as run_access_trace_helper, Op as AccessKind, HELPER_VERB as ACCESS_TRACE_VERB,
+pub use struo_foundation::access_trace;
+pub use struo_foundation::{
+    run_access_trace_helper, track_reads, AccessKind, TrackedAccess, ACCESS_TRACE_VERB,
 };
 mod action;
 pub mod artifacts;
 pub use struo_presentation::ActionHistoryKey;
 mod archive;
 mod contract;
-mod dependencies;
-pub use dependencies::{
+mod coverage_io;
+pub use struo_foundation::{
     DeclaredLicense, DependencyInventory, OsvCoordinate, ResolvedDependency,
     DECLARED_LICENSE_FEATURE, DEPENDENCY_INVENTORY_FEATURE,
 };
@@ -24,13 +23,11 @@ mod digest_writer;
 mod directory_blob;
 mod env;
 mod error;
-mod events;
 pub use struo_presentation::{ActionContext, ActionPackage, ActionPlatform, ActionPresentation};
 mod evidence;
 mod execute;
 pub use execute::OutputCapture;
-mod execution_path;
-pub mod execution_tool;
+pub use struo_foundation::execution_tool;
 mod executor;
 mod file_blob;
 pub use file_blob::file_blob_prefetch_header;
@@ -38,14 +35,13 @@ mod fingerprint_store;
 mod input_digest;
 mod lint_results;
 mod local;
-pub use local::process_group::wait_bounded_command;
+pub use struo_foundation::wait_bounded_command;
 mod local_state;
-mod loop_events;
 pub use local_state::{
     inherit_workspace_execution_lease, LocalExecutionState, LocalStateTransaction,
     WorkspaceExecutionLease,
 };
-pub use loop_events::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_RUNS_FEATURE};
+pub use struo_foundation::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_RUNS_FEATURE};
 #[cfg(target_os = "linux")]
 mod network;
 mod observation;
@@ -60,11 +56,9 @@ pub use outputs::{
     capture_output_file_uncompressed, capture_output_file_uncompressed_with_workers,
     digest_output_file, existing_directory_output_matches_digest, existing_output_matches_digest,
 };
-mod attribution;
-mod path;
+pub use struo_foundation::{AccessSubject, Attribution};
 pub mod persistent_worker;
 mod plan;
-pub use attribution::{AccessSubject, Attribution};
 mod proxy;
 mod remote;
 pub use remote::ahead::{execute_ahead, with_remote_outputs, ExecutedAhead, RemoteOutputs};
@@ -81,17 +75,18 @@ pub use remote::{
 mod repository_state;
 mod reproducibility;
 mod resource_scope;
-mod resources;
+pub(crate) use struo_foundation::resources;
 mod restore_file;
 mod runner;
-mod secrets;
+pub(crate) use struo_foundation::execution_path;
+pub(crate) use struo_foundation::path;
+pub(crate) use struo_foundation::secrets;
 mod source_transaction;
 mod store;
 #[doc(hidden)]
 pub mod stream;
 mod test_manifest;
 mod test_plan;
-mod test_results;
 mod test_schedule;
 /// What `struo-sandboxes` builds its executors from. Not a stable API.
 #[doc(hidden)]
@@ -110,7 +105,7 @@ pub mod sandbox_support {
 pub mod toolchain_path;
 pub use struo_toolchain_guard as toolchain_guard;
 pub mod worker;
-mod xdg;
+pub use struo_foundation::Xdg;
 
 pub use action::{
     copy_files_destinations, Action, ArchiveEntry, ArchiveEntryKind, ArchiveFormat, CopyPathMode,
@@ -130,10 +125,6 @@ pub use env::{
     MANAGED_MISE_VERSION,
 };
 pub use error::{Error, Result};
-pub use events::{
-    LogStream, Phase, PlannedTarget, RunEvent, RunEventBus, TargetResult, TestCaseResult,
-    TestTotals, GRAPH_PLAN_FEATURE,
-};
 pub use evidence::{
     EvidenceCacheState, EvidenceRecord, EvidenceStatus, EvidenceStore, EvidenceSubject,
 };
@@ -150,11 +141,9 @@ pub mod evidence_findings {
 pub use execute::{
     file_sha256_hex, unpack_nar_member, validate_download_executables, validate_local_zip_paths,
 };
-pub use execution_path::{
-    command_path, portable_host_value, portable_tool_value, resolve_execution_argv,
-    resolve_execution_env, resolve_execution_value, EXECUTION_ROOT_MARKER,
+pub use executor::{
+    resolve_executor, ExecutionPermit, Executor, ExecutorResources, RemoteIoLimits, ResourceDomain,
 };
-pub use executor::{ExecutionPermit, Executor, ExecutorResources, RemoteIoLimits, ResourceDomain};
 pub use fingerprint_store::{
     decode_fingerprint, encode_fingerprint, fingerprint_components_digest, FingerprintStore,
 };
@@ -172,17 +161,6 @@ pub use local::agent_sandbox::{
     sandboxed_command, system_paths, toolchain_sandbox_paths, CacheLayer, SandboxProfile,
     SandboxProxy,
 };
-pub use local::process_group::prepare_embedding;
-#[cfg(unix)]
-pub use local::process_group::signal_action_process_groups;
-#[doc(hidden)]
-pub use local::process_group::spawn_sandboxed_command;
-pub use local::process_group::GroupChild as ActionProcessGroup;
-pub use local::read_only::capture_read_only_command;
-pub use local::read_only::maybe_run_helper as maybe_run_read_only_helper;
-pub use local::read_only::{private_empty_file, private_path};
-pub use local::tools::{tool_runtime_files, POLICY as TOOL_SANDBOX_POLICY};
-pub use path::{WorkspacePath, WorkspacePathError};
 pub use plan::{BuiltPlan, NodeInfo, Plan, PlanError, PlanNode, PlanOutcome};
 pub use proxy::{
     AllowedHost, BodyPolicy, BodyValueRule, ProxyAuditRecord, ProxyBudgets, ProxyError,
@@ -194,22 +172,10 @@ pub use reproducibility::{
     verify_reproducible, ReproducibilityDifference, ReproducibilityReport, ReproducibilityTrial,
 };
 pub use resource_scope::{with_execution_permit, with_resource_permit, with_scheduling_priority};
-pub use resources::{
-    transfer_slot, EvictableCache, ResourceLimits, ResourcePermit, ResourcePool, ResourceRequest,
-    TransferSlot,
-};
 pub use runner::{
     materialize_outputs, materialize_outputs_admitted, run, run_uncached, run_uncached_admitted,
     run_uncached_admitted_leaving_outputs, run_uncached_contract, run_uncached_observed,
     run_with_cache, run_with_cache_streaming, CacheState, Outcome, RunOpts, Runner,
-};
-pub use secrets::{
-    contains_secret_marker, resolve_secret, secret_marker, secret_marker_name,
-    secret_marker_with_fingerprint, valid_provider_name, validate_user_secret_sources,
-    AccessOutcome, FingerprintScope, Fingerprinter, Redactor, ResolvedSecret, SecretAccess,
-    SecretAccessEvent, SecretBroker, SecretContext, SecretEnvironment, SecretError,
-    SecretProviders, SecretSource, SecretSpec, SecretValue, MIN_FINGERPRINT_KEY_BYTES,
-    MIN_SECRET_BYTES, SECRET_ACCESS_FEATURE,
 };
 pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,
@@ -217,6 +183,26 @@ pub use source_transaction::{
 };
 pub use store::{ignore_state_directory, WorkspaceStore};
 pub use stream::{ActionOutputObserver, ActionOutputStream, SecretGrant};
+#[cfg(unix)]
+pub use struo_foundation::signal_action_process_groups;
+pub use struo_foundation::{
+    capture_read_only_command, command_path, contains_secret_marker, maybe_run_read_only_helper,
+    portable_host_value, portable_tool_value, prepare_embedding, private_empty_file, private_path,
+    resolve_execution_argv, resolve_execution_env, resolve_execution_value, resolve_secret,
+    secret_marker, secret_marker_name, secret_marker_with_fingerprint, spawn_sandboxed_command,
+    tool_runtime_files, transfer_slot, valid_provider_name, validate_user_secret_sources,
+    AccessOutcome, ActionProcessGroup, EvictableCache, FingerprintScope, Fingerprinter, LogStream,
+    Phase, PlannedTarget, Redactor, ResolvedSecret, ResourceLimits, ResourcePermit, ResourcePool,
+    ResourceRequest, RunEvent, RunEventBus, SecretAccess, SecretAccessEvent, SecretBroker,
+    SecretContext, SecretEnvironment, SecretError, SecretProviders, SecretSource, SecretSpec,
+    SecretValue, TargetResult, TestCaseResult, TestTotals, TransferSlot, WorkspacePath,
+    WorkspacePathError, EXECUTION_ROOT_MARKER, GRAPH_PLAN_FEATURE, MIN_FINGERPRINT_KEY_BYTES,
+    MIN_SECRET_BYTES, SECRET_ACCESS_FEATURE, TOOL_SANDBOX_POLICY,
+};
+pub use struo_foundation::{
+    merge_test_coverage, test_identity, validate_test_results, validate_test_results_for_units,
+    TEST_RESULTS_SCHEMA,
+};
 /// Describe a directory tree by the metadata of everything in it, so a caller
 /// can tell whether the tree is still the one it hashed without reading it
 /// again. See the module documentation for what the description does and does
@@ -227,12 +213,7 @@ pub use test_plan::{
     SelectedTest, TestBatch, TestPlan, TestSelectionPolicy, TestSelectionReport, TEST_PLAN_SCHEMA,
     TEST_SELECTION_SCHEMA,
 };
-pub use test_results::{
-    merge_test_coverage, test_identity, validate_test_results, validate_test_results_for_units,
-    TEST_RESULTS_SCHEMA,
-};
 pub use test_schedule::{
     TestBatchAttempt, TestBatchAttemptSpec, TestBatchStatus, TestSchedule, TestTimingStore,
     TEST_BATCH_ATTEMPT_SCHEMA, TEST_SCHEDULE_SCHEMA,
 };
-pub use xdg::Xdg;

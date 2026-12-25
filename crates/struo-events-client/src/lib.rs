@@ -9,7 +9,7 @@
 //! logic that drives the client's reaction to acknowledgements, and
 //! the bounded final drain.
 //!
-//! The types map from the internal [`struo_core::RunEvent`] bus onto
+//! The types map from the internal [`struo_foundation::RunEvent`] bus onto
 //! the wire proto. Any compatible service can ingest and project it.
 
 /// Generated Rust bindings for the wire proto.
