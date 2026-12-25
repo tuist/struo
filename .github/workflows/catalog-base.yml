@@ -1,0 +1,83 @@
+name: Apple catalog baseline
+on:
+  push:
+    branches: [verify/catalog-base-1225]
+jobs:
+  release-build:
+    name: release build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [tuist-macos]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 23fa7f405e78eaa6f4cc343df5259192b3a10363
+      # pipx tools link to the python3 they were installed with, which on
+      # macOS lives inside the runner's Xcode, so key the cache on it.
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-build-${{ matrix.os }}
+          cache-on-failure: true
+          cache-bin: false
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STRUO_BOOTSTRAP_SOURCE: source
+      # Fork pull requests cannot mint an OpenID Connect token, so they
+      # fall back to the local cache and skip run reporting.
+      - name: Authenticate with Tuist
+        id: struo-cache-auth
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        run: '"${{ steps.bootstrap.outputs.bin }}" auth login --provider tuist --no-browser'
+      - name: Build release binary with Struo
+        run: |
+          set -euo pipefail
+          struo_bin="${{ steps.bootstrap.outputs.bin }}"
+          host_target="$(rustc -vV | sed -n 's/^host: //p')"
+          suffix="$(printf '%s' "${host_target}" | tr '.-' '__')"
+          target_id="crates/struo-cli/struo_cli_${suffix}"
+          guard_target_id="crates/struo-toolchain-guard/struo_toolchain_guard_bin_${suffix}"
+          trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
+          ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${host_target}"
+          ./mise/tasks/release/write-rust-release-manifests.sh --target "${host_target}" --version 0.0.0
+          "${struo_bin}" build "${target_id}" --format json --quiet
+          "${struo_bin}" build "${guard_target_id}" --format json --quiet
+          mkdir -p target/release
+          cp ".struo/out/${target_id}/struo" target/release/struo
+          # Toolchain actions run under the guard, which struo finds next to itself.
+          cp ".struo/out/${guard_target_id}/struo_toolchain_guard" target/release/struo-toolchain-guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
+      - name: Check catalog isolation on main
+        run: |
+          for i in {1..5}; do
+            mise exec -- shellspec spec/parallel_apple_resources_spec.sh || exit 1
+          done
