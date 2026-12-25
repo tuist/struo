@@ -119,6 +119,32 @@ esac
 stage_dir="$(mktemp -d)"
 cp "${source}" "${stage_dir}/${bin_name}"
 cp "${guard_source}" "${stage_dir}/${guard_name}"
+mkdir "${stage_dir}/symbols"
+for name in "${bin_name}" "${guard_name}"; do
+  binary="${stage_dir}/${name}"
+  symbols="${stage_dir}/symbols/${name}"
+  case "${target}" in
+    *-linux-gnu)
+      objcopy --only-keep-debug "${binary}" "${symbols}.debug"
+      strip --strip-all "${binary}"
+      objcopy --add-gnu-debuglink="${symbols}.debug" "${binary}"
+      ;;
+    *-apple-darwin)
+      # With no DWARF, atos needs the original Mach-O symbol table.
+      cp "${binary}" "${symbols}"
+      strip -x "${binary}"
+      codesign --force --sign - "${binary}"
+      ;;
+    *-windows-msvc)
+      built="${source}"
+      if [[ "${name}" == "${guard_name}" ]]; then
+        built="${guard_source}"
+      fi
+      cp "${built%.exe}.pdb" "${stage_dir}/symbols/"
+      ;;
+    *) echo "unsupported release target: ${target}" >&2; exit 1 ;;
+  esac
+done
 for worker_guard in "${worker_guards[@]+"${worker_guards[@]}"}"; do
   cp "${worker_guard}" "${stage_dir}/"
   chmod +x "${stage_dir}/$(basename "${worker_guard}")"
@@ -130,10 +156,14 @@ done
 # (mise/aqua/ubi) trivially predictable.
 asset="struo-${version}-${target}.tar.gz"
 tar -C "${stage_dir}" -czf "dist/${asset}" "${bin_name}" "${guard_name}" "${worker_guard_names[@]+"${worker_guard_names[@]}"}"
+symbols_asset="struo-symbols-${version}-${target}.tgz"
+tar -C "${stage_dir}" -czf "dist/${symbols_asset}" symbols
 
 # sha256: sha256sum on Linux and Git-Bash-on-Windows; shasum -a 256 on macOS.
-if command -v sha256sum >/dev/null 2>&1; then
-  (cd dist && sha256sum "${asset}" > "${asset}.sha256")
-else
-  (cd dist && shasum -a 256 "${asset}" > "${asset}.sha256")
-fi
+for file in "${asset}" "${symbols_asset}"; do
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd dist && sha256sum "${file}" > "${file}.sha256")
+  else
+    (cd dist && shasum -a 256 "${file}" > "${file}.sha256")
+  fi
+done

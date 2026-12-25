@@ -2325,6 +2325,9 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         rustc_args.extend(["-C", "instrument-coverage", "-C", "link-dead-code"])
     rustc_args.extend(_rust_extra_filename_args(ctx, crate_type))
     rustc_args.extend(_rust_output_args(crate_type, output))
+    outputs = [output]
+    if crate_type == "bin" and (target or host_triple).endswith("-windows-msvc") and "link-arg=/DEBUG:FULL" in _rust_user_flags(ctx):
+        outputs.append(declare_output(_rust_declared_output(ctx, output_name.removesuffix(".exe") + ".pdb")))
     metadata = None
     ready_outputs = []
     diagnostic_flags = [flag for flag in _rust_user_flags(ctx) if flag.startswith("--error-format") or flag.startswith("--json") or flag.startswith("--color")]
@@ -2379,7 +2382,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         source_files = _action_source_files(srcs),
         argv = argv,
         inputs = _unique(srcs + source_inputs + dep_inputs + build_inputs + dependency_build_outputs + dependency_build_inputs + linker_script_inputs + (_rust_native_dep_link_inputs(deps) if crate_type != "rlib" else []) + _rust_extra_inputs(ctx)),
-        outputs = [output] + ([metadata] if metadata else []),
+        outputs = outputs + ([metadata] if metadata else []),
         ready_outputs = ready_outputs,
         input_discovery = _rust_input_discovery(output + ".d", output + ".struo-inputs", [] if materialized_sources else srcs + source_inputs + _rust_extra_inputs(ctx), environment_only = True),
         env = compile_env,
