@@ -175,7 +175,7 @@ struct ProducersInner {
     /// is the answer for the rest of the invocation.
     repairs: Mutex<HashMap<Digest, Shared<BoxFuture<'static, RepairOutcome>>>>,
     /// Which repair is waiting on which, to refuse a wait that closes a cycle.
-    waits: Mutex<HashMap<Digest, HashSet<Digest>>>,
+    waits: Mutex<WaitGraph>,
     remaining: AtomicUsize,
     limits: RepairLimits,
     reporting: OnceLock<Reporting>,
@@ -270,7 +270,7 @@ impl Producers {
                 verified_outputs: Mutex::new(HashMap::new()),
                 fingerprints: Mutex::new(HashMap::new()),
                 repairs: Mutex::new(HashMap::new()),
-                waits: Mutex::new(HashMap::new()),
+                waits: Mutex::new(WaitGraph::default()),
                 remaining: AtomicUsize::new(limits.executions),
                 limits,
                 reporting: OnceLock::new(),
@@ -696,13 +696,12 @@ impl Producers {
     /// refusing the wait when `awaited` already waits on `waiter`.
     fn begin_wait(&self, waiter: Digest, awaited: Digest) -> Result<WaitEdge> {
         let mut waits = lock(&self.inner.waits);
-        if waiter == awaited || reaches(&waits, awaited, waiter) {
+        if !waits.try_insert(waiter, awaited) {
             anyhow::bail!(
                 "recovering action {waiter} needs action {awaited} to run again, which itself \
                  needs {waiter}; the recorded producers form a cycle"
             );
         }
-        waits.entry(waiter).or_default().insert(awaited);
         Ok(WaitEdge {
             producers: self.clone(),
             waiter,
@@ -717,18 +716,58 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn reaches(waits: &HashMap<Digest, HashSet<Digest>>, from: Digest, to: Digest) -> bool {
-    let mut stack = vec![from];
-    let mut seen = HashSet::new();
-    while let Some(next) = stack.pop() {
-        if next == to {
-            return true;
+#[derive(Default)]
+struct WaitGraph {
+    edges: HashMap<Digest, HashMap<Digest, usize>>,
+}
+
+impl WaitGraph {
+    fn try_insert(&mut self, waiter: Digest, awaited: Digest) -> bool {
+        if waiter == awaited || self.reaches(awaited, waiter) {
+            return false;
         }
-        if seen.insert(next) {
-            stack.extend(waits.get(&next).into_iter().flatten().copied());
+        *self
+            .edges
+            .entry(waiter)
+            .or_default()
+            .entry(awaited)
+            .or_default() += 1;
+        true
+    }
+
+    fn remove(&mut self, waiter: Digest, awaited: Digest) {
+        if let Some(awaited_counts) = self.edges.get_mut(&waiter) {
+            if let Some(count) = awaited_counts.get_mut(&awaited) {
+                *count -= 1;
+                if *count == 0 {
+                    awaited_counts.remove(&awaited);
+                }
+            }
+            if awaited_counts.is_empty() {
+                self.edges.remove(&waiter);
+            }
         }
     }
-    false
+
+    fn reaches(&self, from: Digest, to: Digest) -> bool {
+        let mut stack = vec![from];
+        let mut seen = HashSet::new();
+        while let Some(next) = stack.pop() {
+            if next == to {
+                return true;
+            }
+            if seen.insert(next) {
+                stack.extend(
+                    self.edges
+                        .get(&next)
+                        .into_iter()
+                        .flat_map(HashMap::keys)
+                        .copied(),
+                );
+            }
+        }
+        false
+    }
 }
 
 struct WaitEdge {
@@ -739,13 +778,7 @@ struct WaitEdge {
 
 impl Drop for WaitEdge {
     fn drop(&mut self) {
-        let mut waits = lock(&self.producers.inner.waits);
-        if let Some(awaited) = waits.get_mut(&self.waiter) {
-            awaited.remove(&self.awaited);
-            if awaited.is_empty() {
-                waits.remove(&self.waiter);
-            }
-        }
+        lock(&self.producers.inner.waits).remove(self.waiter, self.awaited);
     }
 }
 
@@ -1292,6 +1325,22 @@ fn single_output(path: &str, digest: Digest) -> ActionResult {
     }
 }
 
+fn open_action_locks<'a>(
+    workspace: &Path,
+    digest: Digest,
+    in_flight: Option<Digest>,
+    outputs: impl IntoIterator<Item = &'a str>,
+    request: &ResourceRequest,
+) -> Result<Vec<OutputLock>> {
+    let mut locks = match in_flight {
+        Some(key) => OutputLock::open_in_flight(key)?,
+        None => Vec::new(),
+    };
+    locks.extend(OutputLock::open_all(workspace, digest, outputs)?);
+    locks.extend(OutputLock::open_slots(request)?);
+    Ok(locks)
+}
+
 /// Hold an action's locks and an admission permit together, never waiting for
 /// one while holding the other.
 ///
@@ -1313,11 +1362,7 @@ where
     F: FnOnce(struo_core::ExecutionPermit) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let open = || {
-        let mut locks = OutputLock::open_all(workspace, digest, outputs)?;
-        locks.extend(OutputLock::open_slots(request)?);
-        Ok(locks)
-    };
+    let open = || open_action_locks(workspace, digest, None, outputs, request);
     with_output_locks_and_permit(open, digest, acquire, work).await
 }
 
@@ -1338,12 +1383,7 @@ where
     F: FnOnce(struo_core::ExecutionPermit) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let open = || {
-        let mut locks = OutputLock::open_in_flight(in_flight)?;
-        locks.extend(OutputLock::open_all(workspace, digest, outputs)?);
-        locks.extend(OutputLock::open_slots(request)?);
-        Ok(locks)
-    };
+    let open = || open_action_locks(workspace, digest, Some(in_flight), outputs, request);
     with_output_locks_and_permit(open, digest, acquire, work).await
 }
 
@@ -1395,7 +1435,12 @@ fn try_lock_all(locks: &[OutputLock]) -> Result<Option<usize>> {
                 }
                 return Ok(Some(index));
             }
-            Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+            Err(std::fs::TryLockError::Error(error)) => {
+                for held in &locks[..index] {
+                    let _ = held.unlock();
+                }
+                return Err(error.into());
+            }
         }
     }
     Ok(None)
@@ -1417,6 +1462,53 @@ async fn wait_for_action_lock(lock: &OutputLock, digest: Digest) -> Result<()> {
                     .with_context(|| format!("locking action {digest}"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod wait_graph_tests {
+    use struo_cas::Digest;
+
+    use super::WaitGraph;
+
+    fn id(byte: u8) -> Digest {
+        Digest::of_bytes(&[byte])
+    }
+
+    #[test]
+    fn rejects_self_direct_and_transitive_cycles() {
+        let mut graph = WaitGraph::default();
+        let (a, b, c) = (id(1), id(2), id(3));
+
+        assert!(!graph.try_insert(a, a));
+        assert!(graph.try_insert(a, b));
+        assert!(!graph.try_insert(b, a));
+        assert!(graph.try_insert(b, c));
+        assert!(!graph.try_insert(c, a));
+
+        // Removing the edge that closes the path allows the reverse wait.
+        graph.remove(b, c);
+        assert!(graph.try_insert(c, a));
+    }
+
+    #[test]
+    fn allows_diamonds_and_preserves_duplicate_wait_edges_until_last_release() {
+        let mut graph = WaitGraph::default();
+        let (a, b, c, d) = (id(1), id(2), id(3), id(4));
+
+        // Diamond A -> B -> D and A -> C -> D is acyclic.
+        assert!(graph.try_insert(a, b));
+        assert!(graph.try_insert(a, c));
+        assert!(graph.try_insert(b, d));
+        assert!(graph.try_insert(c, d));
+        assert!(!graph.try_insert(d, a));
+
+        // Duplicate (A, B) edge keeps B reachable from A until both are removed.
+        assert!(graph.try_insert(a, b));
+        graph.remove(a, b);
+        assert!(!graph.try_insert(b, a));
+        graph.remove(a, b);
+        assert!(graph.try_insert(b, a));
     }
 }
 

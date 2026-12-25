@@ -179,7 +179,7 @@ mod tests {
         }
         let writer = OutputLock::open_all(workspace.path(), digest, ["out/tree"]).unwrap();
         drop(first);
-        let busy = writer.iter().find(|lock| lock.exclusive).unwrap();
+        let busy = writer.iter().find(|lock| lock.mode.is_exclusive()).unwrap();
         assert!(matches!(busy.try_lock(), Err(TryLockError::WouldBlock)));
         let full = tokio::time::timeout(
             Duration::from_secs(1),
@@ -215,14 +215,14 @@ mod tests {
             .iter()
             .all(|locks| Arc::ptr_eq(&locks[0].file, &readers[0][0].file)));
         let writer = OutputLock::open_all(workspace.path(), digest, ["out/tree"]).unwrap();
-        let busy = writer.iter().find(|lock| lock.exclusive).unwrap();
+        let busy = writer.iter().find(|lock| lock.mode.is_exclusive()).unwrap();
         let last = readers.pop().unwrap();
         drop(readers);
         assert!(matches!(busy.try_lock(), Err(TryLockError::WouldBlock)));
         drop(last);
         busy.try_lock().unwrap();
         let other = OutputLock::open_all(workspace.path(), digest, ["out/tree"]).unwrap();
-        let contender = other.iter().find(|lock| lock.exclusive).unwrap();
+        let contender = other.iter().find(|lock| lock.mode.is_exclusive()).unwrap();
         assert!(matches!(
             contender.try_lock(),
             Err(TryLockError::WouldBlock)

@@ -10,10 +10,172 @@ use struo_cas::Digest;
 mod cache;
 pub(super) use cache::LockPlanCache;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LockMode {
+    SharedInProcess,
+    SharedCrossProcess,
+    Exclusive,
+}
+
+impl LockMode {
+    const fn needs_os_file(self) -> bool {
+        !matches!(self, Self::SharedInProcess)
+    }
+
+    #[cfg(test)]
+    const fn is_exclusive(self) -> bool {
+        matches!(self, Self::Exclusive)
+    }
+}
+
+/// Explicit state machine for in-process and cross-process holders sharing one
+/// lock file descriptor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum HolderState {
+    #[default]
+    Unlocked,
+    Shared {
+        in_process: usize,
+        cross_process: usize,
+    },
+    Exclusive,
+}
+
+/// OS flock operation required by a [`HolderState`] transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OsLockOp {
+    None,
+    TryLockExclusive,
+    TryLockShared,
+    Unlock,
+}
+
+impl HolderState {
+    /// Compute the next state and required OS lock operation for acquiring
+    /// `mode`, returning `None` when another holder conflicts.
+    fn plan_acquire(self, mode: LockMode) -> Option<(Self, OsLockOp)> {
+        match (self, mode) {
+            (Self::Unlocked, LockMode::Exclusive) => {
+                Some((Self::Exclusive, OsLockOp::TryLockExclusive))
+            }
+            (Self::Shared { .. } | Self::Exclusive, LockMode::Exclusive)
+            | (Self::Exclusive, LockMode::SharedInProcess | LockMode::SharedCrossProcess) => None,
+            (Self::Unlocked, LockMode::SharedInProcess) => Some((
+                Self::Shared {
+                    in_process: 1,
+                    cross_process: 0,
+                },
+                OsLockOp::None,
+            )),
+            (
+                Self::Shared {
+                    in_process,
+                    cross_process,
+                },
+                LockMode::SharedInProcess,
+            ) => Some((
+                Self::Shared {
+                    in_process: in_process + 1,
+                    cross_process,
+                },
+                OsLockOp::None,
+            )),
+            (Self::Unlocked, LockMode::SharedCrossProcess) => Some((
+                Self::Shared {
+                    in_process: 0,
+                    cross_process: 1,
+                },
+                OsLockOp::TryLockShared,
+            )),
+            (
+                Self::Shared {
+                    in_process,
+                    cross_process: 0,
+                },
+                LockMode::SharedCrossProcess,
+            ) => Some((
+                Self::Shared {
+                    in_process,
+                    cross_process: 1,
+                },
+                OsLockOp::TryLockShared,
+            )),
+            (
+                Self::Shared {
+                    in_process,
+                    cross_process,
+                },
+                LockMode::SharedCrossProcess,
+            ) => Some((
+                Self::Shared {
+                    in_process,
+                    cross_process: cross_process + 1,
+                },
+                OsLockOp::None,
+            )),
+        }
+    }
+
+    /// Compute the next state and required OS lock operation when releasing a
+    /// previously acquired holder of `mode`.
+    fn release(self, mode: LockMode) -> (Self, OsLockOp) {
+        match (self, mode) {
+            (Self::Exclusive, LockMode::Exclusive) => (Self::Unlocked, OsLockOp::Unlock),
+            (
+                Self::Shared {
+                    in_process,
+                    cross_process,
+                },
+                LockMode::SharedInProcess,
+            ) if in_process > 0 => {
+                let next_in_process = in_process - 1;
+                let next = if next_in_process == 0 && cross_process == 0 {
+                    Self::Unlocked
+                } else {
+                    Self::Shared {
+                        in_process: next_in_process,
+                        cross_process,
+                    }
+                };
+                (next, OsLockOp::None)
+            }
+            (
+                Self::Shared {
+                    in_process,
+                    cross_process,
+                },
+                LockMode::SharedCrossProcess,
+            ) if cross_process > 0 => {
+                let next_cross_process = cross_process - 1;
+                let os_op = if next_cross_process == 0 {
+                    OsLockOp::Unlock
+                } else {
+                    OsLockOp::None
+                };
+                let next = if in_process == 0 && next_cross_process == 0 {
+                    Self::Unlocked
+                } else {
+                    Self::Shared {
+                        in_process,
+                        cross_process: next_cross_process,
+                    }
+                };
+                (next, os_op)
+            }
+            _ => {
+                debug_assert!(
+                    false,
+                    "releasing lock in mode {mode:?} from incompatible state {self:?}"
+                );
+                (self, OsLockOp::None)
+            }
+        }
+    }
+}
+
 pub(super) struct OutputLock {
     file: Arc<LockFile>,
-    exclusive: bool,
-    cross_process: bool,
+    mode: LockMode,
     held: AtomicBool,
 }
 
@@ -30,9 +192,7 @@ struct LockFile {
 #[derive(Default)]
 struct Holders {
     file: Option<File>,
-    shared: usize,
-    shared_os: usize,
-    exclusive: bool,
+    state: HolderState,
 }
 
 static OPEN: Mutex<Option<HashMap<PathBuf, Weak<LockFile>>>> = Mutex::new(None);
@@ -84,11 +244,7 @@ impl OutputLock {
         workspace: &Path,
         outputs: impl IntoIterator<Item = &'a str>,
     ) -> Result<Vec<Self>> {
-        let mut locks = Self::open_all(workspace, Digest::of_bytes(b"output-validation"), outputs)?;
-        for lock in &mut locks {
-            lock.exclusive = false;
-        }
-        Ok(locks)
+        LockPlan::new(workspace, Digest::of_bytes(b"output-validation"), outputs)?.open(true)
     }
 
     pub(super) fn open_all<'a>(
@@ -146,28 +302,20 @@ impl OutputLock {
             .holders
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if self.exclusive {
-            if holders.exclusive || holders.shared > 0 {
-                return Err(TryLockError::WouldBlock);
-            }
-            if let Some(file) = holders.file.as_ref() {
-                file.try_lock()?;
-            }
-            holders.exclusive = true;
-        } else {
-            if holders.exclusive {
-                return Err(TryLockError::WouldBlock);
-            }
-            if self.cross_process {
-                if holders.shared_os == 0 {
-                    if let Some(file) = holders.file.as_ref() {
-                        file.try_lock_shared()?;
-                    }
-                }
-                holders.shared_os += 1;
-            }
-            holders.shared += 1;
+        if self.held.load(Ordering::SeqCst) {
+            return Ok(());
         }
+        let Some((next_state, os_op)) = holders.state.plan_acquire(self.mode) else {
+            return Err(TryLockError::WouldBlock);
+        };
+        if let Some(file) = holders.file.as_ref() {
+            match os_op {
+                OsLockOp::TryLockExclusive => file.try_lock()?,
+                OsLockOp::TryLockShared => file.try_lock_shared()?,
+                OsLockOp::None | OsLockOp::Unlock => {}
+            }
+        }
+        holders.state = next_state;
         self.held.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -181,20 +329,11 @@ impl OutputLock {
             .holders
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if self.exclusive {
-            holders.exclusive = false;
+        let (next_state, os_op) = holders.state.release(self.mode);
+        holders.state = next_state;
+        if os_op == OsLockOp::Unlock {
             if let Some(file) = holders.file.as_ref() {
                 return file.unlock();
-            }
-            return Ok(());
-        }
-        holders.shared = holders.shared.saturating_sub(1);
-        if self.cross_process {
-            holders.shared_os = holders.shared_os.saturating_sub(1);
-            if holders.shared_os == 0 {
-                if let Some(file) = holders.file.as_ref() {
-                    return file.unlock();
-                }
             }
         }
         Ok(())
@@ -245,12 +384,16 @@ impl LockPlan {
         self.paths
             .iter()
             .map(|(path, exclusive)| {
-                let exclusive = *exclusive && !shared;
-                let cross_process = cross_process || exclusive;
+                let mode = if *exclusive && !shared {
+                    LockMode::Exclusive
+                } else if cross_process {
+                    LockMode::SharedCrossProcess
+                } else {
+                    LockMode::SharedInProcess
+                };
                 Ok(OutputLock {
-                    file: LockFile::open(path, cross_process)?,
-                    exclusive,
-                    cross_process,
+                    file: LockFile::open(path, mode.needs_os_file())?,
+                    mode,
                     held: AtomicBool::new(false),
                 })
             })
@@ -265,5 +408,66 @@ impl LockPlan {
                 .iter()
                 .map(|(path, _)| path.capacity())
                 .sum::<usize>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HolderState, LockMode, OsLockOp};
+
+    #[test]
+    fn exclusive_holder_blocks_all_contenders_until_released() {
+        let state = HolderState::Unlocked;
+        let (state, op) = state.plan_acquire(LockMode::Exclusive).unwrap();
+        assert_eq!(state, HolderState::Exclusive);
+        assert_eq!(op, OsLockOp::TryLockExclusive);
+
+        assert_eq!(state.plan_acquire(LockMode::Exclusive), None);
+        assert_eq!(state.plan_acquire(LockMode::SharedInProcess), None);
+        assert_eq!(state.plan_acquire(LockMode::SharedCrossProcess), None);
+
+        let (state, op) = state.release(LockMode::Exclusive);
+        assert_eq!(state, HolderState::Unlocked);
+        assert_eq!(op, OsLockOp::Unlock);
+    }
+
+    #[test]
+    fn mixed_in_process_and_cross_process_shared_holders_manage_os_lock_once() {
+        // First in-process shared holder takes no OS lock.
+        let (state, op) = HolderState::Unlocked
+            .plan_acquire(LockMode::SharedInProcess)
+            .unwrap();
+        assert_eq!(op, OsLockOp::None);
+        assert_eq!(state.plan_acquire(LockMode::Exclusive), None);
+
+        // First cross-process shared holder upgrades to an OS shared lock.
+        let (state, op) = state.plan_acquire(LockMode::SharedCrossProcess).unwrap();
+        assert_eq!(op, OsLockOp::TryLockShared);
+
+        // Second cross-process shared holder reuses the existing OS shared lock.
+        let (state, op) = state.plan_acquire(LockMode::SharedCrossProcess).unwrap();
+        assert_eq!(op, OsLockOp::None);
+
+        // Releasing one cross-process holder keeps the OS shared lock active.
+        let (state, op) = state.release(LockMode::SharedCrossProcess);
+        assert_eq!(op, OsLockOp::None);
+
+        // Releasing the last cross-process holder drops the OS lock while keeping
+        // the in-process holder active.
+        let (state, op) = state.release(LockMode::SharedCrossProcess);
+        assert_eq!(op, OsLockOp::Unlock);
+        assert_eq!(
+            state,
+            HolderState::Shared {
+                in_process: 1,
+                cross_process: 0,
+            }
+        );
+        assert_eq!(state.plan_acquire(LockMode::Exclusive), None);
+
+        // Releasing the last in-process holder returns to Unlocked without OS unlock.
+        let (state, op) = state.release(LockMode::SharedInProcess);
+        assert_eq!(state, HolderState::Unlocked);
+        assert_eq!(op, OsLockOp::None);
     }
 }
