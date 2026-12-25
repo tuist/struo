@@ -27,6 +27,22 @@ pub fn resolve_execution_value(value: &str, execution_root: &Path) -> String {
 pub fn portable_host_value(value: &str) -> String {
     let mut directories = host_directories();
     directories.retain(|(marker, _)| *marker != HOME_MARKER);
+    replace_directories(value, directories)
+}
+
+/// Like [`portable_host_value`], and spells the home directory with a marker
+/// too. Only for values whose meaning the action key holds in another way,
+/// such as the path of a tool whose version is in the key: two people can keep
+/// different files at the same place below their home directories.
+#[must_use]
+pub fn portable_tool_value(value: &str) -> String {
+    replace_directories(value, host_directories())
+}
+
+fn replace_directories(
+    value: &str,
+    mut directories: Vec<(&'static str, std::path::PathBuf)>,
+) -> String {
     directories.sort_by_key(|(_, path)| std::cmp::Reverse(path.as_os_str().len()));
     directories
         .into_iter()
@@ -165,6 +181,20 @@ mod tests {
             "{{struo.data_dir}}/tools/mise-data/installs/erlang:/usr/bin:{{struo.cache_dir}}/mise"
         );
         assert_eq!(resolve_execution_value(&portable, Path::new("/ws")), value);
+    }
+
+    #[test]
+    fn tool_values_name_the_home_directory_with_a_marker() {
+        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        let data = command_path(&crate::Xdg::from_env().struo_data());
+        let value = format!("/usr/bin:{home}/.rustup/bin:{home}-old/bin:{data}/tools");
+        let portable = portable_tool_value(&value);
+        assert_eq!(
+            portable,
+            format!("/usr/bin:{HOME_MARKER}/.rustup/bin:{home}-old/bin:{DATA_DIR_MARKER}/tools")
+        );
+        assert_eq!(resolve_execution_value(&portable, Path::new("/ws")), value);
+        assert!(portable_host_value(&value).contains(&format!("{home}/.rustup")));
     }
 
     #[test]

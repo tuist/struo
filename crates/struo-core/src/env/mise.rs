@@ -7,7 +7,9 @@ use std::process::{Output, Stdio};
 use futures::future::try_join_all;
 use tokio::process::Command;
 
-use crate::execution_path::{portable_host_value, EXECUTION_ROOT_MARKER, HOME_MARKER};
+use crate::execution_path::{
+    portable_host_value, portable_tool_value, EXECUTION_ROOT_MARKER, HOME_MARKER,
+};
 
 use super::{
     managed_mise,
@@ -202,7 +204,7 @@ pub async fn workspace_tool_env_with_executables(
     let mise_env = mise_env(workspace).await?;
     let mut selected = select_extra_env(&mise_env, extra_keys);
     let path = workspace_path(workspace, tools, executables, &mise_env).await?;
-    selected.insert("PATH".into(), portable_host_value(&path));
+    selected.insert("PATH".into(), portable_tool_value(&path));
     selected.extend(workspace_mise_env(workspace, tools));
     Ok(selected)
 }
@@ -218,7 +220,7 @@ pub fn workspace_prepared_tool_env(
     let mut selected = workspace_mise_env(workspace, tools);
     selected.insert(
         "PATH".into(),
-        portable_host_value(&build_action_path(executable_paths, &BTreeMap::new())?),
+        portable_tool_value(&build_action_path(executable_paths, &BTreeMap::new())?),
     );
     Ok(selected)
 }

@@ -527,6 +527,7 @@ actions, such as `write_path` and `copy_path`, are shared between all computers.
 | --- | --- |
 | `declare_output(name)` | A path in the target's build directory, reserved for an output |
 | `execution_path(path)` | The absolute path of a workspace-relative path, wherever the command runs. Use it in `argv` and `env` for tools that need an absolute path, so the cache key does not contain your checkout's location |
+| `portable_tool_path(path)` | The path of a tool on this computer, or a search path, with your home directory replaced by a placeholder that Struo fills in when the command runs. Use it in `argv`, `env` and `toolchain_identity` so people with different home directories share results. The key must identify the tool in another way, such as by version or `host_file_sha256` |
 | `private_path(path)` | A path in the private scratch directory of a [read-only command](#read-only-commands). `""` is the directory itself |
 | `private_empty_file()` | An empty file, new for each read-only command |
 | `execution_tool(path, resolve, suffix = "")` | A tool on this computer, tied to the same tool on a prepared worker |
