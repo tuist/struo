@@ -594,6 +594,7 @@ Options that control caching and scheduling:
 | `input_discovery` | `None` | See [Let the compiler report its inputs](#let-the-compiler-report-its-inputs) |
 | `ready_outputs` | `None` | See [Release an output early](#release-an-output-early) |
 | `local_state` | `None` | See [Local execution state](#local-execution-state) |
+| `local_args` | `[]` | Arguments that make the command use `local_state`. See [Share results before using state](#share-results-before-using-state) |
 | `track_reads`, `untracked_entries` | `False`, `[]` | See [Read-only commands](#read-only-commands) |
 | `private_artifact_outputs` | `False` | See [Deferred Action Planning](#deferred-action-planning) |
 | `requires_toolchain`, `relocatable`, `normalize_roots` | `None`, `False`, `[]` | See [Toolchains with committed facts](#toolchains-with-committed-facts) |
@@ -1220,7 +1221,33 @@ reuses the state. The state directory cannot overlap any other path of the targe
 actions, and `.struo/local-execution-state` is reserved. Actions that a planner
 declares need their own state.
 
-State works for local actions on Linux and macOS, and other combinations fail.
+### Share results before using state
+
+When the compiler builds an equivalent result without its state, pass the arguments
+that use the state as `local_args` instead of adding them to `argv`:
+
+```starlark
+run_action(
+    ["compiler", "source", "-o", output],
+    inputs = ["source"],
+    outputs = [output],
+    local_state = state,
+    local_args = ["--state-directory", state["path"]] if state else [],
+)
+```
+
+Struo then looks for a result of `argv` alone, which your team or CI may have built.
+It adds `local_args` and compiles with the state only when there is none. An action
+that reads a file made with state skips the shared cache.
+
+Both commands must produce outputs that behave the same, even if their bytes differ.
+Don't use `local_args` for options that change what a program does.
+
+### Where state works
+
+State works for local actions on Linux and macOS. For remote execution and sandboxes,
+`local_execution_state_enabled()` returns `False`, so the ordinary command runs. A
+target kind that declares state without checking it fails there.
 Mutable state stays in the workspace. Results can use the machine's local cache.
 When an action declares the same generated file as an input and output, Struo
 checks the input digest before the action replaces the file. This lets a signing

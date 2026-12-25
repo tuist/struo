@@ -65,6 +65,23 @@ impl ResolvedConfiguration {
         Ok(self)
     }
 
+    /// The compiler state this build may keep. Remote workers and sandboxes
+    /// can't reach it, so their builds use the shareable commands.
+    pub(crate) fn local_execution_state(
+        &self,
+        workspace: &Path,
+        sandbox: struo_core::SandboxMode,
+    ) -> Result<Option<struo_frontend::LocalExecutionStateConfig>> {
+        let config = struo_frontend::load_local_execution_state(workspace)?;
+        let local = self
+            .execution
+            .as_ref()
+            .map(struo_core::Executor::from_binding)
+            .transpose()?
+            .is_none_or(|executor| executor == struo_core::Executor::Local);
+        Ok(config.filter(|_| local && sandbox == struo_core::SandboxMode::Off))
+    }
+
     /// Run for `event`. Resolvers may answer differently for each event, so
     /// it is part of the configuration's identity.
     pub fn with_event(mut self, event: serde_json::Value) -> Result<Self> {

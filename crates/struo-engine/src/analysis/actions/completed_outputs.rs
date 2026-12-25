@@ -14,7 +14,7 @@ pub(super) fn enabled(
     action: &Action,
     declared: &DeclaredAction,
 ) -> bool {
-    context.producers.workspace_target(context.target_id)
+    context.private
         && matches!(
             action,
             Action::RunCommand {

@@ -447,6 +447,11 @@ pub struct DeclaredLocalState {
     pub outputs: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub portable: bool,
+    /// Arguments that make the command use the state. Without any, it always
+    /// needs the state. With them, the command as declared builds equivalent
+    /// outputs that can be shared, and Struo adds these only to compile here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

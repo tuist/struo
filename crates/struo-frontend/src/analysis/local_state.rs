@@ -67,6 +67,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
                 .transpose()?
                 .unwrap_or_default(),
             portable: portable.unwrap_or(false),
+            args: Vec::new(),
         };
         Ok(json_to_value(
             eval.heap(),
@@ -75,7 +76,23 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
     }
 }
 
-pub(super) fn unpack(value: Option<Value<'_>>) -> Result<Option<DeclaredLocalState>> {
+pub(super) fn unpack(
+    value: Option<Value<'_>>,
+    args: Option<Value<'_>>,
+) -> Result<Option<DeclaredLocalState>> {
+    let args = args
+        .map(|value| super::values::unpack_string_list(value, "local_args"))
+        .transpose()?
+        .unwrap_or_default();
+    let state = unpack_state(value)?;
+    ensure!(
+        args.is_empty() || state.is_some(),
+        "local_args needs local_state; pass both or neither"
+    );
+    Ok(state.map(|state| DeclaredLocalState { args, ..state }))
+}
+
+fn unpack_state(value: Option<Value<'_>>) -> Result<Option<DeclaredLocalState>> {
     value
         .filter(|value| !value.is_none())
         .map(|value| {

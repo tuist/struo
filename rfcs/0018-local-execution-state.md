@@ -10,8 +10,8 @@ rather than the supervisor proposed below. Commands must preserve inherited
 lease descriptors and finish writing before returning success. This is not a
 security boundary for hostile commands. Other platforms fail closed.
 
-Stateful results and transitive consumers use local CAS records that never
-reach a remote tier. Their keys name no checkout, so every checkout on the
+Stateful results and the actions that read them use local CAS records that
+never reach a remote tier. Their keys name no checkout, so every checkout on the
 machine reuses any stored result for the same inputs, as described in
 [Share results across checkouts on one machine](#share-results-across-checkouts-on-one-machine).
 Compiler state stays with its checkout. The whole
@@ -177,15 +177,15 @@ The following names and signature are proposed, not public API:
 
 ```python
 state = local_execution_state(
-    namespace = "rust.incremental.v1",
+    namespace = "rust.incremental.v2",
     key = [owner, variant, phase],
     compatibility = compiler_configuration,
     estimated_growth_bytes = state_growth_estimate,
-    portable = True,
 )
 run_action(
-    argv = compiler_args + ["-C", "incremental=" + state.path],
+    argv = compiler_args,
     local_state = state,
+    local_args = ["-C", "incremental=" + state["path"]],
     # Existing inputs, outputs, resources and discovery declarations remain.
 )
 ```
@@ -194,8 +194,16 @@ The runtime owns path allocation, leases, recovery and storage. The prelude
 owns tool knowledge, including rustc flags and compatibility components.
 The Rust prelude emits this action only when the execution capability enables
 local state. With the feature disabled, it emits the current stateless action
-unchanged. Reject a stateful declaration on an unsupported executor rather
-than silently running it with different semantics.
+unchanged. The capability is also off for remote execution and sandboxes, so
+those builds emit the stateless action from the same configuration. Reject a
+stateful declaration on an unsupported executor rather than silently running
+it with different semantics.
+
+`argv` alone is the shareable command. The runtime looks for its result in every
+cache tier first, and adds `local_args` to compile with state only on a miss.
+The two commands must build equivalent programs, so `local_args` cannot carry
+anything a program can observe. An action without `local_args` always needs its
+state and skips the shared lookup.
 
 The initial implementation supports local, non-LTO development `rlib` and
 binary compilation for workspace packages. Immutable downloaded dependencies
@@ -239,14 +247,15 @@ may mutate its state directory.
 
 ## Fence publication before execution
 
-Mark a target workspace-scoped if any of its actions owns local state or any
-dependency supplies workspace-scoped results. Conservatively propagate that
-scope through dependent targets. Determine scope before cache lookup or early
-metadata publication, not after a command completes.
+Decide for each action whether its result is private: it runs with local state, or
+it reads a private output. An action reads one when it names the output, a path
+inside it or a directory around it, or when it depends on the prior actions of a
+target that has a private result. Decide before the cache lookup and before early
+metadata publication, not after a command completes. A target outcome is private
+when any of its actions is.
 
-If analysis cannot establish the scope of a future expansion, keep that target
-workspace-scoped until it can. Do not publish an early shared result and try
-to retract it after discovering a stateful child.
+A target that may own state, or depends on one that may, still releases its outputs
+under the stricter readiness rules above, even when every result turns out shared.
 
 For dynamic/deferred expansion, compute the same scope before admitting a
 child action. Carry it through available inputs, ready-output events,
@@ -264,7 +273,7 @@ and every retry/capture path. No later `publish_blobs` call may promote these
 results. Mutable directories are neither outputs nor CAS blobs.
 
 Keep shared prerequisites eligible for normal shared-cache hits and writes.
-An action that consumes workspace bytes remains workspace-scoped even if it
+An action that consumes private bytes stays private even if it
 has no mutable directory of its own. This is a conservative initial fence:
 a deterministic consumer keyed by exact input bytes could share safely, but
 allowing that now would add another contract to validate.
@@ -305,14 +314,14 @@ copy-on-write reflink (`FICLONE`) with a byte-copy fallback, never hard-linking
 mutable inodes. Busy, deleted, incompatible or failing donors are skipped
 without blocking, falling back to empty state.
 
-For Rust on `rustc 1.98` and later (where `-Z remap-cwd-prefix` keeps
-incremental caches checkout-independent), the prelude replaces
-`--remap-path-prefix=<checkout>=.` with `-Z remap-cwd-prefix=.` for eligible
-stateful workspace compiles and sets `portable = True`. On non-nightly
-toolchains when `RUSTC_BOOTSTRAP` is unset, it sets
-`RUSTC_BOOTSTRAP=<crate_name>` and passes `-Z allow-features=` so crate code
-cannot use unstable `#![feature(...)]` attributes. Older toolchains keep
-`--remap-path-prefix` and `portable = False`.
+Rust does not declare portable state. It did so earlier with
+`-Z remap-cwd-prefix=.`, which needs `RUSTC_BOOTSTRAP` on stable compilers. Crates
+and their build scripts can read that variable, so the stateful command could build
+a different program from the shareable one. Every Rust compile now uses
+`--remap-path-prefix`, and a second checkout compiles its first edit from empty
+state.
+
+The measurements below predate that change.
 
 On Helix (`rustc 1.100.1`, `ext4` without reflinks), sharing workspace crates
 without donor seeding cut the [second checkout](../benchmarks/head-start/helix/runs/2026-12-20-9277f304-shared-workspace-crates/RESULTS.md)
@@ -356,7 +365,9 @@ workspace, not independent crate compilations or separate workspaces.
 
 ## Commit a result only after its producers finish
 
-1. Look up the workspace action key in the local tier, using existing
+1. When the action has a shareable command and reads no private bytes, look up
+   that command in every tier first. Then look up the private action key in the
+   local tier, using existing
    discovery/change tracking rules. Reuse a stored result only while its
    output blobs remain available locally. Missing blobs cause a miss, not a
    remote lookup. On a miss, acquire ownership and validate compatibility.

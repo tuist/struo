@@ -21,7 +21,7 @@
 //! of repairs one restore may need and the invocation's total re-executions
 //! are bounded too.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -33,6 +33,7 @@ use anyhow::{Context, Result};
 use futures::future::{BoxFuture, FutureExt as _, Shared};
 use struo_cas::{ActionResult, CacheProvider, Digest};
 use struo_core::{ResourcePool, ResourceRequest, RunEvent, RunEventBus, TargetResult};
+use struo_frontend::analysis::DeclaredAction;
 
 use super::legacy_outputs::{self, FingerprintKind};
 use super::output_locks::{LockPlanCache, OutputLock};
@@ -161,8 +162,13 @@ struct ProducersInner {
     lock_plans: OnceLock<Arc<LockPlanCache>>,
     execution_lease: OnceLock<Arc<struo_core::WorkspaceExecutionLease>>,
     local_state: OnceLock<struo_core::LocalExecutionState>,
+    /// Targets that may keep compiler state, or depend on one that may.
     workspace_targets: Mutex<HashSet<String>>,
-    workspace_outputs: Mutex<HashSet<String>>,
+    /// Targets with a private result in this invocation, and those results'
+    /// outputs. Only private steps add to them, before anything can read what
+    /// they write.
+    private_targets: Mutex<HashSet<String>>,
+    private_outputs: Mutex<BTreeSet<String>>,
     state_owners: Mutex<HashMap<String, (String, usize)>>,
     by_output: Mutex<HashMap<(String, Digest), Arc<Producer>>>,
     /// The bytes each output path was last written with in this invocation,
@@ -263,7 +269,8 @@ impl Producers {
                 execution_lease: OnceLock::new(),
                 local_state: OnceLock::new(),
                 workspace_targets: Mutex::new(HashSet::new()),
-                workspace_outputs: Mutex::new(HashSet::new()),
+                private_targets: Mutex::new(HashSet::new()),
+                private_outputs: Mutex::new(BTreeSet::new()),
                 state_owners: Mutex::new(HashMap::new()),
                 by_output: Mutex::new(HashMap::new()),
                 written: Mutex::new(HashMap::new()),
@@ -340,8 +347,10 @@ impl Producers {
         }
         lock(&self.inner.workspace_targets)
             .extend(lock(&prior.inner.workspace_targets).iter().cloned());
-        lock(&self.inner.workspace_outputs)
-            .extend(lock(&prior.inner.workspace_outputs).iter().cloned());
+        lock(&self.inner.private_targets)
+            .extend(lock(&prior.inner.private_targets).iter().cloned());
+        lock(&self.inner.private_outputs)
+            .extend(lock(&prior.inner.private_outputs).iter().cloned());
     }
 
     pub(in crate::analysis) fn local_state(&self) -> Option<&struo_core::LocalExecutionState> {
@@ -372,19 +381,43 @@ impl Producers {
         Ok(())
     }
 
-    pub(in crate::analysis) fn mark_workspace_outputs<'a>(
+    pub(in crate::analysis) fn mark_private<'a>(
         &self,
-        paths: impl IntoIterator<Item = &'a String>,
+        target: &str,
+        outputs: impl IntoIterator<Item = &'a String>,
     ) {
-        lock(&self.inner.workspace_outputs).extend(paths.into_iter().cloned());
+        self.mark_workspace_target(target);
+        lock(&self.inner.private_targets).insert(target.to_string());
+        lock(&self.inner.private_outputs).extend(outputs.into_iter().cloned());
     }
 
-    fn workspace_output(&self, path: &str) -> bool {
-        let outputs = lock(&self.inner.workspace_outputs);
-        Path::new(path)
-            .ancestors()
-            .filter_map(Path::to_str)
-            .any(|path| outputs.contains(path))
+    pub(in crate::analysis) fn private_target(&self, target: &str) -> bool {
+        lock(&self.inner.private_targets).contains(target)
+    }
+
+    fn private_output(&self, path: &str) -> bool {
+        let outputs = lock(&self.inner.private_outputs);
+        within(&outputs, path)
+    }
+
+    /// Whether the action can read a private output: one it names, one inside
+    /// a directory it names, or, when it depends on the steps before it, any
+    /// that its target wrote.
+    pub(super) fn reads_private(&self, target: &str, declared: &DeclaredAction) -> bool {
+        if declared.depends_on_prior_actions && self.private_target(target) {
+            return true;
+        }
+        let outputs = lock(&self.inner.private_outputs);
+        !outputs.is_empty()
+            && declared.inputs.iter().any(|input| {
+                let input = input.trim_end_matches('/');
+                let children = format!("{input}/");
+                within(&outputs, input)
+                    || outputs
+                        .range(children.clone()..)
+                        .next()
+                        .is_some_and(|output| output.starts_with(&children))
+            })
     }
 
     /// Bound outstanding remote requests by what the execution service
@@ -710,6 +743,14 @@ impl Producers {
     }
 }
 
+/// Whether `outputs` holds `path` or a directory around it.
+fn within(outputs: &BTreeSet<String>, path: &str) -> bool {
+    Path::new(path)
+        .ancestors()
+        .filter_map(Path::to_str)
+        .any(|path| outputs.contains(path))
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
@@ -922,10 +963,10 @@ impl Repair<'_> {
                 let mut local = restorable.clone();
                 local
                     .outputs
-                    .retain(|path, _| self.producers.workspace_output(path));
+                    .retain(|path, _| self.producers.private_output(path));
                 restorable
                     .outputs
-                    .retain(|path, _| !self.producers.workspace_output(path));
+                    .retain(|path, _| !self.producers.private_output(path));
                 if !local.outputs.is_empty() {
                     restore_outputs(
                         self.workspace,
@@ -1083,7 +1124,10 @@ impl Repair<'_> {
             "retained observation is missing output content; recover the original cache blobs or change refresh_identity to acquire a new observation"
         );
         anyhow::ensure!(
-            !self.producers.workspace_target(&producer.target_id),
+            !producer
+                .outputs
+                .keys()
+                .any(|path| self.producers.private_output(path)),
             "workspace output for {} was evicted; run the build again to regenerate it under its managed state lease",
             producer.target_id
         );

@@ -46,6 +46,7 @@ fn resolution_key_distinguishes_active_and_deferred_seeds() {
             workspace.path(),
             struo_cas::Digest::of_bytes(b"configuration"),
             "executable",
+            false,
             &[active, deferred],
         )
         .unwrap()

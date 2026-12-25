@@ -80,7 +80,7 @@ pub(in crate::analysis::actions) fn uncompressed_capture(
         .local_state
         .as_ref()
         .is_some_and(|state| state.outputs.is_empty())
-        && context.producers.workspace_target(context.target_id)
+        && context.private
         && matches!(
             action,
             struo_core::Action::RunCommand {

@@ -4,24 +4,17 @@ use anyhow::{Context, Result};
 use struo_cas::Digest;
 use struo_frontend::analysis::DeclaredAction;
 
-use super::{lowering, readiness, DeclaredActionContext, Producers};
+use super::{lowering, readiness, DeclaredActionContext};
 
 mod outputs;
 mod timestamps;
 
 pub(super) use outputs::{complete, uncompressed_capture};
 
-/// Key a workspace action apart from stateless actions with the same inputs.
+/// Key a private action apart from stateless actions with the same inputs.
 /// The key names no checkout, so other checkouts on this machine that reach
 /// the same inputs reuse the result from the local tier.
-pub(super) fn scope_action(
-    producers: &Producers,
-    target: &str,
-    declared: &mut DeclaredAction,
-) -> Result<()> {
-    if !producers.workspace_target(target) {
-        return Ok(());
-    }
+pub(super) fn scope_action(declared: &mut DeclaredAction) -> Result<()> {
     declared.toolchain_identity = Some(
         Digest::of_bytes(&serde_json::to_vec(&(
             "struo.workspace-action.v3",

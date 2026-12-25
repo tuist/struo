@@ -247,7 +247,7 @@ object files inside a library after a source edit:
 local_execution_state(enabled = True, max_size = "2GiB")
 ```
 
-Use this with the sandbox off. The setting applies to the whole workspace.
+Builds in a sandbox compile as before. The setting applies to the whole workspace.
 Struo keeps [stateful results and their dependents](/reference/manifest#local-execution-state)
 out of the remote cache.
 
