@@ -679,8 +679,9 @@ jobs:
             sleep 0.2
           done
           exit 1
+      # The nightly coverage gate compares its reports with this inventory.
       - name: Inventory every ShellSpec example
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: mise exec -- shellspec --dry-run --format null --output junit --reportdir report/shellspec-inventory
       - name: Run ShellSpec with the pinned Bazel bridge
         shell: bash
@@ -698,7 +699,7 @@ jobs:
           env -i "$STRUO_BAZEL_PYTHON" --version
           USE_BAZEL_VERSION=9.3.3 mise exec -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
           "$STRUO_BAZEL_PYTHON" packages/bazel/build.py --install-base "$STRUO_BAZEL_INSTALL_BASE" --javac "$JAVA_HOME/bin/javac" --output "$STRUO_BAZEL_BRIDGE_CLASSPATH"
-          mise exec -- shellspec --output junit --reportdir report/shellspec
+          mise run test:shellspec
       - uses: actions/upload-artifact@v7
         if: always()
         with:
