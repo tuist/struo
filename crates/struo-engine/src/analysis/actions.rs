@@ -56,10 +56,10 @@ use uncached::{capture_uncached_outputs, capture_uncached_outputs_admitted, run_
 
 pub(super) use self::discovered_inputs::recorded_paths;
 use self::lowering::{
-    declared_action_inputs, declared_arg_file_format_name, declared_to_action,
-    enclosing_available_output, ensure_output_parent_dirs, generated_input_children,
-    materialize_declared_arg_files, missing_declared_inputs, prepare_declared_action_with_inputs,
-    resolve_available_input, workspace_path,
+    available_outputs_of, declared_action_inputs, declared_arg_file_format_name,
+    declared_to_action, enclosing_available_output, ensure_output_parent_dirs,
+    generated_input_children, materialize_declared_arg_files, missing_declared_inputs,
+    prepare_declared_action_with_inputs, resolve_available_input, workspace_path,
 };
 pub(super) use self::recovery::{Producers, Repair};
 pub(super) use self::runner::run_declared_actions_with;
@@ -1512,15 +1512,12 @@ fn record_producer(
         .flat_map(|result| result.outputs)
         .collect::<BTreeMap<_, _>>();
     for input in &declared.inputs {
-        if let Some((path, available)) = enclosing_available_output(context.available_inputs, input)
-        {
-            inputs.insert(path.clone(), available.blob_digest);
-        } else {
-            inputs.extend(
-                generated_input_children(context.available_inputs, input)
-                    .map(|(path, input)| (path.clone(), input.blob_digest)),
-            );
-        }
+        inputs.extend(
+            enclosing_available_output(context.available_inputs, input)
+                .into_iter()
+                .chain(generated_input_children(context.available_inputs, input))
+                .map(|(path, input)| (path.clone(), input.blob_digest)),
+        );
     }
     if declared.depends_on_prior_actions {
         inputs.extend(
@@ -2099,17 +2096,37 @@ fn unmaterialized_input_paths<'a>(
     inputs: impl Iterator<Item = &'a String>,
     available_inputs: &BTreeMap<String, AvailableInput>,
 ) -> Option<ActionResult> {
-    let outputs = inputs
-        .filter_map(|input| enclosing_available_output(available_inputs, input))
-        .filter(|(_, input)| !input.materialized)
-        .map(|(path, input)| (path.clone(), input.blob_digest))
+    let required = inputs
+        .flat_map(|input| available_outputs_of(available_inputs, input))
         .collect::<BTreeMap<_, _>>();
+    let outputs = outputs_to_restore(required.into_iter(), |_| false);
     (!outputs.is_empty()).then_some(ActionResult {
         exit_code: 0,
         stdout: None,
         stderr: None,
         outputs,
     })
+}
+
+/// The outputs in `required`, ordered by path, that have to be written to disk.
+/// Writing a directory replaces what later outputs left inside it, so those are
+/// written again even when they were on disk.
+fn outputs_to_restore<'a>(
+    required: impl Iterator<Item = (&'a String, &'a AvailableInput)>,
+    in_place: impl Fn(&str) -> bool,
+) -> BTreeMap<String, Digest> {
+    let mut outputs = BTreeMap::new();
+    for (path, input) in required {
+        let replaced = Path::new(path)
+            .ancestors()
+            .skip(1)
+            .filter_map(Path::to_str)
+            .any(|parent| outputs.contains_key(parent));
+        if replaced || !(input.materialized || in_place(path)) {
+            outputs.insert(path.clone(), input.blob_digest);
+        }
+    }
+    outputs
 }
 
 #[cfg(test)]

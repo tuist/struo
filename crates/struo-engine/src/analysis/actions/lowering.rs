@@ -870,6 +870,38 @@ pub(super) fn generated_input_children<'a>(
         .take_while(move |(path, _)| path.starts_with(&prefix))
 }
 
+/// Every output that puts `input` on disk: the one that holds it, and the later
+/// ones written inside it. Empty for a directory without an output of its own.
+pub(super) fn available_outputs_of<'a>(
+    available: &'a BTreeMap<String, AvailableInput>,
+    input: &str,
+) -> impl Iterator<Item = (&'a String, &'a AvailableInput)> {
+    let holder = enclosing_available_output(available, input);
+    let held = holder.is_some();
+    holder
+        .into_iter()
+        .chain(generated_input_children(available, input).take_while(move |_| held))
+}
+
+/// What `input` holds once the outputs written inside `available` replaced
+/// parts of it.
+fn generated_input_digest(
+    available_inputs: &BTreeMap<String, AvailableInput>,
+    input: &str,
+    available: &AvailableInput,
+) -> Digest {
+    let mut children = generated_input_children(available_inputs, input).peekable();
+    if children.peek().is_none() {
+        return available.blob_digest;
+    }
+    let mut builder = InputDigestBuilder::new(b"struo.overlaid-input.v1\0");
+    builder.push_keyed(b"", &available.blob_digest);
+    for (path, child) in children {
+        builder.push_keyed(path.as_bytes(), &child.blob_digest);
+    }
+    builder.finish()
+}
+
 pub(super) fn compose_input_fingerprint_with_available(
     workspace: &Path,
     declared: &DeclaredAction,
@@ -882,13 +914,13 @@ pub(super) fn compose_input_fingerprint_with_available(
     push_declared_action_metadata(&mut builder, declared, workspace)?;
     super::input_sets::compose(&declared.inputs, &mut builder, |input| {
         if let Some(available) = resolve_available_input(available_inputs, input) {
-            let digest = &available.blob_digest;
+            let digest = generated_input_digest(available_inputs, input, available);
             let category = if available.same_target {
                 "generated-input"
             } else {
                 "dependency-output"
             };
-            Ok(InputFingerprintComponent::new(category, input, *digest))
+            Ok(InputFingerprintComponent::new(category, input, digest))
         } else {
             let generated_directory = generated_input_children(available_inputs, input)
                 .next()

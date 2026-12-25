@@ -100,45 +100,92 @@ async fn a_batch_restores_inputs_only_for_the_actions_that_miss() {
 }
 
 #[tokio::test]
-async fn a_cached_batch_written_into_a_waiting_directory_reaches_its_readers() {
-    for (ordered, intermediate) in [(true, false), (false, false), (true, true), (false, true)] {
+async fn cached_files_written_into_a_waiting_directory_reach_its_readers() {
+    for (count, ordered, intermediate) in [1, 2].into_iter().flat_map(|count| {
+        [(true, false), (false, false), (true, true), (false, true)]
+            .map(|(ordered, intermediate)| (count, ordered, intermediate))
+    }) {
         let workspace = tempfile::tempdir().unwrap();
         let cache_root = tempfile::tempdir().unwrap();
         let cache = CacheProvider::Local(struo_cas::Cas::open(cache_root.path()));
         std::fs::create_dir(workspace.path().join("base")).unwrap();
         std::fs::write(workspace.path().join("base/kept"), b"kept").unwrap();
         std::fs::write(workspace.path().join("base/file-0"), b"replaced").unwrap();
-        let tree = |source: &str, destination: &str, ordered: bool| {
-            let mut tree = copy(source, destination, ordered);
-            if let Some(DeclaredActionOperation::CopyPath { mode, .. }) = &mut tree.operation {
-                *mode = DeclaredCopyPathMode::Tree;
-            }
-            tree
-        };
-        let actions = |destination: &str| {
+        let actions = |destination: &str, bytes: &[u8]| {
             let mut actions = vec![tree("base", "stage", false)];
             actions[0].intermediate = intermediate;
-            actions
-                .extend((0..2).map(|index| write(&format!("stage/file-{index}"), b"later", false)));
+            actions.extend(
+                (0..count).map(|index| write(&format!("stage/file-{index}"), bytes, false)),
+            );
             actions.push(tree("stage", destination, ordered));
             actions
         };
-        run(workspace.path(), &cache, actions("first")).await;
+        let read = |path: &str| std::fs::read(workspace.path().join(path)).ok();
+        run(workspace.path(), &cache, actions("first", b"later")).await;
         for directory in ["stage", "first"] {
             std::fs::remove_dir_all(workspace.path().join(directory)).unwrap();
         }
 
-        run(workspace.path(), &cache, actions("second")).await;
+        run(workspace.path(), &cache, actions("second", b"later")).await;
 
-        let read = |name: &str| std::fs::read(workspace.path().join("second").join(name)).ok();
-        assert_eq!(read("kept").as_deref(), Some(b"kept".as_slice()));
-        for index in 0..2 {
+        let case = format!("files: {count}, ordered: {ordered}, intermediate: {intermediate}");
+        assert_eq!(read("second/kept").as_deref(), Some(b"kept".as_slice()));
+        for index in 0..count {
             assert_eq!(
-                read(&format!("file-{index}")).as_deref(),
+                read(&format!("second/file-{index}")).as_deref(),
                 Some(b"later".as_slice()),
-                "file {index}, ordered: {ordered}, intermediate: {intermediate}"
+                "{case}"
             );
         }
+
+        let edited = run(workspace.path(), &cache, actions("second", b"edited")).await;
+        materialize_prior_cached_results(workspace.path(), &cache, &edited.cached_results, None)
+            .await
+            .unwrap();
+        for index in 0..count {
+            assert_eq!(
+                read(&format!("second/file-{index}")).as_deref(),
+                Some(b"edited".as_slice()),
+                "after an edit, {case}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_cached_file_written_into_a_directory_reaches_readers_in_other_targets() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache_root = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::Local(struo_cas::Cas::open(cache_root.path()));
+    std::fs::create_dir(workspace.path().join("base")).unwrap();
+    std::fs::write(workspace.path().join("base/file"), b"replaced").unwrap();
+    let producer = |bytes: &[u8]| {
+        vec![
+            tree("base", "stage", false),
+            write("stage/file", bytes, false),
+        ]
+    };
+    run(workspace.path(), &cache, producer(b"later")).await;
+    std::fs::remove_dir_all(workspace.path().join("stage")).unwrap();
+
+    for bytes in [b"later".as_slice(), b"edited"] {
+        let stage = run(workspace.path(), &cache, producer(bytes)).await;
+        let reader = run_after(
+            workspace.path(),
+            &cache,
+            vec![tree("stage", "read", false)],
+            None,
+            &stage.available_inputs,
+        )
+        .await;
+        materialize_prior_cached_results(workspace.path(), &cache, &reader.cached_results, None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            std::fs::read(workspace.path().join("read/file")).unwrap(),
+            bytes
+        );
     }
 }
 
@@ -155,15 +202,11 @@ async fn assembled_directory_inputs_include_deferred_children_and_keep_their_key
     .await;
     std::fs::remove_dir_all(workspace.path().join("stage")).unwrap();
     let actions = || {
-        let mut tree = copy("stage", "published", false);
-        if let Some(DeclaredActionOperation::CopyPath { mode, .. }) = &mut tree.operation {
-            *mode = DeclaredCopyPathMode::Tree;
-        }
         vec![
             write("stage/a", b"alpha", false),
             write("stage/nested/b", b"beta", false),
             write("published/MANIFEST", b"intermediate", false),
-            tree,
+            tree("stage", "published", false),
         ]
     };
     let digests = SourceDigestCache::open(workspace.path());
@@ -215,6 +258,14 @@ fn copy(source: &str, destination: &str, ordered: bool) -> DeclaredAction {
     })).unwrap()
 }
 
+fn tree(source: &str, destination: &str, ordered: bool) -> DeclaredAction {
+    let mut tree = copy(source, destination, ordered);
+    if let Some(DeclaredActionOperation::CopyPath { mode, .. }) = &mut tree.operation {
+        *mode = DeclaredCopyPathMode::Tree;
+    }
+    tree
+}
+
 async fn run(
     workspace: &Path,
     cache: &CacheProvider,
@@ -228,6 +279,16 @@ async fn run_with_digests(
     cache: &CacheProvider,
     actions: Vec<DeclaredAction>,
     digests: Option<&SourceDigestCache>,
+) -> BuildOutcome {
+    run_after(workspace, cache, actions, digests, &BTreeMap::new()).await
+}
+
+async fn run_after(
+    workspace: &Path,
+    cache: &CacheProvider,
+    actions: Vec<DeclaredAction>,
+    digests: Option<&SourceDigestCache>,
+    dependency_inputs: &BTreeMap<String, AvailableInput>,
 ) -> BuildOutcome {
     let target: GraphTarget = serde_json::from_value(serde_json::json!({
         "label": {"package": "", "name": "pending", "id": "pending"}, "kind": "fixture", "verbs": []
@@ -253,7 +314,7 @@ async fn run_with_digests(
         "build",
         analysis,
         &[],
-        &BTreeMap::new(),
+        dependency_inputs,
         &BTreeMap::new(),
         digests,
         SandboxMode::Off,
@@ -443,7 +504,7 @@ async fn arg_file_mutation_restores_its_cached_tree_before_execution() {
 }
 
 #[tokio::test]
-async fn a_parent_input_replacement_keeps_overwritten_child_overlays_pending() {
+async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
     for later_reader in [false, true] {
         let workspace = tempfile::tempdir().unwrap();
         let cache_root = tempfile::tempdir().unwrap();
@@ -470,7 +531,7 @@ async fn a_parent_input_replacement_keeps_overwritten_child_overlays_pending() {
         let outcome = run(workspace.path(), &cache, actions).await;
         assert_eq!(
             std::fs::read(workspace.path().join("copy/item.txt")).unwrap(),
-            b"parent bytes"
+            b"overlay bytes"
         );
         if later_reader {
             assert_eq!(
@@ -478,11 +539,7 @@ async fn a_parent_input_replacement_keeps_overwritten_child_overlays_pending() {
                 b"overlay bytes"
             );
         } else {
-            assert!(!outcome.available_inputs["tree/item.txt"].materialized);
-            assert!(outcome
-                .cached_results
-                .iter()
-                .any(|result| { result.outputs.contains_key("tree/item.txt") }));
+            assert!(outcome.available_inputs["tree/item.txt"].materialized);
         }
         materialize_prior_cached_results(workspace.path(), &cache, &outcome.cached_results, None)
             .await

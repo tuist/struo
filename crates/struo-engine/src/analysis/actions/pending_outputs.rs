@@ -9,9 +9,7 @@ use struo_cas::CacheProvider;
 use struo_frontend::analysis::DeclaredAction;
 
 use super::super::materialization::PendingFootprint;
-use super::{
-    enclosing_available_output, AvailableInput, DeclaredActionsState, PendingResults, Repair,
-};
+use super::{available_outputs_of, AvailableInput, DeclaredActionsState, PendingResults, Repair};
 
 #[cfg(test)]
 #[path = "pending_reuse_tests.rs"]
@@ -199,7 +197,7 @@ fn needs_restore(
         action
             .inputs
             .iter()
-            .filter_map(|input| enclosing_available_output(available, input))
+            .flat_map(|input| available_outputs_of(available, input))
     };
     if required().any(|(_, input)| !input.materialized) {
         return true;
@@ -243,7 +241,7 @@ where
     let required = declared
         .inputs
         .iter()
-        .filter_map(|input| enclosing_available_output(available, input))
+        .flat_map(|input| available_outputs_of(available, input))
         .map(|(path, _)| path.clone())
         .collect::<BTreeSet<_>>();
     let prior = pending
@@ -314,15 +312,10 @@ where
     } else {
         reusable
     };
-    let outputs = required
-        .iter()
-        .filter(|path| !reusable.contains(*path))
-        .cloned()
-        .filter_map(|path| {
-            let input = &available[&path];
-            (!input.materialized).then_some((path, input.blob_digest))
-        })
-        .collect::<BTreeMap<_, _>>();
+    let outputs = super::outputs_to_restore(
+        required.iter().map(|path| (path, &available[path])),
+        |path| reusable.contains(path),
+    );
     if !outputs.is_empty() {
         let result = ActionResult {
             exit_code: 0,
