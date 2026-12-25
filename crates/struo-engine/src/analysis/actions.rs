@@ -81,6 +81,7 @@ enum ResolvePhase {
     AfterMiss,
 }
 
+#[derive(Clone)]
 struct DeclaredActionRun<'a> {
     phase: ResolvePhase,
     workspace: &'a Path,
@@ -354,6 +355,8 @@ struct DeclaredActionContext<'a> {
     worker: Option<&'a WorkerLease<'a>>,
     input_discovery: Option<&'a DeclaredInputDiscovery>,
     pipeline: Option<&'a super::pipeline::Pipeline>,
+    /// The result may depend on compiler state, so it stays on this machine.
+    private: bool,
     /// Where the target's lint provider says the report is.
     lint_report: Option<&'a str>,
 }
@@ -988,8 +991,42 @@ fn aggregate_declared_action_cache_state(
 
 /// Resolve one declared action. Only [`ResolvePhase::Lookup`] returns no
 /// outcome, for an action without a reusable result.
+///
+/// A command that can also run without its state reuses a shared result first.
+/// It skips that lookup when it reads private bytes, because no other machine
+/// has results for them.
+async fn run_declared_action(
+    mut run: DeclaredActionRun<'_>,
+) -> Result<Option<DeclaredActionOutcome>> {
+    let reads_private = run.producers.reads_private(run.target_id, &run.declared);
+    let local_args = run
+        .declared
+        .local_state
+        .as_mut()
+        .map(|state| std::mem::take(&mut state.args))
+        .unwrap_or_default();
+    if !local_args.is_empty() {
+        if !reads_private && run.phase != ResolvePhase::AfterMiss {
+            let mut shareable = run.clone();
+            shareable.phase = ResolvePhase::Lookup;
+            shareable.declared.local_state = None;
+            if let Some(outcome) = Box::pin(run_planned_action(shareable, false)).await? {
+                return Ok(Some(outcome));
+            }
+        }
+        for arg in local_args {
+            run.declared.argv.push(arg);
+        }
+    }
+    let private = reads_private || run.declared.local_state.is_some();
+    Box::pin(run_planned_action(run, private)).await
+}
+
 #[allow(clippy::too_many_lines)]
-async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<DeclaredActionOutcome>> {
+async fn run_planned_action(
+    run: DeclaredActionRun<'_>,
+    private: bool,
+) -> Result<Option<DeclaredActionOutcome>> {
     let DeclaredActionRun {
         phase,
         workspace,
@@ -1042,20 +1079,21 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
             &workspace_path(destination, "ZIP output")?,
         )?;
     }
-    let workspace_local = producers.workspace_target(target_id);
-    if workspace_local {
-        producers.mark_workspace_outputs(&declared.outputs);
+    if private {
+        producers.mark_private(target_id, &declared.outputs);
     }
     let secrets_stay_local =
         secret_cache_identity(workspace, target_id, verb, index, &mut declared, producers).await?;
     let input_cache = cache;
     let local_cache = cache.local_tier();
-    let cache = if workspace_local || secrets_stay_local {
+    let cache = if private || secrets_stay_local {
         &local_cache
     } else {
         cache
     };
-    local_reuse::scope_action(producers, target_id, &mut declared)?;
+    if private {
+        local_reuse::scope_action(&mut declared)?;
+    }
     if declared.private_artifact_outputs {
         let mut action = lowering::lower_command(&declared, None, sandbox)?;
         if let Action::RunCommand { remote, .. } = &mut action {
@@ -1164,7 +1202,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
     struo_core::Executor::resolve(&action)?;
     if declared.local_state.is_some() {
         anyhow::ensure!(
-            workspace_local
+            private
                 && cacheable
                 && declared.operation.is_none()
                 && struo_core::Executor::resolve(&action)? == struo_core::Executor::Local
@@ -1202,6 +1240,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<Option<Declar
         worker,
         input_discovery,
         pipeline,
+        private,
         lint_report,
     };
 
@@ -1958,8 +1997,7 @@ async fn execute_declared_cache_miss(
     preparation::setup(context, action, declared, &lease).await?;
     let setup_ms = started.elapsed().as_millis();
     let validation = context
-        .producers
-        .workspace_target(context.target_id)
+        .private
         .then(|| local_reuse::before_execution(context, declared))
         .transpose()?;
     let inputs_ms = started.elapsed().as_millis() - setup_ms;
@@ -2032,10 +2070,10 @@ async fn execute_declared_cache_miss(
         if let Some(state) = state {
             state.commit().await?;
         }
-        if context.producers.workspace_target(context.target_id) {
+        if context.private {
             context
                 .producers
-                .mark_workspace_outputs(result.outputs.keys());
+                .mark_private(context.target_id, result.outputs.keys());
         }
         context
             .cache

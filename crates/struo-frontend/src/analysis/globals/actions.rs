@@ -269,6 +269,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] timeout_ms: Option<i64>,
         #[starlark(require = named)] ready_outputs: Option<Value<'v>>,
         #[starlark(require = named)] local_state: Option<Value<'v>>,
+        #[starlark(require = named)] local_args: Option<Value<'v>>,
         #[starlark(require = named)] track_reads: Option<bool>,
         #[starlark(require = named)] untracked_entries: Option<Value<'v>>,
         #[starlark(require = named)] requires_toolchain: Option<Value<'v>>,
@@ -574,7 +575,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         let action = DeclaredAction {
             machine,
             secrets,
-            local_state: crate::analysis::local_state::unpack(local_state)?,
+            local_state: crate::analysis::local_state::unpack(local_state, local_args)?,
             input_discovery,
             ready_outputs,
             presentation: unpack_presentation(presentation),

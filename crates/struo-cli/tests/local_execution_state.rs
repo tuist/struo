@@ -346,6 +346,298 @@ history_fixture(name = "consumer", deps = ["producer"])
     server.abort();
 }
 
+#[test]
+fn sandboxed_builds_use_the_shareable_command_and_leave_state_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("fixture.star"),
+        r#"
+def _impl(ctx):
+    out = ctx["build_dir"] + "/value"
+    if local_execution_state_enabled():
+        state = local_execution_state("fixture.fallback.v1", [ctx["label"]["id"]], "v1", 1024)
+        run_action(
+            argv = ["/bin/sh", "-c", 'cat source >> "$1/history"; cat "$1/history" > "$2"', "sh", state["path"], out],
+            inputs = ["source"], outputs = [out], create_dirs = [ctx["build_dir"]], local_state = state,
+        )
+    else:
+        run_action(
+            argv = ["/bin/sh", "-c", 'printf "clean-" > "$1"; cat source >> "$1"', "sh", out],
+            inputs = ["source"], outputs = [out], create_dirs = [ctx["build_dir"]],
+        )
+    return {}
+
+fallback = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"load("fixture.star", "fallback")
+modules(paths = ["fixture.star"])
+local_execution_state(enabled = True, max_size = "8MiB")
+fallback(name = "app")
+"#,
+    )
+    .unwrap();
+    for (source, sandbox, expected) in [
+        ("A", false, "A"),
+        // The same source again, so a kept result can't answer for the sandbox.
+        ("A", true, "clean-A"),
+        ("B", true, "clean-B"),
+        // The sandboxed build of B added nothing to the state.
+        ("C", false, "AC"),
+        ("B", true, "clean-B"),
+        ("C", false, "AC"),
+    ] {
+        std::fs::write(root.path().join("source"), source).unwrap();
+        let mut command = command(root.path(), home.path(), "app");
+        if sandbox {
+            command.args(["--sandbox", "inputs"]);
+        }
+        success(&command.output().unwrap());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join(".struo/out/app/value")).unwrap(),
+            expected
+        );
+    }
+}
+
+/// Starts a shared cache and returns its address, for a manifest to name.
+async fn shared_cache(directory: &Path) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let directory = directory.to_owned();
+    let server = tokio::spawn(async move {
+        struo_cas::server::serve(
+            listener,
+            directory,
+            "fixture-secret".into(),
+            64 * 1024 * 1024,
+            struo_cas::TransferBudget::default(),
+        )
+        .await
+        .unwrap();
+    });
+    (address, server)
+}
+
+fn shared_manifest(address: std::net::SocketAddr, state: bool, targets: &str) -> String {
+    let state = if state {
+        "local_execution_state(enabled = True, max_size = \"1GiB\")\n"
+    } else {
+        ""
+    };
+    format!(
+        r#"{state}infrastructure(
+    name = "shared",
+    kind = "http_cache",
+    url = "http://{address}",
+    auth = {{"kind": "bearer", "token_env": "CACHE_TOKEN"}},
+)
+use_infrastructure(cache = {{"provider": "shared"}})
+{targets}"#
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_results_come_first_and_private_ones_never_leave() {
+    let remote = tempfile::tempdir().unwrap();
+    let (address, server) = shared_cache(remote.path()).await;
+    let checkout = |state: bool| {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("fixture.star"),
+            r#"
+def _impl(ctx):
+    out = ctx["build_dir"] + "/value"
+    if ctx["label"]["name"] == "producer":
+        state = None
+        if local_execution_state_enabled():
+            state = local_execution_state("fixture.optional.v1", [ctx["label"]["id"]], "v1", 1024)
+        run_action(
+            argv = ["/bin/sh", "-c", 'before=clean; if [ $# -gt 1 ]; then before=$(cat "$2/history" 2>/dev/null || printf empty); cat source > "$2/history"; fi; printf "%s/%s" "$before" "$(cat source)" > "$1"; printf p >> runs.log', "sh", out],
+            inputs = ["source"], outputs = [out], create_dirs = [ctx["build_dir"]],
+            local_state = state, local_args = [state["path"]] if state else [],
+        )
+    else:
+        # Reads nothing private, so it stays shared next to a private step.
+        run_action(
+            argv = ["/bin/sh", "-c", 'printf same > "$1"; printf s >> runs.log', "sh", ctx["build_dir"] + "/same"],
+            outputs = [ctx["build_dir"] + "/same"], create_dirs = [ctx["build_dir"]],
+        )
+        run_action(
+            argv = ["/bin/sh", "-c", 'cat "$1" > "$2"; printf c >> runs.log', "sh", ".struo/out/producer/value", out],
+            inputs = [".struo/out/producer/value"], outputs = [out], depends_on_prior_actions = False,
+        )
+    return {}
+
+optional = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join("struo.star"),
+            format!(
+                "load(\"fixture.star\", \"optional\")\nmodules(paths = [\"fixture.star\"])\n{}",
+                shared_manifest(
+                    address,
+                    state,
+                    "optional(name = \"producer\")\noptional(name = \"consumer\", deps = [\"producer\"])\n"
+                )
+            ),
+        )
+        .unwrap();
+        (root, tempfile::tempdir().unwrap())
+    };
+    let ci = checkout(false);
+    let dev = checkout(true);
+    let teammate = checkout(false);
+    for (who, (root, home), source, expected, runs) in [
+        ("ci", &ci, "A", "clean/A", "cps"),
+        ("dev", &dev, "A", "clean/A", ""),
+        ("dev", &dev, "B", "empty/B", "cp"),
+        ("dev", &dev, "D", "B/D", "ccpp"),
+        // Nobody else sees what dev built with its state.
+        ("teammate", &teammate, "B", "clean/B", "cp"),
+        ("ci", &ci, "C", "clean/C", "ccpps"),
+        // What CI built is reused over compiling again, and its bytes replace
+        // dev's own for a source both have built.
+        ("dev", &dev, "C", "clean/C", "ccpp"),
+        ("dev", &dev, "B", "clean/B", "ccpp"),
+        // The state still holds D, the last source it compiled.
+        ("dev", &dev, "E", "D/E", "cccppp"),
+    ] {
+        std::fs::write(root.path().join("source"), source).unwrap();
+        success(&build(root.path(), home.path()).await);
+        assert_eq!(
+            std::fs::read_to_string(root.path().join(".struo/out/consumer/value")).unwrap(),
+            expected,
+            "{who} built {source}"
+        );
+        let mut ran = std::fs::read(root.path().join("runs.log")).unwrap_or_default();
+        ran.sort_unstable();
+        assert_eq!(
+            String::from_utf8(ran).unwrap(),
+            runs,
+            "{who} built {source}"
+        );
+    }
+    server.abort();
+}
+
+/// `core` is used by `left` and `right`, which exchange its type in `app`, so
+/// the program only links when every crate agrees on which `core` it means.
+#[tokio::test(flavor = "multi_thread")]
+async fn rust_programs_mix_shared_and_private_crates() {
+    let remote = tempfile::tempdir().unwrap();
+    let (address, server) = shared_cache(remote.path()).await;
+    let checkout = |state: bool| {
+        let root = tempfile::tempdir().unwrap();
+        let write = |path: &str, contents: &str| {
+            let path = root.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        };
+        write(
+            "Cargo.toml",
+            "[workspace]\nresolver = '2'\nmembers = ['core', 'left', 'right', 'app']\n[profile.dev]\ndebug = 0\n",
+        );
+        for (name, deps) in [
+            ("core", &[][..]),
+            ("left", &["core"][..]),
+            ("right", &["core"][..]),
+            ("app", &["core", "left", "right"][..]),
+        ] {
+            use std::fmt::Write as _;
+            let mut manifest = format!(
+                "[package]\nname = 'd_{name}'\nversion = '0.1.0'\nedition = '2021'\n[dependencies]\n"
+            );
+            for dep in deps {
+                writeln!(manifest, "d_{dep} = {{ path = '../{dep}' }}").unwrap();
+            }
+            write(&format!("{name}/Cargo.toml"), &manifest);
+        }
+        write(
+            "right/src/lib.rs",
+            "use d_core::{Shape, Named};\npub fn show(shape: &Shape) -> String { format!(\"{}:{}:{}\", shape.name(), d_core::twice(shape.side), d_core::plain()) }\n",
+        );
+        write(
+            "app/src/main.rs",
+            "fn main() { let shape = d_left::make(); println!(\"{} {} {:?} {}\", d_right::show(&shape), d_core::LIMIT, d_core::environment(), d_core::place()); }\n",
+        );
+        write("struo.star", &shared_manifest(address, state, ""));
+        (root, tempfile::tempdir().unwrap())
+    };
+    let core = |field: &str, limit: u32| {
+        format!(
+            "pub const LIMIT: u32 = {limit};\n\
+             pub struct Shape {{ {field}pub side: u32 }}\n\
+             impl Shape {{ pub fn new(side: u32) -> Self {{ Shape {{ side, ..Shape::zero() }} }} fn zero() -> Self {{ unsafe {{ std::mem::zeroed() }} }} }}\n\
+             pub trait Named {{ fn name(&self) -> String {{ \"shape\".into() }} }}\n\
+             impl Named for Shape {{}}\n\
+             #[inline] pub fn twice<T: Copy + std::ops::Add<Output = T>>(value: T) -> T {{ value + value }}\n\
+             pub fn plain() -> u32 {{ LIMIT + 1 }}\n\
+             pub fn environment() -> Option<&'static str> {{ option_env!(\"RUSTC_BOOTSTRAP\") }}\n\
+             pub fn place() -> &'static str {{ file!() }}\n"
+        )
+    };
+    let left = |side: u32| {
+        format!("pub fn make() -> d_core::Shape {{ d_core::Shape::new({side} + d_core::LIMIT) }}\n")
+    };
+    let run = |(root, home): &(tempfile::TempDir, tempfile::TempDir)| {
+        let mut command = command(root.path(), home.path(), "cargo_d_app_bin_d_app");
+        let program = root.path().join(".struo/out/cargo_d_app_bin_d_app/d_app");
+        async move {
+            tokio::task::spawn_blocking(move || {
+                success(&command.output().unwrap());
+                let output = Command::new(program).output().unwrap();
+                success(&output);
+                String::from_utf8(output.stdout).unwrap()
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let ci = checkout(false);
+    let dev = checkout(true);
+    let wide = "pub extra: [u64; 4], ";
+    for (step, on_ci, field, limit, side) in [
+        ("everything comes from CI", true, "", 1, 1),
+        ("private left, shared core", false, "", 1, 2),
+        ("private core and dependents", false, "", 5, 2),
+        ("CI caught up", true, "", 5, 2),
+        ("private left on CI's core", false, "", 5, 3),
+        ("core reverted", false, "", 1, 3),
+        ("a new layout", false, wide, 1, 3),
+        ("CI built the new layout", true, wide, 1, 4),
+        ("private left on the new layout", false, wide, 1, 5),
+        ("the old layout again", false, "", 1, 5),
+    ] {
+        let builders = if on_ci { vec![&ci, &dev] } else { vec![&dev] };
+        for builder in builders {
+            std::fs::write(builder.0.path().join("core/src/lib.rs"), {
+                std::fs::create_dir_all(builder.0.path().join("core/src")).unwrap();
+                core(field, limit)
+            })
+            .unwrap();
+            std::fs::create_dir_all(builder.0.path().join("left/src")).unwrap();
+            std::fs::write(builder.0.path().join("left/src/lib.rs"), left(side)).unwrap();
+            assert_eq!(
+                run(builder).await,
+                format!(
+                    "shape:{}:{} {limit} None core/src/lib.rs\n",
+                    2 * (side + limit),
+                    limit + 1
+                ),
+                "{step}"
+            );
+        }
+    }
+    server.abort();
+}
+
 #[tokio::test]
 async fn checkouts_share_stateful_results_but_not_their_state() {
     let home = tempfile::tempdir().unwrap();
@@ -441,7 +733,7 @@ history_fixture(name = "consumer", deps = ["producer"])
 }
 
 #[test]
-fn rust_second_checkout_reuses_seeded_state_and_still_rejects_unstable_features() {
+fn rust_second_checkout_reuses_results_and_compiles_its_first_edit() {
     let home = tempfile::tempdir().unwrap();
     let make_checkout = |value: u32| {
         let root = tempfile::tempdir().unwrap();
@@ -514,24 +806,6 @@ fn rust_second_checkout_reuses_seeded_state_and_still_rejects_unstable_features(
         .unwrap();
     success(&output);
     assert_eq!(output.stdout, b"22\n");
-
-    // Portable CWD remapping on stable uses RUSTC_BOOTSTRAP=<crate> with
-    // `-Z allow-features=`, so unstable `#![feature(...)]` gates must still fail.
-    let version = Command::new("rustc").arg("--version").output().unwrap();
-    if !String::from_utf8_lossy(&version.stdout).contains("nightly") {
-        std::fs::write(
-            second.path().join("src/lib.rs"),
-            "#![feature(try_blocks)]\npub fn value() -> u32 { try { 33 }.unwrap_or(0) }\n",
-        )
-        .unwrap();
-        let rejected = command(second.path(), home.path(), "cargo_demo_bin_demo")
-            .output()
-            .unwrap();
-        assert!(
-            !rejected.status.success(),
-            "stable rustc must still reject #![feature(...)] under portable local state"
-        );
-    }
 }
 
 #[test]

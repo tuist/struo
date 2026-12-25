@@ -384,6 +384,7 @@ pub fn key(
     workspace: &Path,
     configuration: Digest,
     executable_identity: &str,
+    local_execution_state: bool,
     seeds: &[&[struo_frontend::Target]],
 ) -> Option<String> {
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
@@ -398,6 +399,7 @@ pub fn key(
     part(workspace.to_string_lossy().as_bytes());
     part(configuration.to_hex().as_bytes());
     part(&serde_json::to_vec(seeds).ok()?);
+    part(&[u8::from(local_execution_state)]);
     Some(Digest::of_bytes(&bytes).to_hex())
 }
 

@@ -112,8 +112,7 @@ def _blood_compiler(ctx, root, stage, state = None):
 
 # The kept store of one step, or None when every run starts from an empty one.
 # What the compiler finds in the store can change the bytes it writes, and Struo
-# keeps results that were made this way on this computer. It also refuses remote
-# execution while the setting is on.
+# keeps results that were made this way on this computer.
 def _blood_state(ctx, step, identity, growth_mib):
     if not local_execution_state_enabled():
         return None

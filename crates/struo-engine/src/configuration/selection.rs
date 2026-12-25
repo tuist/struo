@@ -36,7 +36,11 @@ impl ResolvedConfiguration {
         ))?))
     }
 
-    pub fn prepare_build_selection(&mut self, workspace: &Path) -> Result<()> {
+    pub fn prepare_build_selection(
+        &mut self,
+        workspace: &Path,
+        sandbox: struo_core::SandboxMode,
+    ) -> Result<()> {
         if self.discovery.is_present() {
             return Ok(());
         }
@@ -59,8 +63,7 @@ impl ResolvedConfiguration {
             AnalysisOptions {
                 execution: self.execution.clone(),
                 event: self.event.clone(),
-                local_execution_state: struo_frontend::load_local_execution_state(workspace)?
-                    .is_some(),
+                local_execution_state: self.local_execution_state(workspace, sandbox)?.is_some(),
                 ..Default::default()
             },
             &kinds,

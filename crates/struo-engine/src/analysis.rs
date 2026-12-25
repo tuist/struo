@@ -567,7 +567,7 @@ impl BuildSession {
             )
             .await;
         }
-        let local_state = struo_frontend::load_local_execution_state(workspace)?;
+        let local_state = resolved.local_execution_state(workspace, sandbox)?;
         let (workspace_targets, loading) = resolved
             .workspace_targets_recorded(workspace)
             .context("loading workspace")?;
@@ -600,6 +600,7 @@ impl BuildSession {
                 workspace,
                 resolved.digest,
                 &identity,
+                local_state.is_some(),
                 &[
                     workspace_targets.as_slice(),
                     resolved.native_deferred_targets.as_slice(),
@@ -854,7 +855,7 @@ impl BuildSession {
                 None => (graph, None, resolved.loading.clone()),
             };
             loading.validate_current()?;
-            let local_state = struo_frontend::load_local_execution_state(workspace)?;
+            let local_state = resolved.local_execution_state(workspace, sandbox)?;
             let resolved_tools = resolve_graph_tools(workspace, &graph).await?;
             let target_kinds = graph
                 .iter()
@@ -970,9 +971,8 @@ impl BuildSession {
         for (id, mut outcome) in discovery_outcomes {
             outcome.cache_tag = outcome.cache_state.as_str();
             if outcome.workspace_local {
-                self.producers.mark_workspace_target(&id);
                 self.producers
-                    .mark_workspace_outputs(outcome.result.outputs.keys());
+                    .mark_private(&id, outcome.result.outputs.keys());
             }
             if has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
                 self.uncached_work.store(true, Ordering::Relaxed);
@@ -994,16 +994,6 @@ impl BuildSession {
         &self,
         config: Option<struo_frontend::LocalExecutionStateConfig>,
     ) -> Result<()> {
-        if config.is_some() {
-            anyhow::ensure!(
-                self.sandbox == SandboxMode::Off
-                    && self.producers.execution().is_none_or(|binding| {
-                        struo_core::Executor::from_binding(binding).ok()
-                            == Some(struo_core::Executor::Local)
-                    }),
-                "local_execution_state requires local execution with sandbox off; disable it in struo.star for other executors"
-            );
-        }
         let lease =
             struo_core::WorkspaceExecutionLease::acquire(&self.workspace, config.is_some()).await?;
         let state = config
@@ -2524,8 +2514,7 @@ async fn build_one(
             .await;
         if let Some(outcome) = reused {
             if outcome.workspace_local {
-                producers.mark_workspace_target(&target_id);
-                producers.mark_workspace_outputs(outcome.result.outputs.keys());
+                producers.mark_private(&target_id, outcome.result.outputs.keys());
             }
             if target_outcomes.marks_use() {
                 let provider = if outcome.workspace_local {
@@ -2815,7 +2804,9 @@ mod handoff_tests {
             &ConfigurationOverrides::default(),
         )
         .unwrap();
-        resolved.prepare_build_selection(workspace.path()).unwrap();
+        resolved
+            .prepare_build_selection(workspace.path(), SandboxMode::Off)
+            .unwrap();
         let parent = BuildSession::new_with_options_with_configuration(
             workspace.path(),
             &cache,

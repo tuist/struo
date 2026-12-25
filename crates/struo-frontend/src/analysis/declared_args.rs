@@ -67,7 +67,7 @@ impl DeclaredArgs {
         })
     }
 
-    pub(super) fn push(&mut self, arg: String) {
+    pub fn push(&mut self, arg: String) {
         self.flattened.take();
         self.entries.push(Entry::String(arg));
     }

@@ -725,7 +725,7 @@ async fn dispatch_build(
     bare_build: bool,
 ) -> Result<ExitCode> {
     if target.is_none() {
-        if let Err(error) = resolved.prepare_build_selection(workspace) {
+        if let Err(error) = resolved.prepare_build_selection(workspace, sandbox) {
             tracing::debug!(%error, "selection could not retain its graph; using normal loading");
         }
     }

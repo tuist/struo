@@ -1122,7 +1122,9 @@ custom(
             .unwrap()
     };
     let mut resolved = resolve();
-    resolved.prepare_build_selection(workspace.path()).unwrap();
+    resolved
+        .prepare_build_selection(workspace.path(), SandboxMode::Off)
+        .unwrap();
     let (_, native) = resolved
         .load_graph_with_native_seeds(workspace.path())
         .unwrap();
@@ -1212,7 +1214,9 @@ custom(
     let mut resolved =
         super::super::configuration::resolve(workspace.path(), &ConfigurationOverrides::default())
             .unwrap();
-    resolved.prepare_build_selection(workspace.path()).unwrap();
+    resolved
+        .prepare_build_selection(workspace.path(), SandboxMode::Off)
+        .unwrap();
     assert!(!resolved
         .selection
         .as_ref()

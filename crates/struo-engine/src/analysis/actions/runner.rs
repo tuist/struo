@@ -150,6 +150,8 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
 ) -> Pin<Box<dyn Future<Output = Result<BuildOutcome>> + Send + 'a>> {
     Box::pin(async move {
         producers.report_to(event_bus, workers);
+        // Decides only when outputs are released to dependents. Each step decides
+        // on its own whether its result is private.
         let workspace_local = producers.local_state().is_some()
             && (analysis.actions.iter().any(|action| {
                 action.local_state.is_some()
@@ -162,8 +164,6 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                 .any(|id| producers.workspace_target(id)));
         if workspace_local {
             producers.mark_workspace_target(&target.label.id);
-            producers
-                .mark_workspace_outputs(analysis.actions.iter().flat_map(|action| &action.outputs));
         }
         let repair = Repair {
             workspace,
@@ -662,7 +662,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
         let records = state.take_evidence_records();
         struo_session::commands::evidence::append_records(workspace, &records).await;
         let mut outcome = state.finish(&target.label.id, provider);
-        outcome.workspace_local = workspace_local;
+        outcome.workspace_local = producers.private_target(&target.label.id);
         Ok(outcome)
     })
 }

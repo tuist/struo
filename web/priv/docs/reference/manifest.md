@@ -262,8 +262,10 @@ This budget is separate from the machine-wide local cache budget. Growth
 estimates and retention cleanup do not provide a hard filesystem quota;
 compiler processes can exceed their estimates before runtime checks intervene.
 
-Stateful actions and targets that depend on their results store their results
-in the machine's local cache and never publish them to a remote cache. Other
+Stateful actions, and actions that read their results, store their results
+in the machine's local cache and never publish them to a remote cache. For Rust,
+Struo first looks for a shared result, and compiles with state only when there is
+none. Other
 checkouts on the same machine reuse those results when they reach the same
 inputs. Each checkout keeps its own mutable compiler state; target kinds that
 declare portable state can seed empty state on the first edit by cloning from
@@ -272,8 +274,10 @@ shareable everywhere. Local-state builds wait for a producer to
 finish before releasing its dependents; independent actions still run
 concurrently within the resource pool. Local execution state runs on Linux
 and macOS, and seeding clones state copy-on-write where the filesystem
-supports it, such as APFS, Btrfs and XFS. Struo refuses unsupported executor,
-sandbox or platform combinations rather than dropping the state contract.
+supports it, such as APFS, Btrfs and XFS.
+
+Builds in a sandbox or on other computers don't use compiler state. They run the
+ordinary commands and share their results, with the same `struo.star`.
 
 See [Rust and Cargo](/guide/graph/rust#local-incremental-compilation) for the
 initial compiler subset and [Modules](/reference/modules/#local-execution-state)
