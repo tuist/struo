@@ -2,7 +2,10 @@ name: struo
 
 on:
   push:
-    branches: [main]
+    # A push to `check/<name>` runs what the same push to main would run, for
+    # changes that a developer's machine cannot test, such as in orbs, whose
+    # kernel has no Landlock.
+    branches: [main, "check/**"]
   pull_request:
   # Pushes to main run on Linux only. main's macOS legs (release build and
   # Bazel starter) run once a night off the macOS peak (00:00 Berlin in
@@ -18,7 +21,7 @@ concurrency:
   group: struo-${{ github.ref }}-${{ github.event_name }}
   # A push to main lets the run before it finish, because each run starts from
   # the last commit that passed. Only the newest waiting push runs next.
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_NET_RETRY: "10"
@@ -95,9 +98,10 @@ jobs:
               head="${{ github.event.pull_request.head.sha }}"
               ;;
             push)
-              # The last commit of main that passed, not the previous push: that
-              # one may have failed, or never run.
-              mapfile -t bases < <(gh api "repos/${{ github.repository }}/actions/workflows/struo.yml/runs?branch=main&status=success&per_page=50" --jq '.workflow_runs[].head_sha')
+              # The last commit that passed, not the previous push: that one may
+              # have failed, or never run. A commit that passed on a check branch
+              # counts, so landing it on main does not repeat its jobs.
+              mapfile -t bases < <(gh api "repos/${{ github.repository }}/actions/workflows/struo.yml/runs?event=push&status=success&per_page=100" --jq '.workflow_runs[].head_sha')
               head="${{ github.sha }}"
               ;;
             *) everything "${{ github.event_name }}" ;;
@@ -133,6 +137,8 @@ jobs:
 
   browser-sdk:
     name: browser SDK
+    needs: changes
+    if: needs.changes.outputs.rust_ci == 'true'
     runs-on: tuist-linux
     steps:
       - uses: actions/checkout@v7
@@ -155,6 +161,8 @@ jobs:
 
   native-sdks:
     name: native SDKs
+    needs: changes
+    if: needs.changes.outputs.rust_ci == 'true'
     runs-on: tuist-linux-large
     env:
       MISE_EXEC_AUTO_INSTALL: "false"
