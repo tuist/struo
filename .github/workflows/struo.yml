@@ -16,7 +16,9 @@ on:
 concurrency:
   # Keyed by event too, so a push to main never cancels a scheduled macOS run.
   group: struo-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # A push to main lets the run before it finish, because each run starts from
+  # the last commit that passed. Only the newest waiting push runs next.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   CARGO_NET_RETRY: "10"
@@ -26,9 +28,13 @@ jobs:
   changes:
     name: changes
     runs-on: tuist-linux
+    permissions:
+      actions: read
+      contents: read
     outputs:
       rust_version: ${{ steps.rust.outputs.version }}
       rust_ci: ${{ steps.filter.outputs.rust_ci }}
+      graph_tests: ${{ steps.filter.outputs.graph_tests }}
       runners: ${{ steps.runners.outputs.runners }}
     steps:
       - uses: actions/checkout@v7
@@ -68,41 +74,50 @@ jobs:
       - id: filter
         name: classify changed files
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
-          if [[ "${{ github.event_name }}" == "schedule" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            # Scheduled and dispatched runs check the whole tree.
+          everything() {
             echo "rust_ci=true" >> "$GITHUB_OUTPUT"
-            echo "Rust CI required: true (${{ github.event_name }})"
+            echo "graph_tests=all" >> "$GITHUB_OUTPUT"
+            echo "Every job runs: $1"
             exit 0
-          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-            head="${{ github.event.pull_request.head.sha }}"
-          else
-            base="${{ github.event.before }}"
-            head="${{ github.sha }}"
-            if [[ "$base" =~ ^0+$ ]]; then
-              base="${head}^"
-            fi
-          fi
+          }
 
-          # Three dots diff against the merge base, so a pull request
-          # that is behind main is not charged with main's own changes.
-          git diff --name-only "$base...$head" > changed-files.txt
+          bases=()
+          case "${{ github.event_name }}" in
+            pull_request)
+              # The merge base, so a pull request that is behind main is not
+              # charged with main's own changes.
+              bases=("$(git merge-base "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")")
+              head="${{ github.event.pull_request.head.sha }}"
+              ;;
+            push)
+              # The last commit of main that passed, not the previous push: that
+              # one may have failed, or never run.
+              mapfile -t bases < <(gh api "repos/${{ github.repository }}/actions/workflows/struo.yml/runs?branch=main&status=success&per_page=50" --jq '.workflow_runs[].head_sha')
+              head="${{ github.sha }}"
+              ;;
+            *) everything "${{ github.event_name }}" ;;
+          esac
 
-          rust_ci="${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
-          while IFS= read -r path; do
-            case "$path" in
-              .github/workflows/struo.yml|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.star|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
-                rust_ci=true
-                ;;
-            esac
-          done < changed-files.txt
-
+          python3 .github/scripts/ci_scope.py --head "$head" "${bases[@]/#/--base=}" \
+            --rust-jobs rust-jobs.txt --graph-tests graph-tests.txt ||
+            everything "the changes could not be classified"
+          rust_ci=false
+          graph_tests=none
+          if [[ -s rust-jobs.txt ]]; then rust_ci=true; fi
+          if [[ -s graph-tests.txt ]]; then graph_tests=affected; fi
           echo "rust_ci=$rust_ci" >> "$GITHUB_OUTPUT"
-          echo "Rust CI required: $rust_ci"
-          sed 's/^/- /' changed-files.txt
+          echo "graph_tests=$graph_tests" >> "$GITHUB_OUTPUT"
+          echo "Rust jobs: $rust_ci, graph tests: $graph_tests"
+      - uses: actions/upload-artifact@v7
+        if: steps.filter.outputs.graph_tests == 'affected'
+        with:
+          name: graph-tests-scope
+          path: graph-tests.txt
       # Dependency bumps from Renovate and pushes to main run on Linux only;
       # the scheduled runs cover main on every platform, so macOS
       # regressions surface there within hours.
@@ -220,7 +235,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.rust_ci == 'true'
+    if: needs.changes.outputs.graph_tests != 'none'
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -291,19 +306,30 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         run: '"${{ steps.bootstrap.outputs.bin }}" auth login --provider tuist --no-browser'
-      # `--all` leaves out the website tests, which the web workflow runs. Pull
-      # requests skip the tests that coverage shows their changes cannot
-      # affect; other events run every test and record the commit's coverage
-      # for later selections. Without Tuist, every test runs unreported.
-      # Struo reports coverage only from a clean checkout, so the results are
-      # written outside it.
+      - uses: actions/download-artifact@v8
+        if: needs.changes.outputs.graph_tests == 'affected'
+        with:
+          name: graph-tests-scope
+          path: ${{ runner.temp }}
+      # `--all` leaves out the website tests, which the web workflow runs. A push
+      # to main runs the tests of every target its changes can reach. Pull
+      # requests also skip the tests that coverage shows their changes cannot
+      # affect. Nightly and dispatched runs run every test and record the
+      # commit's coverage for those selections. Without Tuist, every test runs
+      # unreported. Struo reports coverage only from a clean checkout, so the
+      # results are written outside it.
       - name: Test with Struo
         id: graph-tests
         # Cancelling a job signals only this shell, so forward it to Struo,
         # which then reports the run as cancelled before the runner kills it.
         # SIGTERM because background jobs start with SIGINT ignored.
         run: |
-          "${{ steps.bootstrap.outputs.bin }}" test --all $COVERAGE_FLAG --format json > "$RUNNER_TEMP/struo-tests.json" &
+          selection=(--all)
+          if [[ "$SCOPE" == affected ]]; then
+            selection=()
+            while IFS= read -r path; do selection+=("--changed-path=$path"); done < "$RUNNER_TEMP/graph-tests.txt"
+          fi
+          "${{ steps.bootstrap.outputs.bin }}" test "${selection[@]}" $COVERAGE_FLAG --format json > "$RUNNER_TEMP/struo-tests.json" &
           struo_pid=$!
           trap 'kill -s TERM "$struo_pid" 2>/dev/null || true' INT TERM
           status=0
@@ -317,7 +343,8 @@ jobs:
             exit 1
           fi
         env:
-          COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection' || '--coverage-report') || '' }}
+          COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
+          SCOPE: ${{ github.event_name == 'push' && needs.changes.outputs.graph_tests || 'all' }}
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - name: Inspect failed graph tests
         if: failure() && steps.graph-tests.outcome == 'failure'
