@@ -11,9 +11,11 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 use serde_json::json;
@@ -21,6 +23,7 @@ use serde_json::json;
 use struo_frontend::analysis::{AnalysisEngine, AnalysisResult};
 use struo_frontend::{
     built_in_target_kind_schemas_result, load_target_kind_example, validate_workspace,
+    TargetKindExample, TargetKindSchema,
 };
 #[cfg(unix)]
 use struo_frontend::{AttrValue, GraphTarget};
@@ -361,54 +364,76 @@ fn build_deferred_example_projected(
 
 fn every_schema_example_loads_without_diagnostics() {
     let schemas = built_in_target_kind_schemas_result().expect("built-in target kind schemas load");
-    for schema in &schemas {
-        for example in &schema.examples {
-            if !example.platforms.is_empty()
-                && !example
+    let examples = schemas
+        .iter()
+        .flat_map(|schema| schema.examples.iter().map(move |example| (schema, example)))
+        // Platform-specific starters (for example an Xcode project whose
+        // resolver probes Xcode without committed facts) only load
+        // where their toolchain exists. They still materialize and carry
+        // meta everywhere; their resolution is covered on the platforms
+        // they name.
+        .filter(|(_, example)| {
+            example.platforms.is_empty()
+                || example
                     .platforms
                     .iter()
                     .any(|platform| platform == std::env::consts::OS)
-            {
-                // Platform-specific starters (for example an Xcode project whose
-                // resolver probes Xcode without committed facts) only load
-                // where their toolchain exists. They still materialize and carry
-                // meta everywhere; their resolution is covered on the platforms
-                // they name.
-                continue;
+        })
+        .collect::<Vec<_>>();
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    std::thread::scope(|scope| {
+        let handles = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    while let Some((schema, example)) =
+                        examples.get(next.fetch_add(1, Ordering::Relaxed))
+                    {
+                        check_schema_example(schema, example);
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        for handle in handles {
+            if let Err(panic) = handle.join() {
+                std::panic::resume_unwind(panic);
             }
-            let bundle = load_target_kind_example(schema, &example.slug).unwrap_or_else(|err| {
-                panic!(
-                    "example `{}` (target kind `{}`) failed to materialize: {err}",
-                    example.slug, schema.kind
-                )
-            });
-            let tmp = TempDir::new().expect("tempdir");
-            let root = tmp.path().canonicalize().expect("canonical tempdir");
-            materialize(&root, &bundle);
-            #[cfg(target_os = "macos")]
-            if bundle.files.iter().any(|file| {
-                Path::new(&file.path).file_name() == Some("Package.swift".as_ref())
-                    || (file.path.ends_with("/project.pbxproj")
-                        && (file.contents.contains("XCRemoteSwiftPackageReference")
-                            || file.contents.contains("XCLocalSwiftPackageReference")))
-            }) {
-                run_with_isolated_swift_package_home(&[
-                    "schema-example".as_ref(),
-                    root.as_os_str(),
-                    example.slug.as_ref(),
-                    schema.kind.as_ref(),
-                    example.entrypoint.as_deref().unwrap_or_default().as_ref(),
-                ]);
-                continue;
-            }
-            check_example_graph(
-                &root,
-                &example.slug,
-                &schema.kind,
-                example.entrypoint.as_deref(),
-            );
         }
+    });
+}
+
+fn check_schema_example(schema: &TargetKindSchema, example: &TargetKindExample) {
+    let bundle = load_target_kind_example(schema, &example.slug).unwrap_or_else(|err| {
+        panic!(
+            "example `{}` (target kind `{}`) failed to materialize: {err}",
+            example.slug, schema.kind
+        )
+    });
+    let tmp = TempDir::new().expect("tempdir");
+    let root = tmp.path().canonicalize().expect("canonical tempdir");
+    materialize(&root, &bundle);
+    #[cfg(target_os = "macos")]
+    if bundle.files.iter().any(|file| {
+        Path::new(&file.path).file_name() == Some("Package.swift".as_ref())
+            || (file.path.ends_with("/project.pbxproj")
+                && (file.contents.contains("XCRemoteSwiftPackageReference")
+                    || file.contents.contains("XCLocalSwiftPackageReference")))
+    }) {
+        run_with_isolated_swift_package_home(&[
+            "schema-example".as_ref(),
+            root.as_os_str(),
+            example.slug.as_ref(),
+            schema.kind.as_ref(),
+            example.entrypoint.as_deref().unwrap_or_default().as_ref(),
+        ]);
+        return;
     }
+    check_example_graph(
+        &root,
+        &example.slug,
+        &schema.kind,
+        example.entrypoint.as_deref(),
+    );
 }
 
 fn check_example_graph(root: &Path, slug: &str, kind: &str, entrypoint: Option<&str>) {
