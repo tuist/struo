@@ -560,8 +560,9 @@ This applies to your own libraries and programs, on Linux and macOS. It doesn't
 apply to release builds, tests, or dependencies. It uses more disk, and the first
 build can be slower, so time the edits you make most before you keep it.
 
-Results built this way stay on your computer. Your team and CI don't receive them
-from a shared cache, but still share the dependencies.
+Struo first looks for a result your team or CI already built. When there is none, it
+compiles with the state, and that result stays on your computer. Builds with
+`--remote` or a sandbox don't use the state, so they can share what they build.
 
 `max_size` guides cleanup and isn't a strict limit. If edits don't get faster, the
 state may not fit. Look for `evicting local execution state` with the reason

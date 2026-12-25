@@ -152,8 +152,8 @@ before takes no compiling. The first build in this mode compiles everything.
 
 Programs and checks built this way stay on the computer that built them, so they are not
 shared with your team or CI. The setting applies to everyone who has this `struo.star`,
-CI included, and Struo refuses `--remote` while it is on. Leave the change uncommitted if
-CI should keep sharing programs or you build on other computers. Test results are still
+CI included. Leave the change uncommitted if CI should keep sharing programs. Builds with
+`--remote` don't use the record, and share what they build. Test results are still
 shared.
 
 `max_size` guides cleanup and isn't a strict limit. The

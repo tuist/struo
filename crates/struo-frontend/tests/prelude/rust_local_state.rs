@@ -106,8 +106,12 @@ result = "ok"
     Ok(action_by_identifier(&store, "app:rustc").clone())
 }
 
+fn incremental(state: &struo_frontend::analysis::DeclaredLocalState) -> [String; 2] {
+    ["-C".into(), format!("incremental={}", state.path)]
+}
+
 #[test]
-fn rust_local_state_defaults_unchanged_and_response_file_contains_incremental() {
+fn rust_local_state_keeps_the_shareable_command_and_adds_incremental_apart() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
     let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
@@ -117,18 +121,19 @@ fn rust_local_state_defaults_unchanged_and_response_file_contains_incremental() 
     let managed = compile(workspace.path(), true, attrs.clone(), "rlib").unwrap();
     let state = managed.local_state.as_ref().unwrap();
     assert!(managed.cacheable);
-    let mut expected = plain.argv.to_vec();
-    expected.extend(["-C".into(), format!("incremental={}", state.path)]);
-    assert_eq!(managed.argv.to_vec(), expected);
+    assert_eq!(managed.argv.to_vec(), plain.argv.to_vec());
+    assert_eq!(managed.env, plain.env);
+    assert_eq!(state.args, incremental(state));
     assert_eq!(managed.inputs, plain.inputs);
     assert_eq!(managed.outputs, plain.outputs);
     let response = compile(workspace.path(), true, attrs.clone(), "windows").unwrap();
     assert_eq!(response.arg_files.len(), 1);
-    assert!(response.arg_files[0].args.iter().any(|arg| arg
-        == &format!(
-            "incremental={}",
-            response.local_state.as_ref().unwrap().path
-        )));
+    assert!(!response.arg_files[0]
+        .args
+        .iter()
+        .any(|arg| arg.contains("incremental=")));
+    let state = response.local_state.as_ref().unwrap();
+    assert_eq!(state.args, incremental(state));
     assert!(compile(workspace.path(), true, attrs, "bin")
         .unwrap()
         .local_state
@@ -228,13 +233,7 @@ fn rust_local_state_covers_optimized_development_profiles() {
             .local_state
             .as_ref()
             .unwrap_or_else(|| panic!("{flags:?}"));
-        assert!(
-            action
-                .argv
-                .iter()
-                .any(|arg| arg == &format!("incremental={}", state.path)),
-            "{flags:?}"
-        );
+        assert_eq!(state.args, incremental(state), "{flags:?}");
     }
 }
 
@@ -294,10 +293,7 @@ fn rust_local_state_supports_forge_without_reusing_llvm_configuration() {
     assert_eq!(dependency.resources.cpu_slots, 1);
     let managed = compile(workspace.path(), true, attrs, "rlib").unwrap();
     let state = managed.local_state.as_ref().unwrap();
-    assert!(managed
-        .argv
-        .iter()
-        .any(|arg| arg == &format!("incremental={}", state.path)));
+    assert_eq!(state.args, incremental(state));
 
     let llvm = compile(
         workspace.path(),
@@ -410,50 +406,29 @@ fn rust_local_state_rejects_all_unmanaged_incremental_spellings() {
 }
 
 #[test]
-fn rust_local_state_uses_portable_cwd_remapping_on_rustc_1_98_and_later() {
+fn rust_local_state_leaves_the_shareable_command_unchanged() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
     let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
-
-    let stable = compile(workspace.path(), true, attrs.clone(), "rustc-1.100-stable").unwrap();
-    assert!(stable.local_state.as_ref().unwrap().portable);
-    assert!(stable.argv.iter().any(|arg| arg == "remap-cwd-prefix=."));
-    assert!(stable.argv.iter().any(|arg| arg == "allow-features="));
-    assert!(!stable
-        .argv
-        .iter()
-        .any(|arg| arg.starts_with("--remap-path-prefix=")));
-    assert_eq!(
-        stable.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
-        Some("app")
-    );
-
-    let nightly = compile(workspace.path(), true, attrs.clone(), "rustc-1.103-nightly").unwrap();
-    assert!(nightly.local_state.as_ref().unwrap().portable);
-    assert!(nightly.argv.iter().any(|arg| arg == "remap-cwd-prefix=."));
-    assert!(!nightly.argv.iter().any(|arg| arg == "allow-features="));
-    assert!(!nightly.env.contains_key("RUSTC_BOOTSTRAP"));
-
-    let older = compile(workspace.path(), true, attrs.clone(), "rustc-1.97-stable").unwrap();
-    assert!(!older.local_state.as_ref().unwrap().portable);
-    assert!(older
-        .argv
-        .iter()
-        .any(|arg| arg == "--remap-path-prefix={{struo.execution_root}}=."));
-    assert!(!older.env.contains_key("RUSTC_BOOTSTRAP"));
-
-    let mut opted_out = attrs;
-    opted_out["rustc_env"] = serde_json::json!({"RUSTC_BOOTSTRAP": "-1"});
-    let opted_out = compile(workspace.path(), true, opted_out, "rustc-1.100-stable").unwrap();
-    assert!(!opted_out.local_state.as_ref().unwrap().portable);
-    assert!(opted_out
-        .argv
-        .iter()
-        .any(|arg| arg == "--remap-path-prefix={{struo.execution_root}}=."));
-    assert_eq!(
-        opted_out.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
-        Some("-1")
-    );
+    for variant in [
+        "rustc-1.97-stable",
+        "rustc-1.100-stable",
+        "rustc-1.103-nightly",
+    ] {
+        let shareable = compile(workspace.path(), false, attrs.clone(), variant).unwrap();
+        assert!(shareable.local_state.is_none());
+        let mut stateful = compile(workspace.path(), true, attrs.clone(), variant).unwrap();
+        let state = stateful.local_state.take().unwrap();
+        assert_eq!(
+            state.args,
+            ["-C".to_owned(), format!("incremental={}", state.path)]
+        );
+        assert_eq!(
+            serde_json::to_value(&stateful).unwrap(),
+            serde_json::to_value(&shareable).unwrap(),
+            "{variant}"
+        );
+    }
 }
 
 #[test]
