@@ -14,6 +14,9 @@ use struo_frontend::analysis::{
 use struo_frontend::{built_in_target_kind_schema, graph_from_targets, Target};
 use tempfile::TempDir;
 
+#[path = "prelude/shared_sources.rs"]
+mod shared_sources;
+
 #[path = "prelude/host_queries.rs"]
 mod host_queries;
 
@@ -11080,21 +11083,10 @@ result = _json_encode([embed(["./Runtime"]), embed([])])
 }
 
 fn eval_prelude_source_to_repr(source: String) -> std::result::Result<String, String> {
-    // Build a Starlark module that splices the prelude's source
-    // inline and invokes the requested helper. Returning the
-    // result as a string via `repr()` keeps the test independent
+    // Returning the result as a string via `repr()` keeps the test independent
     // of starlark Value plumbing details.
     Module::with_temp_heap(|module| {
-        let ast = AstModule::parse("test.star", source, &Dialect::Standard)
-            .map_err(|error| format!("parse: {error:?}"))?;
-        let globals = globals_for_prelude();
-        let mut eval = Evaluator::new(&module);
-        // The prelude calls host_arch() in some helpers, but the
-        // resolver path itself doesn't. The host primitives
-        // already return inert values outside of an active
-        // analysis store, so this evaluates cleanly.
-        eval.eval_module(ast, &globals)
-            .map_err(|error| format!("eval: {error:?}"))?;
+        shared_sources::eval_source(&module, source)?;
         let result = module
             .get("result")
             .ok_or_else(|| "missing result".to_string())?;
@@ -11119,22 +11111,9 @@ fn eval_prelude_string_function_in(
     call_source: &str,
 ) -> std::result::Result<String, String> {
     let prelude = prelude.as_ref();
-    let source = format!("{prelude}\nresult = {function_name}{call_source}\n");
-    Module::with_temp_heap(|module| {
-        let ast = AstModule::parse("test.star", source, &Dialect::Standard)
-            .map_err(|error| format!("parse: {error:?}"))?;
-        let globals = globals_for_prelude();
-        let mut eval = Evaluator::new(&module);
-        eval.eval_module(ast, &globals)
-            .map_err(|error| format!("eval: {error:?}"))?;
-        let result = module
-            .get("result")
-            .ok_or_else(|| "missing result".to_string())?;
-        Ok(result
-            .unpack_str()
-            .ok_or_else(|| "result was not a string".to_string())?
-            .to_string())
-    })
+    eval_prelude_source_to_repr(format!(
+        "{prelude}\nresult = {function_name}{call_source}\n"
+    ))
 }
 
 fn starlark_string_literal(value: &str) -> String {
