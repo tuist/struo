@@ -11,6 +11,12 @@ Declare source files with `srcs`. The `programs` dependency role accepts
 which defaults to `/usr/local/bin`. Source and runtime data use `data_dir`,
 which defaults to `/app`.
 
+A tool from [`github_release`](/reference/prelude/github_release) or
+[`http_release`](/reference/prelude/http_release) keeps its files together in
+`data_dir`, in a directory named after its target. `program_dir` gets a link to each of
+its `executables`. Every file of the tool gets `program_mode`. The layer holds the file
+for the platform that runs the build, so an image for another platform needs a build there.
+
 Alternatively, set `archive` to a package-relative uncompressed tar layer.
 `compress` accepts `none` (the default) or `gzip`. The `symlinks` map adds links
 from container paths to their destinations. File modes, owner and group IDs,

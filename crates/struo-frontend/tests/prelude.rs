@@ -2200,6 +2200,18 @@ ctx = {{
                 "variant": "",
                 "linkage": "static",
             }},
+        }}, {{
+            "label_id": "tools/node",
+            "executable": {{
+                "path": "tools/out/root/bin/node",
+                "runtime_files": ["tools/out/root"],
+                "os": "macos",
+                "architecture": "x86_64",
+            }},
+            "tool_executables": {{
+                "node": "tools/out/root/bin/node",
+                "npm": "tools/out/root/lib/npm-cli.js",
+            }},
         }}],
     }},
     "srcs": [],
@@ -2227,13 +2239,13 @@ result = repr(provider)
     );
     assert!(provider.contains("\"os\": \"darwin\""), "{provider}");
     assert!(
-        provider.contains("\"program_paths\": [\"/usr/local/bin/hello\"]"),
+        provider.contains("\"program_paths\": [\"/usr/local/bin/hello\", \"/usr/local/bin/node\", \"/usr/local/bin/npm\"]"),
         "{provider}"
     );
     let action = action_by_identifier(&store, "hello_layer:oci-layer");
     assert_eq!(
         action.inputs,
-        vec!["assets/message.txt".to_string(), "bin/hello".to_string()]
+        vec!["assets/message.txt", "bin/hello", "tools/out/root"]
     );
     let Some(DeclaredActionOperation::WriteArchive {
         entries,
@@ -2264,8 +2276,18 @@ result = repr(provider)
             "usr/local/bin",
             "usr/local/bin/hello",
             "app/message.txt",
+            "app/node",
+            "usr/local/bin/node",
+            "usr/local/bin/npm",
         ]
     );
+    let bundle = entries.iter().find(|e| e.path == "app/node").unwrap();
+    assert_eq!(bundle.kind, DeclaredArchiveEntryKind::Tree);
+    assert_eq!(bundle.source.as_deref(), Some("tools/out/root"));
+    assert_eq!(bundle.mode, 0o755);
+    let npm = entries.last().unwrap();
+    assert_eq!(npm.kind, DeclaredArchiveEntryKind::Symlink);
+    assert_eq!(npm.target.as_deref(), Some("/app/node/lib/npm-cli.js"));
     let runtime_file = entries
         .iter()
         .find(|entry| entry.path == "app/message.txt")

@@ -178,6 +178,21 @@ When the image holds one program, that program is its entry point. The
 [`oci_image`](/reference/prelude/oci_image) references list settings such as
 `entrypoint`, `env`, and `symlinks`.
 
+### Add a downloaded tool
+
+A layer can also hold a program from another project, pinned as in
+[System dependencies](/guide/graph/system-dependencies):
+
+```starlark
+github_release(name = "jq", repository = "jqlang/jq")
+
+oci_layer(name = "jq_layer", dependencies = {"programs": ["jq"]})
+```
+
+Run `struo lock`, and add `jq_layer` to the image's `layers`. The files of the tool go in
+`/app/jq`, with a link to each of its programs in `/usr/local/bin`. The layer gets the
+file for the computer that runs the build, so build a Linux image on Linux.
+
 ### Load an image
 
 Add an `oci_load` target to `struo.star`, and run it to load the image into Docker:

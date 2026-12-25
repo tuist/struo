@@ -49,7 +49,7 @@ def _oci_parent_directories(path):
     parts = path.split("/")
     return ["/".join(parts[:i]) for i in range(1, len(parts))]
 
-def _oci_add_file(files, seen, source, destination, mode, directory_mode, owner_id, group_id, mtime):
+def _oci_add_file(files, seen, source, destination, mode, directory_mode, owner_id, group_id, mtime, kind = "file"):
     existing = seen.get(destination)
     identity = source + "\x00" + str(mode)
     if existing:
@@ -58,11 +58,24 @@ def _oci_add_file(files, seen, source, destination, mode, directory_mode, owner_
         return
     seen[destination] = identity
     files.append({
-        "kind": "file",
+        "kind": kind,
         "source": source,
         "path": destination,
         "mode": mode,
         "directory_mode": directory_mode,
+        "owner_id": owner_id,
+        "group_id": group_id,
+        "mtime": mtime,
+    })
+
+def _oci_add_link(links, seen, destination, target, owner_id, group_id, mtime):
+    if destination in seen:
+        fail("oci_layer has more than one entry at /" + destination)
+    seen[destination] = "symlink"
+    links.append({
+        "kind": "symlink",
+        "path": destination,
+        "target": target,
         "owner_id": owner_id,
         "group_id": group_id,
         "mtime": mtime,
@@ -141,6 +154,7 @@ def _oci_layer_impl(ctx):
         fail("oci_layer owner_id, group_id, and mtime must be non-negative")
 
     files = []
+    links = []
     program_paths = []
     seen = {}
     for program in programs:
@@ -148,6 +162,17 @@ def _oci_layer_impl(ctx):
         source = executable.get("path") or ""
         if not source:
             fail((program.get("label_id") or "program") + " has no executable path")
+        bundle = [path for path in executable.get("runtime_files") or [] if source.startswith(path + "/")]
+        if bundle:
+            # A program can look for the files around it, so its directory
+            # stays whole and program_dir gets links into it.
+            root = _oci_join(data_dir, _oci_file_name(program["label_id"]))
+            _oci_add_file(files, seen, bundle[0], root, program_mode, directory_mode, owner_id, group_id, mtime, kind = "tree")
+            for name, path in (program.get("tool_executables") or {_oci_file_name(source): source}).items():
+                destination = _oci_join(program_dir, name)
+                _oci_add_link(links, seen, destination, "/" + root + path[len(bundle[0]):], owner_id, group_id, mtime)
+                program_paths.append("/" + destination)
+            continue
         destination = _oci_join(program_dir, _oci_file_name(source))
         _oci_add_file(
             files,
@@ -187,20 +212,8 @@ def _oci_layer_impl(ctx):
             group_id,
             mtime,
         )
-    links = []
     for link in sorted(symlinks.keys()):
-        destination = _oci_archive_path(link)
-        if destination in seen:
-            fail("oci_layer has more than one entry at /" + destination)
-        seen[destination] = "symlink"
-        links.append({
-            "kind": "symlink",
-            "path": destination,
-            "target": symlinks[link],
-            "owner_id": owner_id,
-            "group_id": group_id,
-            "mtime": mtime,
-        })
+        _oci_add_link(links, seen, _oci_archive_path(link), symlinks[link], owner_id, group_id, mtime)
     directories = {}
     for file in files + links:
         for path in _oci_parent_directories(file["path"]):
@@ -819,7 +832,7 @@ oci_layer = target_kind(
         attr("group_id", "int", default = "0", docs = "Numeric group identifier written to archive headers.", configurable = False),
         attr("mtime", "int", default = "0", docs = "Fixed Unix timestamp written to archive headers.", configurable = False),
     ],
-    deps = [dep("programs", ["struo_executable"], "Native executables placed in program_dir.")],
+    deps = [dep("programs", ["struo_executable"], "Native executables placed in program_dir. A pinned tool keeps its files together in data_dir, with links in program_dir.")],
     providers = ["oci_layer"],
     verbs = [verb("build", ["blob", "sha256"])],
     examples = [
