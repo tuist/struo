@@ -25,7 +25,9 @@ rustc-hash = "2"
 hcl-rs = "0.20"
 hex.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Decoded mappings keep their source order. The CLI's other dependencies turn
+# this on for every crate, so a build of this crate alone must not differ.
+serde_json = { workspace = true, features = ["preserve_order"] }
 sha1.workspace = true
 serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 sha2.workspace = true

@@ -73,7 +73,7 @@ fn workflows_and_jobs_become_targets_without_a_manifest() {
     );
     let attrs = |id: &str| serde_json::to_value(&target(&graph, id).attrs).unwrap();
     assert_eq!(attrs("ci.yml")["title"], "Checks");
-    assert_eq!(attrs("ci.yml")["events"], json!(["pull_request", "push"]));
+    assert_eq!(attrs("ci.yml")["events"], json!(["push", "pull_request"]));
     assert_eq!(attrs("ship.yaml")["events"], json!(["workflow_call"]));
     assert_eq!(
         attrs("ci.yml.test")["runs_on"],
