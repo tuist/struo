@@ -374,17 +374,26 @@ fn watcher_cannot_vouch_for_sources_behind_linked_directories() {
 #[cfg(unix)]
 #[test]
 fn a_linked_source_changes_when_the_file_it_points_to_changes() {
-    for watched in [false, true] {
+    for (watched, inside, source) in [
+        (false, false, "src/Demo.txt"),
+        (true, false, "src/Demo.txt"),
+        (false, true, "src/Demo.txt"),
+        (true, true, "src/Demo.txt"),
+        (false, true, "src"),
+        (true, true, "src"),
+    ] {
         let workspace = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        let elsewhere = if inside { &workspace } else { &external };
         std::fs::write(elsewhere.path().join("Demo.txt"), "red").unwrap();
+        std::fs::create_dir(workspace.path().join("src")).unwrap();
         std::os::unix::fs::symlink(
             elsewhere.path().join("Demo.txt"),
-            workspace.path().join("Demo.txt"),
+            workspace.path().join("src/Demo.txt"),
         )
         .unwrap();
         let cache = SourceDigestCache::open(workspace.path());
-        let first = cache.digest(workspace.path(), "Demo.txt").unwrap();
+        let first = cache.digest(workspace.path(), source).unwrap();
         if watched {
             cache.with_known_changes(KnownChanges::Since {
                 position: None,
@@ -396,9 +405,9 @@ fn a_linked_source_changes_when_the_file_it_points_to_changes() {
         std::fs::write(elsewhere.path().join("Demo.txt"), "blue").unwrap();
 
         assert_ne!(
-            cache.digest(workspace.path(), "Demo.txt").unwrap(),
+            cache.digest(workspace.path(), source).unwrap(),
             first,
-            "watched={watched}"
+            "watched={watched} inside={inside} source={source}"
         );
     }
 }
