@@ -127,16 +127,65 @@ must_use_candidate = "allow"
 assert_is_empty = "allow"
 
 [profile.release]
+opt-level = "s"
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+strip = true
+
+# Optimizing the graph, runtime and data paths for size slows clean and warm builds.
+[profile.release.package]
+struo-cache-core.opt-level = 3
+struo-cas.opt-level = 3
+struo-core.opt-level = 3
+struo-engine.opt-level = 3
+struo-frontend.opt-level = 3
+struo-host-tree.opt-level = 3
+struo-session.opt-level = 3
+aho-corasick.opt-level = 3
+blake3.opt-level = 3
+bytes.opt-level = 3
+crc-fast.opt-level = 3
+crc32fast.opt-level = 3
+globset.opt-level = 3
+hashbrown.opt-level = 3
+ignore.opt-level = 3
+indexmap.opt-level = 3
+libsqlite3-sys.opt-level = 3
+memchr.opt-level = 3
+parking_lot.opt-level = 3
+regex.opt-level = 3
+regex-automata.opt-level = 3
+rusqlite.opt-level = 3
+serde.opt-level = 3
+serde_json.opt-level = 3
+sha1.opt-level = 3
+sha2.opt-level = 3
+starlark.opt-level = 3
+starlark_map.opt-level = 3
+starlark_syntax.opt-level = 3
+tikv-jemalloc-sys.opt-level = 3
+tokio.opt-level = 3
+toml.opt-level = 3
+toml_edit.opt-level = 3
+walkdir.opt-level = 3
+xxhash-rust.opt-level = 3
+zlib-rs.opt-level = 3
+zstd.opt-level = 3
+zstd-safe.opt-level = 3
+zstd-sys.opt-level = 3
 
 # The source-built Struo that CI uses to drive graph builds and tests. It
 # only orchestrates rustc and other tools, so its own crates skip
 # optimization, LTO, and single-unit codegen to compile faster, while
 # dependencies such as the Starlark interpreter and hashers stay optimized.
 [profile.bootstrap]
-inherits = "release"
+inherits = "dev"
+debug = false
+debug-assertions = false
+overflow-checks = false
+incremental = false
+panic = "abort"
 opt-level = 0
 lto = false
 codegen-units = 16
@@ -152,9 +201,11 @@ opt-level = 3
 # binaries that integration tests run.
 [profile.release-test]
 inherits = "release"
+opt-level = 3
 lto = false
 codegen-units = 16
 panic = "unwind"
+strip = false
 
 [patch.crates-io]
 libsqlite3-sys = { path = "third_party/libsqlite3-sys" }

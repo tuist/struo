@@ -456,6 +456,9 @@ impl TuistCache {
                 .copied()
                 .collect::<Vec<Digest>>()
         };
+        if unknown.is_empty() {
+            return Ok(());
+        }
         // Owned digests keep these futures `Send` for callers that box them.
         let hashed = stream::iter(unknown)
             .map(|digest: Digest| async move {
@@ -487,13 +490,21 @@ impl TuistCache {
             .into_iter()
             .partition(|(digest, _)| missing.contains(digest));
         let large = stream::iter(large)
-            .map(|(digest, _)| async move {
+            .map(|(digest, remote)| async move {
                 let _flight = self.publication_flights.acquire(digest).await;
-                // A concurrent publisher may have mapped a mirror while the probe
-                // was in flight. Recheck the bytes under the publication lock.
-                self.known_remote_blobs.lock().await.remove(&digest);
+                // A concurrent publisher may have uploaded or mapped a mirror
+                // while the probe was in flight. Only skip the existence check
+                // when nothing else touched `known_remote_blobs` in between.
+                let concurrently_known = self
+                    .known_remote_blobs
+                    .lock()
+                    .await
+                    .remove(&digest)
+                    .is_some();
                 self.mirrored_blobs.lock().await.remove(&digest);
-                self.publish_verified_blob(&digest, "put blob").await?;
+                let confirmed_missing = (!concurrently_known).then_some(&remote);
+                self.publish_verified_blob_inner(&digest, "put blob", confirmed_missing)
+                    .await?;
                 Ok::<_, Error>(())
             })
             .buffer_unordered(MAX_PARALLEL_TRANSFERS)
@@ -538,29 +549,31 @@ impl TuistCache {
         Ok(())
     }
 
-    /// The remote digest of a locally stored blob, read through a verified
-    /// copy in temporary space that counts against the staging budget.
+    /// The remote digest of a locally stored blob, verified and hashed by
+    /// streaming directly from the local CAS without staging a temporary file.
     async fn remote_digest_of_local(&self, digest: &Digest) -> Result<reapi::Digest> {
-        let _staging = self
-            .budget
-            .reserve_staging(self.local.blob_size(digest).await?)
-            .await?;
-        let directory = tempfile::tempdir().map_err(|source| Error::Io {
-            path: std::env::temp_dir(),
-            source,
-        })?;
-        let (struo_digest, remote_digest) = self
+        let sink = self
             .local
-            .copy_blob_to_file_with(digest, &directory.path().join("blob"), copy_blob_digests)
+            .stream_blob_to_sink_guarded(
+                digest,
+                Sha256Sink {
+                    hasher: Sha256::new(),
+                    size: 0,
+                },
+                (),
+            )
             .await?;
-        if struo_digest != *digest {
-            return Err(status::remote(
+        let size_bytes = i64::try_from(sink.size).map_err(|_| {
+            status::remote(
                 "put blob",
                 ErrorKind::Corrupt,
-                format!("local blob body did not match digest {digest}"),
-            ));
-        }
-        Ok(remote_digest)
+                "blob exceeds the remote size range",
+            )
+        })?;
+        Ok(reapi::Digest {
+            hash: hex::encode(sink.hasher.finalize()),
+            size_bytes,
+        })
     }
 
     pub async fn ensure_blob_local(&self, digest: &Digest) -> Result<()> {
@@ -994,6 +1007,16 @@ impl TuistCache {
         digest: &Digest,
         operation: &'static str,
     ) -> Result<reapi::Digest> {
+        self.publish_verified_blob_inner(digest, operation, None)
+            .await
+    }
+
+    async fn publish_verified_blob_inner(
+        &self,
+        digest: &Digest,
+        operation: &'static str,
+        confirmed_missing: Option<&reapi::Digest>,
+    ) -> Result<reapi::Digest> {
         // The upload reads from a verified copy in temporary space, which
         // counts against the staging budget like a download does.
         let _staging = self
@@ -1017,7 +1040,8 @@ impl TuistCache {
             ));
         }
 
-        if !self.reapi_blob_exists(&remote_digest).await? {
+        let already_missing = confirmed_missing.is_some_and(|expected| expected == &remote_digest);
+        if already_missing || !self.reapi_blob_exists(&remote_digest).await? {
             // Budget before the transfer slot, the order every transfer uses.
             let _memory = self
                 .budget
@@ -2027,6 +2051,23 @@ fn remember_optional_remote_blob(
 /// trusted and not mistaken for a miss.
 fn remote_action_metadata_error(message: &str) -> Error {
     status::remote("get action result", ErrorKind::Corrupt, message)
+}
+
+struct Sha256Sink {
+    hasher: Sha256,
+    size: u64,
+}
+
+impl std::io::Write for Sha256Sink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.hasher.update(buf);
+        self.size = self.size.saturating_add(buf.len() as u64);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn copy_blob_digests(

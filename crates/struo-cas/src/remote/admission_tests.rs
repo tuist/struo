@@ -252,7 +252,7 @@ async fn inadequate_budgets_reject_before_get_decode_and_record_publication() {
     };
     assert_eq!(
         cache
-            .put_action_result_remote(&digest, &result)
+            .publish_action_result_remote(&digest, &result, Publication::Ordinary)
             .await
             .unwrap_err()
             .kind(),

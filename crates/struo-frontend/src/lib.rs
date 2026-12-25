@@ -24,6 +24,7 @@ mod manifest_editor;
 mod module_contract;
 mod modules;
 mod native_project;
+mod prelude_archive;
 pub use native_project::{
     built_in_native_project_kinds_requiring_tool, export_native_projects, native_invocation,
     ExportedNativeProject, NativeInvocation, NativeProjectExport,

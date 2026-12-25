@@ -1648,21 +1648,19 @@ async fn resolve_cacheable_declared_action(
         tracing::debug!(target = %context.target_id, action_index = context.index, %action_digest,
             "fingerprint-only input prevents action-cache reuse");
     }
-    // Set for an action a Remote Execution API service runs, whose repeated
-    // lookups only need this machine's tier.
     let local_tier = context.cache.local_tier();
-    let local = remote_lookup::is_remote_execution_api(struo_core::Executor::resolve(action)?)
-        .then(|| DeclaredActionContext {
-            cache: &local_tier,
-            ..context.clone()
-        });
-    let local = local.as_ref();
+    let local_context = DeclaredActionContext {
+        cache: &local_tier,
+        ..context.clone()
+    };
+    let local_context = &local_context;
+    let executor = struo_core::Executor::resolve(action)?;
     let overlaps = reusable
         && context.phase == ResolvePhase::Whole
-        && local.is_some()
+        && remote_lookup::is_remote_execution_api(executor)
         && remote_lookup::overlaps(context, declared);
     if reusable && context.phase != ResolvePhase::AfterMiss {
-        let probed = local.filter(|_| overlaps).unwrap_or(context);
+        let probed = if overlaps { local_context } else { context };
         if let Some(outcome) = probe_cached_action(probed, action).await? {
             context.claim_worker().await;
             return Ok(Some((outcome, pending_outputs::Restoration::default())));
@@ -1682,7 +1680,6 @@ async fn resolve_cacheable_declared_action(
         super::window::yield_place();
     }
     let resources = context.producers.executors(context.resources)?;
-    let executor = struo_core::Executor::resolve(action)?;
     if executor.resource_domain() == struo_core::ResourceDomain::Host {
         context
             .producers
@@ -1735,13 +1732,12 @@ async fn resolve_cacheable_declared_action(
             // probe above, and may have released the lock before this one
             // tried it while this one waited for capacity.
             action.validate_workspace_paths(context.workspace)?;
-            // Work on this machine leaves its result in the local tier. A
-            // Remote Execution API service checks its own action cache before
-            // it runs anything, so asking the remote tier again only adds a
-            // round trip.
+            // Work on this machine leaves its result in the local tier, and the
+            // remote tier was already probed before waiting for capacity (or
+            // will be raced concurrently when `overlaps` is set). Checking the
+            // remote tier again here doubles remote lookup traffic on every miss.
             if reusable {
-                if let Some(outcome) = probe_cached_action(local.unwrap_or(context), action).await?
-                {
+                if let Some(outcome) = probe_cached_action(local_context, action).await? {
                     context.claim_worker().await;
                     return Ok(outcome);
                 }

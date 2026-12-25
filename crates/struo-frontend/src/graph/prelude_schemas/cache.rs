@@ -25,6 +25,30 @@ const EMBEDDED_SCHEMAS: &[u8] = {
     }
 };
 
+pub(super) fn load_built_in() -> PreludeExports {
+    if !EMBEDDED_SCHEMAS.is_empty() {
+        let source = crate::modules::built_in_module_source();
+        if let Some(exports) = embedded_exports(source, EMBEDDED_SCHEMAS) {
+            tracing::debug!("loaded embedded built-in prelude schemas");
+            return exports;
+        }
+    }
+    let digest = crate::modules::built_in_module_source_digest();
+    let cache_path = path_for_digest(&digest);
+    if let Some(exports) = cache_path.as_deref().and_then(read) {
+        tracing::debug!("reused cached built-in prelude schemas");
+        return exports;
+    }
+    tracing::debug!("evaluating built-in prelude schemas");
+    let exports = evaluate_prelude_exports(crate::modules::built_in_module_source());
+    if let Some(path) = cache_path.as_deref() {
+        if write(path, &exports).is_none() {
+            tracing::debug!("built-in prelude schemas were not persisted");
+        }
+    }
+    exports
+}
+
 pub(super) fn load(source: &str) -> PreludeExports {
     if let Some(exports) = embedded_exports(source, EMBEDDED_SCHEMAS) {
         tracing::debug!("loaded embedded built-in prelude schemas");
@@ -36,7 +60,7 @@ pub(super) fn load(source: &str) -> PreludeExports {
 fn embedded_exports(source: &str, snapshot: &[u8]) -> Option<PreludeExports> {
     let (digest, record) = snapshot.split_first_chunk::<32>()?;
     if record.len() as u64 > MAX_RECORD_BYTES
-        || source != crate::modules::built_in_module_source()
+        || !crate::modules::is_built_in_module_source(source)
         || *digest != <[u8; 32]>::from(Sha256::digest(source.as_bytes()))
     {
         return None;
@@ -58,7 +82,7 @@ pub(crate) fn remember_compiled_prelude_schemas(
     module: &starlark::environment::Module<'_>,
 ) {
     // A full prelude with workspace modules also needs the intermediate built-in exports.
-    if target_kinds.is_empty() || source.starts_with(crate::modules::built_in_module_source()) {
+    if target_kinds.is_empty() || crate::modules::starts_with_built_in_module_source(source) {
         return;
     }
     if let Some(path) = path(source).filter(|path| !path.is_file()) {
@@ -73,15 +97,36 @@ pub(crate) fn remember_compiled_prelude_schemas(
     }
 }
 
-fn path(source: &str) -> Option<PathBuf> {
+fn executable_identity() -> Option<&'static str> {
     static EXECUTABLE: OnceLock<Option<String>> = OnceLock::new();
-    let identity = EXECUTABLE.get_or_init(identity::current);
-    identity.as_ref().map(|identity| {
+    EXECUTABLE.get_or_init(identity::current).as_deref()
+}
+
+fn path(source: &str) -> Option<PathBuf> {
+    executable_identity().map(|identity| {
         struo_core::Xdg::from_env()
             .cache_home
             .join("struo/schemas")
             .join(key(source, identity))
     })
+}
+
+fn path_for_digest(source_digest: &[u8; 32]) -> Option<PathBuf> {
+    executable_identity().map(|identity| {
+        struo_core::Xdg::from_env()
+            .cache_home
+            .join("struo/schemas")
+            .join(key_for_digest(source_digest, identity))
+    })
+}
+
+fn key_for_digest(source_digest: &[u8; 32], executable: &str) -> String {
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"struo.schemas.digest.v1\0");
+    hash.update(&(executable.len() as u64).to_le_bytes());
+    hash.update(executable.as_bytes());
+    hash.update(source_digest);
+    hash.finalize().to_hex().to_string()
 }
 
 fn key(source: &str, executable: &str) -> String {

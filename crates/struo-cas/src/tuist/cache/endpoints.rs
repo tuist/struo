@@ -149,7 +149,7 @@ impl TuistCache {
         };
         let write = async {
             let bytes = serde_json::to_vec(&persisted).map_err(std::io::Error::other)?;
-            crate::filesystem::write_atomically(&path, &bytes)
+            crate::filesystem::write_atomically(&path, bytes)
                 .await
                 .map_err(std::io::Error::other)
         };

@@ -69,10 +69,10 @@ pub(super) fn starlark_prelude_target_kind_schemas() -> Result<Vec<TargetKindSch
         return Ok(schemas.clone());
     }
 
-    let schemas = parse_target_kind_schemas(
-        crate::modules::BUILT_IN_MODULE_PATH,
-        crate::modules::built_in_module_source(),
-    )?;
+    let schemas = built_in_prelude_exports()
+        .target_kinds
+        .clone()
+        .map_err(|message| prelude_message(crate::modules::BUILT_IN_MODULE_PATH, &message))?;
     let _ = BUILT_IN_TARGET_KIND_SCHEMAS.set(schemas.clone());
     Ok(schemas)
 }
@@ -83,6 +83,7 @@ pub(super) fn starlark_prelude_target_kind_schemas() -> Result<Vec<TargetKindSch
 /// (parse failure, missing exports, wrong types) are reachable from tests
 /// without depending on the compiled-in prelude staying valid, and so they
 /// keep working if the prelude ever becomes user-configurable.
+#[cfg(test)]
 pub(super) fn parse_target_kind_schemas(path: &str, source: &str) -> Result<Vec<TargetKindSchema>> {
     prelude_exports(source)
         .target_kinds
@@ -113,16 +114,30 @@ pub(crate) struct PreludeExports {
 /// text reaches this under two names. Successful evaluations are also cached
 /// on disk against the source and linked build identity, with a content-hash
 /// fallback when the binary has no usable linker identity.
+pub(crate) fn built_in_prelude_exports() -> std::sync::Arc<PreludeExports> {
+    use std::sync::{Arc, OnceLock};
+
+    static BUILT_IN: OnceLock<Arc<PreludeExports>> = OnceLock::new();
+    Arc::clone(BUILT_IN.get_or_init(|| Arc::new(cache::load_built_in())))
+}
+
 pub(crate) fn prelude_exports(source: &str) -> std::sync::Arc<PreludeExports> {
     use std::sync::{Arc, Mutex, OnceLock};
 
-    static EVALUATED: OnceLock<Mutex<BTreeMap<String, Arc<PreludeExports>>>> = OnceLock::new();
+    static EVALUATED: OnceLock<Mutex<BTreeMap<[u8; 32], Arc<PreludeExports>>>> = OnceLock::new();
+
+    let key = *blake3::hash(source.as_bytes()).as_bytes();
+    if source.len() == crate::modules::built_in_module_source_len()
+        && key == crate::modules::built_in_module_source_digest()
+    {
+        return built_in_prelude_exports();
+    }
 
     let evaluated = EVALUATED.get_or_init(|| Mutex::new(BTreeMap::new()));
     if let Some(exports) = evaluated
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(source)
+        .get(&key)
     {
         return Arc::clone(exports);
     }
@@ -130,7 +145,7 @@ pub(crate) fn prelude_exports(source: &str) -> std::sync::Arc<PreludeExports> {
     evaluated
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(source.to_string(), Arc::clone(&exports));
+        .insert(key, Arc::clone(&exports));
     exports
 }
 

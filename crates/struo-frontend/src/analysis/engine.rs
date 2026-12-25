@@ -111,6 +111,8 @@ impl fmt::Display for AnalysisFailure {
 
 impl std::error::Error for AnalysisFailure {}
 
+type ConfigurationJson = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// Command-scoped analysis helper.
 ///
 /// Construct this once for a graph command and reuse it for every
@@ -122,7 +124,9 @@ pub struct AnalysisEngine {
     source_path: Arc<str>,
     source: Arc<str>,
     analysis_key_prefix: Arc<OnceLock<(String, sha2::Sha256)>>,
-    portable_source: Option<&'static str>,
+    options_json: Arc<OnceLock<Option<Vec<u8>>>>,
+    configuration_json: Arc<OnceLock<ConfigurationJson>>,
+    portable_uses_built_in: bool,
     built_in_files: Option<Arc<BTreeSet<&'static str>>>,
     compiled: Arc<PreludeCell>,
     host_cache: HostCache,
@@ -185,7 +189,12 @@ impl AnalysisEngine {
     /// independent of checkout and host executable locations.
     pub fn implementation_fingerprint(&self) -> String {
         let mut hash = sha2::Sha256::new();
-        hash.update(self.portable_source.unwrap_or(&self.source).as_bytes());
+        let source = if self.portable_uses_built_in {
+            crate::modules::built_in_module_source()
+        } else {
+            &self.source
+        };
+        hash.update(source.as_bytes());
         hash.update(self.configuration.canonical_bytes());
         hex::encode(hash.finalize())
     }
@@ -311,21 +320,29 @@ impl AnalysisEngine {
         mut loading: crate::LoadingInputs,
     ) -> Result<Self> {
         let source = crate::modules::resolver_module_source(root, target_kinds, &mut loading)?;
-        let full = crate::modules::built_in_module_source();
-        let source = if source == full {
-            Cow::Borrowed(full)
-        } else {
-            source
-        };
-        if source.starts_with(full) {
-            return Self::from_workspace_source(root, AnalysisOptions::default(), loading, source);
+        let full_len = crate::modules::built_in_module_source_len();
+        if source.len() >= full_len {
+            let full = crate::modules::built_in_module_source();
+            if source.starts_with(full) {
+                let source = if source == full {
+                    Cow::Borrowed(full)
+                } else {
+                    source
+                };
+                return Self::from_workspace_source(
+                    root,
+                    AnalysisOptions::default(),
+                    loading,
+                    source,
+                );
+            }
         }
-        let Some((source, compiled)) = scoped_metadata_prelude(&source, full.len()) else {
+        let Some((source, compiled)) = scoped_metadata_prelude(&source, full_len) else {
             return Self::from_workspace_source(
                 root,
                 AnalysisOptions::default(),
                 loading,
-                Cow::Borrowed(full),
+                Cow::Borrowed(crate::modules::built_in_module_source()),
             );
         };
         let mut engine = Self::from_compiled_workspace(
@@ -335,7 +352,7 @@ impl AnalysisEngine {
             source,
             compiled,
         )?;
-        engine.portable_source = Some(full);
+        engine.portable_uses_built_in = true;
         Ok(engine)
     }
 
@@ -374,7 +391,9 @@ impl AnalysisEngine {
             source_path: crate::modules::COMBINED_MODULE_PATH.into(),
             source,
             analysis_key_prefix: Arc::default(),
-            portable_source: None,
+            options_json: Arc::default(),
+            configuration_json: Arc::default(),
+            portable_uses_built_in: false,
             built_in_files: None,
             compiled: PreludeCell::compiled(compiled),
             host_cache: HostCache::default(),
@@ -430,6 +449,7 @@ impl AnalysisEngine {
         engine.built_in_files = built_in_files.map(Arc::new);
         engine.configuration =
             crate::manifest::load_workspace_configuration_recorded(root, &mut loading)?;
+        engine.configuration_json = Arc::default();
         loading.compact();
         engine.constructor_loading = Some(loading);
         Ok(engine)
@@ -477,7 +497,9 @@ impl AnalysisEngine {
             source_path: source_path.into(),
             source: source.into(),
             analysis_key_prefix: Arc::default(),
-            portable_source: None,
+            options_json: Arc::default(),
+            configuration_json: Arc::default(),
+            portable_uses_built_in: false,
             built_in_files: None,
             compiled: Arc::default(),
             host_cache: HostCache::default(),
@@ -556,7 +578,7 @@ impl AnalysisEngine {
         }
         let exports = self.compiled.exports.get_or_init(|| {
             if let Some(files) = &self.built_in_files {
-                let full = crate::graph::prelude_exports(crate::modules::built_in_module_source());
+                let full = crate::graph::built_in_prelude_exports();
                 if let Ok(schemas) = &full.target_kinds {
                     let filtered = schemas
                         .iter()
@@ -742,6 +764,7 @@ impl AnalysisEngine {
     ) -> Self {
         self.configuration = configuration;
         self.configuration_path_suffix = configuration_path_suffix;
+        self.configuration_json = Arc::default();
         self
     }
 
@@ -915,13 +938,25 @@ impl AnalysisEngine {
         };
         part(canonical_root(workspace_root).to_string_lossy().as_bytes());
         part(verb.as_bytes());
-        let mut buffer = serde_json::to_vec(target).ok()?;
+        let buffer = serde_json::to_vec(target).ok()?;
         part(&buffer);
-        part(json_bytes(&self.options, &mut buffer)?);
-        part(json_bytes(
-            &*self.target_configuration(target),
-            &mut buffer,
-        )?);
+        let options_bytes = self
+            .options_json
+            .get_or_init(|| serde_json::to_vec(&self.options).ok())
+            .as_deref()?;
+        part(options_bytes);
+        let (target_config_bytes, host_config_bytes) = self.configuration_json.get_or_init(|| {
+            (
+                serde_json::to_vec(&self.configuration).ok(),
+                serde_json::to_vec(&self.configuration.for_host()).ok(),
+            )
+        });
+        let config_bytes = if target.label.is_host_variant() {
+            host_config_bytes.as_deref()?
+        } else {
+            target_config_bytes.as_deref()?
+        };
+        part(config_bytes);
         part(self.configuration_path_suffix.as_bytes());
         part(&(dep_providers.len() as u64).to_le_bytes());
         for provider in dep_providers {
@@ -1043,12 +1078,6 @@ impl AnalysisEngine {
     }
 }
 
-fn json_bytes<'a>(value: &impl Serialize, buffer: &'a mut Vec<u8>) -> Option<&'a [u8]> {
-    buffer.clear();
-    serde_json::to_writer(&mut *buffer, value).ok()?;
-    Some(buffer)
-}
-
 /// Cached view of which target kinds declare executable impls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TargetKindCallbacks {
@@ -1166,7 +1195,7 @@ fn shared_prelude_cell(source: &Arc<str>) -> Option<Arc<PreludeCell>> {
     if let Some(existing) = cells.get(source) {
         return Some(Arc::clone(existing));
     }
-    let budget = crate::modules::built_in_module_source().len();
+    let budget = crate::modules::built_in_module_source_len();
     if cells.len() >= 8 || cells.keys().map(|key| key.len()).sum::<usize>() + source.len() > budget
     {
         return None;
@@ -1194,7 +1223,7 @@ fn retain_scoped_prelude(source: &Arc<str>, compiled: &Arc<CompiledPrelude>) {
     let Ok(mut preludes) = ENGINE_PRELUDES.get_or_init(Mutex::default).try_lock() else {
         return;
     };
-    let budget = crate::modules::built_in_module_source().len();
+    let budget = crate::modules::built_in_module_source_len();
     if preludes.contains_key(source)
         || preludes.len() >= 8
         || preludes.keys().map(|key| key.len()).sum::<usize>() + source.len() > budget

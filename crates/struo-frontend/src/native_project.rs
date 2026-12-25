@@ -17,8 +17,7 @@ pub use invocation::{native_invocation, NativeInvocation};
 
 /// Built-in native project seed kinds whose resolver requires this executable.
 pub fn built_in_native_project_kinds_requiring_tool(tool: &str) -> Result<BTreeSet<String>> {
-    let source = crate::modules::built_in_module_source();
-    let exports = crate::graph::prelude_exports(source);
+    let exports = crate::graph::built_in_prelude_exports();
     let schemas = exports
         .native_projects
         .as_ref()

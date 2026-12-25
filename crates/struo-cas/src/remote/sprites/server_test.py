@@ -107,7 +107,7 @@ class ServerTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.raw([], method="GET", path=path)[0], 400)
         self.assertEqual(self.request("DELETE")[0], 405)
-        for kind in ("cas", "ac"):
+        for kind in ("cas", "ac", "ac-bundle"):
             self.assertEqual(self.request("PUT", key(kind=kind), b"ok")[0], 204)
             self.assertEqual(self.request(path=key(kind=kind))[1], b"ok")
 

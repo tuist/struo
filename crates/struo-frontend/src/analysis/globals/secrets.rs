@@ -21,7 +21,6 @@ use crate::analysis::values::{json_to_value, unpack_string_list};
 /// The built-in secret provider modules. Each kind in its `SECRET_PROVIDERS`
 /// dictionary is a function from `(settings, reference)` to a generic source.
 const SECRET_PROVIDERS_PATH: &str = "secret_providers.star";
-const SECRET_PROVIDERS_SOURCE: &str = include_str!("../../../prelude/secret_providers.star");
 
 use value::{SecretHandle, SecretSourceValue};
 
@@ -42,7 +41,7 @@ fn with_secret_providers<T>(
     Module::with_temp_heap(|module| {
         let ast = AstModule::parse(
             SECRET_PROVIDERS_PATH,
-            SECRET_PROVIDERS_SOURCE.to_owned(),
+            crate::modules::prelude_source(SECRET_PROVIDERS_PATH).to_owned(),
             &Dialect::Standard,
         )
         .map_err(|error| anyhow!("{error}"))?;
