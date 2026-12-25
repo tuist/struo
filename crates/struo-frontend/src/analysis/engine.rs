@@ -21,7 +21,7 @@ use super::globals::{globals_for_prelude, UnchangedWorkspace};
 use super::provider::{ProviderValue, SharedProvider};
 use super::store::{
     with_active_store, with_store, AnalysisObservations, AnalysisStore, CachedToolCommand,
-    CommandPolicy, DeclaredAction, HostCache, HostToolFailure,
+    CommandPolicy, DeclaredAction, HostCache, HostToolFailure, LocalStateUse,
 };
 use super::values::{attr_value_to_starlark, json_to_value, value_to_json};
 use crate::graph::{Diagnostic, GraphTarget, TargetKindSchema};
@@ -49,8 +49,8 @@ type ResolverCallback<'a> =
 /// Extra execution context supplied by command surfaces.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct AnalysisOptions {
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub local_execution_state: bool,
+    #[serde(skip_serializing_if = "LocalStateUse::is_never")]
+    pub local_execution_state: LocalStateUse,
     /// Selected execution binding, independent of the coordinator platform.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution: Option<struo_core::RemoteExecution>,
@@ -1163,7 +1163,7 @@ fn analyze_target_with_host_cache<P: ProviderValue>(
         )
     });
     let provider = result?;
-    super::local_state::validate_actions(&store.actions, store.local_execution_state)?;
+    super::local_state::validate_actions(&store)?;
     Ok(AnalysisResult {
         actions: store.actions,
         provider,

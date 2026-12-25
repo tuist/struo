@@ -185,28 +185,39 @@ struct LocalExecutionStateToml {
     max_size: Option<SizeToml>,
 }
 
+/// The disk budget for state that the manifest says nothing about.
+const AUTOMATIC_STATE_SIZE: u64 = 10 * 1024 * 1024 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalExecutionStateConfig {
     pub max_size: u64,
+    /// Nobody asked for state, so only steps that also build without it keep any.
+    pub automatic: bool,
 }
 
+/// The state this workspace may keep, or `None` when it turned state off.
 pub fn load_local_execution_state(root: &Path) -> Result<Option<LocalExecutionStateConfig>> {
-    let Some(source) = crate::starlark_manifest::read_root_unrecorded(root)? else {
-        return Ok(None);
+    let config = match crate::starlark_manifest::read_root_unrecorded(root)? {
+        Some(source) => {
+            let path = root.join(STARLARK_BUILD_FILE_NAME).display().to_string();
+            ManifestData::<serde::de::IgnoredAny>::parse(&path, &source, "")?.local_execution_state
+        }
+        None => None,
     };
-    let path = root.join(STARLARK_BUILD_FILE_NAME).display().to_string();
-    let manifest = ManifestData::<serde::de::IgnoredAny>::parse(&path, &source, "")?;
-    let Some(config) = manifest
-        .local_execution_state
-        .filter(|config| config.enabled)
-    else {
-        return Ok(None);
-    };
-    let max_size = config
-        .max_size
-        .expect("enabled configuration was validated")
-        .0;
-    Ok(Some(LocalExecutionStateConfig { max_size }))
+    Ok(match config {
+        None => Some(LocalExecutionStateConfig {
+            max_size: AUTOMATIC_STATE_SIZE,
+            automatic: true,
+        }),
+        Some(config) if config.enabled => Some(LocalExecutionStateConfig {
+            max_size: config
+                .max_size
+                .expect("enabled configuration was validated")
+                .0,
+            automatic: false,
+        }),
+        Some(_) => None,
+    })
 }
 
 /// The root manifest's `coverage(...)` settings.

@@ -57,13 +57,14 @@ impl ResolvedConfiguration {
                 &mut loading,
             )?,
         };
+        let local_state = self.local_execution_state(workspace, sandbox)?;
         let kinds = targets.iter().map(|target| target.kind.clone()).collect();
         let analyzer = AnalysisEngine::for_target_kinds_recorded(
             workspace,
             AnalysisOptions {
                 execution: self.execution.clone(),
                 event: self.event.clone(),
-                local_execution_state: self.local_execution_state(workspace, sandbox)?.is_some(),
+                local_execution_state: local_state.into(),
                 ..Default::default()
             },
             &kinds,

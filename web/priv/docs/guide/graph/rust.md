@@ -549,28 +549,39 @@ found through `ANDROID_NDK_HOME` or the `android_ndk` setting.
 
 ## Local incremental compilation
 
-For large crates, let the compiler keep its own state between edits. Add this to
-`struo.star`:
+When you edit a crate you have built before, Struo lets the compiler reuse its own
+work from the last build, as Cargo does. You don't have to turn it on. Struo first
+looks for a result your team or CI already built, and compiles only when there is
+none.
+
+The first build of a crate compiles in full and shares the result. The first edit also
+compiles in full, and takes a little longer because the compiler starts keeping its
+work. Later edits compile only what they affect.
+
+What the compiler builds from its earlier work can differ from a full compile in its
+bytes, so those results, and what is built from them, stay on your computer. CI, builds
+with `--remote` and builds in a sandbox always compile in full and share what they
+build.
+
+This applies to development builds of your own libraries and programs, on Linux and
+macOS. It doesn't apply to release builds, tests, or dependencies. Struo compiles in
+full when your compiler flags set `-C incremental` or when another build of the same
+workspace is using the compiler's earlier work.
+
+If you save a file while it compiles, Struo stops and asks you to build again, because
+the result could mix both versions.
+
+The files are in `.struo/` and take up to about 10 GiB in each workspace. Struo
+removes the ones you used longest ago first, and compiles in full if the disk is
+nearly full. To turn this off, add this to `struo.star`:
 
 ```starlark
-local_execution_state(enabled = True, max_size = "16GiB")
+local_execution_state(enabled = False)
 ```
 
-This applies to your own libraries and programs, on Linux and macOS. It doesn't
-apply to release builds, tests, or dependencies. It uses more disk, and the first
-build can be slower, so time the edits you make most before you keep it.
-
-Struo first looks for a result your team or CI already built. When there is none, it
-compiles with the state, and that result stays on your computer. Builds with
-`--remote` or a sandbox don't use the state, so they can share what they build.
-
-`max_size` guides cleanup and isn't a strict limit. If edits don't get faster, the
-state may not fit. Look for `evicting local execution state` with the reason
-`disk_budget` in the session log, then raise the limit.
-
-Remove any `-C incremental` option from your compiler flags first, because Struo
-rejects it together with this setting. The
-[manifest reference](/reference/manifest#local-execution-state) has the details.
+To choose another size, set `max_size`. The
+[manifest reference](/reference/manifest#local-execution-state) explains what else
+that changes.
 
 ## Choose a codegen backend
 

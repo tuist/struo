@@ -81,7 +81,7 @@ impl AnalysisEngine {
             })
         });
         result?;
-        super::super::local_state::validate_actions(&store.actions, store.local_execution_state)?;
+        super::super::local_state::validate_actions(&store)?;
         if store.actions.iter().any(|action| {
             matches!(
                 action.operation,

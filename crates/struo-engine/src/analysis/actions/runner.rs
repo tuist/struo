@@ -152,16 +152,16 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
         producers.report_to(event_bus, workers);
         // Decides only when outputs are released to dependents. Each step decides
         // on its own whether its result is private.
-        let workspace_local = producers.local_state().is_some()
-            && (analysis.actions.iter().any(|action| {
-                action.local_state.is_some()
-                    || matches!(
+        let workspace_local = analysis.actions.iter().any(|action| {
+            action.local_state.is_some()
+                || (producers.local_state().is_some()
+                    && matches!(
                         action.operation,
                         Some(DeclaredActionOperation::ExpandActions { .. })
-                    )
-            }) || target
-                .dependency_ids()
-                .any(|id| producers.workspace_target(id)));
+                    ))
+        }) || target
+            .dependency_ids()
+            .any(|id| producers.workspace_target(id));
         if workspace_local {
             producers.mark_workspace_target(&target.label.id);
         }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use struo_cas::Digest;
-use struo_frontend::analysis::DeclaredAction;
+use struo_frontend::analysis::{DeclaredAction, DeclaredLocalState};
 
 use super::{lowering, readiness, DeclaredActionContext};
 
@@ -25,6 +25,24 @@ pub(super) fn scope_action(declared: &mut DeclaredAction) -> Result<()> {
     Ok(())
 }
 
+/// The state of a command that also builds without it could not be used, and
+/// nothing ran. The caller runs the command without it.
+#[derive(Debug)]
+pub(super) struct StateUnavailable;
+
+impl std::fmt::Display for StateUnavailable {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("local execution state is unavailable")
+    }
+}
+
+fn requires_state(declared: &DeclaredAction) -> bool {
+    declared
+        .local_state
+        .as_ref()
+        .is_some_and(|state| state.args.is_empty())
+}
+
 pub(super) async fn begin(
     context: &DeclaredActionContext<'_>,
     declared: &DeclaredAction,
@@ -32,10 +50,24 @@ pub(super) async fn begin(
     let Some(state) = &declared.local_state else {
         return Ok(None);
     };
-    let manager = context
-        .producers
-        .local_state()
-        .context("local state requires [local_execution_state] enabled = true in struo.star")?;
+    let transaction = begin_state(context, state).await;
+    if state.args.is_empty() {
+        transaction.map(Some)
+    } else {
+        transaction.map(Some).context(StateUnavailable)
+    }
+}
+
+async fn begin_state(
+    context: &DeclaredActionContext<'_>,
+    state: &DeclaredLocalState,
+) -> Result<struo_core::LocalStateTransaction> {
+    let manager = if state.args.is_empty() {
+        context.producers.local_state()
+    } else {
+        context.producers.optional_state()
+    }
+    .context("local state requires [local_execution_state] enabled = true in struo.star")?;
     let inputs = state
         .compatibility_inputs
         .iter()
@@ -54,7 +86,7 @@ pub(super) async fn begin(
         )
         .await?;
     timestamps::validate(context.workspace, state, &transaction)?;
-    Ok(Some(transaction))
+    Ok(transaction)
 }
 
 pub(super) async fn execute(
@@ -67,7 +99,8 @@ pub(super) async fn execute(
     let lease = lease.with_local_state_lease(state);
     let mut execute: futures::future::BoxFuture<'_, Result<struo_cas::ActionResult>> =
         Box::pin(readiness::execute(context, action, declared, lease));
-    let Some(state) = state else {
+    // On a full disk, a command that can do without its state keeps running.
+    let Some(state) = state.filter(|_| requires_state(declared)) else {
         return execute.await;
     };
     let mut interval = tokio::time::interval(std::time::Duration::from_millis(200));
@@ -77,6 +110,39 @@ pub(super) async fn execute(
             _ = interval.tick() => state.check_capacity()?,
         }
     }
+}
+
+/// Keep the state for the next run. A command that can do without it has
+/// already built its result, so failing to keep the state only discards it.
+pub(super) async fn commit(
+    declared: &DeclaredAction,
+    state: Option<struo_core::LocalStateTransaction>,
+) -> Result<()> {
+    let Some(state) = state else { return Ok(()) };
+    match state.commit().await {
+        Err(error) if !requires_state(declared) => {
+            tracing::warn!(error = %format!("{error:#}"), "discarding local execution state");
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// Keep the state of a command that ran without producing a usable result, when
+/// the command says its state survives that.
+pub(super) async fn commit_intact(
+    declared: &DeclaredAction,
+    state: Option<struo_core::LocalStateTransaction>,
+    exit_code: i32,
+) -> Result<()> {
+    if declared
+        .local_state
+        .as_ref()
+        .is_some_and(|state| state.intact_exit_codes.contains(&exit_code))
+    {
+        commit(declared, state).await?;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_lines)]

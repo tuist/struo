@@ -309,6 +309,7 @@ directory(
         "struo-cas/struo_cas",
         "struo-host-tree/struo_host_tree",
         "struo-core/struo_core",
+        "struo-events-client/struo_events_client",
         "struo-frontend/struo_frontend",
         "struo-session/struo_session",
     ],

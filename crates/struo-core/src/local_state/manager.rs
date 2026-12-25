@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -48,8 +48,10 @@ struct Inner {
     key: Digest,
     boot: String,
     max_size: u64,
-    _gate: Arc<KernelLease>,
+    /// Keeps every other process from managing this workspace's state.
+    _owner: Arc<KernelLease>,
     ledger: Mutex<BudgetLedger>,
+    built: Mutex<BTreeSet<String>>,
     released: tokio::sync::Notify,
 }
 
@@ -280,8 +282,23 @@ impl BudgetLedger {
     }
 }
 
-/// Cloneable manager for workspace-local mutable state. Opening requires a
-/// registered exclusive workspace gate; clones share disk admission and pins.
+/// Families whose step this checkout has resolved before. It only decides whether
+/// keeping state is likely to pay off, so an oversized record starts over.
+fn load_built(directory: &Path) -> Result<BTreeSet<String>> {
+    let mut built = BTreeSet::new();
+    for entry in fs::read_dir(directory)? {
+        if built.len() == MAX_FAMILIES {
+            records::remove_data(directory)?;
+            records::directory(directory)?;
+            return Ok(BTreeSet::new());
+        }
+        built.extend(entry?.file_name().into_string());
+    }
+    Ok(built)
+}
+
+/// Cloneable manager for workspace-local mutable state. One process at a time
+/// manages a workspace; clones share disk admission and pins.
 #[derive(Clone)]
 pub struct LocalExecutionState(Arc<Inner>);
 
@@ -364,6 +381,7 @@ fn load_existing_entries(
 }
 
 impl LocalExecutionState {
+    /// Requires a registered exclusive workspace gate.
     pub fn open(workspace: &Path, max_size: u64) -> Result<Self> {
         Self::open_with_donors(workspace, max_size, super::donors::default_dir())
     }
@@ -372,6 +390,44 @@ impl LocalExecutionState {
         workspace: &Path,
         max_size: u64,
         donor_dir: PathBuf,
+    ) -> Result<Self> {
+        Self::open_owned(workspace, max_size, donor_dir, exclusive_gate)
+    }
+
+    /// Open the state next to builds that don't use it, which hold the workspace
+    /// gate shared. `None` when another process manages it.
+    pub fn open_if_idle(workspace: &Path, max_size: u64) -> Result<Option<Self>> {
+        let owner = |workspace: &Path| {
+            let locks = workspace.join(".struo/locks");
+            records::directory(&workspace.join(".struo"))?;
+            records::directory(&locks)?;
+            // Not inherited by commands. A writer that outlives this process
+            // still holds the lease of the family it writes.
+            KernelLease::acquire(
+                workspace,
+                &locks.join("local-state-owner.lock"),
+                false,
+                true,
+            )
+        };
+        match Self::open_owned(workspace, max_size, super::donors::default_dir(), owner) {
+            Ok(state) => Ok(Some(state)),
+            Err(error)
+                if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn open_owned(
+        workspace: &Path,
+        max_size: u64,
+        donor_dir: PathBuf,
+        owner: impl FnOnce(&Path) -> Result<Arc<KernelLease>>,
     ) -> Result<Self> {
         ensure!(
             cfg!(any(target_os = "linux", target_os = "macos")),
@@ -382,7 +438,6 @@ impl LocalExecutionState {
             "local execution state requires a positive max_size disk budget"
         );
         let workspace = workspace.canonicalize()?;
-        let gate = exclusive_gate(&workspace)?;
         let managers = MANAGERS.get_or_init(Mutex::default);
         let mut managers = managers.lock().unwrap();
         managers.retain(|_, manager| manager.strong_count() > 0);
@@ -393,8 +448,14 @@ impl LocalExecutionState {
             );
             return Ok(Self(manager));
         }
+        let owner = owner(&workspace)?;
         let root = workspace.join(".struo/local-execution-state");
-        for directory in [&root, &root.join("data"), &root.join("records")] {
+        for directory in [
+            &root,
+            &root.join("data"),
+            &root.join("records"),
+            &root.join("built"),
+        ] {
             records::directory(directory)?;
         }
         records::directory(&workspace.join(".struo/locks/local-execution-state"))?;
@@ -418,6 +479,7 @@ impl LocalExecutionState {
         };
         let key = Digest::of_bytes(&serde_json::to_vec(&identity)?);
         let entries = load_existing_entries(&root, &boot, &key)?;
+        let built = load_built(&root.join("built"))?;
         let inner = Arc::new(Inner {
             workspace: workspace.clone(),
             root,
@@ -425,8 +487,9 @@ impl LocalExecutionState {
             key,
             boot,
             max_size,
-            _gate: gate,
+            _owner: owner,
             ledger: Mutex::new(BudgetLedger::new(max_size, entries)),
+            built: Mutex::new(built),
             released: tokio::sync::Notify::new(),
         });
         managers.insert(workspace, Arc::downgrade(&inner));
@@ -437,6 +500,22 @@ impl LocalExecutionState {
 
     pub fn workspace_key(&self) -> Digest {
         self.0.key
+    }
+
+    /// Whether this checkout has resolved the step that owns `path` before.
+    pub fn has_built(&self, path: &str) -> bool {
+        family(path).is_ok_and(|family| self.0.built.lock().unwrap().contains(family))
+    }
+
+    /// Remember that this checkout resolved the step that owns `path`.
+    pub fn mark_built(&self, path: &str) -> Result<()> {
+        let family = family(path)?;
+        let mut built = self.0.built.lock().unwrap();
+        if !built.contains(family) {
+            fs::File::create(self.0.root.join("built").join(family))?;
+            built.insert(family.to_owned());
+        }
+        Ok(())
     }
 
     /// Persist the dirty marker before returning a directory to its writer.

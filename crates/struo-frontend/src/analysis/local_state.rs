@@ -6,16 +6,27 @@ use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::values::Value;
 
-use super::store::{with_store, DeclaredAction, DeclaredLocalState};
+use super::store::{with_store, AnalysisStore, DeclaredAction, DeclaredLocalState, LocalStateUse};
 use super::values::json_to_value;
 
 const PREFIX: &str = ".struo/local-execution-state/data/";
 
+/// Whether a command may keep state. `optional` says it also builds without.
+fn allowed(store: &AnalysisStore, optional: bool) -> bool {
+    match store.local_execution_state {
+        LocalStateUse::Never => false,
+        LocalStateUse::Optional => optional,
+        LocalStateUse::Always => true,
+    }
+}
+
 #[starlark_module]
 pub(super) fn globals(builder: &mut GlobalsBuilder) {
-    fn local_execution_state_enabled() -> anyhow::Result<bool> {
+    fn local_execution_state_enabled(
+        #[starlark(require = named, default = false)] optional: bool,
+    ) -> anyhow::Result<bool> {
         Ok(with_store(|store| {
-            store.is_some_and(|store| store.local_execution_state)
+            store.is_some_and(|store| allowed(store, optional))
         }))
     }
 
@@ -29,6 +40,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] timestamp_inputs: Option<Value<'v>>,
         #[starlark(require = named)] outputs: Option<Value<'v>>,
         #[starlark(require = named)] portable: Option<bool>,
+        #[starlark(require = named)] intact_exit_codes: Option<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         ensure!(
@@ -67,6 +79,10 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
                 .transpose()?
                 .unwrap_or_default(),
             portable: portable.unwrap_or(false),
+            intact_exit_codes: intact_exit_codes
+                .map(|value| super::globals::unpack_i32_list(value, "intact_exit_codes"))
+                .transpose()?
+                .unwrap_or_default(),
             args: Vec::new(),
         };
         Ok(json_to_value(
@@ -175,13 +191,13 @@ fn validate_paths(state: &str, action: &DeclaredAction) -> Result<()> {
 }
 
 pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
-    if with_store(|store| store.is_some_and(|store| store.local_execution_state)) {
+    if with_store(|store| store.is_some_and(|store| allowed(store, true))) {
         validate_paths(".struo/local-execution-state", action)?;
     }
     if let Some(state) = &action.local_state {
         ensure!(
-            with_store(|store| store.is_some_and(|store| store.local_execution_state)),
-            "local_state requires local_execution_state_enabled() capability"
+            with_store(|store| store.is_some_and(|store| allowed(store, !state.args.is_empty()))),
+            "local_state requires local_execution_state_enabled() capability; pass optional = True only when local_args holds the arguments that use the state"
         );
         ensure!(
             !state.portable || state.timestamp_inputs.is_empty(),
@@ -236,7 +252,7 @@ pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
     }
     with_store(|store| {
         if let Some(store) = store {
-            if !store.local_execution_state && action.local_state.is_none() {
+            if !allowed(store, true) && action.local_state.is_none() {
                 return Ok(());
             }
             for previous in &store.actions {
@@ -259,8 +275,9 @@ pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
     })
 }
 
-pub(super) fn validate_actions(actions: &[DeclaredAction], enabled: bool) -> Result<()> {
-    if enabled {
+pub(super) fn validate_actions(store: &AnalysisStore) -> Result<()> {
+    let actions = &store.actions;
+    if allowed(store, true) {
         for action in actions {
             validate_paths(".struo/local-execution-state", action)?;
         }

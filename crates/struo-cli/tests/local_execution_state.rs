@@ -427,7 +427,7 @@ fn shared_manifest(address: std::net::SocketAddr, state: bool, targets: &str) ->
     let state = if state {
         "local_execution_state(enabled = True, max_size = \"1GiB\")\n"
     } else {
-        ""
+        "local_execution_state(enabled = False)\n"
     };
     format!(
         r#"{state}infrastructure(
@@ -441,23 +441,16 @@ use_infrastructure(cache = {{"provider": "shared"}})
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn shared_results_come_first_and_private_ones_never_leave() {
-    let remote = tempfile::tempdir().unwrap();
-    let (address, server) = shared_cache(remote.path()).await;
-    let checkout = |state: bool| {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::write(
-            root.path().join("fixture.star"),
-            r#"
+/// `producer` writes the source its state last saw, or `clean` without state.
+const OPTIONAL_MODULE: &str = r#"
 def _impl(ctx):
     out = ctx["build_dir"] + "/value"
     if ctx["label"]["name"] == "producer":
         state = None
-        if local_execution_state_enabled():
-            state = local_execution_state("fixture.optional.v1", [ctx["label"]["id"]], "v1", 1024)
+        if local_execution_state_enabled(optional = True):
+            state = local_execution_state("fixture.optional.v1", [ctx["label"]["id"]], "v1", 1024, intact_exit_codes = [3])
         run_action(
-            argv = ["/bin/sh", "-c", 'before=clean; if [ $# -gt 1 ]; then before=$(cat "$2/history" 2>/dev/null || printf empty); cat source > "$2/history"; fi; printf "%s/%s" "$before" "$(cat source)" > "$1"; printf p >> runs.log', "sh", out],
+            argv = ["/bin/sh", "-c", 'case "$(cat source)" in broken) exit 3;; crashed) exit 4;; esac; before=clean; if [ $# -gt 1 ]; then before=$(cat "$2/history" 2>/dev/null || printf empty); cat source > "$2/history"; fi; printf "%s/%s" "$before" "$(cat source)" > "$1"; printf p >> runs.log', "sh", out],
             inputs = ["source"], outputs = [out], create_dirs = [ctx["build_dir"]],
             local_state = state, local_args = [state["path"]] if state else [],
         )
@@ -474,9 +467,255 @@ def _impl(ctx):
     return {}
 
 optional = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
-"#,
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn automatic_state_starts_with_the_first_rebuild_and_never_fails_a_build() {
+    let remote = tempfile::tempdir().unwrap();
+    let (address, server) = shared_cache(remote.path()).await;
+    let checkout = || {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("fixture.star"), OPTIONAL_MODULE).unwrap();
+        let shared = shared_manifest(
+            address,
+            false,
+            "optional(name = \"producer\")\noptional(name = \"consumer\", deps = [\"producer\"])\n",
+        );
+        std::fs::write(
+            root.path().join("struo.star"),
+            format!(
+                "load(\"fixture.star\", \"optional\")\nmodules(paths = [\"fixture.star\"])\n{}",
+                shared.split_once('\n').unwrap().1
+            ),
         )
         .unwrap();
+        (root, tempfile::tempdir().unwrap())
+    };
+    let dev = checkout();
+    let teammate = checkout();
+    let records = dev.0.path().join(".struo/local-execution-state/records");
+    let owner = dev.0.path().join(".struo/locks/local-state-owner.lock");
+    let nothing: fn(&Path) = |_| {};
+    let break_records: fn(&Path) = |records| {
+        for record in std::fs::read_dir(records).unwrap() {
+            let record = record.unwrap().path();
+            std::fs::remove_file(&record).unwrap();
+            std::fs::create_dir_all(record.join("in-the-way")).unwrap();
+        }
+    };
+    let break_state: fn(&Path) = |records| {
+        let state = records.parent().unwrap();
+        std::fs::remove_dir_all(state).unwrap();
+        std::fs::write(state, "in the way").unwrap();
+    };
+    for (step, (root, home), source, before, ci, busy, expected) in [
+        (
+            "a first build is shared",
+            &dev,
+            "A",
+            nothing,
+            false,
+            false,
+            "clean/A",
+        ),
+        (
+            "so others reuse it",
+            &teammate,
+            "A",
+            nothing,
+            false,
+            false,
+            "clean/A",
+        ),
+        (
+            "a rebuild keeps state",
+            &dev,
+            "B",
+            nothing,
+            false,
+            false,
+            "empty/B",
+        ),
+        (
+            "the next one uses it",
+            &dev,
+            "C",
+            nothing,
+            false,
+            false,
+            "B/C",
+        ),
+        (
+            "nobody else sees it",
+            &teammate,
+            "C",
+            nothing,
+            false,
+            false,
+            "empty/C",
+        ),
+        (
+            "CI shares every build",
+            &dev,
+            "D",
+            nothing,
+            true,
+            false,
+            "clean/D",
+        ),
+        (
+            "another build has the state",
+            &dev,
+            "E",
+            nothing,
+            false,
+            true,
+            "clean/E",
+        ),
+        (
+            "a failure that keeps the state",
+            &dev,
+            "broken",
+            nothing,
+            false,
+            false,
+            "",
+        ),
+        ("it is idle again", &dev, "F", nothing, false, false, "C/F"),
+        (
+            "a failure that may have damaged it",
+            &dev,
+            "crashed",
+            nothing,
+            false,
+            false,
+            "",
+        ),
+        (
+            "starts from none",
+            &dev,
+            "I",
+            nothing,
+            false,
+            false,
+            "empty/I",
+        ),
+        (
+            "the state can't be written",
+            &dev,
+            "G",
+            break_records,
+            false,
+            false,
+            "clean/G",
+        ),
+        (
+            "the state can't be opened",
+            &dev,
+            "H",
+            break_state,
+            false,
+            false,
+            "clean/H",
+        ),
+    ] {
+        before(&records);
+        std::fs::write(root.path().join("source"), source).unwrap();
+        let mut command = command(root.path(), home.path(), "consumer");
+        if ci {
+            command.env("CI", "true");
+        }
+        let held = busy.then(|| {
+            let file = std::fs::File::open(&owner).unwrap();
+            file.lock().unwrap();
+            file
+        });
+        let output = tokio::task::spawn_blocking(move || command.output().unwrap())
+            .await
+            .unwrap();
+        drop(held);
+        if expected.is_empty() {
+            assert!(!output.status.success(), "{step}");
+            continue;
+        }
+        success(&output);
+        assert_eq!(
+            std::fs::read_to_string(root.path().join(".struo/out/consumer/value")).unwrap(),
+            expected,
+            "{step}"
+        );
+    }
+    let ran = std::fs::read_to_string(teammate.0.path().join("runs.log")).unwrap();
+    assert_eq!(ran, "pc", "the teammate built only C");
+    server.abort();
+}
+
+/// Two builds of one workspace, where the first can't finish before the second.
+#[test]
+fn automatic_state_does_not_make_another_build_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("fixture.star"),
+        r#"
+def _impl(ctx):
+    name = ctx["label"]["name"]
+    out = ctx["build_dir"] + "/value"
+    state = local_execution_state("fixture.pair.v1", [name], "v1", 1024) if local_execution_state_enabled(optional = True) else None
+    run_action(
+        argv = ["/bin/sh", "-c", 'while [ "$(cat "$1")" = wait ] && [ ! -e released ]; do sleep 0.05; done; if [ $# -gt 2 ]; then cp "$1" "$3/history"; fi; cat "$1" > "$2"', "sh", name + ".txt", out],
+        inputs = [name + ".txt"], outputs = [out], create_dirs = [ctx["build_dir"]],
+        local_state = state, local_args = [state["path"]] if state else [],
+    )
+    return {}
+
+pair = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        "load(\"fixture.star\", \"pair\")\nmodules(paths = [\"fixture.star\"])\npair(name = \"slow\")\npair(name = \"quick\")\n",
+    )
+    .unwrap();
+    let write = |name: &str, contents: &str| {
+        std::fs::write(root.path().join(name), contents).unwrap();
+    };
+    for name in ["slow", "quick"] {
+        write(&format!("{name}.txt"), "one");
+        success(&command(root.path(), home.path(), name).output().unwrap());
+    }
+    write("slow.txt", "wait");
+    write("quick.txt", "two");
+    let mut slow = command(root.path(), home.path(), "slow")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let state = root.path().join(".struo/local-execution-state/records");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while std::fs::read_dir(&state).unwrap().next().is_none() {
+        assert!(std::time::Instant::now() < deadline, "slow never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    success(&command(root.path(), home.path(), "quick").output().unwrap());
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(".struo/out/quick/value")).unwrap(),
+        "two"
+    );
+    assert!(slow.try_wait().unwrap().is_none());
+    write("released", "");
+    success(&slow.wait_with_output().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_results_come_first_and_private_ones_never_leave() {
+    let remote = tempfile::tempdir().unwrap();
+    let (address, server) = shared_cache(remote.path()).await;
+    let checkout = |state: bool| {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("fixture.star"), OPTIONAL_MODULE).unwrap();
         std::fs::write(
             root.path().join("struo.star"),
             format!(
@@ -530,6 +769,7 @@ optional = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 /// `core` is used by `left` and `right`, which exchange its type in `app`, so
 /// the program only links when every crate agrees on which `core` it means.
 #[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
 async fn rust_programs_mix_shared_and_private_crates() {
     let remote = tempfile::tempdir().unwrap();
     let (address, server) = shared_cache(remote.path()).await;

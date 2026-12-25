@@ -100,7 +100,9 @@ result = "ok"
         },
     );
     let mut store = AnalysisStore::new(root.into(), String::new(), ".struo/out/app".into());
-    store.local_execution_state = enabled;
+    if enabled {
+        store.local_execution_state = struo_frontend::analysis::LocalStateUse::Always;
+    }
     let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
     result?;
     Ok(action_by_identifier(&store, "app:rustc").clone())

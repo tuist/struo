@@ -33,7 +33,9 @@ result = "ok"
         flags = serde_json::to_string(flags).unwrap()
     );
     let mut store = AnalysisStore::new(root.path().into(), String::new(), "out".into());
-    store.local_execution_state = enabled;
+    if enabled {
+        store.local_execution_state = struo_frontend::analysis::LocalStateUse::Always;
+    }
     let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
     result.unwrap();
     action_by_identifier(&store, "swift_module_compile_Demo").clone()

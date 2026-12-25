@@ -14,7 +14,11 @@ custom = {{"_struo_target_kind": True, "kind": "custom", "impl": impl}}
 "#
         ),
         AnalysisOptions {
-            local_execution_state: enabled,
+            local_execution_state: if enabled {
+                LocalStateUse::Always
+            } else {
+                LocalStateUse::Never
+            },
             ..AnalysisOptions::default()
         },
     )

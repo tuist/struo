@@ -2176,13 +2176,15 @@ def _rustc_release_version(identity):
 # apart from the shareable command, which must build the same program: nothing
 # here may change what a crate can observe, such as the environment.
 def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity, host_triple, target, args, env, deps, dependency_paths, compatibility_inputs):
-    if not local_execution_state_enabled():
+    if not local_execution_state_enabled(optional = True):
         return None
     flags = _rust_codegen_flags(ctx)
     previous = ""
     for flag in flags:
         option = flag if previous in ("-C", "--codegen") else (flag[2:] if flag.startswith("-C") else (flag[len("--codegen="):] if flag.startswith("--codegen=") else ""))
         if option.removeprefix("=").split("=", 1)[0].strip().replace("_", "-") == "incremental" or flag.startswith("@"):
+            if not local_execution_state_enabled():
+                return None
             fail(ctx["label"]["id"] + ": unmanaged rustc incremental flags or opaque response files conflict with local execution state; remove -C incremental, -Cincremental, --codegen incremental or --codegen=incremental flags and configure [local_execution_state] instead")
         previous = flag
     if test or crate_type not in ("rlib", "bin") or materialized_sources or _rust_attr(ctx, "_cargo_source_root", "") or _rust_attr(ctx, "source", ""):
@@ -2217,6 +2219,10 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
         })),
         estimated_growth_bytes = 64 * 1024 * 1024,
         compatibility_inputs = compatibility_inputs,
+        # On errors in the source, rustc drops the session it was writing and
+        # keeps the last complete one. A complete one records the sources rustc
+        # read, so it stays right when they change meanwhile. Cargo relies on both.
+        intact_exit_codes = [0, 1],
     )
 
 def _rust_compiled_build_script(ctx):
