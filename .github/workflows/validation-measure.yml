@@ -1,0 +1,492 @@
+name: validation measure
+on:
+  push:
+    branches: [validation-measure-2]
+env:
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+jobs:
+  tests:
+    name: full tests
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Rust tests run on Linux only, on every event: macOS runners
+        # are kept for the jobs that need an Apple toolchain.
+        os: ["tuist-linux-large"]
+    steps:
+      - uses: actions/checkout@v7
+      # pipx tools link to the python3 they were installed with, which on
+      # macOS lives inside the runner's Xcode, so key the cache on it.
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap strace
+      # llvm-cov and llvm-profdata measure the targets with coverage_per_test.
+      - run: mise exec -- rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tests-${{ matrix.os }}
+          cache-on-failure: true
+          cache-bin: false
+      # Signing in first lets the bootstrap build through the remote cache. Fork
+      # pull requests cannot mint an OpenID Connect token, so they fall back to
+      # the local cache and skip run reporting.
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # The tests exercise this change's target kinds, so they run through a
+      # Struo built from the checked-out source rather than the latest release.
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STRUO_BOOTSTRAP_SOURCE: source
+      - name: Materialize Rust graph dependencies
+        run: ./mise/tasks/release/prepare-rust-graph-deps.sh
+      - name: Provision Gradle for graph discovery
+        run: |
+          mise use --global gradle@8.14.3
+          mise bin-paths gradle@8.14.3 >> "$GITHUB_PATH"
+          mise exec -- gradle --version
+      - name: Provision and verify Hex for graph discovery
+        run: |
+          mise exec -- mix local.hex --force
+          mise exec -- elixir -e '
+            Mix.start()
+            Mix.Local.append_archives()
+            IO.inspect(Mix.path_for(:archives), label: "Hex archive directory")
+            unless Code.ensure_loaded?(Hex.State), do: raise("Hex archive is not loadable")
+          '
+      # `--all` leaves out the website tests, which the web workflow runs. A push
+      # to main runs the tests of every target its changes can reach. Pull
+      # requests also skip the tests that coverage shows their changes cannot
+      # affect. Nightly and dispatched runs run every test and record the
+      # commit's coverage for those selections. Without Tuist, every test runs
+      # unreported. Struo reports coverage only from a clean checkout, so the
+      # results are written outside it.
+      - name: Test with Struo
+        id: graph-tests
+        # Cancelling a job signals only this shell, so forward it to Struo,
+        # which then reports the run as cancelled before the runner kills it.
+        # SIGTERM because background jobs start with SIGINT ignored.
+        run: |
+          selection=(--all)
+          if [[ "$SCOPE" == affected ]]; then
+            selection=()
+            while IFS= read -r path; do selection+=("--changed-path=$path"); done < "$RUNNER_TEMP/graph-tests.txt"
+          fi
+          "${{ steps.bootstrap.outputs.bin }}" test "${selection[@]}" $COVERAGE_FLAG --format json > "$RUNNER_TEMP/struo-tests.json" &
+          struo_pid=$!
+          trap 'kill -s TERM "$struo_pid" 2>/dev/null || true' INT TERM
+          status=0
+          wait "$struo_pid" || status=$?
+          while kill -0 "$struo_pid" 2>/dev/null; do
+            status=0
+            wait "$struo_pid" || status=$?
+          done
+          if [ "$status" -ne 0 ]; then
+            jq '.. | .runs? // empty | .[] | select(.success != true)' "$RUNNER_TEMP/struo-tests.json" || cat "$RUNNER_TEMP/struo-tests.json"
+            exit 1
+          fi
+        env:
+          COVERAGE_FLAG: ${{ env.STRUO_CACHE_PROVIDER == 'tuist' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
+          SCOPE: all
+      - name: Inspect failed graph tests
+        if: failure() && steps.graph-tests.outcome == 'failure'
+        run: |
+          "${{ steps.bootstrap.outputs.bin }}" query evidence --limit 10000 --format json > struo-test-evidence.json || true
+          find .struo/out -type f -exec wc -c {} + > struo-output-sizes.txt
+      - name: Preserve failed test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: struo-test-diagnostics-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/struo-tests.json
+            struo-test-evidence.json
+            struo-output-sizes.txt
+            ~/.local/state/struo/logs/**
+            ~/Library/Logs/Struo/**
+            .struo/out/**/test/**/*.log
+            .struo/out/**/test/**/test_results.json
+          include-hidden-files: true
+
+  replay:
+    name: replay ${{ matrix.kind }}
+    needs: tests
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Rust tests run on Linux only, on every event: macOS runners
+        # are kept for the jobs that need an Apple toolchain.
+        include:
+          - {os: tuist-linux-large, kind: leaf, commit: 9d1d56a9}
+          - {os: tuist-linux-large, kind: core, commit: f4b36ddb}
+          - {os: tuist-linux-large, kind: prelude, commit: 433d9b8c}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Change the files the commit changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/ci_scope.py --head ${{ matrix.commit }} --base "$(git rev-parse ${{ matrix.commit }}^)" --rust-jobs "$RUNNER_TEMP/rust-jobs.txt" --graph-tests "$RUNNER_TEMP/graph-tests.txt"
+          while IFS= read -r f; do
+            [[ -f "$f" ]] || { echo "gone: $f"; continue; }
+            case "$f" in
+              *.rs) printf '\n#[allow(dead_code, missing_docs, clippy::all)]\npub fn validation_measure() -> u32 {\n    line!()\n}\n' >> "$f" ;;
+              *) printf '\n# validation measure\n' >> "$f" ;;
+            esac
+          done < "$RUNNER_TEMP/graph-tests.txt"
+          git diff --stat
+      # pipx tools link to the python3 they were installed with, which on
+      # macOS lives inside the runner's Xcode, so key the cache on it.
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap strace
+      # llvm-cov and llvm-profdata measure the targets with coverage_per_test.
+      - run: mise exec -- rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tests-${{ matrix.os }}
+          cache-on-failure: true
+          cache-bin: false
+      # Signing in first lets the bootstrap build through the remote cache. Fork
+      # pull requests cannot mint an OpenID Connect token, so they fall back to
+      # the local cache and skip run reporting.
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # The tests exercise this change's target kinds, so they run through a
+      # Struo built from the checked-out source rather than the latest release.
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STRUO_BOOTSTRAP_SOURCE: source
+      - name: Materialize Rust graph dependencies
+        run: ./mise/tasks/release/prepare-rust-graph-deps.sh
+      - name: Provision Gradle for graph discovery
+        run: |
+          mise use --global gradle@8.14.3
+          mise bin-paths gradle@8.14.3 >> "$GITHUB_PATH"
+          mise exec -- gradle --version
+      - name: Provision and verify Hex for graph discovery
+        run: |
+          mise exec -- mix local.hex --force
+          mise exec -- elixir -e '
+            Mix.start()
+            Mix.Local.append_archives()
+            IO.inspect(Mix.path_for(:archives), label: "Hex archive directory")
+            unless Code.ensure_loaded?(Hex.State), do: raise("Hex archive is not loadable")
+          '
+      # `--all` leaves out the website tests, which the web workflow runs. A push
+      # to main runs the tests of every target its changes can reach. Pull
+      # requests also skip the tests that coverage shows their changes cannot
+      # affect. Nightly and dispatched runs run every test and record the
+      # commit's coverage for those selections. Without Tuist, every test runs
+      # unreported. Struo reports coverage only from a clean checkout, so the
+      # results are written outside it.
+      - name: Test with Struo
+        id: graph-tests
+        # Cancelling a job signals only this shell, so forward it to Struo,
+        # which then reports the run as cancelled before the runner kills it.
+        # SIGTERM because background jobs start with SIGINT ignored.
+        run: |
+          selection=(--all)
+          if [[ "$SCOPE" == affected ]]; then
+            selection=()
+            while IFS= read -r path; do selection+=("--changed-path=$path"); done < "$RUNNER_TEMP/graph-tests.txt"
+          fi
+          "${{ steps.bootstrap.outputs.bin }}" test "${selection[@]}" $COVERAGE_FLAG --format json > "$RUNNER_TEMP/struo-tests.json" &
+          struo_pid=$!
+          trap 'kill -s TERM "$struo_pid" 2>/dev/null || true' INT TERM
+          status=0
+          wait "$struo_pid" || status=$?
+          while kill -0 "$struo_pid" 2>/dev/null; do
+            status=0
+            wait "$struo_pid" || status=$?
+          done
+          if [ "$status" -ne 0 ]; then
+            jq '.. | .runs? // empty | .[] | select(.success != true)' "$RUNNER_TEMP/struo-tests.json" || cat "$RUNNER_TEMP/struo-tests.json"
+            exit 1
+          fi
+        env:
+          COVERAGE_FLAG: ${{ env.STRUO_CACHE_PROVIDER == 'tuist' && (github.event_name == 'pull_request' && '--coverage-selection' || github.event_name != 'push' && '--coverage-report') || '' }}
+          SCOPE: affected
+      - name: Inspect failed graph tests
+        if: failure() && steps.graph-tests.outcome == 'failure'
+        run: |
+          "${{ steps.bootstrap.outputs.bin }}" query evidence --limit 10000 --format json > struo-test-evidence.json || true
+          find .struo/out -type f -exec wc -c {} + > struo-output-sizes.txt
+      - name: Preserve failed test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: struo-test-diagnostics-${{ matrix.kind }}
+          path: |
+            ${{ runner.temp }}/struo-tests.json
+            struo-test-evidence.json
+            struo-output-sizes.txt
+            ~/.local/state/struo/logs/**
+            ~/Library/Logs/Struo/**
+            .struo/out/**/test/**/*.log
+            .struo/out/**/test/**/test_results.json
+          include-hidden-files: true
+
+  release-build:
+    name: release build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["tuist-linux-large"]
+    steps:
+      - uses: actions/checkout@v7
+      # pipx tools link to the python3 they were installed with, which on
+      # macOS lives inside the runner's Xcode, so key the cache on it.
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-build-${{ matrix.os }}
+          cache-on-failure: true
+          cache-bin: false
+      # Signing in first lets the bootstrap build through the remote cache. Fork
+      # pull requests cannot mint an OpenID Connect token, so they fall back to
+      # the local cache and skip run reporting.
+      - name: Select Struo cache
+        run: ./mise/tasks/release/select-struo-cache.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Resolve bootstrap Struo
+        id: bootstrap
+        run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STRUO_BOOTSTRAP_SOURCE: source
+      - name: Build release binary with Struo
+        run: |
+          set -euo pipefail
+          struo_bin="${{ steps.bootstrap.outputs.bin }}"
+          host_target="$(rustc -vV | sed -n 's/^host: //p')"
+          suffix="$(printf '%s' "${host_target}" | tr '.-' '__')"
+          target_id="crates/struo-cli/struo_cli_${suffix}"
+          guard_target_id="crates/struo-toolchain-guard/struo_toolchain_guard_bin_${suffix}"
+          trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
+          ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${host_target}"
+          ./mise/tasks/release/write-rust-release-manifests.sh --target "${host_target}" --version 0.0.0
+          "${struo_bin}" build "${target_id}" --format json --quiet
+          "${struo_bin}" build "${guard_target_id}" --format json --quiet
+          mkdir -p target/release
+          cp ".struo/out/${target_id}/struo" target/release/struo
+          # Toolchain actions run under the guard, which struo finds next to itself.
+          cp ".struo/out/${guard_target_id}/struo_toolchain_guard" target/release/struo-toolchain-guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: struo-${{ matrix.os }}
+          path: |
+            target/release/struo
+            target/release/struo-toolchain-guard
+      # Dogfood the binary on the machine that built it rather than paying
+      # for another runner to download it.
+      - name: Dogfood the release binary
+        run: mise exec -- target/release/struo exec -e HOME="$HOME" -e PATH="$PATH" -e RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" -e MISE_TRUSTED_CONFIG_PATHS="$MISE_TRUSTED_CONFIG_PATHS" -- cargo check --workspace
+        env:
+          STRUO_CACHE_PROVIDER: local
+
+  shellspec:
+    name: shellspec (${{ matrix.os }})
+    needs: release-build
+    runs-on: ${{ matrix.os }}
+    # Real toolchain installs and native builds can exhaust 50 minutes even
+    # when every example passes. Include headroom for setup and cleanup.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Apple examples Linux skips run in `shellspec-apple` instead.
+        os: ["tuist-linux-large"]
+    steps:
+      - uses: actions/checkout@v7
+      # pipx tools link to the python3 they were installed with, which on
+      # macOS lives inside the runner's Xcode, so key the cache on it.
+      - name: Key the mise cache on the host Python
+        shell: bash
+        run: |
+          key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
+          echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@v5
+        with:
+          # Pinned so the workflow does not follow `mise-action`'s
+          # "latest" pointer into a release whose assets have not been
+          # published yet (v2026.9.3's linux-x64 tarball 404s at the
+          # time of writing and takes down every downstream job).
+          version: "2026.12.14"
+          experimental: true
+          cache: true
+          # GitHub-hosted runners share the default key, and their cached
+          # pipx tools link to interpreters that Tuist runners lack.
+          cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
+      # Tuist's Linux image does not ship the ALSA runtime the binary loads.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap
+      # Bazel test actions need GNU timeout, which Tuist's macOS image lacks.
+      - if: runner.os == 'macOS'
+        run: brew install coreutils
+      - uses: actions/download-artifact@v8
+        with:
+          name: struo-${{ matrix.os }}
+          path: target/release
+      - run: chmod +x target/release/struo target/release/struo-toolchain-guard
+      - run: mise exec -- mix local.hex --force
+      # The Rebar compile-hook specs skip without Mix's local Rebar 3.
+      - run: mise exec -- mix local.rebar --force
+      - uses: ./.github/actions/java
+      - name: Provision Android SDK for artifact coverage
+        run: mise exec -- mise run android:install-sdk
+        env:
+          STRUO_ANDROID_SDK_ONLY: "1"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        if: runner.os == 'Linux'
+        with:
+          platforms: arm64,amd64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        if: runner.os == 'Linux'
+        id: shellspec-builder
+      - name: Provision isolated container coverage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --rm --cidfile "$RUNNER_TEMP/struo-test-registry.cid" \
+            --publish 127.0.0.1::5000 \
+            registry@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+          registry=$(docker port "$(cat "$RUNNER_TEMP/struo-test-registry.cid")" 5000/tcp)
+          echo "STRUO_DOCKER_TEST_BUILDER=${{ steps.shellspec-builder.outputs.name }}" >> "$GITHUB_ENV"
+          deadline=$((SECONDS + 15))
+          while (( SECONDS < deadline )); do
+            if curl --connect-timeout 1 --max-time 1 --fail --silent "http://$registry/v2/" >/dev/null; then
+              echo "STRUO_TEST_REGISTRY=$registry" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 0.2
+          done
+          exit 1
+      # The nightly coverage gate compares its reports with this inventory.
+      - name: Inventory every ShellSpec example
+        if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        run: mise exec -- shellspec --dry-run --format null --output junit --reportdir report/shellspec-inventory
+      - name: Run ShellSpec with the pinned Bazel bridge
+        shell: bash
+        env:
+          # Raises GitHub's request limit for specs that run `struo lock`.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          export STRUO_BAZEL_INSTALL_BASE="$scratch/install"
+          export STRUO_BAZEL_BRIDGE_CLASSPATH="$scratch/bridge.jar"
+          export STRUO_BAZEL_DRIVER="$PWD/packages/bazel/driver.py"
+          export STRUO_BAZEL_PYTHON="$(mise exec python@3.13.18 -- python3 -c 'import sys; print(sys.executable)')"
+          env -i "$STRUO_BAZEL_PYTHON" --version
+          USE_BAZEL_VERSION=9.3.3 mise exec -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
+          "$STRUO_BAZEL_PYTHON" packages/bazel/build.py --install-base "$STRUO_BAZEL_INSTALL_BASE" --javac "$JAVA_HOME/bin/javac" --output "$STRUO_BAZEL_BRIDGE_CLASSPATH"
+          mise run test:shellspec
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shellspec-results-${{ matrix.os }}
+          path: report/
+          if-no-files-found: error
+      - name: Remove isolated test registry
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          if [ -s "$RUNNER_TEMP/struo-test-registry.cid" ]; then
+            docker rm --force "$(cat "$RUNNER_TEMP/struo-test-registry.cid")"
+          fi
+
+  docker:
+    name: docker
+    runs-on: tuist-linux
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf
+        with:
+          context: .
+          file: ./web/Dockerfile
+          push: false
+          platforms: linux/amd64
+          tags: struo-web:ci
+          cache-from: type=gha,scope=web-ci
+          cache-to: type=gha,scope=web-ci,mode=max,ignore-error=true
