@@ -11,7 +11,7 @@ defmodule Mix.Tasks.Compile.StruoReference do
 
   The `struo` binary is resolved in order:
 
-    1. `$STRUO_BIN` (set in the Docker build, which copies a release binary in).
+    1. `$STRUO_BIN` (set in the Docker build, which copies the binary in).
     2. A binary at `../target/{release,debug}/struo` relative to the app.
     3. `cargo run -p struo-cli --` from the workspace root (dev fallback).
 
