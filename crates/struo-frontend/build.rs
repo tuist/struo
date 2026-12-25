@@ -27,10 +27,9 @@ fn main() -> io::Result<()> {
         fs::write(destination, [])?;
     }
 
-    let manifest_dir = PathBuf::from(
-        env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set for build scripts"),
-    );
-    let prelude = manifest_dir.join("prelude");
+    // Relative to the package, where build scripts run: released Struo versions
+    // misread absolute paths on Windows and would reuse another prelude.
+    let prelude = PathBuf::from("prelude");
     let root = prelude.canonicalize()?;
     let mut visited = BTreeSet::new();
     emit_rerun_if_changed(&prelude, &root, &mut visited)?;

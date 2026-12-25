@@ -1612,7 +1612,7 @@ if [ "$code" = 0 ]; then
       *) continue ;;
     esac
     struo_rerun=yes
-    case "$struo_path" in /*) ;; *) struo_path={package_dir}/$struo_path ;; esac
+    case "$struo_path" in {absolute}) ;; *) struo_path={package_dir}/$struo_path ;; esac
     struo_escaped=
     while :; do
       case "$struo_path" in
@@ -1626,6 +1626,7 @@ if [ "$code" = 0 ]; then
     printf '%s\\n' "build-script:$struo_deps" > {depfile}
   fi
 fi""".format(
+        absolute = "/*|[A-Za-z]:*" if host_os() == "windows" else "/*",
         package_dir = _shell_quote(manifest_dir),
         reruns = _shell_quote(execution_path(reruns)),
         depfile = _shell_quote(execution_path(depfile)),

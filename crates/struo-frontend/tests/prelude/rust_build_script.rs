@@ -763,3 +763,36 @@ result = "ok"
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"7\n");
 }
+
+/// A path that starts with a drive letter names the same file from any
+/// directory, so it must not be looked up below the package.
+#[cfg(unix)]
+#[test]
+fn build_script_reads_keep_windows_absolute_paths() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(
+        workspace.path().join("directives"),
+        "cargo:rerun-if-changed=build.rs\ncargo:rerun-if-changed=D:\\ws\\pkg\\prelude\\a.star\ncargo::rerun-if-changed=D:/ws/b.star\n",
+    )
+    .unwrap();
+    let source = format!(
+        "{}\ndef host_os():\n    return \"windows\"\nresult = _rust_build_script_depfile(\"directives\", \"D:/ws/pkg\", \"reads.d\")\n",
+        all_prelude_source(),
+    );
+    let (_, script) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    let script = script.unwrap().replace(
+        "{{struo.execution_root}}",
+        workspace.path().to_str().unwrap(),
+    );
+    let status = Command::new("/bin/sh")
+        .args(["-c", &format!("code=0\n{script}")])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("reads.d")).unwrap(),
+        "build-script: D:/ws/pkg/build.rs D:\\ws\\pkg\\prelude\\a.star D:/ws/b.star\n"
+    );
+}
