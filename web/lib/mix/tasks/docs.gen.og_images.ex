@@ -47,7 +47,7 @@ defmodule Mix.Tasks.Docs.Gen.OgImages do
 
     Mix.shell().info("Generating #{length(pages)} OG images...")
 
-    for page <- pages do
+    OgImageRenderer.each(renderer, pages, fn page ->
       html =
         OgImage.render_html(
           title: page.title,
@@ -66,7 +66,7 @@ defmodule Mix.Tasks.Docs.Gen.OgImages do
         {:error, reason} ->
           Mix.shell().error("  failed #{page.filename}: #{inspect(reason)}")
       end
-    end
+    end)
   end
 
   defp index_page do

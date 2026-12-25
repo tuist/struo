@@ -54,7 +54,7 @@ defmodule Mix.Tasks.Marketing.Gen.OgImages do
           File.mkdir_p!(@output)
           pages = pages()
 
-          for page <- pages do
+          OgImageRenderer.each(renderer, pages, fn page ->
             html =
               OgImage.render_html(
                 title: page.title,
@@ -69,7 +69,7 @@ defmodule Mix.Tasks.Marketing.Gen.OgImages do
               {:ok, jpeg} -> File.write!(Path.join(@output, page.file), jpeg)
               {:error, reason} -> Mix.shell().error("  failed #{page.file}: #{inspect(reason)}")
             end
-          end
+          end)
 
           Mix.shell().info("Generated #{length(pages)} marketing OG images.")
         after
