@@ -50,6 +50,48 @@ STAR
     build_and_show a
   )
 
+  # The rule names only the links, so nothing else tells Struo to look at the
+  # files they lead to.
+  exercise_links_inside_the_workspace() (
+    export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER="$1"
+    workspace="$SPEC_ROOT/inside"
+    mkdir -p "$workspace/src" "$workspace/tree" || return
+    cat > "$workspace/struo.star" <<'STAR'
+load("defs.star", "join")
+
+modules(paths = ["defs.star"])
+
+join(name = "copy")
+STAR
+    cat > "$workspace/defs.star" <<'STAR'
+def _join(ctx):
+    out = declare_output("out.txt")
+    run_action(
+        argv = ["/bin/cat", "src/link.txt", "tree/link.txt"],
+        inputs = ["src/link.txt", "tree"], outputs = [out], stdout = out, identifier = "join",
+    )
+    return {}
+
+join = target_kind(attrs = [], verbs = [verb("build", ["default"])], impl = _join)
+STAR
+    ln -s ../one.txt "$workspace/src/link.txt" || return
+    ln -s ../two.txt "$workspace/tree/link.txt" || return
+    printf 'a\n' > "$workspace/one.txt"
+    printf 'b\n' > "$workspace/two.txt"
+    show() {
+      "$STRUO_BIN" -C "$workspace" --quiet build copy > "$SPEC_ROOT/build.log" 2>&1 || {
+        cat "$SPEC_ROOT/build.log" >&2
+        return 1
+      }
+      paste -sd' ' "$workspace/.struo/out/copy/out.txt"
+    }
+    show && show || return
+    printf 'c\n' > "$workspace/one.txt"
+    show || return
+    printf 'd\n' > "$workspace/two.txt"
+    show && show
+  )
+
   Parameters
     0
     1
@@ -62,5 +104,15 @@ STAR
 b: input=green output=green
 a: input=red output=red
 a: input=blue output=blue'
+  End
+
+  It "rebuilds after an edit behind a link inside the workspace with the change tracker set to $1"
+    When call exercise_links_inside_the_workspace "$1"
+    The status should be success
+    The output should equal 'a b
+a b
+c b
+c d
+c d'
   End
 End

@@ -596,6 +596,10 @@ Options that control caching and scheduling:
 
 Details that change what you should write:
 
+- A symbolic link in `inputs`, or inside a directory listed there, counts with the
+  file it leads to, so an edit to that file runs the command again. A link to a
+  directory in the workspace does not: list the files the command reads there too.
+  The same goes for a link to a file in `.struo`.
 - With `depends_on_prior_actions = False`, list every generated file the command
   reads in `inputs`. Consecutive actions like this run at the same time when their
   paths do not conflict. Uncached actions run one at a time.

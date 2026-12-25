@@ -13,7 +13,7 @@ mod persistence;
 pub use persistence::stored_position;
 use persistence::CacheFileRef;
 
-const SCHEMA: &str = "struo.source-digests.v6";
+const SCHEMA: &str = "struo.source-digests.v7";
 
 /// What a filesystem watcher can say about the window since this cache was
 /// written.
@@ -184,9 +184,9 @@ struct Entry {
     /// of `lstat` calls rather than a read of every byte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tree: Option<String>,
-    /// The path is a symbolic link out of the workspace or reaches its content
-    /// through a linked directory. The watcher does not follow links, so it
-    /// cannot vouch for this path.
+    /// The digest covers something behind a symbolic link: the path is a link,
+    /// holds one, or is reached through a linked directory. The watcher does
+    /// not follow links, so it cannot vouch for this path.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     linked: bool,
 }
@@ -363,15 +363,15 @@ impl SourceDigestCache {
         // reads every byte under it, and a graph derived from a package manifest
         // declares whole unpacked dependency trees as inputs. Describe the tree
         // by metadata instead, and read it only when that description moves.
-        // A link that leaves the workspace contributes what it resolves to,
-        // which its own metadata does not describe and the watcher does not
-        // see, so it is described by its resolution too.
-        let external_link = metadata.file_type().is_symlink()
-            && !struo_core::symlink_resolves_inside(workspace, &absolute);
-        let tree = if (metadata.is_dir() || external_link) && Fingerprint::can_reuse() {
+        // A followed link contributes what it resolves to, which its own
+        // metadata does not describe and the watcher reports under another
+        // path or not at all, so it is described by its resolution too.
+        let followed_link =
+            metadata.file_type().is_symlink() && struo_core::follows_link(workspace, &absolute);
+        let tree = if (metadata.is_dir() || followed_link) && Fingerprint::can_reuse() {
             match struo_core::tree_stat_fingerprint(&absolute) {
                 Ok(tree) => Some(tree),
-                Err(_) if external_link => None,
+                Err(_) if followed_link => None,
                 Err(error) => return Err(error),
             }
         } else {
@@ -391,8 +391,11 @@ impl SourceDigestCache {
             self.record_observation(relative, digest);
             return Ok(digest);
         }
-        let digest = struo_core::digest_source_path(workspace, relative)?;
-        let linked = external_link || reached_through_link(workspace, relative);
+        let struo_core::SourceDigest {
+            digest,
+            follows_links,
+        } = struo_core::digest_source(workspace, relative)?;
+        let linked = follows_links || reached_through_link(workspace, relative);
         let unsettled = fingerprint.unsettled.is_some();
         let previous = self
             .inner

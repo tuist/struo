@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use notify::event::{AccessKind, AccessMode};
+use notify::event::{AccessKind, AccessMode, ModifyKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use struo_cas::Digest;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -115,6 +115,10 @@ struct TrackerState {
     source_watcher: Mutex<Option<RecommendedWatcher>>,
     watched_outputs: Mutex<BTreeMap<PathBuf, OutputIdentity>>,
     root_fingerprint: Mutex<Digest>,
+    /// Something a watch is bound to was deleted or renamed. The fingerprint
+    /// cannot always tell: a filesystem gives the inode of a deleted file to
+    /// the next one, and a copy keeps names, sizes and times.
+    watch_lost: AtomicBool,
 }
 
 pub(super) async fn serve(workspace: &Path, socket: &Path) -> Result<()> {
@@ -134,6 +138,7 @@ pub(super) async fn serve(workspace: &Path, socket: &Path) -> Result<()> {
         source_watcher: Mutex::new(None),
         watched_outputs: Mutex::new(BTreeMap::new()),
         root_fingerprint: Mutex::new(root_fingerprint),
+        watch_lost: AtomicBool::new(false),
     });
     let callback_state = Arc::clone(&state);
     let mut source_watcher = source_watcher(move |event| {
@@ -324,7 +329,13 @@ impl TrackerState {
         // nothing on the normal path and is the only thing that rescues the
         // rebuild window.
         for attempt in 1..=FENCE_ATTEMPTS {
-            if self.wait_for_fence(per_attempt).await? {
+            let observed = self.wait_for_fence(per_attempt).await?;
+            // The events before the fence can say that a watch was lost, and
+            // whatever happened in its place since then went unseen.
+            if self.watch_lost.load(Ordering::Acquire) {
+                self.register(outputs)?;
+            }
+            if observed {
                 return Ok(self.snapshot_since(since));
             }
             tracing::debug!(
@@ -386,11 +397,19 @@ impl TrackerState {
                     | AccessKind::Close(AccessMode::Read | AccessMode::Execute)
             )
         );
+        let detached = matches!(
+            event.kind,
+            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+        );
         let mut source_changes = BTreeSet::new();
         let mut output_changes = BTreeSet::new();
         let mut fence_tokens = Vec::new();
         for path in event.paths {
             let relative = path.strip_prefix(&self.workspace).unwrap_or(&path);
+            // `watch_sources` watches each entry of the root by itself.
+            if detached && relative.components().count() == 1 {
+                self.watch_lost.store(true, Ordering::Release);
+            }
             match fence_class(relative) {
                 FenceClass::File(token) => {
                     fence_tokens.push(token);
@@ -499,9 +518,21 @@ impl TrackerState {
             .root_fingerprint
             .lock()
             .expect("change tracker root fingerprint lock poisoned");
-        if *prior == current {
+        let lost = self.watch_lost.swap(false, Ordering::AcqRel);
+        if *prior == current && !lost {
             return Ok(());
         }
+        let refreshed = self.replace_source_watcher();
+        if refreshed.is_err() {
+            self.watch_lost.store(true, Ordering::Release);
+            return refreshed;
+        }
+        *prior = current;
+        self.record_source_changes(None);
+        Ok(())
+    }
+
+    fn replace_source_watcher(self: &Arc<Self>) -> Result<()> {
         let callback_state = Arc::clone(self);
         let mut watcher = source_watcher(move |event| {
             callback_state.handle_event(event);
@@ -520,8 +551,6 @@ impl TrackerState {
             .source_watcher
             .lock()
             .expect("change tracker watcher lock poisoned") = Some(watcher);
-        *prior = current;
-        self.record_source_changes(None);
         Ok(())
     }
 
@@ -1206,6 +1235,58 @@ mod tests {
         task.abort();
     }
 
+    /// ext4 gives a new directory the inode of one that was just deleted, so a
+    /// checkout that is deleted and copied again can look untouched while
+    /// nothing watches it. Test directories are often on filesystems that never
+    /// reuse inodes, so the deletion is reported here without happening.
+    #[test]
+    fn a_deleted_watch_root_is_watched_again_even_if_it_looks_untouched() {
+        use notify::event::{RemoveKind, RenameMode};
+
+        let temporary = TempDir::new().unwrap();
+        let workspace = temporary.path().to_path_buf();
+        std::fs::create_dir_all(workspace.join("src/deep")).unwrap();
+        std::fs::create_dir_all(workspace.join(".struo/watch-fences")).unwrap();
+        for (kind, path, lost) in [
+            (EventKind::Remove(RemoveKind::Folder), "src", true),
+            (
+                EventKind::Modify(ModifyKind::Name(RenameMode::From)),
+                "src",
+                true,
+            ),
+            // The watch on `src` covers whatever comes back below it.
+            (EventKind::Remove(RemoveKind::Folder), "src/deep", false),
+        ] {
+            let state = Arc::new(TrackerState {
+                root_fingerprint: Mutex::new(root_fingerprint(&workspace).unwrap()),
+                workspace: workspace.clone(),
+                instance_id: "events".into(),
+                source_generation: AtomicU64::new(0),
+                output_generation: AtomicU64::new(0),
+                journal: Mutex::new(ChangeJournal::default()),
+                fences: Mutex::new(BTreeMap::new()),
+                source_watcher: Mutex::new(Some(source_watcher(|_| {}).unwrap())),
+                watched_outputs: Mutex::new(BTreeMap::new()),
+                watch_lost: AtomicBool::new(false),
+            });
+            state.handle_event(Ok(Event::new(kind).add_path(workspace.join(path))));
+            let reported = state.snapshot_since(None).position;
+
+            state.register(&[]).unwrap();
+
+            // Edits made before the new watch are unknown, not absent.
+            let missed = state.snapshot_since(Some(&reported)).source_changes;
+            assert_eq!(missed.is_none(), lost, "{kind:?} {path}");
+            let settled = state.snapshot_since(None).position;
+            state.register(&[]).unwrap();
+            assert_eq!(
+                state.snapshot_since(Some(&settled)).source_changes,
+                Some(vec![]),
+                "{kind:?} {path}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn tracker_exits_after_its_workspace_is_removed() {
         let temporary = TempDir::new().unwrap();
@@ -1274,7 +1355,7 @@ mod tests {
 
     #[test]
     fn access_filter_preserves_mutations_unknown_events_and_rescans() {
-        use notify::event::{CreateKind, Flag, MetadataKind, ModifyKind, RemoveKind, RenameMode};
+        use notify::event::{CreateKind, Flag, MetadataKind, RemoveKind, RenameMode};
 
         let state = || TrackerState {
             workspace: PathBuf::from("workspace"),
@@ -1286,6 +1367,7 @@ mod tests {
             source_watcher: Mutex::new(None),
             watched_outputs: Mutex::new(BTreeMap::new()),
             root_fingerprint: Mutex::new(Digest::of_bytes(b"")),
+            watch_lost: AtomicBool::new(false),
         };
         let event = |kind| {
             Event::new(kind)

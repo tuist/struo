@@ -155,14 +155,20 @@ pub(crate) fn write_directory_blob(
 
 /// Digest a source directory in one traversal, folding in setuid/setgid/sticky
 /// bits only when at least one regular file sets them so the result stays
-/// identical to [`digest_directory_blob`] for ordinary trees.
-pub(crate) fn digest_source_directory(root: &Path) -> std::io::Result<Digest> {
+/// identical to [`digest_directory_blob`] for ordinary trees. Also returns the
+/// links that do not lead to a directory, by their path below `root`.
+pub(crate) fn digest_source_directory(root: &Path) -> std::io::Result<(Digest, Vec<String>)> {
     let entries = collect_sorted_directory_entries(root, OutputSymlinkMode::Preserve, false)?;
     let mut writer = DigestWriter::default();
     write_sorted_directory_entries(&entries, &mut writer, false)?;
     let blob = writer.finish();
+    let links = entries
+        .iter()
+        .filter(|entry| matches!(entry.kind, DirectoryEntryKind::SymlinkFile))
+        .map(|entry| entry.rel.clone())
+        .collect();
     if !entries.iter().any(|entry| entry.special_mode != 0) {
-        return Ok(blob);
+        return Ok((blob, links));
     }
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"struo.directory.special-modes.v1\0");
@@ -174,7 +180,7 @@ pub(crate) fn digest_source_directory(root: &Path) -> std::io::Result<Digest> {
             hasher.update(&entry.special_mode.to_le_bytes());
         }
     }
-    Ok(Digest::from_bytes(*hasher.finalize().as_bytes()))
+    Ok((Digest::from_bytes(*hasher.finalize().as_bytes()), links))
 }
 
 pub(crate) fn write_directory_blob_with_publication(
