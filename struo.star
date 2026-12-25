@@ -33,6 +33,10 @@ cargo_dependencies(
         "third_party/rust/src/metadata.json",
         "third_party/rust/src/host-metadata.json",
     ],
+    # Most tests evaluate Starlark, which is about six times slower when the
+    # interpreter is not optimized. Struo's own crates stay unoptimized, so an
+    # edit still compiles quickly, and shared caches hold the dependencies.
+    dep_rustc_flags = ["-C", "opt-level=3"],
     host_metadata_file = "third_party/rust/src/host-metadata.json",
     lockfile = "Cargo.lock",
     manifest = "Cargo.toml",
