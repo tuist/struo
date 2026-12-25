@@ -5,6 +5,13 @@ bool_flag(
     build_setting_default = False,
 )
 
+# On in nightly runs and pull requests, which select tests from the coverage
+# that `struo_cas_coverage_tests` records.
+bool_flag(
+    name = "test_coverage",
+    build_setting_default = False,
+)
+
 use_infrastructure(
     cache = {"provider": "tuist"},
 )
@@ -90,11 +97,30 @@ def crates_struo_cas():
         },
     )
 
-    rust_test(
-        name = "struo_cas_unit_tests",
+    unit_tests = dict(
         srcs = ["src/**/*.rs"],
         deps = ["crates/struo-cache-core/struo_cache_core", "cargo_dependencies"],
         cargo_package = "struo-cas",
+        crate_name = "struo_cas",
+        crate_root = "src/lib.rs",
+        edition = "2021",
+        rustc_env = {
+            "CARGO_MANIFEST_DIR": "crates/struo-cas",
+            "CARGO_PKG_NAME": "struo-cas",
+            "CARGO_PKG_VERSION": "0.0.0",
+        },
+    )
+
+    rust_test(
+        name = "struo_cas_unit_tests",
+        target_compatible_with = ["test_coverage=false"],
+        **unit_tests
+    )
+
+    # Measuring coverage starts a process for each test and never reuses a
+    # cached result, so only the runs that use the coverage pay for it.
+    rust_test(
+        name = "struo_cas_coverage_tests",
         coverage_per_test = True,
         coverage_sources = [
             "src/blob.rs",
@@ -169,14 +195,8 @@ def crates_struo_cas():
             "src/tuist/stall.rs",
             "src/tuist/status.rs",
         ],
-        crate_name = "struo_cas",
-        crate_root = "src/lib.rs",
-        edition = "2021",
-        rustc_env = {
-            "CARGO_MANIFEST_DIR": "crates/struo-cas",
-            "CARGO_PKG_NAME": "struo-cas",
-            "CARGO_PKG_VERSION": "0.0.0",
-        },
+        target_compatible_with = ["test_coverage=true"],
+        **unit_tests
     )
 
     rust_test(
