@@ -12,12 +12,10 @@ impl LocalStateTransaction {
         records::directory(&path)?;
         self.state
             .0
-            .entries
+            .ledger
             .lock()
             .unwrap()
-            .get_mut(&self.family)
-            .unwrap()
-            .used = 0;
+            .set_used(&self.family, 0);
         Ok(())
     }
 
@@ -27,10 +25,7 @@ impl LocalStateTransaction {
     /// attempt. This is an observation, not a quota or an OS disk reservation:
     /// writers and unrelated processes can consume space between checks.
     pub fn check_capacity(&self) -> Result<()> {
-        let entries = self.state.0.entries.lock().unwrap();
-        let growth = entries
-            .values()
-            .fold(0u64, |sum, entry| sum.saturating_add(entry.growth));
+        let growth = self.state.0.ledger.lock().unwrap().reserved_growth();
         super::super::capacity::check(&self.state.0.root, growth, self.state.0.max_size)
     }
 
@@ -56,14 +51,12 @@ impl LocalStateTransaction {
             let (portable, state, family, record) = {
                 // No detached blocking task can publish ready state after this future
                 // is cancelled. There are no cancellation points after obtaining the pin.
-                let mut entries = self.state.0.entries.lock().unwrap();
+                let mut ledger = self.state.0.ledger.lock().unwrap();
                 let used = records::usage(&self.state.data_path(&self.family), 0)?;
-                let entry = entries.get_mut(&self.family).unwrap();
-                entry.used = used;
-                entry.growth = 0;
-                if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
+                ledger.prepare_commit(&self.family, used);
+                if let Err(error) = self.state.reserve(&mut ledger, &self.family, 0, false) {
                     records::remove_data(&self.state.data_path(&self.family))?;
-                    entries.remove(&self.family);
+                    ledger.remove(&self.family);
                     return Err(error);
                 }
                 self.record.ready = true;
@@ -105,11 +98,12 @@ impl Drop for LocalStateTransaction {
         if let Some(lease) = &self.lease {
             lease.retire();
         }
-        if let Some(entry) = self.state.0.entries.lock().unwrap().get_mut(&self.family) {
-            entry.pinned = false;
-            entry.growth = 0;
-            entry.uncertain = !self.record.ready;
-        }
+        self.state
+            .0
+            .ledger
+            .lock()
+            .unwrap()
+            .finish_active(&self.family, self.record.ready);
         self.state.0.released.notify_waiters();
     }
 }

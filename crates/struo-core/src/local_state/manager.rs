@@ -49,7 +49,7 @@ struct Inner {
     boot: String,
     max_size: u64,
     _gate: Arc<KernelLease>,
-    entries: Mutex<BTreeMap<String, Entry>>,
+    ledger: Mutex<BudgetLedger>,
     released: tokio::sync::Notify,
 }
 
@@ -65,12 +65,208 @@ impl std::fmt::Display for BudgetBusy {
 
 impl std::error::Error for BudgetBusy {}
 
-struct Entry {
-    used: u64,
-    growth: u64,
-    pinned: bool,
-    uncertain: bool,
-    touched: u64,
+/// Lifecycle state of one local execution state family in the budget ledger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EntryState {
+    Idle {
+        used: u64,
+        touched: u64,
+    },
+    /// Previous attempt dropped without committing; disk usage must be
+    /// re-measured before trusting `used` for admission.
+    Uncertain {
+        used: u64,
+        touched: u64,
+    },
+    /// Pinned by an active writer with reserved `growth` bytes.
+    Active {
+        used: u64,
+        growth: u64,
+        touched: u64,
+    },
+}
+
+impl EntryState {
+    const fn used(self) -> u64 {
+        match self {
+            Self::Idle { used, .. } | Self::Uncertain { used, .. } | Self::Active { used, .. } => {
+                used
+            }
+        }
+    }
+
+    const fn growth(self) -> u64 {
+        match self {
+            Self::Active { growth, .. } => growth,
+            Self::Idle { .. } | Self::Uncertain { .. } => 0,
+        }
+    }
+
+    const fn touched(self) -> u64 {
+        match self {
+            Self::Idle { touched, .. }
+            | Self::Uncertain { touched, .. }
+            | Self::Active { touched, .. } => touched,
+        }
+    }
+
+    const fn is_active(self) -> bool {
+        matches!(self, Self::Active { .. })
+    }
+
+    const fn is_uncertain(self) -> bool {
+        matches!(self, Self::Uncertain { .. })
+    }
+
+    fn set_used(&mut self, new_used: u64) {
+        match self {
+            Self::Idle { used, .. } | Self::Uncertain { used, .. } | Self::Active { used, .. } => {
+                *used = new_used;
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ReservationStep {
+    Fits { reserved_growth: u64 },
+    Evict(String),
+    WaitForWriters,
+    Exceeded,
+}
+
+/// Pure in-memory budget and LRU eviction state machine for local state families.
+struct BudgetLedger {
+    max_size: u64,
+    entries: BTreeMap<String, EntryState>,
+}
+
+impl BudgetLedger {
+    fn new(max_size: u64, entries: BTreeMap<String, EntryState>) -> Self {
+        Self { max_size, entries }
+    }
+
+    fn max_size(&self) -> u64 {
+        self.max_size
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn contains(&self, family: &str) -> bool {
+        self.entries.contains_key(family)
+    }
+
+    fn is_active(&self, family: &str) -> bool {
+        self.entries.get(family).is_some_and(|e| e.is_active())
+    }
+
+    fn begin_active(&mut self, family: String, used: u64, touched: u64) {
+        self.entries.insert(
+            family,
+            EntryState::Active {
+                used,
+                growth: 0,
+                touched,
+            },
+        );
+    }
+
+    fn set_active_growth(&mut self, family: &str, new_growth: u64) {
+        if let Some(EntryState::Active { growth, .. }) = self.entries.get_mut(family) {
+            *growth = new_growth;
+        }
+    }
+
+    fn prepare_commit(&mut self, family: &str, new_used: u64) {
+        if let Some(EntryState::Active { used, growth, .. }) = self.entries.get_mut(family) {
+            *used = new_used;
+            *growth = 0;
+        }
+    }
+
+    fn finish_active(&mut self, family: &str, committed: bool) {
+        if let Some(entry) = self.entries.get_mut(family) {
+            if let EntryState::Active { used, touched, .. } = *entry {
+                *entry = if committed {
+                    EntryState::Idle { used, touched }
+                } else {
+                    EntryState::Uncertain { used, touched }
+                };
+            }
+        }
+    }
+
+    fn set_used(&mut self, family: &str, used: u64) -> bool {
+        let Some(entry) = self.entries.get_mut(family) else {
+            return false;
+        };
+        entry.set_used(used);
+        true
+    }
+
+    fn remove(&mut self, family: &str) {
+        self.entries.remove(family);
+    }
+
+    fn uncertain_families(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .filter(|(_, entry)| entry.is_uncertain())
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
+    fn mark_measured(&mut self, family: &str, used: u64) {
+        if let Some(entry) = self.entries.get_mut(family) {
+            if let EntryState::Uncertain { touched, .. } = *entry {
+                *entry = EntryState::Idle { used, touched };
+            }
+        }
+    }
+
+    fn reserved_growth(&self) -> u64 {
+        self.entries
+            .values()
+            .fold(0u64, |sum, entry| sum.saturating_add(entry.growth()))
+    }
+
+    fn plan_reservation(
+        &self,
+        family: &str,
+        growth: u64,
+        wait_for_writers: bool,
+    ) -> ReservationStep {
+        let total = self.entries.values().try_fold(growth, |sum, entry| {
+            sum.checked_add(entry.used())?.checked_add(entry.growth())
+        });
+        if total.is_some_and(|total| total <= self.max_size) {
+            let reserved_growth = self
+                .entries
+                .values()
+                .fold(growth, |sum, entry| sum.saturating_add(entry.growth()));
+            return ReservationStep::Fits { reserved_growth };
+        }
+        if let Some(victim) = self
+            .entries
+            .iter()
+            .filter(|(name, entry)| !entry.is_active() && name.as_str() != family)
+            .min_by_key(|(_, entry)| entry.touched())
+            .map(|(name, _)| name.clone())
+        {
+            return ReservationStep::Evict(victim);
+        }
+        let other_writers = self
+            .entries
+            .iter()
+            .any(|(name, entry)| entry.is_active() && name.as_str() != family);
+        if wait_for_writers && other_writers && growth <= self.max_size {
+            ReservationStep::WaitForWriters
+        } else {
+            ReservationStep::Exceeded
+        }
+    }
 }
 
 /// Cloneable manager for workspace-local mutable state. Opening requires a
@@ -118,7 +314,11 @@ fn family(path: &str) -> Result<&str> {
     Ok(name)
 }
 
-fn load_existing_entries(root: &Path, boot: &str, key: &Digest) -> Result<BTreeMap<String, Entry>> {
+fn load_existing_entries(
+    root: &Path,
+    boot: &str,
+    key: &Digest,
+) -> Result<BTreeMap<String, EntryState>> {
     let workspace_hex = key.to_hex();
     let mut entries = BTreeMap::new();
     for entry in fs::read_dir(root.join("data"))? {
@@ -147,16 +347,7 @@ fn load_existing_entries(root: &Path, boot: &str, key: &Digest) -> Result<BTreeM
             Some(record) => (records::usage(&entry.path(), 0)?, record.touched),
             None => (records::usage(&entry.path(), 0)?, 0),
         };
-        entries.insert(
-            name,
-            Entry {
-                used,
-                growth: 0,
-                pinned: false,
-                uncertain: false,
-                touched,
-            },
-        );
+        entries.insert(name, EntryState::Idle { used, touched });
     }
     Ok(entries)
 }
@@ -224,12 +415,12 @@ impl LocalExecutionState {
             boot,
             max_size,
             _gate: gate,
-            entries: Mutex::new(entries),
+            ledger: Mutex::new(BudgetLedger::new(max_size, entries)),
             released: tokio::sync::Notify::new(),
         });
         managers.insert(workspace, Arc::downgrade(&inner));
         let state = Self(inner);
-        state.reserve(&mut state.0.entries.lock().unwrap(), "", 0, false)?;
+        state.reserve(&mut state.0.ledger.lock().unwrap(), "", 0, false)?;
         Ok(state)
     }
 
@@ -308,9 +499,9 @@ impl LocalExecutionState {
         growth: u64,
         portable: bool,
     ) -> Result<(LocalStateTransaction, bool)> {
-        let mut entries = self.0.entries.lock().unwrap();
+        let mut ledger = self.0.ledger.lock().unwrap();
         ensure!(
-            !entries.get(&family).is_some_and(|entry| entry.pinned),
+            !ledger.is_active(&family),
             "local state family {family} already has an active writer; use distinct families for parallel actions"
         );
         let lease = KernelLease::acquire(&self.0.workspace, &self.lock_path(&family), false, true)?;
@@ -325,7 +516,7 @@ impl LocalExecutionState {
             _ => None,
         };
         ensure!(
-            entries.contains_key(&family) || entries.len() < MAX_FAMILIES,
+            ledger.contains(&family) || ledger.len() < MAX_FAMILIES,
             "too many local state families; clear inactive state"
         );
         // Admit before marking the family dirty, so an attempt that waits for
@@ -335,20 +526,9 @@ impl LocalExecutionState {
         } else {
             records::usage(&path, 0)?
         };
-        entries.insert(
-            family.clone(),
-            Entry {
-                used,
-                growth: 0,
-                pinned: true,
-                uncertain: false,
-                touched: now(),
-            },
-        );
-        if let Err(error) = self.reserve(&mut entries, &family, growth, true) {
-            if let Some(entry) = entries.get_mut(&family) {
-                entry.pinned = false;
-            }
+        ledger.begin_active(family.clone(), used, now());
+        if let Err(error) = self.reserve(&mut ledger, &family, growth, true) {
+            ledger.finish_active(&family, true);
             return Err(error);
         }
         let record = Record {
@@ -367,10 +547,10 @@ impl LocalExecutionState {
             records::directory(&path)
         });
         if let Err(error) = prepared {
-            entries.get_mut(&family).unwrap().pinned = false;
+            ledger.finish_active(&family, true);
             return Err(error);
         }
-        entries.get_mut(&family).unwrap().growth = growth;
+        ledger.set_active_growth(&family, growth);
         lease.activate();
         let should_seed = portable && reason.is_some();
         Ok((
@@ -387,69 +567,62 @@ impl LocalExecutionState {
 
     fn reserve(
         &self,
-        entries: &mut BTreeMap<String, Entry>,
+        ledger: &mut BudgetLedger,
         family: &str,
         growth: u64,
         wait_for_writers: bool,
     ) -> Result<()> {
-        for (name, entry) in entries
-            .iter_mut()
-            .filter(|(_, entry)| !entry.pinned && entry.uncertain)
-        {
+        for name in ledger.uncertain_families() {
             // Dropped attempts can have grown since their last recorded size.
             let _lease =
-                KernelLease::acquire(&self.0.workspace, &self.lock_path(name), false, true)?;
-            entry.used = records::usage(&self.data_path(name), 0)?;
-            entry.uncertain = false;
+                KernelLease::acquire(&self.0.workspace, &self.lock_path(&name), false, true)?;
+            let used = records::usage(&self.data_path(&name), 0)?;
+            ledger.mark_measured(&name, used);
         }
         loop {
-            let total = entries.values().try_fold(growth, |sum, entry| {
-                sum.checked_add(entry.used)?.checked_add(entry.growth)
-            });
-            if total.is_some_and(|total| total <= self.0.max_size) {
-                let reserved = entries
-                    .values()
-                    .fold(growth, |sum, entry| sum.saturating_add(entry.growth));
-                return super::capacity::check(&self.0.root, reserved, self.0.max_size);
-            }
-            let victim = entries
-                .iter()
-                .filter(|(name, entry)| !entry.pinned && name.as_str() != family)
-                .min_by_key(|(_, entry)| entry.touched)
-                .map(|(name, _)| name.clone());
-            let Some(victim) = victim else {
-                let writers = entries
-                    .iter()
-                    .any(|(name, entry)| entry.pinned && name.as_str() != family);
-                if wait_for_writers && writers && growth <= self.0.max_size {
-                    return Err(BudgetBusy.into());
+            match ledger.plan_reservation(family, growth, wait_for_writers) {
+                ReservationStep::Fits { reserved_growth } => {
+                    return super::capacity::check(
+                        &self.0.root,
+                        reserved_growth,
+                        ledger.max_size(),
+                    );
                 }
-                anyhow::bail!(
-                    "local execution state disk budget {} bytes cannot admit {growth} bytes growth for {family}; increase local_execution_state.max_size, clear inactive state, or disable local execution state",
-                    self.0.max_size
-                );
-            };
-            let _lease =
-                KernelLease::acquire(&self.0.workspace, &self.lock_path(&victim), false, true)?;
-            tracing::info!(
-                family = victim,
-                reason = "disk_budget",
-                "evicting local execution state"
-            );
-            // Invalidate first, durably, so partial deletion cannot leave ready state.
-            let mut record =
-                records::read::<Record>(&self.record_path(&victim)).unwrap_or(Record {
-                    workspace: String::new(),
-                    boot: String::new(),
-                    compatibility: String::new(),
-                    ready: false,
-                    used: 0,
-                    touched: 0,
-                });
-            record.ready = false;
-            records::write(&self.record_path(&victim), &record)?;
-            records::remove_data(&self.data_path(&victim))?;
-            entries.remove(&victim);
+                ReservationStep::WaitForWriters => return Err(BudgetBusy.into()),
+                ReservationStep::Exceeded => {
+                    anyhow::bail!(
+                        "local execution state disk budget {} bytes cannot admit {growth} bytes growth for {family}; increase local_execution_state.max_size, clear inactive state, or disable local execution state",
+                        ledger.max_size()
+                    );
+                }
+                ReservationStep::Evict(victim) => {
+                    let _lease = KernelLease::acquire(
+                        &self.0.workspace,
+                        &self.lock_path(&victim),
+                        false,
+                        true,
+                    )?;
+                    tracing::info!(
+                        family = victim,
+                        reason = "disk_budget",
+                        "evicting local execution state"
+                    );
+                    // Invalidate first, durably, so partial deletion cannot leave ready state.
+                    let mut record =
+                        records::read::<Record>(&self.record_path(&victim)).unwrap_or(Record {
+                            workspace: String::new(),
+                            boot: String::new(),
+                            compatibility: String::new(),
+                            ready: false,
+                            used: 0,
+                            touched: 0,
+                        });
+                    record.ready = false;
+                    records::write(&self.record_path(&victim), &record)?;
+                    records::remove_data(&self.data_path(&victim))?;
+                    ledger.remove(&victim);
+                }
+            }
         }
     }
 
@@ -466,23 +639,18 @@ impl LocalExecutionState {
         self.0.max_size
     }
     pub(super) fn reserve_seed(&self, family: &str, bytes: u64) -> bool {
-        let mut entries = self.0.entries.lock().unwrap();
-        let Some(entry) = entries.get_mut(family) else {
+        let mut ledger = self.0.ledger.lock().unwrap();
+        if !ledger.set_used(family, bytes) {
             return false;
-        };
-        entry.used = bytes;
-        if self.reserve(&mut entries, family, 0, false).is_err() {
-            if let Some(entry) = entries.get_mut(family) {
-                entry.used = 0;
-            }
+        }
+        if self.reserve(&mut ledger, family, 0, false).is_err() {
+            ledger.set_used(family, 0);
             return false;
         }
         true
     }
     pub(super) fn set_seed_usage(&self, family: &str, bytes: u64) {
-        if let Some(entry) = self.0.entries.lock().unwrap().get_mut(family) {
-            entry.used = bytes;
-        }
+        self.0.ledger.lock().unwrap().set_used(family, bytes);
     }
     pub(super) fn data_path(&self, family: &str) -> PathBuf {
         self.0.root.join("data").join(family)
@@ -495,5 +663,135 @@ impl LocalExecutionState {
             .workspace
             .join(".struo/locks/local-execution-state")
             .join(format!("{family}.lock"))
+    }
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    use std::collections::BTreeMap;
+
+    use super::{BudgetLedger, EntryState, ReservationStep};
+
+    #[test]
+    fn evicts_least_recently_touched_idle_families_and_skips_active_ones() {
+        let mut ledger = BudgetLedger::new(
+            100,
+            BTreeMap::from([
+                (
+                    "oldest-active".into(),
+                    EntryState::Active {
+                        used: 30,
+                        growth: 10,
+                        touched: 1,
+                    },
+                ),
+                (
+                    "older-idle".into(),
+                    EntryState::Idle {
+                        used: 40,
+                        touched: 2,
+                    },
+                ),
+                (
+                    "newer-idle".into(),
+                    EntryState::Idle {
+                        used: 30,
+                        touched: 5,
+                    },
+                ),
+            ]),
+        );
+
+        // Requesting 20 bytes for "target" exceeds 100 (40 + 40 + 30 + 20 = 130):
+        // must evict "older-idle" (touched 2), never "oldest-active" (touched 1).
+        assert_eq!(
+            ledger.plan_reservation("target", 20, true),
+            ReservationStep::Evict("older-idle".into())
+        );
+        ledger.remove("older-idle");
+        // Now total = 30 + 10 + 30 + 20 = 90 <= 100, reserved growth = 10 + 20 = 30.
+        assert_eq!(
+            ledger.plan_reservation("target", 20, true),
+            ReservationStep::Fits {
+                reserved_growth: 30
+            }
+        );
+    }
+
+    #[test]
+    fn distinguishes_waiting_for_active_writers_from_hard_budget_exceeded() {
+        let mut ledger = BudgetLedger::new(100, BTreeMap::new());
+        ledger.begin_active("writer-a".into(), 40, 1);
+        ledger.set_active_growth("writer-a", 40);
+        ledger.begin_active("writer-b".into(), 0, 2);
+
+        // 50 bytes fits within max_size (100), blocked only by writer-a -> WaitForWriters.
+        assert_eq!(
+            ledger.plan_reservation("writer-b", 50, true),
+            ReservationStep::WaitForWriters
+        );
+        // When wait_for_writers is false, the same request fails immediately.
+        assert_eq!(
+            ledger.plan_reservation("writer-b", 50, false),
+            ReservationStep::Exceeded
+        );
+        // Growth above the entire budget fails immediately even with active writers.
+        assert_eq!(
+            ledger.plan_reservation("writer-b", 101, true),
+            ReservationStep::Exceeded
+        );
+        // Overflow in total accounting does not falsely report Fits.
+        assert_eq!(
+            ledger.plan_reservation("writer-b", u64::MAX, true),
+            ReservationStep::Exceeded
+        );
+    }
+
+    #[test]
+    fn uncommitted_release_marks_uncertain_until_remeasured() {
+        let mut ledger = BudgetLedger::new(100, BTreeMap::new());
+        ledger.begin_active("fam".into(), 10, 42);
+        ledger.set_active_growth("fam", 25);
+        assert_eq!(ledger.reserved_growth(), 25);
+
+        // Dropping an uncommitted transaction clears growth and marks it Uncertain.
+        ledger.finish_active("fam", false);
+        assert_eq!(ledger.reserved_growth(), 0);
+        assert_eq!(ledger.uncertain_families(), vec!["fam".to_owned()]);
+        assert!(!ledger.is_active("fam"));
+
+        // Re-measuring moves Uncertain -> Idle with the observed on-disk usage.
+        ledger.mark_measured("fam", 60);
+        assert!(ledger.uncertain_families().is_empty());
+        assert_eq!(
+            ledger.plan_reservation("other", 40, false),
+            ReservationStep::Fits {
+                reserved_growth: 40
+            }
+        );
+        assert_eq!(
+            ledger.plan_reservation("other", 41, false),
+            ReservationStep::Evict("fam".into())
+        );
+    }
+
+    #[test]
+    fn committed_release_returns_directly_to_idle_with_measured_usage() {
+        let mut ledger = BudgetLedger::new(100, BTreeMap::new());
+        ledger.begin_active("fam".into(), 10, 7);
+        ledger.set_active_growth("fam", 50);
+        ledger.prepare_commit("fam", 35);
+        assert_eq!(ledger.reserved_growth(), 0);
+        assert!(ledger.is_active("fam"));
+
+        ledger.finish_active("fam", true);
+        assert!(ledger.uncertain_families().is_empty());
+        assert!(!ledger.is_active("fam"));
+        assert_eq!(
+            ledger.plan_reservation("other", 65, false),
+            ReservationStep::Fits {
+                reserved_growth: 65
+            }
+        );
     }
 }
