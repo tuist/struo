@@ -41,7 +41,7 @@ use super::{AvailableInput, BuildOutcome};
 use struo_session::commands::change_tracker::ChangePosition;
 
 // Earlier workspace outcomes could be recorded under a stale source key.
-const SCHEMA: &str = "struo.target-outcomes.v13";
+const SCHEMA: &str = "struo.target-outcomes.v14";
 const INDEX: &str = "index.json";
 const RECORDS: &str = "records";
 

@@ -1216,9 +1216,15 @@ impl Repair<'_> {
                     let setup = producer.setup.as_ref();
                     let discovery = setup.and_then(|setup| setup.input_discovery.as_ref());
                     self.prepare_rerun(producer, action, &lease).await?;
-                    if let Some(discovery) = discovery {
-                        super::discovered_inputs::clear_depfile(self.workspace, discovery)?;
-                    }
+                    let reading = discovery
+                        .map(|discovery| {
+                            super::discovered_inputs::begin(
+                                self.workspace,
+                                self.source_digest_cache,
+                                discovery,
+                            )
+                        })
+                        .transpose()?;
                     let mut result = super::provider::execute(
                         action,
                         self.workspace,
@@ -1233,19 +1239,24 @@ impl Repair<'_> {
                         true,
                     )
                     .await?;
-                    if let (0, Some(discovery)) = (result.exit_code, discovery) {
+                    if let (0, Some(discovery), Some(reading)) =
+                        (result.exit_code, discovery, &reading)
+                    {
                         super::discovered_inputs::record(
                             self.workspace,
                             self.cache,
                             self.source_digest_cache,
                             setup.and_then(|setup| setup.cwd.as_deref()),
                             discovery,
+                            reading,
                             &mut result,
                         )
                         .await
                         .context("recording the producer's discovered inputs")?;
                     }
-                    if result.exit_code == 0 {
+                    if result.exit_code == 0
+                        && super::discovered_inputs::cacheable(discovery, &result)
+                    {
                         self.cache.put_action_result(&digest, &result).await?;
                     }
                     Ok::<_, anyhow::Error>(result)

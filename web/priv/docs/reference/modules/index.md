@@ -790,6 +790,9 @@ outside the workspace: one in your home directory is compared with the file at t
 same place in the home directory of whoever reuses the result. Files under `.struo/`
 and directories that contain the workspace are not recorded.
 
+If a file the command read changes before the command ends, the build finishes but
+Struo doesn't cache the result, so the next build runs the command again.
+
 This applies to local actions without a sandbox. Otherwise every input stays in
 the cache key. `struo query affected-tests` looks at declared inputs only, so
 declare each file that should select tests.
