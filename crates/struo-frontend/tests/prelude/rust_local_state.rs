@@ -36,7 +36,7 @@ ctx = {{
     "configuration": {{"tokens": []}},
     "build_dir": ".struo/out/app",
 }}
-provider = _rust_compile(ctx, {crate_type:?}, "lib.rs", "libapp.rlib", test = {test})
+provider = _rust_compile(ctx, {crate_type:?}, "lib.rs", "app.exe" if {crate_type:?} == "bin" else "libapp.rlib", test = {test})
 result = "ok"
 "#,
         prelude = all_prelude_source(),
@@ -104,6 +104,31 @@ result = "ok"
     let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
     result?;
     Ok(action_by_identifier(&store, "app:rustc").clone())
+}
+
+#[test]
+fn msvc_binary_declares_the_default_pdb_only_when_the_linker_writes_it() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "fn main() {}\n").unwrap();
+    for (flag, expected) in [
+        ("/PDB:custom.pdb", false),
+        ("/DEBUG:NONE", false),
+        ("/PDBALTPATH:%_PDB%", true),
+    ] {
+        let mut attrs = serde_json::json!({
+            "target": "x86_64-pc-windows-msvc",
+            "rustc_flags": ["-C", "link-arg=/DEBUG:FULL", "-C", format!("link-arg={flag}")],
+        });
+        if expected {
+            attrs["msvc_pdb"] = true.into();
+        }
+        let action = compile(workspace.path(), false, attrs, "bin").unwrap();
+        assert_eq!(
+            action.outputs.iter().any(|p| p.ends_with("/app.pdb")),
+            expected,
+            "{flag}"
+        );
+    }
 }
 
 #[test]
