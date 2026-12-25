@@ -89,51 +89,211 @@ mod unix {
     /// How often a watcher looks at the state the handler sets.
     const POLL_INTERVAL: Duration = Duration::from_millis(25);
 
-    /// No streaming run is watching: signals take their default action.
-    const IDLE: u8 = 0;
-    /// A streaming run is watching and has not been signalled yet.
-    const WATCHING: u8 = 1;
-    /// The run caught its first signal; later signals take the default action.
-    const CAUGHT_INTERRUPT: u8 = 2;
-    const CAUGHT_TERMINATE: u8 = 3;
-    /// A child runs this command on the process's behalf: every signal goes
-    /// to it, and this process ends the way the child does.
-    const FORWARDING: u8 = 4;
-
-    /// The process a forwarding handler signals: zero until the child reports
-    /// it, then that process, then negative once the child has exited.
-    static FORWARD_PID: AtomicI32 = AtomicI32::new(0);
-    /// The launcher that starts the child, killed by a second signal that
-    /// arrives before the child reports which process to signal.
-    static LAUNCHER_PID: AtomicI32 = AtomicI32::new(0);
-    /// The first signal forwarded, or zero.
-    static FORWARDED: AtomicI32 = AtomicI32::new(0);
-
-    /// The whole decision lives in one atomic so the handler and the watcher
-    /// agree on who owns each delivery: the handler either moves the state
-    /// from `WATCHING` to a caught state, or takes the default action.
-    static STATE: AtomicU8 = AtomicU8::new(IDLE);
-
-    /// When the run caught its first signal, in monotonic nanoseconds; zero
-    /// until then.
-    static FIRST_CAUGHT_NS: AtomicU64 = AtomicU64::new(0);
-
     /// A repeat of the first signal this soon after it is the same request
     /// arriving twice, for example a terminal interrupt that reached the whole
     /// process group and was also forwarded by a parent `struo`. A different
     /// signal is never treated as a repeat.
     const REPEAT_WINDOW_NS: u64 = 250_000_000;
 
-    /// Whether the handler is installed for at least one signal.
-    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    /// Explicit mode of the process-wide termination signal handler.
+    #[repr(u8)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum SignalState {
+        /// No streaming run is watching: signals take their default action.
+        Idle = 0,
+        /// A streaming run is watching and has not been signalled yet.
+        Watching = 1,
+        /// The run caught its first SIGINT; later signals take the default action.
+        CaughtInterrupt = 2,
+        /// The run caught its first SIGTERM; later signals take the default action.
+        CaughtTerminate = 3,
+        /// A child runs this command on the process's behalf: every signal goes
+        /// to it, and this process ends the way the child does.
+        Forwarding = 4,
+    }
 
-    fn caught_from(state: u8) -> Option<Termination> {
-        match state {
-            CAUGHT_INTERRUPT => Some(Termination::Interrupt),
-            CAUGHT_TERMINATE => Some(Termination::Terminate),
-            _ => None,
+    impl SignalState {
+        const fn from_raw(raw: u8) -> Self {
+            match raw {
+                1 => Self::Watching,
+                2 => Self::CaughtInterrupt,
+                3 => Self::CaughtTerminate,
+                4 => Self::Forwarding,
+                _ => Self::Idle,
+            }
+        }
+
+        const fn caught(self) -> Option<Termination> {
+            match self {
+                Self::CaughtInterrupt => Some(Termination::Interrupt),
+                Self::CaughtTerminate => Some(Termination::Terminate),
+                Self::Idle | Self::Watching | Self::Forwarding => None,
+            }
+        }
+
+        const fn caught_for(raw: libc::c_int) -> Self {
+            match raw {
+                libc::SIGINT => Self::CaughtInterrupt,
+                _ => Self::CaughtTerminate,
+            }
         }
     }
+
+    /// Action the signal handler or forwarding controller must perform after a
+    /// state transition.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum SignalDecision {
+        Ignore,
+        DefaultAction,
+        ForwardToChild {
+            pid: libc::pid_t,
+            signal: libc::c_int,
+        },
+        KillLauncherGroup {
+            pid: libc::pid_t,
+        },
+    }
+
+    /// Async-signal-safe state machine shared between the signal handler and
+    /// [`SignalWatcher`] / [`Forwarding`].
+    struct SignalMachine {
+        /// Owns every delivery decision: either transitions `Watching` to a
+        /// caught state, routes through `Forwarding`, or takes the default action.
+        state: AtomicU8,
+        /// When the run caught its first signal, in monotonic nanoseconds; zero
+        /// until then.
+        first_caught_ns: AtomicU64,
+        /// Process to signal while forwarding: zero until the child reports it,
+        /// then that PID, then negative once the child has exited.
+        forward_pid: AtomicI32,
+        /// Launcher that starts the child, killed by a second signal arriving
+        /// before the child reports its PID.
+        launcher_pid: AtomicI32,
+        /// The first signal forwarded, or zero.
+        forwarded: AtomicI32,
+    }
+
+    impl SignalMachine {
+        const fn new() -> Self {
+            Self {
+                state: AtomicU8::new(SignalState::Idle as u8),
+                first_caught_ns: AtomicU64::new(0),
+                forward_pid: AtomicI32::new(0),
+                launcher_pid: AtomicI32::new(0),
+                forwarded: AtomicI32::new(0),
+            }
+        }
+
+        fn begin_watching(&self) {
+            self.first_caught_ns.store(0, Ordering::SeqCst);
+            self.state
+                .store(SignalState::Watching as u8, Ordering::SeqCst);
+        }
+
+        fn caught(&self) -> Option<Termination> {
+            SignalState::from_raw(self.state.load(Ordering::SeqCst)).caught()
+        }
+
+        fn stop_watching(&self) -> Option<Termination> {
+            SignalState::from_raw(self.state.swap(SignalState::Idle as u8, Ordering::SeqCst))
+                .caught()
+        }
+
+        fn begin_forwarding(&self, launcher: libc::pid_t) {
+            self.launcher_pid.store(launcher, Ordering::SeqCst);
+            self.forward_pid.store(0, Ordering::SeqCst);
+            self.forwarded.store(0, Ordering::SeqCst);
+            self.first_caught_ns.store(0, Ordering::SeqCst);
+            self.state
+                .store(SignalState::Forwarding as u8, Ordering::SeqCst);
+        }
+
+        fn retarget_forwarding(&self, pid: libc::pid_t) -> Option<SignalDecision> {
+            if pid <= 0 {
+                return None;
+            }
+            self.forward_pid.store(pid, Ordering::SeqCst);
+            // A signal that also reaches the handler after the store arrives
+            // twice, which the child counts as one request.
+            let pending = self.forwarded.load(Ordering::SeqCst);
+            (pending != 0).then(|| SignalDecision::ForwardToChild {
+                pid,
+                signal: map_forwarded_signal(pending),
+            })
+        }
+
+        fn finish_forwarding(&self) -> Option<libc::c_int> {
+            self.forward_pid.store(-1, Ordering::SeqCst);
+            let raw = self.forwarded.load(Ordering::SeqCst);
+            (raw != 0).then_some(raw)
+        }
+
+        fn on_signal(&self, raw: libc::c_int, now_ns: u64) -> SignalDecision {
+            if SignalState::from_raw(self.state.load(Ordering::SeqCst)) == SignalState::Forwarding {
+                let first = self
+                    .forwarded
+                    .compare_exchange(0, raw, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok();
+                if first {
+                    self.first_caught_ns.store(now_ns.max(1), Ordering::SeqCst);
+                }
+                let pid = self.forward_pid.load(Ordering::SeqCst);
+                let launcher = self.launcher_pid.load(Ordering::SeqCst);
+                if pid > 0 {
+                    return SignalDecision::ForwardToChild {
+                        pid,
+                        signal: map_forwarded_signal(raw),
+                    };
+                }
+                if pid == 0
+                    && !first
+                    && !(raw == self.forwarded.load(Ordering::SeqCst) && self.is_repeat(now_ns))
+                    && launcher > 0
+                {
+                    return SignalDecision::KillLauncherGroup { pid: launcher };
+                }
+                return SignalDecision::Ignore;
+            }
+
+            let caught = SignalState::caught_for(raw);
+            match self.state.compare_exchange(
+                SignalState::Watching as u8,
+                caught as u8,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => {
+                    self.first_caught_ns.store(now_ns.max(1), Ordering::SeqCst);
+                    SignalDecision::Ignore
+                }
+                Err(state) if SignalState::from_raw(state) == caught && self.is_repeat(now_ns) => {
+                    SignalDecision::Ignore
+                }
+                Err(_) => SignalDecision::DefaultAction,
+            }
+        }
+
+        fn is_repeat(&self, now_ns: u64) -> bool {
+            // Zero means the first delivery is still inside the handler.
+            let first = self.first_caught_ns.load(Ordering::SeqCst);
+            first == 0 || now_ns.saturating_sub(first) < REPEAT_WINDOW_NS
+        }
+    }
+
+    /// The child only handles SIGINT and SIGTERM; any other signal would kill
+    /// it before it stops its actions.
+    const fn map_forwarded_signal(raw: libc::c_int) -> libc::c_int {
+        if raw == libc::SIGINT {
+            raw
+        } else {
+            libc::SIGTERM
+        }
+    }
+
+    static MACHINE: SignalMachine = SignalMachine::new();
+
+    /// Whether the handler is installed for at least one signal.
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
 
     pub(super) fn installed() -> bool {
         *INSTALLED.get_or_init(|| {
@@ -179,61 +339,37 @@ mod unix {
 
     /// Claims the first signal for the watching run, ignores a repeat of it
     /// inside the repeat window, and otherwise takes the default action. Uses only
-    /// atomics, `clock_gettime`, and `emulate_default_handler`, which
+    /// atomics, `clock_gettime`, `kill`, and `emulate_default_handler`, which
     /// `signal-hook` itself runs from signal handlers; all are
     /// async-signal-safe.
     extern "C" fn handler(raw: libc::c_int) {
-        if STATE.load(Ordering::SeqCst) == FORWARDING {
-            let now = monotonic_ns();
-            let first = FORWARDED
-                .compare_exchange(0, raw, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok();
-            if first {
-                FIRST_CAUGHT_NS.store(now.max(1), Ordering::SeqCst);
+        let errno = nix::errno::Errno::last_raw();
+        let now = monotonic_ns();
+        match MACHINE.on_signal(raw, now) {
+            SignalDecision::Ignore => {}
+            SignalDecision::ForwardToChild { pid, signal } => {
+                // SAFETY: `kill` is async-signal-safe; a positive pid only
+                // signals that process.
+                unsafe {
+                    libc::kill(pid, signal);
+                }
             }
-            let errno = nix::errno::Errno::last_raw();
-            let pid = FORWARD_PID.load(Ordering::SeqCst);
-            let launcher = LAUNCHER_PID.load(Ordering::SeqCst);
-            if pid > 0 {
-                signal_forwarded(pid, raw);
-            } else if pid == 0
-                && !first
-                && !(raw == FORWARDED.load(Ordering::SeqCst) && is_repeat(now))
-                && launcher > 0
-            {
+            SignalDecision::KillLauncherGroup { pid } => {
                 // The child has not reported yet; a second request stops the
                 // launcher's whole process group, including anything the child
                 // started while loading.
                 // SAFETY: `kill` is async-signal-safe; a negative pid only
                 // signals the launcher's own process group.
                 unsafe {
-                    libc::kill(-launcher, libc::SIGKILL);
+                    libc::kill(-pid, libc::SIGKILL);
                 }
             }
-            nix::errno::Errno::set_raw(errno);
-            return;
-        }
-        let caught = match raw {
-            libc::SIGINT => CAUGHT_INTERRUPT,
-            _ => CAUGHT_TERMINATE,
-        };
-        let now = monotonic_ns();
-        match STATE.compare_exchange(WATCHING, caught, Ordering::SeqCst, Ordering::SeqCst) {
-            Ok(_) => {
-                FIRST_CAUGHT_NS.store(now.max(1), Ordering::SeqCst);
-            }
-            Err(state) if state == caught && is_repeat(now) => {}
-            Err(_) => {
+            SignalDecision::DefaultAction => {
                 struo_core::signal_action_process_groups(libc::SIGKILL);
                 let _ = signal_hook::low_level::emulate_default_handler(raw);
             }
         }
-    }
-
-    fn is_repeat(now: u64) -> bool {
-        // Zero means the first delivery is still inside the handler.
-        let first = FIRST_CAUGHT_NS.load(Ordering::SeqCst);
-        first == 0 || now.saturating_sub(first) < REPEAT_WINDOW_NS
+        nix::errno::Errno::set_raw(errno);
     }
 
     fn monotonic_ns() -> u64 {
@@ -262,21 +398,6 @@ mod unix {
         }
     }
 
-    /// The child only handles SIGINT and SIGTERM; any other signal would kill
-    /// it before it stops its actions.
-    fn signal_forwarded(pid: libc::pid_t, raw: libc::c_int) {
-        let forwarded = if raw == libc::SIGINT {
-            raw
-        } else {
-            libc::SIGTERM
-        };
-        // SAFETY: `kill` is async-signal-safe; a positive pid only signals
-        // that process.
-        unsafe {
-            libc::kill(pid, forwarded);
-        }
-    }
-
     /// Hands every SIGINT, SIGTERM, SIGHUP, and SIGQUIT this process receives
     /// to a child that runs the command on its behalf, for the rest of the
     /// process's life. SIGHUP and SIGQUIT arrive as SIGTERM so the child stops
@@ -289,13 +410,7 @@ mod unix {
         /// the process to receive them; `launcher` is the process that starts
         /// it.
         pub fn install(launcher: u32) -> Self {
-            LAUNCHER_PID.store(
-                libc::pid_t::try_from(launcher).unwrap_or_default(),
-                Ordering::SeqCst,
-            );
-            FORWARD_PID.store(0, Ordering::SeqCst);
-            FIRST_CAUGHT_NS.store(0, Ordering::SeqCst);
-            STATE.store(FORWARDING, Ordering::SeqCst);
+            MACHINE.begin_forwarding(libc::pid_t::try_from(launcher).unwrap_or_default());
             installed();
             install_handler(libc::SIGHUP);
             install_handler(libc::SIGQUIT);
@@ -308,15 +423,13 @@ mod unix {
             let Ok(pid) = libc::pid_t::try_from(pid) else {
                 return;
             };
-            if pid <= 0 {
-                return;
-            }
-            FORWARD_PID.store(pid, Ordering::SeqCst);
-            // A signal that also reaches the handler after the store arrives
-            // twice, which the child counts as one request.
-            let pending = FORWARDED.load(Ordering::SeqCst);
-            if pending != 0 {
-                signal_forwarded(pid, pending);
+            if let Some(SignalDecision::ForwardToChild { pid, signal }) =
+                MACHINE.retarget_forwarding(pid)
+            {
+                // SAFETY: `kill` with a positive pid only signals that process.
+                unsafe {
+                    libc::kill(pid, signal);
+                }
             }
         }
 
@@ -324,9 +437,7 @@ mod unix {
         /// once the child has exited, so no later signal reaches a reused PID.
         pub fn finish(self) {
             let Self(()) = self;
-            FORWARD_PID.store(-1, Ordering::SeqCst);
-            let raw = FORWARDED.load(Ordering::SeqCst);
-            if raw != 0 {
+            if let Some(raw) = MACHINE.finish_forwarding() {
                 if let Err(error) = signal_hook::low_level::emulate_default_handler(raw) {
                     tracing::debug!(%error, signal = raw, "could not re-raise signal");
                 }
@@ -358,15 +469,14 @@ mod unix {
             if !installed() {
                 return None;
             }
-            FIRST_CAUGHT_NS.store(0, Ordering::SeqCst);
-            STATE.store(WATCHING, Ordering::SeqCst);
+            MACHINE.begin_watching();
             Some(Self(()))
         }
 
         /// The first signal caught during this run.
         pub async fn recv(&mut self) -> Termination {
             loop {
-                if let Some(termination) = caught_from(STATE.load(Ordering::SeqCst)) {
+                if let Some(termination) = MACHINE.caught() {
                     return termination;
                 }
                 tokio::time::sleep(POLL_INTERVAL).await;
@@ -377,7 +487,7 @@ mod unix {
         /// the caller should act on instead of losing it; any later signal
         /// takes its default action.
         pub fn restore(self) -> Option<Termination> {
-            let caught = caught_from(STATE.swap(IDLE, Ordering::SeqCst));
+            let caught = MACHINE.stop_watching();
             std::mem::forget(self);
             caught
         }
@@ -386,7 +496,7 @@ mod unix {
     impl Drop for SignalWatcher {
         /// Unwinding out of a run must not swallow a signal it caught.
         fn drop(&mut self) {
-            if let Some(termination) = caught_from(STATE.swap(IDLE, Ordering::SeqCst)) {
+            if let Some(termination) = MACHINE.stop_watching() {
                 super::terminate(termination);
             }
         }
@@ -405,6 +515,147 @@ mod unix {
         // Restores the default disposition, unblocks the signal, and raises it.
         if let Err(error) = signal_hook::low_level::emulate_default_handler(termination.raw()) {
             tracing::debug!(%error, signal = termination.name(), "could not re-raise signal");
+        }
+    }
+
+    #[cfg(test)]
+    mod machine_tests {
+        use super::{SignalDecision, SignalMachine, REPEAT_WINDOW_NS};
+        use crate::termination::Termination;
+
+        #[test]
+        fn idle_signals_take_default_action() {
+            let machine = SignalMachine::new();
+            assert_eq!(machine.caught(), None);
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 1_000),
+                SignalDecision::DefaultAction
+            );
+            assert_eq!(
+                machine.on_signal(libc::SIGTERM, 2_000),
+                SignalDecision::DefaultAction
+            );
+            assert_eq!(machine.caught(), None);
+        }
+
+        #[test]
+        fn watching_catches_first_signal_suppresses_window_repeats_and_escalates() {
+            let machine = SignalMachine::new();
+            machine.begin_watching();
+
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 1_000),
+                SignalDecision::Ignore
+            );
+            assert_eq!(machine.caught(), Some(Termination::Interrupt));
+
+            // Same signal strictly inside the repeat window is treated as the same request.
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 1_000 + REPEAT_WINDOW_NS - 1),
+                SignalDecision::Ignore
+            );
+            // A different signal is never treated as a repeat, even inside the window.
+            assert_eq!(
+                machine.on_signal(libc::SIGTERM, 1_000 + 10),
+                SignalDecision::DefaultAction
+            );
+            // Same signal at the end of the repeat window escalates immediately.
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 1_000 + REPEAT_WINDOW_NS),
+                SignalDecision::DefaultAction
+            );
+
+            assert_eq!(machine.stop_watching(), Some(Termination::Interrupt));
+            assert_eq!(machine.stop_watching(), None);
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 2_000),
+                SignalDecision::DefaultAction
+            );
+        }
+
+        #[test]
+        fn watching_can_be_rearmed_for_a_later_run() {
+            let machine = SignalMachine::new();
+            machine.begin_watching();
+            assert_eq!(machine.stop_watching(), None);
+
+            machine.begin_watching();
+            assert_eq!(
+                machine.on_signal(libc::SIGTERM, 5_000),
+                SignalDecision::Ignore
+            );
+            assert_eq!(machine.caught(), Some(Termination::Terminate));
+            assert_eq!(machine.stop_watching(), Some(Termination::Terminate));
+        }
+
+        #[test]
+        fn forwarding_holds_first_signal_until_retarget_and_escalates_on_second() {
+            let machine = SignalMachine::new();
+            machine.begin_forwarding(42);
+
+            // First signal before retarget is held, not forwarded yet.
+            assert_eq!(
+                machine.on_signal(libc::SIGHUP, 1_000),
+                SignalDecision::Ignore
+            );
+            // Repeat of the same signal inside the window stays held.
+            assert_eq!(
+                machine.on_signal(libc::SIGHUP, 1_000 + REPEAT_WINDOW_NS - 1),
+                SignalDecision::Ignore
+            );
+            // Different signal before retarget stops the launcher's process group.
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 1_000 + 10),
+                SignalDecision::KillLauncherGroup { pid: 42 }
+            );
+            // Same signal past the window also stops the launcher's process group.
+            assert_eq!(
+                machine.on_signal(libc::SIGHUP, 1_000 + REPEAT_WINDOW_NS),
+                SignalDecision::KillLauncherGroup { pid: 42 }
+            );
+
+            // Non-positive retarget PIDs are ignored.
+            assert_eq!(machine.retarget_forwarding(0), None);
+            assert_eq!(machine.retarget_forwarding(-5), None);
+
+            // Retarget delivers the held SIGHUP mapped to SIGTERM.
+            assert_eq!(
+                machine.retarget_forwarding(99),
+                Some(SignalDecision::ForwardToChild {
+                    pid: 99,
+                    signal: libc::SIGTERM,
+                })
+            );
+            // Subsequent signals forward directly, keeping SIGINT and mapping others to SIGTERM.
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 2_000),
+                SignalDecision::ForwardToChild {
+                    pid: 99,
+                    signal: libc::SIGINT,
+                }
+            );
+            assert_eq!(
+                machine.on_signal(libc::SIGQUIT, 3_000),
+                SignalDecision::ForwardToChild {
+                    pid: 99,
+                    signal: libc::SIGTERM,
+                }
+            );
+
+            // Finishing reports the first forwarded signal and stops targeting the exited PID.
+            assert_eq!(machine.finish_forwarding(), Some(libc::SIGHUP));
+            assert_eq!(
+                machine.on_signal(libc::SIGINT, 4_000),
+                SignalDecision::Ignore
+            );
+        }
+
+        #[test]
+        fn forwarding_without_prior_signal_retargets_and_finishes_cleanly() {
+            let machine = SignalMachine::new();
+            machine.begin_forwarding(42);
+            assert_eq!(machine.retarget_forwarding(99), None);
+            assert_eq!(machine.finish_forwarding(), None);
         }
     }
 }
