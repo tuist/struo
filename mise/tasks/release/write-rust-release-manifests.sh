@@ -91,7 +91,10 @@ if [[ "${nif}" == true ]]; then
 fi
 dependency_flags="${release_flags}"
 crate_flags="${release_flags}"
-binary_flags='["-C", "strip=symbols"]'
+binary_flags='[]'
+if [[ "${target}" == *-windows-msvc ]]; then
+  binary_flags='["-C", "link-arg=/DEBUG:FULL", "-C", "link-arg=/OPT:REF,ICF", "-C", "link-arg=/INCREMENTAL:NO", "-C", "link-arg=/PDBALTPATH:%_PDB%"]'
+fi
 
 # The bootstrap Struo only drives graph builds, so its own crates skip
 # optimization like the Cargo bootstrap profile, while dependencies such

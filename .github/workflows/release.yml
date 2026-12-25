@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add aarch64-apple-darwin
-          mise exec -- cargo build --locked --release --package struo-toolchain-guard --target aarch64-apple-darwin
+          CARGO_PROFILE_RELEASE_STRIP=false mise exec -- cargo build --locked --release --package struo-toolchain-guard --target aarch64-apple-darwin
           mkdir -p dist/worker-guards
           cp target/aarch64-apple-darwin/release/struo-toolchain-guard dist/worker-guards/struo-toolchain-guard-aarch64-apple-darwin
       - uses: actions/upload-artifact@v7
