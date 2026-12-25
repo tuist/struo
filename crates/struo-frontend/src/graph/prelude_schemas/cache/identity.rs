@@ -4,12 +4,10 @@ use std::io::{self, Read};
 use sha2::{Digest, Sha256};
 
 pub(super) fn current() -> Option<String> {
-    #[cfg(any(
-        all(target_os = "linux", target_pointer_width = "64"),
-        target_os = "macos",
-        windows
-    ))]
+    #[cfg(any(all(target_os = "linux", target_pointer_width = "64"), windows))]
     let linked = buildid::build_id();
+    #[cfg(target_os = "macos")]
+    let linked = struo_host_tree::program::linked_id();
     #[cfg(not(any(
         all(target_os = "linux", target_pointer_width = "64"),
         target_os = "macos",

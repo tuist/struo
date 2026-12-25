@@ -267,7 +267,10 @@ directory(
     rust_library,
     "struo_nif",
     "struo_nif",
-    deps = ["struo/struo_rlib"],
+    deps = [
+        "struo-core/struo_core",
+        "struo/struo_rlib",
+    ],
     srcs = ["src/**/*.rs", "build.rs"],
     build_script = "build.rs",
     crate_type = "cdylib",

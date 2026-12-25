@@ -51,7 +51,7 @@ starlark_syntax = "0.14.2"
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }
 
-[target.'cfg(any(all(target_os = "linux", target_pointer_width = "64"), target_os = "macos", windows))'.dependencies]
+[target.'cfg(any(all(target_os = "linux", target_pointer_width = "64"), windows))'.dependencies]
 buildid = "1.1"
 
 [dev-dependencies]

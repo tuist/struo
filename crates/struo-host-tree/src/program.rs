@@ -54,30 +54,65 @@ pub fn helper() -> io::Result<PathBuf> {
     std::env::current_exe()
 }
 
+/// The UUID the linker gave the image that holds this code. A library cannot
+/// read it through `_mh_execute_header`, which only executables define.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[allow(
+    deprecated,
+    reason = "libc prefers another crate for this one stable struct"
+)]
+pub fn linked_id() -> Option<&'static [u8]> {
+    const LC_UUID: u32 = 0x1b;
+
+    let header = loaded()?.dli_fbase.cast::<libc::mach_header_64>();
+    // SAFETY: the loader maps an image's header with its load commands right
+    // after it, `ncmds` of them, each `cmdsize` bytes long and aligned for
+    // `load_command`. This image stays loaded while its code runs.
+    unsafe {
+        let mut command = header.add(1).cast::<libc::load_command>();
+        for _ in 0..(*header).ncmds {
+            let size = (*command).cmdsize as usize;
+            if (*command).cmd == LC_UUID {
+                let id = command.add(1).cast::<u8>();
+                let length = size - size_of::<libc::load_command>();
+                return Some(std::slice::from_raw_parts(id, length));
+            }
+            command = command.byte_add(size);
+        }
+    }
+    None
+}
+
+/// What the loader knows about the image that holds this code.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn loaded() -> Option<libc::Dl_info> {
+    let mut info = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();
+    // SAFETY: the address is a function in this image, and `info` is valid
+    // for writes. A nonzero result means `info` was filled in.
+    unsafe {
+        (libc::dladdr(
+            (loaded as fn() -> Option<libc::Dl_info>) as *const _,
+            info.as_mut_ptr(),
+        ) != 0)
+            .then(|| info.assume_init())
+    }
+}
+
 #[cfg(unix)]
 #[allow(unsafe_code)]
 fn image() -> Option<PathBuf> {
     use std::ffi::{CStr, OsStr};
     use std::os::unix::ffi::OsStrExt;
 
-    let mut info = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();
-    // SAFETY: the address is a function in this image, and `info` is valid
-    // for writes. A nonzero result means `info` was filled in, and its name
-    // then points to a string the loader keeps while this image is loaded.
-    let name = unsafe {
-        if libc::dladdr(
-            (image as fn() -> Option<PathBuf>) as *const _,
-            info.as_mut_ptr(),
-        ) == 0
-        {
-            return None;
-        }
-        let name = info.assume_init().dli_fname;
-        if name.is_null() {
-            return None;
-        }
-        OsStr::from_bytes(CStr::from_ptr(name).to_bytes())
-    };
+    let name = loaded()?.dli_fname;
+    if name.is_null() {
+        return None;
+    }
+    // SAFETY: a name from the loader is a string it keeps while this image is
+    // loaded.
+    let name = OsStr::from_bytes(unsafe { CStr::from_ptr(name) }.to_bytes());
     // The loader names a program by its first argument, which need not be a
     // path, or may be relative to a directory the program has since left.
     let program = std::env::args_os()
