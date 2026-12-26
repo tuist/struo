@@ -44,28 +44,28 @@ pub(super) fn forget_replaced_materializations(
     touched: &[TouchedPath],
     produced: &BTreeMap<String, Digest>,
 ) {
-    for (path, input) in inputs.iter_mut() {
-        if !input.materialized || within_any(path, produced.keys()) {
+    for touched in touched {
+        let TouchedPath::Replaced(root) = touched else {
+            continue;
+        };
+        if produced.contains_key(root) {
             continue;
         }
-        if touched.iter().any(|touched| match touched {
-            TouchedPath::Replaced(replaced) => is_within(path, replaced),
-            TouchedPath::Created(_) => false,
-        }) {
+        let prefix = format!("{root}/");
+        for (path, input) in inputs.range_mut(root.clone()..format!("{root}0")) {
+            if !input.materialized || (path != root && !path.starts_with(&prefix)) {
+                continue;
+            }
+            if produced.contains_key(path)
+                || path
+                    .match_indices('/')
+                    .any(|(end, _)| produced.contains_key(&path[..end]))
+            {
+                continue;
+            }
             input.materialized = false;
         }
     }
-}
-
-fn within_any<'a>(path: &str, roots: impl IntoIterator<Item = &'a String>) -> bool {
-    roots.into_iter().any(|root| is_within(path, root))
-}
-
-fn is_within(path: &str, root: &str) -> bool {
-    path == root
-        || path
-            .strip_prefix(root)
-            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 #[cfg(test)]
@@ -85,6 +85,7 @@ mod tests {
         let mut inputs = BTreeMap::from([
             ("out/a".to_string(), available(true)),
             ("out/tree/child".to_string(), available(true)),
+            ("out/tree/kept/file".to_string(), available(true)),
             ("out/tree-sibling".to_string(), available(true)),
             ("out/created/kept".to_string(), available(true)),
             ("out/new".to_string(), available(true)),
@@ -95,12 +96,15 @@ mod tests {
             TouchedPath::Replaced("out/new".to_string()),
             TouchedPath::Created("out/created".to_string()),
         ];
-        let produced = BTreeMap::from([("out/new".to_string(), Digest::of_bytes(b"new"))]);
+        let produced = BTreeMap::from(
+            ["out/new", "out/tree/kept"].map(|path| (path.to_string(), Digest::of_bytes(b"new"))),
+        );
 
         forget_replaced_materializations(&mut inputs, &touched, &produced);
 
         assert!(!inputs["out/a"].materialized);
         assert!(!inputs["out/tree/child"].materialized);
+        assert!(inputs["out/tree/kept/file"].materialized);
         assert!(inputs["out/tree-sibling"].materialized);
         assert!(inputs["out/created/kept"].materialized);
         assert!(inputs["out/new"].materialized);
