@@ -196,23 +196,32 @@ struct Holders {
     state: HolderState,
 }
 
-static OPEN: Mutex<Option<HashMap<PathBuf, Weak<LockFile>>>> = Mutex::new(None);
+#[derive(Default)]
+struct OpenLocks {
+    files: HashMap<PathBuf, Weak<LockFile>>,
+    next_sweep: usize,
+}
+
+static OPEN: Mutex<Option<OpenLocks>> = Mutex::new(None);
 
 impl LockFile {
     fn open(path: &Path, cross_process: bool) -> Result<Arc<Self>> {
         let entry = {
             let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-            let open = open.get_or_insert_with(HashMap::new);
-            if let Some(existing) = open.get(path).and_then(Weak::upgrade) {
+            let open = open.get_or_insert_default();
+            if let Some(existing) = open.files.get(path).and_then(Weak::upgrade) {
                 existing
             } else {
                 let lock = Arc::new(Self {
                     holders: Mutex::new(Holders::default()),
                 });
-                if open.len() >= 1024 {
-                    open.retain(|_, file| file.strong_count() > 0);
+                // A wide plan keeps all its locks alive until validation ends.
+                // Give survivors room to double before scanning them again.
+                if open.files.len() >= open.next_sweep.max(1024) {
+                    open.files.retain(|_, file| file.strong_count() > 0);
+                    open.next_sweep = open.files.len().saturating_mul(2);
                 }
-                open.insert(path.to_path_buf(), Arc::downgrade(&lock));
+                open.files.insert(path.to_path_buf(), Arc::downgrade(&lock));
                 lock
             }
         };
