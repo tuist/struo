@@ -124,21 +124,38 @@ STAR
       'fi'
     mkdir -p native/crates/schlussel native/src/formulas
     printf formula > native/src/formulas/example
+    mkdir -p vendor/microsandbox-filesystem-0.7.6 vendor/microsandbox-0.7.6/lib/setup vendor/unused-1.0.0
+    for dir in vendor/*; do printf '{"files":{}}' > "$dir/.cargo-checksum.json"; done
+    cat > vendor/microsandbox-filesystem-0.7.6/build.rs <<'RS'
+fn main() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if std::env::var_os("CI").is_some() || std::env::var_os("GITHUB_ACTIONS").is_some() {}
+}
+RS
+    cat > vendor/microsandbox-0.7.6/build.rs <<'RS'
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let workspace_root = manifest_dir.parent()?.parent()?;
+    if !workspace_root.join("Cargo.toml").is_file() {
+        return None;
+    }
+    Some(workspace_root.join("build"))
+RS
+    cp vendor/microsandbox-0.7.6/{build.rs,lib/setup/download.rs}
     cat > cargo-metadata.json <<JSON
-{"packages":[{"id":"micro","name":"microsandbox-filesystem","version":"0.7.6"},{"id":"key","name":"schlussel","version":"1.0.0","source":"git+https://example.invalid/key","manifest_path":"$WORKSPACE/native/crates/schlussel/Cargo.toml"}]}
+{"packages":[{"id":"micro","name":"microsandbox-filesystem","version":"0.7.6"},{"id":"msb","name":"microsandbox","version":"0.7.6"},{"id":"key","name":"schlussel","version":"1.0.0","source":"git+https://example.invalid/key","manifest_path":"$WORKSPACE/native/crates/schlussel/Cargo.toml"}]}
 JSON
     write_stub cargo \
       '#!/usr/bin/env bash' \
       'for arg; do [[ "$arg" != *"$(printf "\r")"* ]] || exit 64; done' \
       'case "$1" in' \
-      '  vendor) mkdir -p third_party/rust/vendor ;;' \
+      '  vendor) cp -R vendor third_party/rust/vendor ;;' \
       '  metadata) printf "%s\n" "$@" >> cargo-args; cat cargo-metadata.json ;;' \
-      '  tree) printf "%s\n" "microsandbox-filesystem v0.7.6|" "schlussel v1.0.0|" ;;' \
+      '  tree) printf "%s\n" "microsandbox-filesystem v0.7.6|" "microsandbox v0.7.6|" "schlussel v1.0.0|" ;;' \
       'esac'
     write_stub curl \
       '#!/usr/bin/env bash' \
       '[[ "${@: -1}" == https://github.com/superradcompany/microsandbox/releases/download/v0.7.6/agentd-x86_64 ]] || exit 64' \
-      'printf agentd > third_party/rust/vendor/build/agentd.tmp'
+      'printf agentd > "${@: -2:1}"'
 
     snapshot_inputs_match() {
       for snapshot in \
@@ -163,7 +180,10 @@ JSON
     The contents of file cargo-args should include 'alpha,beta'
     The contents of file cargo-args should include '--all-features'
     The contents of file cargo-args should include '--no-default-features'
-    The contents of file third_party/rust/vendor/build/agentd should equal agentd
+    The path third_party/rust/vendor/unused-1.0.0 should not be exist
+    The contents of file third_party/rust/vendor/microsandbox-filesystem-0.7.6/build/agentd should equal agentd
+    The contents of file third_party/rust/vendor/microsandbox-filesystem-0.7.6/build.rs should include 'rerun-if-changed=build/agentd'
+    The contents of file third_party/rust/vendor/microsandbox-0.7.6/lib/setup/download.rs should not include CARGO_MANIFEST_DIR
     The contents of file third_party/rust/src/formulas/example should equal formula
   End
 
@@ -243,7 +263,7 @@ JSON
       'esac'
     write_stub curl \
       '#!/usr/bin/env bash' \
-      'printf partial > third_party/rust/vendor/build/agentd.tmp' \
+      'printf partial > "${@: -2:1}"' \
       'exit 22'
     write_stub sleep '#!/usr/bin/env bash'
 
@@ -251,7 +271,7 @@ JSON
     The status should be failure
     The stderr should include 'download agentd failed; retrying'
     The path third_party/rust/.prepared should not be exist
-    The path third_party/rust/vendor/build/agentd should not be exist
+    The path third_party/rust/vendor/microsandbox-filesystem-0.7.6/build/agentd should not be exist
   End
 
   It 'copies a built shared library into each SDK prebuild directory'

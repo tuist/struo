@@ -247,6 +247,20 @@ if [[ -n "${target}" ]]; then
   write_snapshot "${snapshot_files[3]}" "${target}" true "${metadata}"
   metadata="${target_metadata}"
 fi
+
+# cargo vendor includes every platform in Cargo.lock. Keep the union so a
+# cross-build still has the sources of its host tools.
+python3 - "${snapshot_files[@]}" <<'PY'
+import json, pathlib, shutil, sys
+
+keep = {f"{package['name']}-{package['version']}"
+        for snapshot in sys.argv[1:]
+        for package in json.loads(pathlib.Path(snapshot).read_bytes())['packages']}
+for checksum in pathlib.Path('third_party/rust/vendor').glob('*/.cargo-checksum.json'):
+    if checksum.parent.name not in keep:
+        shutil.rmtree(checksum.parent)
+PY
+
 schlussel_manifest="$(
   jq -br '
     .packages[]
@@ -265,14 +279,8 @@ if [[ -n "${schlussel_manifest}" && "${schlussel_manifest}" != "null" ]]; then
   fi
 fi
 
-# microsandbox-filesystem's build script downloads the arch-specific
-# `agentd` binary from GitHub at compile time. Under Struo's hermetic
-# execution the child process cannot reach the network, so pre-stage the
-# binary where the crate's documented CI escape hatch looks for it:
-# `<workspace_root>/build/agentd`, where `workspace_root` is the vendored
-# crate's `CARGO_MANIFEST_DIR/../..`. The crate then copies the file into
-# its `OUT_DIR` instead of downloading. The `CI` env var is forwarded
-# through the Rust build-script action so the escape hatch fires.
+# Keep the staged agentd inside the crate so it travels with the build
+# script's declared inputs, including when a worker executes it.
 microsandbox_version="$(
   jq -br '
     .packages[]
@@ -297,57 +305,61 @@ if [[ -n "${microsandbox_version}" && "${microsandbox_version}" != "null" ]]; th
   esac
   if [[ -n "${agentd_arch}" ]]; then
     agentd_url="https://github.com/superradcompany/microsandbox/releases/download/v${microsandbox_version}/agentd-${agentd_arch}"
-    mkdir -p third_party/rust/vendor/build
+    agentd_dir="third_party/rust/vendor/microsandbox-filesystem-${microsandbox_version}/build"
+    mkdir -p "${agentd_dir}"
     echo "prepare-rust-graph-deps: fetching ${agentd_url}" >&2
     fetch_agentd() {
       curl --fail --location --silent --show-error \
         --retry 5 --retry-max-time 300 --connect-timeout 30 --max-time 120 \
-        --output third_party/rust/vendor/build/agentd.tmp \
+        --output "${agentd_dir}/agentd.tmp" \
         "${agentd_url}"
     }
     retry_command "download agentd" fetch_agentd
-    mv third_party/rust/vendor/build/agentd.tmp third_party/rust/vendor/build/agentd
-    chmod +x third_party/rust/vendor/build/agentd
+    mv "${agentd_dir}/agentd.tmp" "${agentd_dir}/agentd"
+    chmod +x "${agentd_dir}/agentd"
     # The upstream build script only consults the pre-staged binary when it
     # detects a CI environment; under Struo's hermetic execution neither the
     # `CI` nor the `GITHUB_ACTIONS` markers necessarily reach the child
     # process, so patch the build script to consult the local file
     # unconditionally. The download branch stays as a fallback.
-    build_rs="third_party/rust/vendor/microsandbox-filesystem-${microsandbox_version}/build.rs"
-    if [[ -f "${build_rs}" ]]; then
-      python3 - "${build_rs}" <<'PY'
-import re, sys
-path = sys.argv[1]
-source = open(path).read()
-pattern = re.compile(
-    r'if std::env::var_os\("CI"\)\.is_some\(\) \|\| std::env::var_os\("GITHUB_ACTIONS"\)\.is_some\(\) \{',
-)
-replacement = 'if true {'
-patched, count = pattern.subn(replacement, source, count=1)
-if count == 0:
-    raise SystemExit(
-        f"expected CI-branch guard to patch in {path}, but did not find it"
-    )
-open(path, 'w').write(patched)
-print(f"prepare-rust-graph-deps: patched {path} to always consult local agentd")
+    python3 - "${microsandbox_version}" <<'PY'
+import hashlib, json, pathlib, sys
+
+vendor = pathlib.Path('third_party/rust/vendor')
+def patch(crate, file, replacements):
+    root = vendor / f'{crate}-{sys.argv[1]}'
+    path = root / file
+    source = path.read_text()
+    for old, new in replacements:
+        if source.count(old) != 1:
+            raise SystemExit(f'expected one {old!r} in {path}')
+        source = source.replace(old, new)
+    path.write_text(source)
+    checksum = root / '.cargo-checksum.json'
+    data = json.loads(checksum.read_text())
+    data['files'][file] = hashlib.sha256(path.read_bytes()).hexdigest()
+    checksum.write_text(json.dumps(data, separators=(',', ':')))
+
+patch('microsandbox-filesystem', 'build.rs', [
+    ('if std::env::var_os("CI").is_some() || std::env::var_os("GITHUB_ACTIONS").is_some() {', 'if true {'),
+    ('PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")', 'PathBuf::from(".")'),
+    ('fn main() {', 'fn main() {\n    println!("cargo:rerun-if-changed=build/agentd");'),
+])
+
+# The vendored crate has no enclosing upstream Cargo workspace. Its CI-only
+# lookup always returns None, but env! would embed the producer's source path
+# in the shipped library and invalidate every downstream crate in a clone.
+if (vendor.parent / 'Cargo.toml').exists():
+    raise SystemExit('unexpected Cargo workspace above vendored Microsandbox')
+lookup = '''    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let workspace_root = manifest_dir.parent()?.parent()?;
+    if !workspace_root.join("Cargo.toml").is_file() {
+        return None;
+    }
+    Some(workspace_root.join("build"))'''
+for file in ('build.rs', 'lib/setup/download.rs'):
+    patch('microsandbox', file, [(lookup, '    None')])
 PY
-      # Cargo verifies vendored source integrity against a per-crate
-      # `.cargo-checksum.json` file; overwrite the checksum for `build.rs`
-      # with the new hash so `cargo build --frozen` and Struo's own hash
-      # verification see the file as authentic.
-      checksum_file="third_party/rust/vendor/microsandbox-filesystem-${microsandbox_version}/.cargo-checksum.json"
-      if [[ -f "${checksum_file}" ]]; then
-        new_hash="$("${sha256[@]}" "${build_rs}" | awk '{print $1}')"
-        python3 - "${checksum_file}" "${new_hash}" <<'PY'
-import json, sys
-path, new_hash = sys.argv[1], sys.argv[2]
-data = json.load(open(path))
-data["files"]["build.rs"] = new_hash
-json.dump(data, open(path, 'w'), separators=(",", ":"))
-print(f"prepare-rust-graph-deps: refreshed {path} for build.rs")
-PY
-      fi
-    fi
   fi
 fi
 

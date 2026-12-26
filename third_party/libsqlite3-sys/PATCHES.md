@@ -6,6 +6,9 @@ regenerated with bindgen 0.69.5 using the upstream build script. The upstream
 upgrade script's download URL also points to 3.51.3. Other Rust APIs, build
 flags, feature definitions, and SQLCipher sources are unchanged.
 
+The bundled build script reads `CARGO_MANIFEST_DIR` when it runs so the compiled
+script can report the correct include directory in another checkout.
+
 The workspace patch keeps rusqlite 0.32.1 and SQLx 0.8 on one native library.
 Microsandbox also requires SQLx 0.8, preventing a move to released newer
 libsqlite3-sys versions without upgrading that dependency chain.
