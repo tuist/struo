@@ -151,7 +151,7 @@ mod tests {
         tokio::pin!(writer);
         assert!(futures::poll!(&mut writer).is_pending());
         drop(validation);
-        writer.await;
+        drop(writer.await);
     }
 
     #[test]
