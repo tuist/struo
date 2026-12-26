@@ -381,7 +381,7 @@ impl LockPlan {
             .into_iter()
             .map(|output| super::workspace_path(output, "action lock path"))
             .collect::<Result<Vec<_>>>()?;
-        let mut paths = struo_core::output_lock_paths(workspace, &normalized, access);
+        let mut paths = struo_core::output_lock_paths(workspace, &normalized, access)?;
         if paths.is_empty() {
             paths.push((
                 directory.join(format!("{digest}.lock")),

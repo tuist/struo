@@ -39,7 +39,9 @@ impl OutputExclusion {
         }
         let mut locks = Vec::new();
         std::fs::create_dir_all(workspace.join(".struo/locks/actions"))?;
-        for (path, exclusive) in crate::action_output_lock_paths(&workspace, &outputs) {
+        for (path, exclusive) in
+            crate::output_lock_paths(&workspace, &outputs, crate::OutputLockAccess::Write)?
+        {
             let file = File::options()
                 .read(true)
                 .write(true)
