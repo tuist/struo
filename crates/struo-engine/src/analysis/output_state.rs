@@ -5,10 +5,22 @@ use struo_cas::Digest;
 use super::actions::TouchedPath;
 use super::AvailableInput;
 
+pub(super) fn remove_descendants<T>(entries: &mut BTreeMap<String, T>, path: &str) {
+    // '/' is immediately before '0', so this range contains exactly the descendants.
+    let descendants = format!("{path}/")..format!("{path}0");
+    entries.extract_if(descendants, |_, _| true).for_each(drop);
+}
+
 pub(super) fn prune_replaced_descendants<T>(
     previous: &mut BTreeMap<String, T>,
     replacements: &BTreeMap<String, Digest>,
 ) {
+    if replacements.len() < previous.len() {
+        for path in replacements.keys() {
+            remove_descendants(previous, path);
+        }
+        return;
+    }
     previous.retain(|path, _| {
         let mut candidate = path.as_str();
         while let Some((parent, _)) = candidate.rsplit_once('/') {

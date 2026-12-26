@@ -515,7 +515,7 @@ impl SourceDigestCache {
         for relative in result.outputs.keys() {
             let mut candidate = relative.as_str();
             while let Some((parent, _)) = candidate.rsplit_once('/') {
-                ancestors.insert(parent.to_string());
+                ancestors.insert(parent);
                 candidate = parent;
             }
         }
@@ -526,14 +526,16 @@ impl SourceDigestCache {
                 .write()
                 .expect("output digest cache lock poisoned");
             let previous_len = entries.len();
-            entries.retain(|path, _| !ancestors.contains(path));
+            for &ancestor in &ancestors {
+                entries.remove(ancestor);
+            }
             super::output_state::prune_replaced_descendants(&mut entries, &result.outputs);
             if entries.len() != previous_len {
                 self.inner.dirty.store(true, Ordering::Relaxed);
             }
         }
         for (relative, digest) in &result.outputs {
-            if !ancestors.contains(relative) {
+            if !ancestors.contains(relative.as_str()) {
                 self.record_output(workspace, relative, *digest);
             }
         }
