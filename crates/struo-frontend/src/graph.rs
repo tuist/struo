@@ -922,12 +922,24 @@ pub fn target_kind_schemas_for_workspace(root: &Path) -> Result<Vec<TargetKindSc
     target_kind_schemas_for_workspace_recorded(root, &mut crate::LoadingInputs::default())
 }
 
+pub(crate) fn workspace_prelude_exports(
+    root: &Path,
+    loading: &mut crate::LoadingInputs,
+) -> Result<Arc<PreludeExports>> {
+    let files = crate::modules::load_module_files_recorded(root, loading)?;
+    if files.is_empty() {
+        return Ok(built_in_prelude_exports());
+    }
+    let source =
+        crate::modules::combine_module_sources(crate::modules::built_in_module_source(), &files);
+    Ok(prelude_exports(&source))
+}
+
 pub(crate) fn target_kind_schemas_for_workspace_recorded(
     root: &Path,
     loading: &mut crate::LoadingInputs,
 ) -> Result<Vec<TargetKindSchema>> {
-    let source = crate::modules::combined_module_source_for_workspace_recorded(root, loading)?;
-    let exports = prelude_exports(&source);
+    let exports = workspace_prelude_exports(root, loading)?;
     let mut schemas = exports
         .built_in_target_kinds
         .as_ref()

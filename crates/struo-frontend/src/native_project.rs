@@ -159,8 +159,7 @@ pub(crate) fn native_project_schemas_for_workspace_with_target_kinds_recorded(
     target_kinds: &[crate::graph::TargetKindSchema],
     loading: &mut crate::LoadingInputs,
 ) -> Result<Vec<NativeProjectSchema>> {
-    let source = crate::modules::combined_module_source_for_workspace_recorded(root, loading)?;
-    let native_projects = crate::graph::prelude_exports(&source)
+    let native_projects = crate::graph::workspace_prelude_exports(root, loading)?
         .native_projects
         .clone()
         .map_err(|message| Error::Eval {
