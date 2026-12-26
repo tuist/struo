@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Included, Unbounded};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
@@ -67,35 +68,28 @@ impl KnownChanges {
         )
     }
 
-    /// Whether the watcher positively says this path is untouched.
-    ///
-    /// A directory is untouched only when nothing under it changed either, so a
-    /// changed path is matched against the whole subtree.
-    fn settles(changed: &BTreeSet<String>, relative: &str) -> bool {
-        // The common case by far: nothing changed at all.
+    pub(super) fn touches(changed: &BTreeSet<String>, relative: &str) -> bool {
         if changed.is_empty() {
-            return true;
-        }
-        if changed.contains(relative) {
             return false;
         }
+        if changed.contains(relative) {
+            return true;
+        }
         let prefix = format!("{relative}/");
-        // Ordered set, so the candidates for "inside this directory" are a
-        // contiguous run starting at the prefix.
-        !changed
-            .range(prefix.clone()..)
-            .take_while(|path| path.starts_with(&prefix))
-            .any(|_| true)
+        changed
+            .range::<str, _>((Included(prefix.as_str()), Unbounded))
+            .next()
+            .is_some_and(|path| path.starts_with(&prefix))
     }
 
     fn output_is_untouched(&self, relative: &str) -> bool {
         self.outputs()
-            .is_some_and(|outputs| Self::settles(outputs, relative))
+            .is_some_and(|outputs| !Self::touches(outputs, relative))
     }
 
     fn source_is_untouched(&self, relative: &str) -> bool {
         self.sources()
-            .is_some_and(|sources| Self::settles(sources, relative))
+            .is_some_and(|sources| !Self::touches(sources, relative))
     }
 }
 

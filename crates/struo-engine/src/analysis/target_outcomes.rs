@@ -493,7 +493,7 @@ impl TargetOutcomes {
         if touches_any_of(outputs, &record.outputs) {
             let still_matches = source_digest_cache.is_some_and(|cache| {
                 record.outputs.iter().all(|known| {
-                    if !path_touched_by(outputs, known) {
+                    if !KnownChanges::touches(outputs, known) {
                         return true;
                     }
                     record.result.outputs.get(known).is_some_and(|expected| {
@@ -879,13 +879,7 @@ impl Record {
             .sources
             .iter()
             .filter(|path| !path.starts_with(".struo/out/"))
-            .any(|known| {
-                changed.contains(known)
-                    || changed
-                        .range(format!("{known}/")..)
-                        .next()
-                        .is_some_and(|path| path.starts_with(&format!("{known}/")))
-            })
+            .any(|known| KnownChanges::touches(changed, known))
         {
             return true;
         }
@@ -902,18 +896,11 @@ impl Record {
     }
 }
 
-/// Whether any changed path is one of `paths` or sits inside one of them.
-fn path_touched_by(changed: &BTreeSet<String>, known: &str) -> bool {
-    changed.iter().any(|path| {
-        path == known
-            || path
-                .strip_prefix(known)
-                .is_some_and(|rest| rest.starts_with('/'))
-    })
-}
-
 fn touches_any_of(changed: &BTreeSet<String>, paths: &[String]) -> bool {
-    !changed.is_empty() && paths.iter().any(|known| path_touched_by(changed, known))
+    !changed.is_empty()
+        && paths
+            .iter()
+            .any(|known| KnownChanges::touches(changed, known))
 }
 
 // A producer's action can stay unchanged while its output contents change.
