@@ -54,11 +54,6 @@ pub fn output_lock_paths(
             std::io::Error::other("cannot lock the workspace itself as an output")
         })?;
         paths.insert(Path::new(root), true);
-        if paths.len() > limit {
-            return Err(std::io::Error::other(format!(
-                "too many output roots to lock safely (limit: {limit}); group outputs under fewer top-level directories or split the action"
-            )));
-        }
     }
     if !common.as_os_str().is_empty() {
         paths.clear();
@@ -108,21 +103,27 @@ fn lock_files(workspace: &Path, paths: BTreeMap<&Path, bool>) -> Vec<(PathBuf, b
         .collect()
 }
 
-/// Reserve lock descriptors before taking an execution permit or opening files.
-/// A path needs at most one lock per component, capped by the covering plan.
+/// A covering plan can exceed the consolidation threshold when each output
+/// has a different root. Count those too, without rebuilding a cached plan.
 pub async fn reserve_validation_locks<'a>(
     outputs: impl Iterator<Item = &'a str>,
 ) -> SemaphorePermit<'static> {
-    static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2 * *VALIDATION_LIMIT));
     let limit = *VALIDATION_LIMIT;
     let mut count = 0;
-    for output in outputs {
-        count += Path::new(output).components().count();
-        if count >= limit {
-            break;
+    for (index, output) in outputs.take(2 * limit).enumerate() {
+        if count < limit {
+            count = limit.min(count + Path::new(output).components().count());
         }
+        count = count.max(index + 1);
     }
-    let slots = u32::try_from(count.clamp(1, limit)).expect("bounded validation plan");
+    reserve_output_locks(count).await
+}
+
+/// Reserve before execution admission. A single oversized plan runs alone
+/// and must still open every lock successfully before it can publish.
+pub async fn reserve_output_locks(count: usize) -> SemaphorePermit<'static> {
+    static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2 * *VALIDATION_LIMIT));
+    let slots = u32::try_from(count.clamp(1, 2 * *VALIDATION_LIMIT)).expect("bounded lock budget");
     SLOTS
         .acquire_many(slots)
         .await
@@ -143,15 +144,14 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn concurrent_validations_share_the_descriptor_budget() {
-        let wide = || reserve_validation_locks(std::iter::repeat_n("out/file", *VALIDATION_LIMIT));
-        let first = wide().await;
-        let _second = wide().await;
-        let third = reserve_validation_locks(std::iter::once("another/file"));
-        tokio::pin!(third);
-        assert!(futures::poll!(&mut third).is_pending());
-        drop(first);
-        assert!(futures::poll!(&mut third).is_ready());
+    async fn writers_and_validations_share_the_descriptor_budget() {
+        let validation =
+            reserve_validation_locks(std::iter::repeat_n("out/file", *VALIDATION_LIMIT + 1)).await;
+        let writer = reserve_output_locks(*VALIDATION_LIMIT);
+        tokio::pin!(writer);
+        assert!(futures::poll!(&mut writer).is_pending());
+        drop(validation);
+        writer.await;
     }
 
     #[test]
@@ -172,17 +172,20 @@ mod tests {
     }
 
     #[test]
-    fn writers_reject_more_roots_than_they_can_lock() {
-        let outputs: Vec<_> = (0..65)
+    fn covering_plans_keep_every_root_beyond_the_consolidation_threshold() {
+        let workspace = Path::new("workspace");
+        let roots: Vec<_> = (0..=(*VALIDATION_LIMIT).max(64))
+            .map(|i| WorkspacePath::try_from(format!("root{i}")).unwrap())
+            .collect();
+        let outputs: Vec<_> = (0..roots.len())
             .map(|i| WorkspacePath::try_from(format!("root{i}/file")).unwrap())
             .collect();
-        let plan = |paths: &[WorkspacePath]| {
-            output_lock_paths(Path::new("workspace"), paths, OutputLockAccess::Write)
-        };
-        assert_eq!(plan(&outputs[..64]).unwrap().len(), 64);
-        assert!(plan(&outputs)
-            .unwrap_err()
-            .to_string()
-            .contains("too many output roots"));
+        let legacy = action_output_lock_paths(workspace, &roots);
+        for access in [OutputLockAccess::Write, OutputLockAccess::Validate] {
+            assert_eq!(
+                output_lock_paths(workspace, &outputs, access).unwrap(),
+                legacy
+            );
+        }
     }
 }

@@ -14,6 +14,7 @@ pub struct OutputExclusion {
     pub(super) workspace: PathBuf,
     pub(super) outputs: Vec<WorkspacePath>,
     _locks: Vec<File>,
+    _slots: tokio::sync::SemaphorePermit<'static>,
 }
 
 impl OutputExclusion {
@@ -37,11 +38,13 @@ impl OutputExclusion {
                 "worker output overlaps Struo state",
             ));
         }
+        let plan = crate::output_lock_paths(&workspace, &outputs, crate::OutputLockAccess::Write)?;
+        let slots = tokio::time::timeout_at(deadline, crate::reserve_output_locks(plan.len()))
+            .await
+            .map_err(|_| io::ErrorKind::TimedOut)?;
         let mut locks = Vec::new();
         std::fs::create_dir_all(workspace.join(".struo/locks/actions"))?;
-        for (path, exclusive) in
-            crate::output_lock_paths(&workspace, &outputs, crate::OutputLockAccess::Write)?
-        {
+        for (path, exclusive) in plan {
             let file = File::options()
                 .read(true)
                 .write(true)
@@ -70,6 +73,7 @@ impl OutputExclusion {
             workspace,
             outputs,
             _locks: locks,
+            _slots: slots,
         })
     }
 }

@@ -48,7 +48,8 @@ mod observation;
 pub use observation::{establish_retained_observation, lookup_retained_observation};
 mod output_locks;
 pub use output_locks::{
-    action_output_lock_paths, output_lock_paths, reserve_validation_locks, OutputLockAccess,
+    action_output_lock_paths, output_lock_paths, reserve_output_locks, reserve_validation_locks,
+    OutputLockAccess,
 };
 mod outputs;
 pub use outputs::capture_admitted as capture_outputs_admitted;

@@ -263,6 +263,7 @@ impl OutputLock {
         .open()
     }
 
+    #[cfg(test)]
     pub(super) fn open_all<'a>(
         workspace: &Path,
         digest: Digest,
@@ -363,14 +364,14 @@ impl OutputLock {
 }
 
 #[derive(Debug)]
-struct LockPlan {
+pub(super) struct LockPlan {
     directory: PathBuf,
     paths: Vec<(PathBuf, bool)>,
     cross_process: bool,
 }
 
 impl LockPlan {
-    fn new<'a>(
+    pub(super) fn new<'a>(
         workspace: &Path,
         digest: Digest,
         outputs: impl IntoIterator<Item = &'a str>,
@@ -395,7 +396,11 @@ impl LockPlan {
         })
     }
 
-    fn open(&self) -> Result<Vec<OutputLock>> {
+    pub(super) async fn reserve(&self) -> tokio::sync::SemaphorePermit<'static> {
+        struo_core::reserve_output_locks(self.paths.len()).await
+    }
+
+    pub(super) fn open(&self) -> Result<Vec<OutputLock>> {
         if self.cross_process {
             std::fs::create_dir_all(&self.directory).with_context(|| {
                 format!(

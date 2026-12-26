@@ -36,7 +36,7 @@ use struo_core::{ResourcePool, ResourceRequest, RunEvent, RunEventBus, TargetRes
 use struo_frontend::analysis::DeclaredAction;
 
 use super::legacy_outputs::{self, FingerprintKind};
-use super::output_locks::{LockPlanCache, OutputLock};
+use super::output_locks::{LockPlan, LockPlanCache, OutputLock};
 use super::{restore_outputs, SourceDigestCache};
 
 mod snapshot;
@@ -945,7 +945,7 @@ impl Repair<'_> {
                 .inner
                 .lock_plans
                 .get_or_init(|| LockPlanCache::new(Arc::clone(resources.host())));
-            let _validation_slots = if exclusive_workspace {
+            let validation_slots = if exclusive_workspace {
                 None
             } else {
                 Some(
@@ -954,6 +954,7 @@ impl Repair<'_> {
                 )
             };
             let matches = with_output_locks_and_permit(
+                validation_slots,
                 || {
                     if exclusive_workspace {
                         plans.open_shared_in_process(self.workspace, check_outputs)
@@ -1426,18 +1427,16 @@ fn single_output(path: &str, digest: Digest) -> ActionResult {
     }
 }
 
-fn open_action_locks<'a>(
-    workspace: &Path,
-    digest: Digest,
+fn open_action_locks(
+    plan: &LockPlan,
     in_flight: Option<Digest>,
-    outputs: impl IntoIterator<Item = &'a str>,
     request: &ResourceRequest,
 ) -> Result<Vec<OutputLock>> {
     let mut locks = match in_flight {
         Some(key) => OutputLock::open_in_flight(key)?,
         None => Vec::new(),
     };
-    locks.extend(OutputLock::open_all(workspace, digest, outputs)?);
+    locks.extend(plan.open()?);
     locks.extend(OutputLock::open_slots(request)?);
     Ok(locks)
 }
@@ -1463,8 +1462,15 @@ where
     F: FnOnce(struo_core::ExecutionPermit) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let open = || open_action_locks(workspace, digest, None, outputs, request);
-    with_output_locks_and_permit(open, digest, acquire, work).await
+    let plan = LockPlan::new(
+        workspace,
+        digest,
+        outputs,
+        struo_core::OutputLockAccess::Write,
+    )?;
+    let slots = plan.reserve().await;
+    let open = move || open_action_locks(&plan, None, request);
+    with_output_locks_and_permit(Some(slots), open, digest, acquire, work).await
 }
 
 /// Like [`with_action_lock_and_permit`], and also waits while another Struo
@@ -1484,13 +1490,21 @@ where
     F: FnOnce(struo_core::ExecutionPermit) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let open = || open_action_locks(workspace, digest, Some(in_flight), outputs, request);
-    with_output_locks_and_permit(open, digest, acquire, work).await
+    let plan = LockPlan::new(
+        workspace,
+        digest,
+        outputs,
+        struo_core::OutputLockAccess::Write,
+    )?;
+    let slots = plan.reserve().await;
+    let open = move || open_action_locks(&plan, Some(in_flight), request);
+    with_output_locks_and_permit(Some(slots), open, digest, acquire, work).await
 }
 
 /// Opens the lock files only once admitted, so work waiting for a permit
 /// holds no descriptors and open locks stay bounded by admitted work.
 async fn with_output_locks_and_permit<T, O, A, Admit, F, Fut>(
+    slots: Option<tokio::sync::SemaphorePermit<'static>>,
     open: O,
     digest: Digest,
     acquire: A,
@@ -1503,25 +1517,17 @@ where
     F: FnOnce(struo_core::ExecutionPermit) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let mut open = Some(open);
-    let mut opened: Option<Arc<Vec<OutputLock>>> = None;
-    let mut work = Some(work);
-    loop {
-        let permit = acquire().await;
-        if opened.is_none() {
-            let open = open.take().context("action locks already opened")?;
-            opened = Some(Arc::new(open()?));
-        }
-        let locks = Arc::clone(opened.as_ref().context("action locks not opened")?);
-        let busy = try_lock_all(&locks).with_context(|| format!("locking action {digest}"))?;
-        let Some(busy) = busy else {
-            let permit = permit.with_lifetime_owner(Arc::clone(&locks));
-            let work = work.take().context("action work already ran")?;
-            return work(permit).await;
-        };
+    let mut permit = acquire().await;
+    let owner = Arc::new((open()?, slots));
+    let locks = &owner.0;
+    while let Some(busy) =
+        try_lock_all(locks).with_context(|| format!("locking action {digest}"))?
+    {
         drop(permit);
         wait_for_action_lock(&locks[busy], digest).await?;
+        permit = acquire().await;
     }
+    work(permit.with_lifetime_owner(Arc::clone(&owner))).await
 }
 
 /// Lock every file, or none of them and return the first one another holder
