@@ -327,17 +327,34 @@ for data dependencies or ordering constraints, not the default.
 
 ## Running Things
 
+Use `mise run graph --` for Struo's own builds and declared Rust tests. It
+prepares the graph and runs the checkout's bootstrap CLI with the shared cache.
+Amp orbs prepare it during setup. The driver follows the checked-out commit.
+To exercise uncommitted CLI or prelude changes, build `crates/struo-cli/struo`
+and run `.struo/out/crates/struo-cli/struo/struo`.
+
 ```sh
-mise install
-mise exec -- cargo test --workspace
-mise run test:release
+mise run graph -- build crates/struo-cli/struo
+mise run graph -- test crates/struo-engine/struo_engine_unit_tests
+mise run graph -- test --changed-path crates/struo-engine/src/analysis.rs
+mise run graph -- test --all
+```
+
+`--all` covers the tests declared in `struo.star`, not every Cargo integration
+test. On Linux the frontend examples require Landlock ABI 1. If the orb lacks
+it, report those failures and leave read-only confinement enabled. For website
+targets pass `--config website=true`.
+
+Use Cargo for missing targets, individual test filters, workspace checks and
+Clippy. Use the release build for ShellSpec.
+
+```sh
+mise exec -- cargo test -p struo-cli --test cargo_workspace
+mise exec -- cargo check --workspace
 mise exec -- cargo clippy --workspace --all-targets -- -D warnings
 mise exec -- cargo fmt --all -- --check
 mise exec -- cargo build --release
 mise exec -- shellspec
-
-mise exec -- target/release/struo exec -- cargo check --workspace
-mise exec -- target/release/struo exec -- /bin/sh -c 'printf hello'
 ```
 
 `mise exec --` is required because the project's toolchain is mise-managed;

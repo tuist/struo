@@ -71,6 +71,9 @@ case ":$PATH:" in
 esac
 EOF
   fi
+  if ! grep -Fqx '# struo: graph driver' "$HOME/.bash_profile" 2>/dev/null; then
+    printf '\n# struo: graph driver\nexport PATH="%s/target/graph-driver:$PATH"\n' "$repo_root" >> "$HOME/.bash_profile"
+  fi
 }
 
 step "apt packages" install_apt_packages
@@ -78,5 +81,6 @@ step "mise tools" install_mise_tools
 # Cargo's built-in git client fails on GitHub's HTTP 103 Early Hints response
 # ("unexpected http status code: 103") when cloning git dependencies; the git CLI handles it.
 step "cargo fetch" env CARGO_NET_GIT_FETCH_WITH_CLI=true mise exec -- cargo fetch --locked
+step "Struo graph driver and dependencies" ./mise/tasks/graph.sh --version
 step "elixir deps" fetch_elixir_deps
 step "shell environment" persist_shell_env
