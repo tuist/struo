@@ -220,6 +220,7 @@ async fn queued_work_opens_its_locks_only_once_admitted() {
         tokio::spawn(async move {
             let request = whole_pool();
             with_output_locks_and_permit(
+                None,
                 || {
                     opened.store(true, std::sync::atomic::Ordering::SeqCst);
                     OutputLock::open_all(&workspace, Digest::of_bytes(b"queued"), ["out.txt"])
