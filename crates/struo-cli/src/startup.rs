@@ -78,16 +78,15 @@ pub(crate) fn run() -> ExitCode {
 fn prime_fd_table() {
     use std::os::fd::{FromRawFd, OwnedFd};
 
-    // Open the first descriptor beyond Linux's initial 64 slots while the
-    // table is still unshared. Growing a shared table can wait for an RCU
-    // grace period while opening prerequisite locks. Closing the duplicate
-    // leaves the capacity in place without retaining a descriptor.
-    // SAFETY: fcntl checks the input descriptor; on success it returns a
-    // new descriptor owned by this process, which we close exactly once.
-    unsafe {
-        let fd = libc::fcntl(libc::STDERR_FILENO, libc::F_DUPFD_CLOEXEC, 64);
+    // Each doubling of a shared table can wait for an RCU grace period.
+    // Grow it once before Tokio starts, falling back on low descriptor limits.
+    for minimum in [512, 256, 128, 64] {
+        // SAFETY: fcntl checks stderr and returns a new owned descriptor on success.
+        let fd = unsafe { libc::fcntl(libc::STDERR_FILENO, libc::F_DUPFD_CLOEXEC, minimum) };
         if fd >= 0 {
-            drop(OwnedFd::from_raw_fd(fd));
+            // SAFETY: only this process owns the duplicate. Closing it keeps the capacity.
+            drop(unsafe { OwnedFd::from_raw_fd(fd) });
+            break;
         }
     }
 }
