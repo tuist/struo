@@ -15,11 +15,29 @@ def _apple_execution_toolchain():
         fail("The Apple execution toolchain description currently supports Linux workers only")
     if toolchain.get("arch") not in ["arm64", "x86_64"]:
         fail("Apple execution toolchain arch must be arm64 or x86_64")
-    for name in ["bin", "developer_dir", "tools"]:
+    if "bin" in toolchain or "workspace_sdk" not in toolchain:
+        _apple_worker_path(toolchain.get("bin"), "bin")
+    if "workspace_sdk" in toolchain:
+        bundle = _apple_bundle_path(toolchain["workspace_sdk"], "workspace_sdk")
+        if any([key in toolchain for key in ["developer_dir", "tools", "sdks"]]):
+            fail("workspace_sdk replaces developer_dir, tools and sdks; configure only one SDK source")
+        root = execution_path(bundle)
+        tools = root + "/toolset/bin"
+        return dict(toolchain, developer_dir = root + "/Developer", tools = tools, bin = toolchain.get("bin", tools))
+    for name in ["developer_dir", "tools"]:
         _apple_worker_path(toolchain.get(name), name)
     if type(toolchain.get("sdks")) != "dict":
         fail("Apple execution toolchain sdks must describe the supported SDKs")
     return toolchain
+
+def _apple_bundle_path(path, name):
+    if type(path) != "string" or "\x00" in path or "\\" in path or ":" in path or any([part in ["", ".", "..", ".git", ".struo"] for part in path.split("/")]):
+        fail(name + " must be a relative path inside the SDK workspace without traversal")
+    return path
+
+def _apple_sdk_inputs():
+    worker = _apple_execution_toolchain()
+    return [worker["workspace_sdk"]] if worker and "workspace_sdk" in worker else []
 
 def _apple_worker_path(path, name):
     if type(path) != "string" or not path.startswith("/") or ".." in path.split("/") or "\x00" in path:
@@ -152,11 +170,26 @@ def _apple_worker_identity():
 def _apple_worker_sdk(platform, sdk_variant, developer_dir):
     toolchain = _apple_execution_toolchain()
     name = _apple_sdk_name(platform, sdk_variant)
+    if developer_dir and developer_dir != toolchain["developer_dir"]:
+        fail("xcode_developer_dir must match the selected Apple worker developer_dir; omit the coordinator Xcode override for remote builds")
+    if "workspace_sdk" in toolchain:
+        bundle = toolchain["workspace_sdk"]
+        root = workspace_root() + "/" + bundle
+        metadata = root + "/swift-sdk.json"
+        if not host_path_is_within(root, workspace_root()) or not host_path_is_within(metadata, root):
+            fail("workspace_sdk and swift-sdk.json must stay inside the workspace bundle")
+        triple = _apple_triple(platform, "", sdk_variant, _apple_default_arch(platform, sdk_variant), False)
+        target = _apple_sdk_target(metadata, triple)
+        paths = {}
+        for key, field in [("sdk_path", "sdkRootPath"), ("resource_dir", "swiftResourcesPath")]:
+            path = _apple_bundle_path(target.get(field), field)
+            if not host_path_is_within(root + "/" + path, root):
+                fail(field + " must stay inside workspace_sdk")
+            paths[key] = execution_path(bundle + "/" + path)
+        return dict(paths, sdk_name = name, tools = toolchain["tools"], developer_dir = toolchain["developer_dir"], identity = _apple_worker_identity())
     sdk = toolchain["sdks"].get(name)
     if type(sdk) != "dict":
         fail("Apple execution toolchain does not provide " + name + "; configure that SDK in infrastructure.execution.properties.apple.sdks")
-    if developer_dir and developer_dir != toolchain["developer_dir"]:
-        fail("xcode_developer_dir must match the selected Apple worker developer_dir; omit the coordinator Xcode override for remote builds")
     for key in ["sdk_path", "resource_dir"]:
         _apple_worker_path(sdk.get(key), "sdks." + name + "." + key)
     for key in ["plugins", "plugin_server"]:
@@ -169,6 +202,8 @@ def _apple_worker_sdk(platform, sdk_variant, developer_dir):
 def _apple_worker_program(name):
     toolchain = _apple_execution_toolchain()
     path = (toolchain.get("programs") or {}).get(name)
+    if not path and "workspace_sdk" in toolchain and name == "rcodesign":
+        return toolchain["tools"] + "/" + name
     if not path:
         fail("Apple execution toolchain requires programs." + name + "; install the Linux-compatible tool in the selected image and describe its absolute path")
     return _apple_worker_path(path, "programs." + name)

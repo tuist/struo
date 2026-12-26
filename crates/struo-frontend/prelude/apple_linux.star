@@ -19,6 +19,13 @@ def _apple_linux_config_value(config, key):
             return value[len(prefix):].strip()
     return ""
 
+def _apple_sdk_target(metadata_path, triple):
+    definition = json_decode(host_file_read(metadata_path))
+    target = (definition.get("targetTriples") or {}).get(triple)
+    if not target:
+        fail("Darwin SDK does not provide " + triple + "; select a platform and sdk_variant listed in swift-sdk.json")
+    return target
+
 def _apple_linux_sdk(platform, sdk_variant, developer_dir):
     if _apple_execution_toolchain():
         return _apple_worker_sdk(platform, sdk_variant, developer_dir)
@@ -29,10 +36,7 @@ def _apple_linux_sdk(platform, sdk_variant, developer_dir):
         metadata_path = bundle + "/swift-sdk.json"
         if not host_file_exists(metadata_path):
             fail("Linux Apple builds require an xtool Darwin SDK, not Xcode's macOS executables; set xcode_developer_dir to the SDK bundle's Developer directory or omit it to use `swift sdk configure darwin`")
-        definition = json_decode(host_file_read(metadata_path))
-        target = (definition.get("targetTriples") or {}).get(triple)
-        if not target:
-            fail("Darwin SDK does not provide " + triple + "; select a platform and sdk_variant listed in swift-sdk.json")
+        target = _apple_sdk_target(metadata_path, triple)
         sdk_path = target["sdkRootPath"]
         resource_dir = target["swiftResourcesPath"]
         if not sdk_path.startswith("/"):
@@ -131,8 +135,9 @@ def _apple_linux_tool(name, platform, sdk_variant, developer_dir):
     path = sdk["tools"] + "/" + name
     worker = _apple_execution_toolchain()
     if worker:
-        path = (worker.get("programs") or {}).get(name) or path
-        _apple_worker_path(path, "programs." + name)
+        override = (worker.get("programs") or {}).get(name)
+        if override:
+            path = _apple_worker_path(override, "programs." + name)
     elif name == "lipo" and not host_file_exists(path):
         path = host_which_optional("llvm-lipo")
         if not path:

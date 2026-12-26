@@ -222,6 +222,42 @@ use_infrastructure(
 All paths are absolute paths in the worker image. Leave `explicit_modules` off for
 these builds.
 
+### Send a workspace SDK through the cache
+
+Use `workspace_sdk` only for a self-contained bundle you have permission to
+upload, cache and use on the selected workers. **Struo sends the whole directory**,
+including files the compiler never opens. Keep credentials and signing keys out
+of it. Struo doesn't discover or copy your Mac's Xcode installation.
+
+Replace the `apple` dictionary above with one like this:
+
+```starlark
+{
+    "schema_version": 1,
+    "environment": "<worker image>",
+    "os": "linux",
+    "arch": "x86_64",
+    "bin": "/opt/swift/usr/bin",
+    "workspace_sdk": "SDKs/Darwin",
+}
+```
+
+Point `workspace_sdk` at the workspace-relative directory containing
+`swift-sdk.json`, `Developer` and `toolset/bin`. This replaces `developer_dir`,
+`tools` and `sdks`. Struo looks up the unversioned target triple (for example,
+`arm64-apple-ios`) in `targetTriples`. Both `sdkRootPath` and `swiftResourcesPath`
+must be relative to the bundle and resolve inside it. Replace external symlinks
+with files before building. Leave `xcode_developer_dir` unset.
+
+Put Linux executables such as `ld64.lld` and `rcodesign` in `toolset/bin`.
+Omit `bin` to use compilers there too. You can still point `programs` at tools
+installed in the worker image. Use a compiler compatible with the SDK's modules.
+
+Run `struo build --remote` with the same target as before. The remote executor
+fetches the bundle as part of the action's input tree. Changing any file in the
+bundle invalidates the actions that take it as input, even for other platforms
+in the same bundle. Use a separate bundle per platform to limit that cost.
+
 ## Target kinds
 
 - [`apple_application`](/reference/prelude/apple_application)

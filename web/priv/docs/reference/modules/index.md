@@ -480,6 +480,12 @@ If you select a provider for one command, it receives the properties only when i
 is the configured execution provider. The values are part of each action's cache
 key.
 
+For [Apple builds on Linux](/guide/graph/apple/linux#send-a-workspace-sdk-through-the-cache),
+`properties.apple.workspace_sdk` declares a workspace-relative Swift SDK bundle
+as an input to compilation, linking, archiving and signing. It replaces the
+worker's `developer_dir`, `tools` and `sdks` settings. The entire directory goes
+to the remote cache. Only use a bundle you may share with the provider.
+
 `host_os()`, `host_arch()` and the other `host_*` functions still describe the
 computer that runs Struo. `execution_platform()` returns the machine that runs the
 commands, such as `{"os": "linux", "arch": "x86_64"}` in the same spelling. It is

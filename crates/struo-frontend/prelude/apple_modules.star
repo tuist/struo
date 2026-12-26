@@ -190,10 +190,15 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, incremental = None, module_pro
         argv = argv + ["-file-compilation-dir", "."]
     if "-serialize-debugging-options" not in argv and "-no-serialize-debugging-options" not in argv:
         argv = argv + ["-Xfrontend", "-no-serialize-debugging-options"]
+    # The Linux Swift driver doesn't infer the ABI descriptor path from the module path.
+    if _apple_execution_os() == "linux" and "-emit-abi-descriptor-path" not in argv:
+        for output in action["outputs"]:
+            if output.endswith(".abi.json"):
+                argv.extend(["-Xfrontend", "-emit-abi-descriptor-path", "-Xfrontend", output])
     action["argv"] = argv
     if "-profile-coverage-mapping" in action["argv"]:
         action["argv"] = action["argv"] + ["-coverage-prefix-map", execution_path("") + "=."]
-    action["inputs"] = _unique(action["inputs"] + _collect_transitive(deps, "transitive_plugin_resource_inputs", []))
+    action["inputs"] = _unique(action["inputs"] + _collect_transitive(deps, "transitive_plugin_resource_inputs", []) + _apple_sdk_inputs())
     if not (action.get("env") or {}).get("SWIFTC_MAXIMUM_DETERMINISM"):
         jobs = _apple_swift_driver_jobs(argv)
         if jobs > 1:

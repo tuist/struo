@@ -439,6 +439,14 @@ def host_path_exists(path):
 #[test]
 fn mac_coordinator_declares_linux_actions_with_dependency_inputs_without_host_probes() {
     let workspace = TempDir::new().unwrap();
+    let bundle = workspace.path().join("Darwin");
+    std::fs::create_dir_all(bundle.join("Developer/Sim.sdk")).unwrap();
+    std::fs::create_dir_all(bundle.join("Developer/swift")).unwrap();
+    std::fs::write(
+        bundle.join("swift-sdk.json"),
+        r#"{"targetTriples":{"arm64-apple-ios-simulator":{"sdkRootPath":"Developer/Sim.sdk","swiftResourcesPath":"Developer/swift"}}}"#,
+    )
+    .unwrap();
     let source = format!(
         r#"{}
 {WORKER_TOOLCHAIN}
@@ -449,6 +457,16 @@ core = _apple_library_impl(ctx)
 ctx["label"] = {{"package": "test", "name": "Hello", "id": "test/Hello"}}
 ctx["attr"]["bundle_id"] = "dev.struo.hello"
 ctx["deps"] = [core]
+result = _apple_application_impl(ctx)
+worker.pop("sdks")
+worker.pop("tools")
+worker.pop("developer_dir")
+worker.pop("programs")
+worker.pop("bin")
+worker["workspace_sdk"] = "Darwin"
+ctx["label"] = {{"package": "test", "name": "Portable", "id": "test/Portable"}}
+ctx["attr"]["enable_testing"] = True
+ctx["deps"] = []
 result = _apple_application_impl(ctx)
 "#,
         apple_prelude_source(),
@@ -493,6 +511,27 @@ result = _apple_application_impl(ctx)
         action_by_identifier(&store, "apple_application_codesign_Hello").argv[0],
         "/worker/bin/rcodesign"
     );
+    assert!(!application.inputs.iter().any(|path| path == "Darwin"));
+    for id in [
+        "apple_application_clang_compile_Portable_Sources_Value.c",
+        "apple_application_module_Portable",
+        "apple_application_compile_Portable",
+        "apple_application_codesign_Portable",
+    ] {
+        let action = action_by_identifier(&store, id);
+        assert!(action.inputs.iter().any(|path| path == "Darwin"), "{id}");
+    }
+    let portable = action_by_identifier(&store, "apple_application_compile_Portable");
+    assert!(portable.argv[0].ends_with("/Darwin/toolset/bin/swiftc"));
+    let module = action_by_identifier(&store, "apple_application_module_Portable");
+    assert!(module.argv.windows(3).any(|args| {
+        args[0] == "-emit-abi-descriptor-path"
+            && args[1] == "-Xfrontend"
+            && args[2].ends_with("/Portable.abi.json")
+    }));
+    for suffix in ["/Darwin/Developer/Sim.sdk", "/Darwin/Developer/swift"] {
+        assert!(portable.argv.iter().any(|arg| arg.ends_with(suffix)));
+    }
 }
 
 #[test]
@@ -519,6 +558,9 @@ result = repr(first != second)
     .unwrap();
     assert_eq!(result, "True");
     for (source, expected) in [
+        ("worker['workspace_sdk'] = '../Darwin'\nresult = repr(_apple_execution_toolchain())", "without traversal"),
+        ("worker['workspace_sdk'] = '/Applications/Xcode.app'\nresult = repr(_apple_execution_toolchain())", "relative path"),
+        ("worker['workspace_sdk'] = 'Darwin'\nresult = repr(_apple_execution_toolchain())", "only one SDK source"),
         ("execution['environment'] = 'other-image'\nresult = repr(_resolve_swiftc('ios', 'simulator', ''))", "must match the selected execution environment"),
         ("execution['properties'] = {}\nresult = repr(_resolve_swiftc('ios', 'simulator', ''))", "image-bound Linux toolchain description"),
         ("result = repr(_resolve_swiftc('ios', 'device', ''))", "does not provide iphoneos"),
