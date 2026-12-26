@@ -945,6 +945,14 @@ impl Repair<'_> {
                 .inner
                 .lock_plans
                 .get_or_init(|| LockPlanCache::new(Arc::clone(resources.host())));
+            let _validation_slots = if exclusive_workspace {
+                None
+            } else {
+                Some(
+                    struo_core::reserve_validation_locks(check_outputs.keys().map(String::as_str))
+                        .await,
+                )
+            };
             let matches = with_output_locks_and_permit(
                 || {
                     if exclusive_workspace {

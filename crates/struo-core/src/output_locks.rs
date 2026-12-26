@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use struo_cas::Digest;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::WorkspacePath;
 
@@ -32,7 +34,7 @@ pub fn output_lock_paths(
     // them too early would serialize unrelated writers under the same root.
     let limit = match access {
         OutputLockAccess::Write => 64,
-        OutputLockAccess::Validate => validation_limit(),
+        OutputLockAccess::Validate => *VALIDATION_LIMIT,
         OutputLockAccess::ValidateInProcess => usize::MAX,
     };
     let mut paths = exact_paths(outputs, access == OutputLockAccess::Write, limit);
@@ -106,18 +108,51 @@ fn lock_files(workspace: &Path, paths: BTreeMap<&Path, bool>) -> Vec<(PathBuf, b
         .collect()
 }
 
-fn validation_limit() -> usize {
+/// Reserve lock descriptors before taking an execution permit or opening files.
+/// A path needs at most one lock per component, capped by the covering plan.
+pub async fn reserve_validation_locks<'a>(
+    outputs: impl Iterator<Item = &'a str>,
+) -> SemaphorePermit<'static> {
+    static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2 * *VALIDATION_LIMIT));
+    let limit = *VALIDATION_LIMIT;
+    let mut count = 0;
+    for output in outputs {
+        count += Path::new(output).components().count();
+        if count >= limit {
+            break;
+        }
+    }
+    let slots = u32::try_from(count.clamp(1, limit)).expect("bounded validation plan");
+    SLOTS
+        .acquire_many(slots)
+        .await
+        .expect("static semaphore stays open")
+}
+
+static VALIDATION_LIMIT: LazyLock<usize> = LazyLock::new(|| {
     const MAX: usize = 1024;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(current) = rustix::process::getrlimit(rustix::process::Resource::Nofile).current {
         return usize::try_from(current / 4).unwrap_or(MAX).clamp(1, MAX);
     }
     MAX
-}
+});
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn concurrent_validations_share_the_descriptor_budget() {
+        let wide = || reserve_validation_locks(std::iter::repeat_n("out/file", *VALIDATION_LIMIT));
+        let first = wide().await;
+        let _second = wide().await;
+        let third = reserve_validation_locks(std::iter::once("another/file"));
+        tokio::pin!(third);
+        assert!(futures::poll!(&mut third).is_pending());
+        drop(first);
+        assert!(futures::poll!(&mut third).is_ready());
+    }
 
     #[test]
     fn wide_plans_exclude_legacy_clients_on_every_root() {
