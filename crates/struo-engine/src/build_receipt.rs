@@ -595,13 +595,16 @@ fn output_changes_are_our_own(
     }
     let mut affected = BTreeSet::new();
     for path in changes {
-        let Some(output) = produced
-            .keys()
-            .find(|output| *output == path || path.starts_with(&format!("{output}/")))
+        // Check the outermost declared directory first, even for an exact child hit.
+        let Some(output) = path
+            .match_indices('/')
+            .map(|(end, _)| &path[..end])
+            .chain([path.as_str()])
+            .find(|candidate| produced.contains_key(*candidate))
         else {
             return false;
         };
-        affected.insert(output.clone());
+        affected.insert(output);
     }
     if affected
         .iter()
@@ -610,7 +613,7 @@ fn output_changes_are_our_own(
         return false;
     }
     let recorded = crate::analysis::RecordedDigests::open(workspace);
-    affected.iter().all(|output| {
+    affected.into_iter().all(|output| {
         produced
             .get(output)
             .is_some_and(|expected| recorded.output_matches(workspace, output, *expected))
@@ -693,6 +696,24 @@ mod tests {
 
     fn test_configuration_digest() -> Digest {
         Digest::of_bytes(b"test-configuration")
+    }
+
+    #[test]
+    fn matching_child_does_not_hide_a_mismatched_output_directory() {
+        let workspace = TempDir::new().unwrap();
+        let root = workspace.path();
+        std::fs::create_dir(root.join("tree")).unwrap();
+        std::fs::write(root.join("tree/item"), b"current").unwrap();
+        let digest = Digest::of_bytes(b"current");
+        let recorded = crate::analysis::RecordedDigests::open(root);
+        assert!(recorded.verify_output(root, "tree/item", digest));
+        recorded.flush();
+
+        let changes = ["tree/item".to_owned()];
+        let mut produced = BTreeMap::from([("tree/item".to_owned(), digest)]);
+        assert!(output_changes_are_our_own(root, &produced, Some(&changes)));
+        produced.insert("tree".to_owned(), Digest::of_bytes(b"old tree"));
+        assert!(!output_changes_are_our_own(root, &produced, Some(&changes)));
     }
 
     fn record() -> VerbRunRecord {
