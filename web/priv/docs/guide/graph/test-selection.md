@@ -72,8 +72,9 @@ Then run every test on your default branch and send the coverage to your provide
 struo test --all --coverage-report
 ```
 
-These runs don't reuse cached test results, because the tests must run to be
-measured. Expect them to take longer.
+If a build flag selects your instrumented targets, pass the same `--config`
+value to `--coverage-report` and `--coverage-selection`. These runs don't reuse
+cached test results for tests that need measurement.
 
 ### Run the tests a change needs
 

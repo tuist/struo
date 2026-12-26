@@ -297,7 +297,10 @@ where
             break;
         }
         let target = targets[index].clone();
-        if !deferred.contains_key(&target.id()) && target_kind_has_resolver(schemas, &target.kind) {
+        if target.unmet_compatibility.is_empty()
+            && !deferred.contains_key(&target.id())
+            && target_kind_has_resolver(schemas, &target.kind)
+        {
             let graph_target = graph_target_from_schema(&target, schemas);
             let owner_diagnostics = validate_resolver_owner(&graph_target, schemas)?;
             if !owner_diagnostics.is_empty() {
@@ -1591,6 +1594,12 @@ resolved_set(
     name = "packages",
     srcs = ["deps.lock"],
 )
+
+resolved_set(
+    name = "inactive",
+    target_compatible_with = ["incompatible"],
+    srcs = ["missing.lock"],
+)
 "#,
         );
         write(temp.path().join("deps.lock"), "locked-v1\n");
@@ -1622,7 +1631,13 @@ resolved_leaf = target_kind(
         );
 
         let graph = crate::graph::load_graph_workspace(temp.path()).unwrap();
-        assert_eq!(graph.len(), 2);
+        assert_eq!(graph.len(), 3);
+        let inactive = graph
+            .iter()
+            .find(|target| target.label.id == "inactive")
+            .unwrap();
+        assert_eq!(inactive.unmet_compatibility, ["incompatible"]);
+        assert!(inactive.deps.is_empty());
         let owner = graph
             .iter()
             .find(|target| target.label.id == "packages")

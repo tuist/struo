@@ -164,7 +164,7 @@ jobs:
         run: target/debug/struo auth login --provider tuist --no-browser
 
       - name: Assemble the production release with Struo
-        run: target/debug/struo build web/release
+        run: target/debug/struo build web/release --config website=true
         env:
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
 

@@ -1,5 +1,4 @@
-# Off so `struo test --all` skips the website's tests, which need its Elixir
-# dependencies. The web workflow turns it on.
+# The web workflow opts into resolving Mix dependencies and running Elixir tests.
 bool_flag(
     name = "website",
     build_setting_default = False,
@@ -43,7 +42,8 @@ cargo_dependencies(
     # Most tests evaluate Starlark, which is about six times slower when the
     # interpreter is not optimized. Struo's own crates stay unoptimized, so an
     # edit still compiles quickly, and shared caches hold the dependencies.
-    dep_rustc_flags = ["-C", "opt-level=3"],
+    # Full dependency debug info also lands in every linked test binary.
+    dep_rustc_flags = ["-C", "opt-level=3", "-C", "debuginfo=0"],
     host_metadata_file = "third_party/rust/src/host-metadata.json",
     lockfile = "Cargo.lock",
     manifest = "Cargo.toml",
@@ -969,6 +969,7 @@ directory("crates/struo", crates_struo)
 def web():
     mix_dependencies(
         name = "dependencies_dev",
+        target_compatible_with = ["website=true"],
         srcs = ["mix.exs", "mix.lock"],
         config = ["config/**/*.exs"],
         config_entry = "config/config.exs",
@@ -982,6 +983,7 @@ def web():
 
     mix_dependencies(
         name = "dependencies_test",
+        target_compatible_with = ["website=true"],
         srcs = ["mix.exs", "mix.lock"],
         config = ["config/**/*.exs"],
         config_entry = "config/config.exs",
@@ -995,6 +997,7 @@ def web():
 
     mix_dependencies(
         name = "dependencies_prod",
+        target_compatible_with = ["website=true"],
         srcs = ["mix.exs", "mix.lock"],
         config = ["config/**/*.exs"],
         config_entry = "config/config.exs",

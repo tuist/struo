@@ -2061,7 +2061,10 @@ value when the command starts, at most once per run.
 ## Dependency Resolver Contract
 
 A resolver reads text such as a lockfile while the graph loads and returns more
-targets. Set it with `target_kind(resolver = ...)`:
+targets. If the owner's own `target_compatible_with` requirements are unmet,
+Struo lists the owner as incompatible without reading its resolver inputs or
+generating its targets. Apply the same condition to references to those generated
+targets. Set the resolver with `target_kind(resolver = ...)`:
 
 ```starlark
 def _resolve(ctx):

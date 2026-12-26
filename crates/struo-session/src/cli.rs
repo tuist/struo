@@ -499,14 +499,7 @@ pub enum Cmd {
         /// Publish complete attributed observations to the configured infrastructure provider.
         #[usage(
             long,
-            conflicts(
-                "plan",
-                "shard_plan",
-                "test_unit",
-                "test_batch",
-                "batch_test_units",
-                "config"
-            )
+            conflicts("plan", "shard_plan", "test_unit", "test_batch", "batch_test_units")
         )]
         coverage_report: bool,
 
@@ -1208,6 +1201,28 @@ mod tests {
     fn parse(argv: &[&str]) -> Cli {
         let argv = argv.iter().map(OsStr::new).collect::<Vec<_>>();
         Cli::try_parse_from(&argv).unwrap()
+    }
+
+    #[test]
+    fn coverage_report_accepts_the_configuration_selecting_instrumented_tests() {
+        let Some(Cmd::Test {
+            coverage_report,
+            config,
+            ..
+        }) = parse(&[
+            "struo",
+            "test",
+            "--all",
+            "--coverage-report",
+            "--config",
+            "instrument=true",
+        ])
+        .command
+        else {
+            panic!("expected test command");
+        };
+        assert!(coverage_report);
+        assert_eq!(config, ["instrument=true"]);
     }
 
     #[test]

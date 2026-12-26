@@ -18,13 +18,13 @@ Struo resolves those sources into one cacheable target per locked package. Build
 the development application from the repository root:
 
 ```sh
-mise exec -- target/debug/struo build web/application_dev
+mise exec -- target/debug/struo build web/application_dev --config website=true
 ```
 
 Start the Phoenix development server from the same first-class target:
 
 ```sh
-mise exec -- target/debug/struo run web/application_dev
+mise exec -- target/debug/struo run web/application_dev --config website=true
 ```
 
 Each worktree receives an isolated development port. Use the address printed
@@ -36,9 +36,9 @@ by Phoenix when the server starts. Set `PORT` when a specific port is needed.
 mise exec -- target/debug/struo build web/application_test --config website=true
 mise exec -- target/debug/struo run web/application_test --config website=true
 mise exec -- target/debug/struo test web/tests --config website=true
-mise exec -- target/debug/struo build web/application_prod
+mise exec -- target/debug/struo build web/application_prod --config website=true
 mise exec -- mix --cd web esbuild.install
-mise exec -- target/debug/struo build web/release
+mise exec -- target/debug/struo build web/release --config website=true
 ```
 
 Compilation and locked package outputs use the configured Struo cache. The test
