@@ -576,7 +576,9 @@ fn an_expansion_updates_state_as_a_rebuild_would() {
     assert_eq!(state.remaining_deps, rebuilt.remaining_deps);
     assert_eq!(sorted(&state), sorted(&rebuilt));
     assert_eq!(state.remaining_readers, rebuilt.remaining_readers);
-    assert_eq!(state.critical_depths, rebuilt.critical_depths);
+    for id in &reachable_after {
+        assert_eq!(state.critical_depth(id), rebuilt.critical_depth(id));
+    }
     assert_eq!(ready(&state), BTreeSet::from([(3, "fresh".to_string())]));
     assert_eq!(ready(&state), ready(&rebuilt));
 }
@@ -699,11 +701,11 @@ fn apply_expansion_computes_exact_diamond_depths_and_ranks_deferred_first() {
         )
         .unwrap();
 
-    assert_eq!(state.critical_depths["root"], 1);
-    assert_eq!(state.critical_depths["long_a"], 2);
-    assert_eq!(state.critical_depths["long_b"], 3);
-    assert_eq!(state.critical_depths["short"], 2);
-    assert_eq!(state.critical_depths["leaf"], 4);
+    assert_eq!(state.critical_depth("root"), 1);
+    assert_eq!(state.critical_depth("long_a"), 2);
+    assert_eq!(state.critical_depth("long_b"), 3);
+    assert_eq!(state.critical_depth("short"), 2);
+    assert_eq!(state.critical_depth("leaf"), 4);
 
     // Deferred targets pop before regular targets even when regular targets have
     // a deeper critical path.
@@ -763,9 +765,9 @@ fn apply_expansion_propagates_depths_regardless_of_changed_order_and_evicts_non_
             &[],
         )
         .unwrap();
-    assert_eq!(state.critical_depths["top"], 1);
-    assert_eq!(state.critical_depths["upper"], 2);
-    assert_eq!(state.critical_depths["mid"], 3);
+    assert_eq!(state.critical_depth("top"), 1);
+    assert_eq!(state.critical_depth("upper"), 2);
+    assert_eq!(state.critical_depth("mid"), 3);
 }
 
 #[test]
@@ -895,6 +897,32 @@ fn outcome_for(label: &str) -> BuildOutcome {
 }
 
 #[test]
+fn restored_definition_groups_preserve_depth_without_pinning_inputs() {
+    let defs = Arc::new(vec![Arc::new("dep".to_string())]);
+    let targets = HashMap::from([
+        ("dep".to_string(), target("dep", &[], &[])),
+        (
+            "consumer".to_string(),
+            target_with_defs("consumer", &[], defs),
+        ),
+        ("root".to_string(), target("root", &["consumer"], &[])),
+    ]);
+    let state = BuildState::new(
+        &targets,
+        &targets.keys().cloned().collect(),
+        &HashSet::new(),
+        HashMap::from([
+            ("dep".to_string(), outcome()),
+            ("consumer".to_string(), outcome()),
+        ]),
+        Waits::default(),
+    )
+    .unwrap();
+    assert_eq!(state.critical_depth("dep"), 3);
+    assert_eq!(state.remaining_readers["dep"], 0);
+}
+
+#[test]
 fn shared_definition_deps_match_uncompressed_readiness_inputs_and_expansion() {
     let shared_defs = Arc::new(vec![
         Arc::new("def_a".to_string()),
@@ -924,12 +952,12 @@ fn shared_definition_deps_match_uncompressed_readiness_inputs_and_expansion() {
     )
     .unwrap();
 
-    assert_eq!(state.critical_depths["root"], 1);
-    assert_eq!(state.critical_depths["c1"], 2);
-    assert_eq!(state.critical_depths["c2"], 2);
-    assert_eq!(state.critical_depths["c3"], 2);
-    assert_eq!(state.critical_depths["def_b"], 3);
-    assert_eq!(state.critical_depths["def_a"], 4);
+    assert_eq!(state.critical_depth("root"), 1);
+    assert_eq!(state.critical_depth("c1"), 2);
+    assert_eq!(state.critical_depth("c2"), 2);
+    assert_eq!(state.critical_depth("c3"), 2);
+    assert_eq!(state.critical_depth("def_b"), 3);
+    assert_eq!(state.critical_depth("def_a"), 4);
 
     let pop_ready = |state: &mut BuildState| -> Option<String> {
         state.ready.pop().map(|(_, _, Reverse(id))| id)

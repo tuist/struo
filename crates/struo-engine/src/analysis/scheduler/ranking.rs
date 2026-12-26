@@ -6,65 +6,67 @@ use rustc_hash::FxHashMap;
 pub(super) struct DefGroupRank<'a> {
     pub(super) deps: &'a Arc<Vec<Arc<String>>>,
     pub(super) consumers: usize,
+    pub(super) has_readers: bool,
 }
 
 pub(super) fn critical_depths<'a, I: Iterator<Item = &'a String>>(
-    readers: &'a FxHashMap<String, usize>,
-    direct_dependencies: impl Fn(&str) -> I,
-    target_def_group: impl Fn(&str) -> Option<usize>,
+    labels: &[Arc<str>],
+    label_ids: &FxHashMap<Arc<str>, u32>,
+    readers: &FxHashMap<String, usize>,
+    dependencies: impl Fn(usize) -> (I, Option<usize>),
     def_groups: &[DefGroupRank<'a>],
-) -> Result<FxHashMap<String, usize>> {
-    let mut remaining = readers
-        .iter()
-        .map(|(id, &n)| (id.as_str(), n))
-        .collect::<FxHashMap<_, _>>();
+) -> Result<Vec<usize>> {
+    let mut remaining: Vec<_> = labels.iter().map(|id| readers[id.as_ref()]).collect();
+    // Completed groups still contribute to rank, but no longer hold a reader slot.
+    for group in def_groups.iter().filter(|group| !group.has_readers) {
+        for dep in group.deps.iter() {
+            if let Some(&index) = label_ids.get(dep.as_str()) {
+                remaining[index as usize] += 1;
+            }
+        }
+    }
     let mut ready = remaining
         .iter()
-        .filter_map(|(&id, &n)| (n == 0).then_some(id))
+        .enumerate()
+        .filter_map(|(index, &n)| (n == 0).then_some(index))
         .collect::<Vec<_>>();
     let mut group_remaining: Vec<usize> = def_groups.iter().map(|g| g.consumers).collect();
     let mut group_max_depth: Vec<usize> = vec![1; def_groups.len()];
 
-    let mut depths = FxHashMap::with_capacity_and_hasher(readers.len(), rustc_hash::FxBuildHasher);
-    let mut pending_depths: FxHashMap<&str, usize> = FxHashMap::default();
-    while let Some(target_id) = ready.pop() {
-        let depth = pending_depths.remove(target_id).unwrap_or(1);
-        depths.insert(target_id.to_string(), depth);
-        let next_depth = depth.saturating_add(1);
-        for previous in direct_dependencies(target_id) {
-            if let Some(count) = remaining.get_mut(previous.as_str()) {
-                let previous_depth = pending_depths.entry(previous).or_insert(1);
-                *previous_depth = (*previous_depth).max(next_depth);
-                *count -= 1;
-                if *count == 0 {
-                    ready.push(previous);
-                }
+    let mut depths = vec![1usize; labels.len()];
+    while let Some(index) = ready.pop() {
+        let next_depth = depths[index].saturating_add(1);
+        let mut propagate = |previous: &str, depth| {
+            let Some(&id) = label_ids.get(previous) else {
+                return;
+            };
+            let i = id as usize;
+            depths[i] = depths[i].max(depth);
+            remaining[i] -= 1;
+            if remaining[i] == 0 {
+                ready.push(i);
             }
+        };
+        let (direct, group) = dependencies(index);
+        for previous in direct {
+            propagate(previous, next_depth);
         }
-        if let Some(group_id) = target_def_group(target_id) {
+        if let Some(group_id) = group {
             group_max_depth[group_id] = group_max_depth[group_id].max(next_depth);
             group_remaining[group_id] -= 1;
             if group_remaining[group_id] == 0 {
-                let propagated = group_max_depth[group_id];
                 for previous in def_groups[group_id].deps.iter() {
-                    if let Some(count) = remaining.get_mut(previous.as_str()) {
-                        let previous_depth = pending_depths.entry(previous.as_str()).or_insert(1);
-                        *previous_depth = (*previous_depth).max(propagated);
-                        *count -= 1;
-                        if *count == 0 {
-                            ready.push(previous.as_str());
-                        }
-                    }
+                    propagate(previous, group_max_depth[group_id]);
                 }
             }
         }
     }
-    if depths.len() != readers.len() {
-        let target_id = readers
-            .keys()
-            .filter(|target| !depths.contains_key(target.as_str()))
-            .min()
-            .expect("an unranked target remains");
+    if let Some(target_id) = labels
+        .iter()
+        .zip(remaining)
+        .filter_map(|(id, n)| (n != 0).then_some(id))
+        .min()
+    {
         anyhow::bail!("cycle detected while ranking graph target `{target_id}`");
     }
     Ok(depths)
@@ -95,12 +97,24 @@ mod tests {
             }
             readers.insert(id.clone(), count);
         }
-        critical_depths(
+        let labels: Vec<Arc<str>> = reachable.iter().map(|id| Arc::from(id.as_str())).collect();
+        let label_ids = labels.iter().cloned().zip(0u32..).collect();
+        let depths = critical_depths(
+            &labels,
+            &label_ids,
             &readers,
-            |id| dependencies.get(id).into_iter().flatten(),
-            |_| None,
+            |index| {
+                (
+                    dependencies
+                        .get(labels[index].as_ref())
+                        .into_iter()
+                        .flatten(),
+                    None,
+                )
+            },
             &[],
-        )
+        )?;
+        Ok(labels.iter().map(ToString::to_string).zip(depths).collect())
     }
 
     #[test]

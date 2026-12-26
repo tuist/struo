@@ -131,7 +131,7 @@ pub(super) struct BuildState {
     def_groups: Vec<DefGroup>,
     def_group_by_ptr: FxHashMap<usize, usize>,
     dep_to_groups: FxHashMap<String, Vec<usize>>,
-    critical_depths: FxHashMap<String, usize>,
+    critical_depths: Vec<usize>,
     remaining_readers: FxHashMap<String, usize>,
     early: FxHashMap<String, EarlyOutcome>,
     /// The layers each unfinished target was scheduled with, which its early
@@ -159,6 +159,7 @@ impl BuildState {
         let label = u32::try_from(self.labels.len())?;
         let arc: Arc<str> = Arc::from(target_id);
         self.labels.push(Arc::clone(&arc));
+        self.critical_depths.push(1);
         self.label_ids.insert(arc, label);
         Ok(label)
     }
@@ -182,45 +183,34 @@ impl BuildState {
         group_id
     }
 
-    fn wire_initial_def_groups(
-        def_groups: &mut [DefGroup],
-        target_groups: Vec<(String, u32, usize)>,
-        outcomes: &HashMap<String, BuildOutcome>,
-        remaining_readers: &mut FxHashMap<String, usize>,
-        remaining_deps: &mut FxHashMap<String, usize>,
-        dep_to_groups: &mut FxHashMap<String, Vec<usize>>,
-    ) -> Option<FxHashMap<String, usize>> {
-        let mut ranking_extra: Option<FxHashMap<String, usize>> =
-            (!outcomes.is_empty()).then(|| remaining_readers.clone());
-        for (group_id, group) in def_groups.iter_mut().enumerate() {
+    fn wire_initial_def_groups(&mut self, target_groups: Vec<(&str, u32, usize)>) {
+        for (group_id, group) in self.def_groups.iter_mut().enumerate() {
+            if group.group_readers == 0 {
+                continue;
+            }
             for dep_id in group.deps.iter() {
-                let Some(readers) = remaining_readers.get_mut(dep_id.as_str()) else {
+                let Some(readers) = self.remaining_readers.get_mut(dep_id.as_str()) else {
                     continue;
                 };
-                if group.group_readers > 0 {
-                    *readers += 1;
-                    if !outcomes.contains_key(dep_id.as_str()) {
-                        group.remaining_deps += 1;
-                        dep_to_groups
-                            .entry(dep_id.to_string())
-                            .or_default()
-                            .push(group_id);
-                    }
-                }
-                if let Some(extra) = &mut ranking_extra {
-                    *extra.get_mut(dep_id.as_str()).expect("reachable dep") += 1;
+                *readers += 1;
+                if !self.outcomes.contains_key(dep_id.as_str()) {
+                    group.remaining_deps += 1;
+                    self.dep_to_groups
+                        .entry(dep_id.to_string())
+                        .or_default()
+                        .push(group_id);
                 }
             }
         }
         for (target_id, label, group_id) in target_groups {
-            if def_groups[group_id].remaining_deps > 0 {
-                *remaining_deps
-                    .get_mut(&target_id)
+            if self.def_groups[group_id].remaining_deps > 0 {
+                *self
+                    .remaining_deps
+                    .get_mut(target_id)
                     .expect("reachable target") += 1;
-                def_groups[group_id].members.push(label);
+                self.def_groups[group_id].members.push(label);
             }
         }
-        ranking_extra
     }
 
     fn completed_dep_meta_from_outcomes(
@@ -241,19 +231,18 @@ impl BuildState {
             .collect()
     }
 
-    fn initial_ready_queue(
-        remaining_deps: &FxHashMap<String, usize>,
-        outcomes: &HashMap<String, BuildOutcome>,
-        deferred_ids: &FxHashSet<String>,
-        critical_depths: &FxHashMap<String, usize>,
-    ) -> BinaryHeap<(bool, usize, Reverse<String>)> {
-        remaining_deps
+    fn critical_depth(&self, target_id: &str) -> usize {
+        self.critical_depths[self.label_ids[target_id] as usize]
+    }
+
+    fn initial_ready_queue(&self) -> BinaryHeap<(bool, usize, Reverse<String>)> {
+        self.remaining_deps
             .iter()
-            .filter(|(id, count)| **count == 0 && !outcomes.contains_key(*id))
+            .filter(|(id, count)| **count == 0 && !self.outcomes.contains_key(*id))
             .map(|(target_id, _)| {
                 (
-                    deferred_ids.contains(target_id),
-                    critical_depths.get(target_id).copied().unwrap_or(1),
+                    self.deferred_ids.contains(target_id),
+                    self.critical_depth(target_id),
                     Reverse(target_id.clone()),
                 )
             })
@@ -286,28 +275,30 @@ impl BuildState {
     }
 
     fn compute_initial_depths(
-        targets: &HashMap<String, Arc<GraphTarget>>,
-        waits: &Waits,
-        ranking_readers: &FxHashMap<String, usize>,
-        def_groups: &[DefGroup],
+        &self,
+        targets: &[&GraphTarget],
         group_total_consumers: &[usize],
-        def_group_by_ptr: &FxHashMap<usize, usize>,
-    ) -> Result<FxHashMap<String, usize>> {
-        let rank_groups: Vec<DefGroupRank<'_>> = def_groups
+    ) -> Result<Vec<usize>> {
+        let rank_groups: Vec<DefGroupRank<'_>> = self
+            .def_groups
             .iter()
             .zip(group_total_consumers.iter())
             .map(|(group, &consumers)| DefGroupRank {
                 deps: &group.deps,
                 consumers,
+                has_readers: group.group_readers > 0,
             })
             .collect();
         critical_depths(
-            ranking_readers,
-            |id| waits.direct_dependency_ids(&targets[id]),
-            |id| {
-                let target = &targets[id];
-                (!target.definition_deps.is_empty())
-                    .then(|| def_group_by_ptr[&(Arc::as_ptr(&target.definition_deps) as usize)])
+            &self.labels,
+            &self.label_ids,
+            &self.remaining_readers,
+            |index| {
+                let target = targets[index];
+                let group = (!target.definition_deps.is_empty()).then(|| {
+                    self.def_group_by_ptr[&(Arc::as_ptr(&target.definition_deps) as usize)]
+                });
+                (self.waits.direct_dependency_ids(target), group)
             },
             &rank_groups,
         )
@@ -321,20 +312,27 @@ impl BuildState {
         waits: Waits,
     ) -> Result<Self> {
         let mut labels = Vec::with_capacity(reachable.len());
+        let mut ranked_targets = Vec::with_capacity(reachable.len());
         let mut label_ids =
             FxHashMap::with_capacity_and_hasher(reachable.len(), rustc_hash::FxBuildHasher);
-        let mut dependents: FxHashMap<String, Vec<u32>> = reachable
-            .iter()
-            .filter(|id| !outcomes.contains_key(*id))
-            .map(|id| (id.clone(), Vec::new()))
-            .collect();
+        let mut dependents = FxHashMap::with_capacity_and_hasher(
+            reachable.len().saturating_sub(outcomes.len()),
+            rustc_hash::FxBuildHasher,
+        );
+        dependents.extend(
+            reachable
+                .iter()
+                .filter(|id| !outcomes.contains_key(*id))
+                .map(|id| (id.clone(), Vec::new())),
+        );
         let mut remaining_readers: FxHashMap<String, usize> =
             reachable.iter().map(|id| (id.clone(), 0)).collect();
-        let mut remaining_deps = FxHashMap::default();
+        let mut remaining_deps =
+            FxHashMap::with_capacity_and_hasher(reachable.len(), rustc_hash::FxBuildHasher);
         let mut def_groups: Vec<DefGroup> = Vec::new();
         let mut def_group_by_ptr: FxHashMap<usize, usize> = FxHashMap::default();
         let mut group_total_consumers: Vec<usize> = Vec::new();
-        let mut target_groups: Vec<(String, u32, usize)> = Vec::new();
+        let mut target_groups = Vec::new();
         let mut deferred_ids = FxHashSet::default();
 
         for target_id in reachable {
@@ -347,6 +345,7 @@ impl BuildState {
             let label = u32::try_from(labels.len())?;
             let arc: Arc<str> = Arc::from(target_id.as_str());
             labels.push(Arc::clone(&arc));
+            ranked_targets.push(target.as_ref());
             label_ids.insert(arc, label);
             let mut dep_count = 0;
             for dep_id in waits.direct_dependency_ids(target) {
@@ -368,37 +367,13 @@ impl BuildState {
                 );
                 if !outcomes.contains_key(target_id) {
                     def_groups[group_id].group_readers += 1;
-                    target_groups.push((target_id.clone(), label, group_id));
+                    target_groups.push((target_id.as_str(), label, group_id));
                 }
             }
             remaining_deps.insert(target_id.clone(), dep_count);
         }
 
-        let mut dep_to_groups = FxHashMap::default();
-        let ranking_extra = Self::wire_initial_def_groups(
-            &mut def_groups,
-            target_groups,
-            &outcomes,
-            &mut remaining_readers,
-            &mut remaining_deps,
-            &mut dep_to_groups,
-        );
-        let critical_depths = Self::compute_initial_depths(
-            targets,
-            &waits,
-            ranking_extra.as_ref().unwrap_or(&remaining_readers),
-            &def_groups,
-            &group_total_consumers,
-            &def_group_by_ptr,
-        )?;
-        for target_id in retained {
-            *remaining_readers.entry(target_id.clone()).or_default() += 1;
-        }
-        let ready =
-            Self::initial_ready_queue(&remaining_deps, &outcomes, &deferred_ids, &critical_depths);
-        let completed_dep_meta = Self::completed_dep_meta_from_outcomes(&outcomes);
-
-        Ok(Self {
+        let mut state = Self {
             waits,
             remaining_deps,
             labels,
@@ -406,21 +381,32 @@ impl BuildState {
             dependents,
             def_groups,
             def_group_by_ptr,
-            dep_to_groups,
-            critical_depths,
+            dep_to_groups: FxHashMap::default(),
+            critical_depths: Vec::new(),
             remaining_readers,
             early: FxHashMap::default(),
             scheduled: FxHashMap::default(),
             definition_inputs: inputs::DefinitionGroups::default(),
             incomplete_dependencies: FxHashSet::default(),
             released: FxHashMap::default(),
-            completed_dep_meta,
+            completed_dep_meta: Self::completed_dep_meta_from_outcomes(&outcomes),
             pending_dep_refs: FxHashSet::default(),
             deferred_ids,
-            ready,
+            ready: BinaryHeap::new(),
             completed: outcomes.len(),
             outcomes,
-        })
+        };
+        state.wire_initial_def_groups(target_groups);
+        state.critical_depths =
+            state.compute_initial_depths(&ranked_targets, &group_total_consumers)?;
+        for target_id in retained {
+            *state
+                .remaining_readers
+                .entry(target_id.clone())
+                .or_default() += 1;
+        }
+        state.ready = state.initial_ready_queue();
+        Ok(state)
     }
 
     /// Boost the scheduling priority of targets whose declared sources moved
@@ -481,28 +467,16 @@ impl BuildState {
         }
         let bump = self
             .critical_depths
-            .values()
+            .iter()
             .copied()
             .max()
             .unwrap_or(1)
             .saturating_add(1);
         for target_id in &boosted {
-            if let Some(depth) = self.critical_depths.get_mut(*target_id) {
-                *depth = depth.saturating_add(bump);
-            }
+            let depth = &mut self.critical_depths[self.label_ids[*target_id] as usize];
+            *depth = depth.saturating_add(bump);
         }
-        self.ready = self
-            .remaining_deps
-            .iter()
-            .filter(|(id, count)| **count == 0 && !self.outcomes.contains_key(*id))
-            .map(|(target_id, _)| {
-                (
-                    self.deferred_ids.contains(target_id),
-                    self.critical_depths.get(target_id).copied().unwrap_or(1),
-                    Reverse(target_id.clone()),
-                )
-            })
-            .collect();
+        self.ready = self.initial_ready_queue();
     }
 
     /// Bring the state up to date after a deferred expansion, instead of
@@ -778,7 +752,7 @@ impl BuildState {
                 continue;
             }
             let deferred = self.deferred_ids.contains(&target_id);
-            let depth = self.critical_depths.get(&target_id).copied().unwrap_or(1);
+            let depth = self.critical_depth(&target_id);
             self.ready.push((deferred, depth, Reverse(target_id)));
         }
         for target_id in changed {
@@ -789,7 +763,7 @@ impl BuildState {
                 continue;
             }
             let deferred = self.deferred_ids.contains(target_id);
-            let depth = self.critical_depths.get(target_id).copied().unwrap_or(1);
+            let depth = self.critical_depth(target_id);
             self.ready
                 .push((deferred, depth, Reverse(target_id.clone())));
         }
@@ -809,7 +783,7 @@ impl BuildState {
         // stopping as soon as a dependency already meets or exceeds the
         // propagated depth.
         let max_depth = reachable.len();
-        let mut heap: BinaryHeap<Reverse<(usize, &str)>> = BinaryHeap::with_capacity(changed.len());
+        let mut heap = BinaryHeap::with_capacity(changed.len());
         let mut propagated_def_depth: FxHashMap<usize, usize> = FxHashMap::default();
         for target_id in changed {
             let direct_max = self
@@ -817,8 +791,7 @@ impl BuildState {
                 .get(target_id)
                 .into_iter()
                 .flatten()
-                .filter_map(|&id| self.critical_depths.get(&*self.labels[id as usize]))
-                .copied()
+                .map(|&id| self.critical_depths[id as usize])
                 .max();
             let group_max = self
                 .dep_to_groups
@@ -826,64 +799,48 @@ impl BuildState {
                 .into_iter()
                 .flatten()
                 .flat_map(|&group_id| self.def_groups[group_id].members.iter())
-                .filter_map(|&id| self.critical_depths.get(&*self.labels[id as usize]))
-                .copied()
+                .map(|&id| self.critical_depths[id as usize])
                 .max();
             let from_dependents = direct_max
                 .into_iter()
                 .chain(group_max)
                 .max()
                 .map_or(1, |depth| depth.saturating_add(1));
-            let depth = self.critical_depths.entry(target_id.clone()).or_insert(1);
+            let index = self.label_ids[target_id.as_str()] as usize;
+            let depth = &mut self.critical_depths[index];
             *depth = (*depth).max(from_dependents);
-            heap.push(Reverse((*depth, target_id.as_str())));
+            heap.push(Reverse((*depth, index)));
         }
-        while let Some(Reverse((depth, target_id))) = heap.pop() {
-            if self
-                .critical_depths
-                .get(target_id)
-                .is_some_and(|&current| depth < current)
-            {
+        while let Some(Reverse((depth, index))) = heap.pop() {
+            if depth < self.critical_depths[index] {
                 continue;
             }
             let next = depth.saturating_add(1);
             if next > max_depth {
                 continue;
             }
-            let target = &targets[target_id];
-            for dep in self
-                .waits
-                .direct_dependency_ids(target)
-                .filter(|dep_id| reachable.contains(*dep_id))
-            {
-                if let Some(current) = self.critical_depths.get_mut(dep) {
-                    if next > *current {
-                        *current = next;
-                        heap.push(Reverse((next, dep.as_str())));
-                    }
-                } else {
-                    self.critical_depths.insert(dep.clone(), next);
-                    heap.push(Reverse((next, dep.as_str())));
+            let target = &targets[self.labels[index].as_ref()];
+            let mut propagate = |dep: &str| {
+                if !reachable.contains(dep) {
+                    return;
                 }
+                let dep_index = self.label_ids[dep] as usize;
+                let current = &mut self.critical_depths[dep_index];
+                if next > *current {
+                    *current = next;
+                    heap.push(Reverse((next, dep_index)));
+                }
+            };
+            for dep in self.waits.direct_dependency_ids(target) {
+                propagate(dep);
             }
             if !target.definition_deps.is_empty() {
                 let ptr = Arc::as_ptr(&target.definition_deps) as usize;
                 let entry = propagated_def_depth.entry(ptr).or_insert(0);
                 if next > *entry {
                     *entry = next;
-                    for dep in target
-                        .definition_ids()
-                        .filter(|dep_id| reachable.contains(*dep_id))
-                    {
-                        if let Some(current) = self.critical_depths.get_mut(dep) {
-                            if next > *current {
-                                *current = next;
-                                heap.push(Reverse((next, dep.as_str())));
-                            }
-                        } else {
-                            self.critical_depths.insert(dep.clone(), next);
-                            heap.push(Reverse((next, dep.as_str())));
-                        }
+                    for dep in target.definition_ids() {
+                        propagate(dep);
                     }
                 }
             }
@@ -952,10 +909,9 @@ impl BuildState {
         // and propagates full settled layers down transitive pipelined chains.
         items.sort_by_key(|item| {
             Reverse(
-                self.critical_depths
-                    .get(&item.target.label.id)
-                    .copied()
-                    .unwrap_or(0),
+                self.label_ids
+                    .get(item.target.label.id.as_str())
+                    .map_or(0, |&id| self.critical_depths[id as usize]),
             )
         });
         for mut item in items {
@@ -1160,10 +1116,7 @@ impl BuildState {
         if *remaining == 0 {
             self.ready.push((
                 self.deferred_ids.contains(next_id.as_ref()),
-                self.critical_depths
-                    .get(next_id.as_ref())
-                    .copied()
-                    .unwrap_or(1),
+                self.critical_depths[index as usize],
                 Reverse(next_id.to_string()),
             ));
         }
