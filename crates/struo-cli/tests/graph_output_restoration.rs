@@ -8,6 +8,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const MODULE: &str = r#"
+def _wide_impl(ctx):
+    out = ctx["build_dir"]
+    files = [out + "/file-{}".format(i) for i in range(512)]
+    run_action(
+        argv = ["/bin/sh", "-ec", "printf run >> runs.log; for f do printf '%s' \"$f\" > \"$f\"; done", "sh"] + files,
+        outputs = files,
+        create_dirs = [out],
+    )
+    return {}
+
+wide = target_kind(verbs = [verb("build", ["default"])], impl = _wide_impl)
+
 def _two_step_impl(ctx):
     out = ctx["build_dir"]
     run_action(
@@ -151,6 +163,45 @@ struct Workspace {
     home: tempfile::TempDir,
 }
 
+#[test]
+fn repairs_more_outputs_than_the_descriptor_limit_without_rerunning() {
+    let workspace = Workspace::new("wide");
+    workspace.build_succeeds();
+    let expected = (0..512)
+        .map(|i| {
+            let path = workspace.output(&format!("file-{i}"));
+            let bytes = std::fs::read(&path).unwrap();
+            if i % 2 == 0 {
+                std::fs::remove_file(&path).unwrap();
+            } else {
+                std::fs::write(&path, b"damaged").unwrap();
+            }
+            (path, bytes)
+        })
+        .collect::<Vec<_>>();
+    let mut shell = Command::new("/bin/sh");
+    shell.args([
+        "-c",
+        "ulimit -n 256 && exec \"$@\"",
+        "repair",
+        env!("CARGO_BIN_EXE_struo"),
+    ]);
+    let result = workspace
+        .configure(shell)
+        .args(["build", "app"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(workspace.runs(), "run");
+    for (path, bytes) in expected {
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+}
+
 impl Workspace {
     fn new(kind: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
@@ -177,8 +228,11 @@ impl Workspace {
     }
 
     fn command(&self) -> Command {
+        self.configure(Command::new(env!("CARGO_BIN_EXE_struo")))
+    }
+
+    fn configure(&self, mut command: Command) -> Command {
         let home = self.home.path();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
         command
             .arg("-C")
             .arg(self.path())

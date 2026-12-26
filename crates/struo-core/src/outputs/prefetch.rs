@@ -139,7 +139,7 @@ pub(super) async fn restore(
     cache: &CacheProvider,
     staging: &Arc<StagingDir>,
 ) -> Result<Vec<PrefetchedOutput>> {
-    run(result, |_, rel, digest, owner| {
+    run(result, |index, rel, digest, owner| {
         let cache = cache.clone();
         let staging = Arc::clone(staging);
         struo_cas::transfer::propagate(async move {
@@ -162,6 +162,18 @@ pub(super) async fn restore(
                 return Ok(PrefetchedOutput { rel, digest, blob });
             }
             let parent = staging.path().to_path_buf();
+            // Ready files retain a descriptor until every output verifies. Stage
+            // the overflow with its header intact so it can be closed immediately.
+            if index >= RESTORE_PREFETCH_CONCURRENCY {
+                let blob = cache
+                    .stage_blob_guarded(&digest, &parent, (staging, owner))
+                    .await?;
+                return Ok(PrefetchedOutput {
+                    rel,
+                    digest,
+                    blob: RestoredBlob::Staged(blob),
+                });
+            }
             let sink = OutputRestoreSink::new(parent);
             let sink = cache
                 .restore_blob_to_sink_guarded(&digest, sink, (staging, owner))

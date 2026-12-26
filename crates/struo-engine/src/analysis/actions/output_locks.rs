@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use anyhow::{Context, Result};
 use struo_cas::Digest;
+use struo_core::OutputLockAccess;
 
 mod cache;
 pub(super) use cache::LockPlanCache;
@@ -244,7 +245,13 @@ impl OutputLock {
         workspace: &Path,
         outputs: impl IntoIterator<Item = &'a str>,
     ) -> Result<Vec<Self>> {
-        LockPlan::new(workspace, Digest::of_bytes(b"output-validation"), outputs)?.open(true)
+        LockPlan::new(
+            workspace,
+            Digest::of_bytes(b"output-validation"),
+            outputs,
+            OutputLockAccess::Validate,
+        )?
+        .open()
     }
 
     pub(super) fn open_all<'a>(
@@ -252,7 +259,7 @@ impl OutputLock {
         digest: Digest,
         outputs: impl IntoIterator<Item = &'a str>,
     ) -> Result<Vec<Self>> {
-        LockPlan::new(workspace, digest, outputs)?.open(false)
+        LockPlan::new(workspace, digest, outputs, OutputLockAccess::Write)?.open()
     }
 
     /// Named slots stand for host resources, such as a simulator, so they
@@ -273,7 +280,12 @@ impl OutputLock {
                 (directory.join(format!("{key}.lock")), true)
             })
             .collect();
-        LockPlan { directory, paths }.open(false)
+        LockPlan {
+            directory,
+            paths,
+            cross_process: true,
+        }
+        .open()
     }
 
     /// One lock per in-flight key for every Struo process of this user, so a
@@ -289,8 +301,9 @@ impl OutputLock {
         LockPlan {
             directory,
             paths: vec![(path, true)],
+            cross_process: true,
         }
-        .open(false)
+        .open()
     }
 
     pub(super) fn try_lock(&self) -> std::result::Result<(), TryLockError> {
@@ -344,6 +357,7 @@ impl OutputLock {
 struct LockPlan {
     directory: PathBuf,
     paths: Vec<(PathBuf, bool)>,
+    cross_process: bool,
 }
 
 impl LockPlan {
@@ -351,29 +365,29 @@ impl LockPlan {
         workspace: &Path,
         digest: Digest,
         outputs: impl IntoIterator<Item = &'a str>,
+        access: OutputLockAccess,
     ) -> Result<Self> {
         let directory = workspace.join(".struo/locks/actions");
         let normalized = outputs
             .into_iter()
             .map(|output| super::workspace_path(output, "action lock path"))
             .collect::<Result<Vec<_>>>()?;
-        let mut paths = struo_core::action_output_lock_paths(workspace, &normalized);
+        let mut paths = struo_core::output_lock_paths(workspace, &normalized, access);
         if paths.is_empty() {
-            paths.push((directory.join(format!("{digest}.lock")), true));
+            paths.push((
+                directory.join(format!("{digest}.lock")),
+                access == OutputLockAccess::Write,
+            ));
         }
-        Ok(Self { directory, paths })
+        Ok(Self {
+            directory,
+            paths,
+            cross_process: access != OutputLockAccess::ValidateInProcess,
+        })
     }
 
-    fn open(&self, shared: bool) -> Result<Vec<OutputLock>> {
-        self.open_with_mode(shared, true)
-    }
-
-    fn open_in_process_shared(&self) -> Result<Vec<OutputLock>> {
-        self.open_with_mode(true, false)
-    }
-
-    fn open_with_mode(&self, shared: bool, cross_process: bool) -> Result<Vec<OutputLock>> {
-        if cross_process {
+    fn open(&self) -> Result<Vec<OutputLock>> {
+        if self.cross_process {
             std::fs::create_dir_all(&self.directory).with_context(|| {
                 format!(
                     "creating action lock directory `{}`",
@@ -384,9 +398,9 @@ impl LockPlan {
         self.paths
             .iter()
             .map(|(path, exclusive)| {
-                let mode = if *exclusive && !shared {
+                let mode = if *exclusive {
                     LockMode::Exclusive
-                } else if cross_process {
+                } else if self.cross_process {
                     LockMode::SharedCrossProcess
                 } else {
                     LockMode::SharedInProcess

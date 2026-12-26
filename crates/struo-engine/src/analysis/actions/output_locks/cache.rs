@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use struo_core::{EvictableCache, ResourcePermit, ResourcePool};
+use struo_core::{EvictableCache, OutputLockAccess, ResourcePermit, ResourcePool};
 
 use super::{BTreeMap, Digest, LockPlan, OutputLock, Path, Result};
 
@@ -64,26 +64,23 @@ impl LockPlanCache {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .filter(|cached| cached.key == key)
+            .filter(|cached| cached.key == key && cached.plan.cross_process == cross_process)
             .cloned();
         if let Some(cached) = cached {
             tracing::trace!("reused output lock plan");
-            return if cross_process {
-                cached.plan.open(true)
-            } else {
-                cached.plan.open_in_process_shared()
-            };
+            return cached.plan.open();
         }
         let plan = LockPlan::new(
             workspace,
             Digest::of_bytes(b"output-validation"),
             outputs.keys().map(String::as_str),
+            if cross_process {
+                OutputLockAccess::Validate
+            } else {
+                OutputLockAccess::ValidateInProcess
+            },
         )?;
-        let locks = if cross_process {
-            plan.open(true)?
-        } else {
-            plan.open_in_process_shared()?
-        };
+        let locks = plan.open()?;
         let bytes = plan.storage_bytes() + size_of::<CachedPlan>() + 2 * size_of::<usize>();
         let previous = {
             let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
@@ -129,6 +126,32 @@ mod tests {
     use struo_core::{ResourceLimits, ResourceRequest};
 
     use super::*;
+
+    #[test]
+    fn in_process_validation_does_not_block_unrelated_siblings_after_plan_reuse() {
+        let workspace = tempfile::tempdir().unwrap();
+        let cache = LockPlanCache::new(Arc::new(ResourcePool::new(ResourceLimits::new(
+            4,
+            1024 * 1024,
+        ))));
+        let digest = Digest::of_bytes(b"output");
+        let outputs = (0..2048).map(|i| (format!("out/{i}"), digest)).collect();
+        drop(cache.open_shared(workspace.path(), &outputs).unwrap());
+        let readers = cache
+            .open_shared_in_process(workspace.path(), &outputs)
+            .unwrap();
+        for lock in &readers {
+            lock.try_lock().unwrap();
+        }
+        let sibling = OutputLock::open_all(workspace.path(), digest, ["out/sibling"]).unwrap();
+        for lock in &sibling {
+            lock.try_lock().unwrap();
+        }
+        let writer = OutputLock::open_all(workspace.path(), digest, ["out/127"]).unwrap();
+        assert!(writer
+            .iter()
+            .any(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock))));
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn concurrent_plan_publication_cannot_strand_full_budget_actions() {

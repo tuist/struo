@@ -15,6 +15,29 @@ mod arg_files;
 mod fingerprint_outputs;
 
 #[test]
+fn wide_validation_excludes_child_writers_and_leaves_other_trees_available() {
+    let workspace = tempfile::tempdir().unwrap();
+    let digest = Digest::of_bytes(b"wide");
+    let mut paths = (0..2048)
+        .map(|i| format!("out/group/{i}"))
+        .collect::<Vec<_>>();
+    for (child, unrelated) in [("out/group/1", Some("out/other")), ("another", None)] {
+        paths.push(child.to_owned());
+        let readers =
+            OutputLock::open_shared(workspace.path(), paths.iter().map(String::as_str)).unwrap();
+        assert!(try_lock_all(&readers).unwrap().is_none());
+        for path in [child, "out/group/511", "out"] {
+            let writer = OutputLock::open_all(workspace.path(), digest, [path]).unwrap();
+            assert!(try_lock_all(&writer).unwrap().is_some());
+        }
+        if let Some(path) = unrelated {
+            let writer = OutputLock::open_all(workspace.path(), digest, [path]).unwrap();
+            assert!(try_lock_all(&writer).unwrap().is_none());
+        }
+    }
+}
+
+#[test]
 fn writing_a_tree_invalidates_verified_ancestors_and_children_only() {
     let producers = Producers::default();
     let digest = Digest::of_bytes(b"content");
