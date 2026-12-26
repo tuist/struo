@@ -183,7 +183,7 @@ struct ProducersInner {
     /// by cached and uncached actions alike, so a repair never puts back
     /// bytes a later action replaced.
     written: Mutex<HashMap<String, Digest>>,
-    verified_outputs: Mutex<HashMap<String, Digest>>,
+    verified_outputs: Mutex<BTreeMap<String, Digest>>,
     fingerprints: Mutex<HashMap<(String, Digest), FingerprintEvidence>>,
     /// One repair per producer action, kept after it finishes so its answer
     /// is the answer for the rest of the invocation.
@@ -283,7 +283,7 @@ impl Producers {
                 state_owners: Mutex::new(HashMap::new()),
                 by_output: Mutex::new(HashMap::new()),
                 written: Mutex::new(HashMap::new()),
-                verified_outputs: Mutex::new(HashMap::new()),
+                verified_outputs: Mutex::new(BTreeMap::new()),
                 fingerprints: Mutex::new(HashMap::new()),
                 repairs: Mutex::new(HashMap::new()),
                 waits: Mutex::new(WaitGraph::default()),
@@ -342,11 +342,11 @@ impl Producers {
         }
         for raw in paths {
             let path = raw.trim_end_matches('/');
+            for (end, _) in path.match_indices('/') {
+                verified.remove(&path[..end]);
+            }
             verified.remove(path);
-            let prefix = format!("{path}/");
-            verified.retain(|existing, _| {
-                !existing.starts_with(&prefix) && !path.starts_with(&format!("{existing}/"))
-            });
+            super::output_state::remove_descendants(&mut verified, path);
         }
     }
 

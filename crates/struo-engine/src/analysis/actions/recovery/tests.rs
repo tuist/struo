@@ -14,6 +14,20 @@ mod arg_files;
 #[cfg(unix)]
 mod fingerprint_outputs;
 
+#[test]
+fn writing_a_tree_invalidates_verified_ancestors_and_children_only() {
+    let producers = Producers::default();
+    let digest = Digest::of_bytes(b"content");
+    let mut verified = lock(&producers.inner.verified_outputs);
+    for path in ["out", "out/a", "out/a/b/c", "out/a.txt", "out/a0"] {
+        verified.insert(path.to_owned(), digest);
+    }
+    drop(verified);
+    producers.invalidate_verified_outputs(["out/a/"]);
+    let verified = lock(&producers.inner.verified_outputs);
+    assert_eq!(verified.keys().collect::<Vec<_>>(), ["out/a.txt", "out/a0"]);
+}
+
 #[tokio::test]
 async fn the_graph_can_expand_while_a_machine_holds_all_it_can_get() {
     const EXPANSION: u64 = crate::analysis::scheduler::EXPANSION_MEMORY_BYTES;
