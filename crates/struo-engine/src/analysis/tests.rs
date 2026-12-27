@@ -780,6 +780,48 @@ async fn a_failed_build_reports_the_target_that_broke() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn output_names_the_target_that_printed_it() {
+    let graph = vec![
+        test_target("Root", &["Leaf"], "echo from-root; printf root > \"$1\""),
+        test_target("Leaf", &[], "echo from-leaf >&2; printf leaf > \"$1\""),
+    ];
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let bus = struo_core::RunEventBus::new(64);
+    let mut events = bus.subscribe();
+    let session = BuildSession::new_with_analyzer(
+        workspace.path(),
+        &cache,
+        graph.clone(),
+        AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+        SandboxMode::default(),
+    )
+    .with_event_bus(bus.clone())
+    .with_output_observer(struo_session::bus_events::BusOutputObserver::new(
+        bus, "Root",
+    ));
+
+    session.build_with_analysis(&graph[0]).await.unwrap();
+
+    let mut printed = std::collections::BTreeMap::<String, String>::new();
+    while let Ok(event) = events.try_recv() {
+        if let struo_core::RunEvent::LogChunk {
+            target_id, bytes, ..
+        } = event
+        {
+            printed
+                .entry(target_id)
+                .or_default()
+                .push_str(&String::from_utf8_lossy(&bytes));
+        }
+    }
+    assert!(printed["Root"].contains("from-root"), "{printed:?}");
+    assert!(!printed["Root"].contains("from-leaf"), "{printed:?}");
+    assert!(printed["Leaf"].contains("from-leaf"), "{printed:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn configuration_path_suffix_scopes_build_outputs() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));

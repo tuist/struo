@@ -149,6 +149,11 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
     pipeline: Option<&'a super::super::pipeline::Pipeline>,
 ) -> Pin<Box<dyn Future<Output = Result<BuildOutcome>> + Send + 'a>> {
     Box::pin(async move {
+        // The caller's observer names the requested target, not the dependency
+        // whose actions run here.
+        let target_observer =
+            output_observer.and_then(|observer| observer.for_target(&target.label.id));
+        let output_observer = target_observer.as_deref().or(output_observer);
         producers.report_to(event_bus, workers);
         producers.place(target)?;
         // Decides only when outputs are released to dependents. Each step decides

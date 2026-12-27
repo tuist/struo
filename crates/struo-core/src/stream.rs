@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use struo_cas::{CacheProvider, Digest};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -16,6 +18,12 @@ pub enum ActionOutputStream {
 /// must return promptly and must not retain unbounded output in memory.
 pub trait ActionOutputObserver: Send + Sync {
     fn observe(&self, stream: ActionOutputStream, bytes: &[u8]);
+
+    /// An observer for the actions of `target_id`, for observers that report
+    /// which target produced their output. `None` keeps using this one.
+    fn for_target(&self, _target_id: &str) -> Option<Arc<dyn ActionOutputObserver>> {
+        None
+    }
 
     /// The value of declared secret `name` for this action, asked for only
     /// when the executor starts the action's process, so a cache hit asks

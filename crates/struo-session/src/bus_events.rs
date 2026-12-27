@@ -629,6 +629,10 @@ impl ActionOutputObserver for BusOutputObserver {
             bytes: bytes::Bytes::copy_from_slice(bytes),
         });
     }
+
+    fn for_target(&self, target_id: &str) -> Option<Arc<dyn ActionOutputObserver>> {
+        Some(Self::new(self.bus.clone(), target_id))
+    }
 }
 
 fn now_epoch_ms() -> i64 {
