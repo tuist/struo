@@ -47,6 +47,8 @@ tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+unicase = "2.9"
+unicode-normalization = "0.1"
 uuid = { workspace = true, features = ["v4"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

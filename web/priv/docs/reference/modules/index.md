@@ -1059,6 +1059,10 @@ links that stay inside the tree are kept, and other links that leave it fail. Lo
 repositories that store their objects elsewhere are not supported. The destination
 cannot overlap the source or pass through a symbolic link.
 
+Git paths can contain UTF-8 names. Struo keeps their original spelling and rejects
+paths that collide after Unicode normalization or case folding. The same check
+prevents a symbolic link from reaching another link through a different spelling.
+
 ### Look up changing data
 
 `fetch_response(...)` fetches something that can change, such as a package index,

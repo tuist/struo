@@ -6969,6 +6969,8 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tracing",
+ "unicase",
+ "unicode-normalization",
  "uuid",
  "zip",
  "zstd 0.14.4",

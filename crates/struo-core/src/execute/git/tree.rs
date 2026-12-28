@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use unicase::UniCase;
+use unicode_normalization::UnicodeNormalization;
+
 use crate::{RemoteIoLimits, Result};
 
 use super::{
@@ -63,7 +66,7 @@ pub(super) async fn materialize(
     let mut symlink_paths = HashSet::<String>::new();
     for entry in &entries {
         if entry.mode == "120000" {
-            symlink_paths.insert(entry.path.to_ascii_lowercase());
+            symlink_paths.insert(path_key(entry.path));
         }
     }
     for entry in entries {
@@ -224,7 +227,7 @@ fn parse_entries<'a>(
         }
     }
     for tree in trees {
-        let prefix = format!("{}/", tree.to_ascii_lowercase());
+        let prefix = format!("{}/", path_key(tree));
         if !names
             .range(prefix.clone()..)
             .next()
@@ -237,6 +240,17 @@ fn parse_entries<'a>(
     budget.metadata = metadata_used;
     budget.entries = entry_count;
     Ok(entries)
+}
+
+fn path_key(path: &str) -> String {
+    if path.is_ascii() {
+        return path.to_ascii_lowercase();
+    }
+    // Unicode canonical caseless matching, only for comparison. Keep Git's spelling on disk.
+    UniCase::new(path.nfd().collect::<String>())
+        .to_folded_case()
+        .nfd()
+        .collect()
 }
 
 fn register_path(
@@ -255,7 +269,7 @@ fn register_path(
         }
         prefix.push_str(component);
         let directory = tree || components.peek().is_some();
-        let folded = prefix.to_ascii_lowercase();
+        let folded = path_key(&prefix);
         if let Some((existing, was_directory)) = names.get(&folded) {
             if existing != &prefix || !directory || !was_directory {
                 return Err(invalid(
@@ -266,8 +280,8 @@ fn register_path(
             if names.len() >= limits.max_archive_entries {
                 return Err(invalid("source directory entry limit exceeded"));
             }
-            *metadata_used = metadata_used
-                .saturating_add((prefix.len() as u64).saturating_mul(2).saturating_add(128));
+            *metadata_used =
+                metadata_used.saturating_add((prefix.len() + folded.len()) as u64 + 128);
             if *metadata_used > limits.max_metadata_bytes / 2 {
                 return Err(invalid("source path metadata limit exceeded"));
             }
@@ -282,23 +296,29 @@ pub(super) fn validate_path(path: &str) -> Result<()> {
         return Err(invalid("invalid source path length"));
     }
     for component in path.split('/') {
-        let lower = component.to_ascii_lowercase();
+        let lower = path_key(component);
         let stem = lower.split('.').next().unwrap_or_default();
+        let device_number = stem
+            .strip_prefix("com")
+            .or_else(|| stem.strip_prefix("lpt"));
+        // HFS+ ignores these characters when comparing names, including .git.
+        let unsafe_char = component.chars().any(|c| {
+            c.is_control()
+                || matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}')
+        });
         if component.is_empty()
             || component.len() > 255
-            || !component.is_ascii()
             || component == "."
             || component == ".."
             || lower == ".git"
             || lower.starts_with("git~")
             || component.ends_with(['.', ' '])
-            || component
-                .bytes()
-                .any(|b| b < 32 || b == 127 || b"\\:<>\"|?*".contains(&b))
+            || component.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+            || unsafe_char
             || matches!(stem, "con" | "prn" | "aux" | "nul")
-            || (stem.len() == 4
-                && (stem.starts_with("com") || stem.starts_with("lpt"))
-                && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+            || device_number.is_some_and(|n| {
+                matches!(n.as_bytes(), [b'1'..=b'9']) || matches!(n, "¹" | "²" | "³")
+            })
         {
             return Err(invalid("unsafe or nonportable source path"));
         }
@@ -337,7 +357,7 @@ fn validate_symlink_target(
         validate_path(component)
             .map_err(|_| invalid("symbolic links must use safe relative targets"))?;
         stack.push(component.to_owned());
-        let prefix = stack.join("/").to_ascii_lowercase();
+        let prefix = path_key(&stack.join("/"));
         if symlink_paths.contains(&prefix) {
             return Err(invalid(
                 "symbolic links cannot target another symbolic link",
@@ -408,6 +428,32 @@ mod tests {
     }
 
     #[test]
+    fn unicode_tree_preserves_git_spelling_and_rejects_aliases() {
+        let oid = "ab".repeat(20);
+        let dir = "πשּׁµ𝄞🇺🇳x̱̄";
+        let path = format!("{dir}/Cafe\u{301}.swift");
+        let record = format!("040000 tree {oid} -\t{dir}\x00100644 blob {oid} 1\t{path}\0");
+        let entries = parse(record.as_bytes(), 40, RemoteIoLimits::default()).unwrap();
+        assert_eq!(entries[0].path, path);
+        for (first, second) in [
+            ("Café", "Cafe\u{301}"),
+            ("É/a", "é/b"),
+            ("Straße", "STRASSE"),
+        ] {
+            let records =
+                format!("100644 blob {oid} 1\t{first}\x00100644 blob {oid} 1\t{second}\0");
+            assert!(parse(records.as_bytes(), 40, RemoteIoLimits::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn unicode_symlinks_cannot_traverse_an_alias() {
+        let links = HashSet::from(["cafe\u{301}".to_owned()]);
+        assert!(validate_symlink_target("link", "CAFÉ/file", &links).is_err());
+        assert!(validate_symlink_target("link", "π/file", &links).is_ok());
+    }
+
+    #[test]
     fn hostile_git_tree_records_are_rejected() {
         let oid = "ab".repeat(20);
         for path in [
@@ -418,6 +464,9 @@ mod tests {
             "a/../../outside",
             "a\\b",
             "NUL.txt",
+            "COM¹.txt",
+            "a\u{85}b",
+            ".g\u{200c}it/config",
             "name.",
             "a:b",
             "git~1/config",
