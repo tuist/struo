@@ -10,6 +10,82 @@ pub(crate) fn query_graph(directory: &Path) -> Result<(PathBuf, Vec<struo_fronte
     Ok((workspace, graph))
 }
 
+/// The graph that holds `target`, which may be the path of a script that no
+/// manifest names.
+pub(crate) fn query_target_graph(
+    directory: &Path,
+    target: &str,
+) -> Result<(PathBuf, Vec<struo_frontend::GraphTarget>)> {
+    let mut resolved = crate::commands::graph::resolve_invocation_configuration(directory, &[])?;
+    if select_script(directory, &mut resolved, target)? {
+        let graph = resolved.load_graph(directory)?;
+        return Ok((directory.to_path_buf(), graph));
+    }
+    query_graph(directory)
+}
+
+/// Make `resolved` load the script at the path `target` when that is what the
+/// name stands for. A target of the workspace with the same name wins. Returns
+/// whether it is a script.
+pub(crate) fn select_script(
+    workspace: &Path,
+    resolved: &mut crate::commands::graph::ResolvedConfiguration,
+    target: &str,
+) -> Result<bool> {
+    let Ok(id) = struo_frontend::normalize_cli_target(workspace, target) else {
+        return Ok(false);
+    };
+    let mut loading = resolved.loading.clone();
+    let Some(script) = struo_frontend::script_target(workspace, &id, &mut loading)? else {
+        return Ok(false);
+    };
+    // A name without an extension may be a target that the workspace has not
+    // loaded yet or could not load, so leave that to the caller. `./` says it
+    // is a file.
+    let could_be_unloaded = !target.starts_with("./") && !script.name.contains('.');
+    let named_by_workspace = match resolved.load_graph(workspace) {
+        Ok(graph) => graph.iter().any(|target| {
+            target.label.id == id
+                || (could_be_unloaded
+                    && target.label.package == script.package
+                    && (target.deferred.is_some() || !target.diagnostics.is_empty()))
+        }),
+        Err(_) => could_be_unloaded && script.package.is_empty(),
+    };
+    if named_by_workspace {
+        return Ok(false);
+    }
+    // Only a `# struo tool` line names targets that the manifest declares.
+    let mut seeds = vec![script];
+    let mut index = 0;
+    while index < seeds.len() {
+        for need in seeds[index].deps.clone() {
+            if seeds.iter().all(|seed| seed.id() != need) {
+                seeds.extend(struo_frontend::script_target(
+                    workspace,
+                    &need,
+                    &mut loading,
+                )?);
+            }
+        }
+        index += 1;
+    }
+    if seeds.iter().any(|seed| !seed.dependency_edges.is_empty()) {
+        let known = seeds
+            .iter()
+            .map(struo_frontend::Target::id)
+            .collect::<std::collections::BTreeSet<_>>();
+        let (targets, _) = resolved.workspace_targets_recorded(workspace)?;
+        seeds.extend(
+            targets
+                .into_iter()
+                .filter(|target| !known.contains(&target.id())),
+        );
+    }
+    resolved.native_targets = Some(seeds);
+    Ok(true)
+}
+
 /// The graph with the files its loading read.
 pub(crate) fn query_graph_recorded(
     directory: &Path,

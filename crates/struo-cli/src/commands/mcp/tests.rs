@@ -324,9 +324,7 @@ fn validate_workspace_returns_structured_graph_diagnostics() {
         tmp.path().join("struo.star"),
         r#"script(
     name = "Build",
-    srcs = ["missing.sh"],
-    script_path = "missing.sh",
-    script_runtime = "sh",
+    path = "missing.sh",
 )
 "#,
     )
@@ -346,7 +344,7 @@ fn validate_workspace_returns_structured_graph_diagnostics() {
     assert_eq!(result["structuredContent"]["result"]["target_count"], 1);
     assert_eq!(
         result["structuredContent"]["result"]["diagnostics"][0]["code"],
-        "missing_source"
+        "missing_script"
     );
 }
 

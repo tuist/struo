@@ -1,4 +1,3 @@
-mod script;
 mod task;
 
 use std::path::{Path, PathBuf};
@@ -16,10 +15,8 @@ pub(super) struct ActionPlan {
 pub(super) async fn action_for(
     workspace: &Path,
     target: &struo_frontend::Target,
-    xdg: &struo_core::Xdg,
 ) -> Result<ActionPlan> {
     match target.kind.as_str() {
-        "script" | "runtime_script" => script::script_action(workspace, target, xdg).await,
         "task" | "runtime_task" | "runner_task" => task::task_action(workspace, target),
         other => {
             if let Some(attr) = struo_frontend::target_kind_schemas_for_workspace(workspace)?

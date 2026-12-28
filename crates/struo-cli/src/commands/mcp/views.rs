@@ -47,6 +47,11 @@ pub(super) struct TargetView {
     pub(super) dependency_edges: std::collections::BTreeMap<String, Vec<String>>,
     pub(super) visibility: Vec<String>,
     pub(super) verbs: Vec<String>,
+    /// What a script reads and writes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) inputs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) outputs: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) diagnostics: Vec<struo_frontend::Diagnostic>,
     /// Present when the target is incompatible with the configuration.
@@ -56,7 +61,10 @@ pub(super) struct TargetView {
 
 impl From<struo_frontend::GraphTarget> for TargetView {
     fn from(target: struo_frontend::GraphTarget) -> Self {
+        let [inputs, outputs] = crate::commands::query::script_files(&target);
         Self {
+            inputs,
+            outputs,
             id: target.label.id,
             package: target.label.package,
             name: target.label.name,

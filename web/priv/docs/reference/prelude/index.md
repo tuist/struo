@@ -104,7 +104,8 @@ through the generic test verb with normalized results.
 
 ## Core target kinds
 
-- [`script`](/reference/prelude/script): adapter for annotated executable automation.
+- [`script`](/reference/prelude/script): a name for a script with `# struo` lines.
+- [`script_file`](/reference/prelude/script_file): the target behind a script's path.
 - [`archive_download`](/reference/prelude/archive_download): checksum-pinned
   compressed archive materialized as a cacheable directory
 - [`github_release`](/reference/prelude/github_release): program from the files of

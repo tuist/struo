@@ -1,4 +1,4 @@
-use super::prelude_schemas::{attr, parse_target_kind_schemas};
+use super::prelude_schemas::parse_target_kind_schemas;
 use super::*;
 use crate::error::Error;
 use crate::target::Target;
@@ -459,14 +459,14 @@ fn graph_attrs_fall_back_to_string_attrs_when_untyped() {
 fn script_runtime_becomes_a_graph_tool_requirement() {
     let target = Target {
         package: "tools".to_string(),
-        kind: "script".to_string(),
+        kind: "script_file".to_string(),
         name: "Generate".to_string(),
         deps: Vec::new(),
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
-        attrs: BTreeMap::from([("script_runtime".to_string(), "python".to_string())]),
+        attrs: BTreeMap::from([("runtime".to_string(), "python".to_string())]),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
         generated_by: None,
@@ -506,8 +506,8 @@ fn graph_from_targets_attaches_built_in_schema_to_each_target() {
     assert_eq!(graph.len(), 2);
     for target in graph {
         assert!(target.diagnostics.is_empty());
-        assert_eq!(target.providers, vec!["script_action"]);
-        assert!(target.verbs.iter().any(|verb| verb.name == "run"));
+        assert_eq!(target.providers, vec!["files", "script_action"]);
+        assert!(target.verbs.iter().any(|verb| verb.name == "build"));
     }
 }
 
@@ -734,4 +734,28 @@ fn incompatible_targets_handles_shared_definition_deps_and_cycles() {
     // `cyc_a` is already settled before `cyc_b`, so `cyc_b` must inherit via
     // `cyc_a` rather than reusing `cyc_a`'s cycle-skipped slice result.
     assert_eq!(incompatible["cyc_b"].through, ["cyc_a", "bad_dep"]);
+}
+
+fn attr(
+    name: &str,
+    ty: &str,
+    required: bool,
+    default: Option<&str>,
+    docs: &str,
+    configurable: bool,
+) -> AttrSchema {
+    AttrSchema {
+        name: name.to_string(),
+        ty: ty.to_string(),
+        required,
+        required_unless: None,
+        default: default.map(str::to_string),
+        docs: docs.to_string(),
+        configurable,
+        implemented: true,
+        allowed_values: Vec::new(),
+        disallowed_values: Vec::new(),
+        enables_verb: None,
+        enables_provider: None,
+    }
 }

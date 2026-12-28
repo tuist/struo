@@ -271,10 +271,14 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_targets",
             description: "List every declared target in the workspace, optionally filtered by target kind.",
-            long_description: "Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed verbs. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.",
+            long_description: "Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed verbs. The optional `target` argument returns that target and everything it depends on, as `struo query targets <target>` does; it accepts the path of a script with `# struo` lines, and a script's record carries its `inputs` and `outputs`. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
+                    "target": {
+                        "type": "string",
+                        "description": "Return only this target and what it depends on. The path of a script, such as `scripts/build.sh`, works even when no `struo.star` names it."
+                    },
                     "kind": {
                         "type": "string",
                         "description": "Restrict results to a target kind discovered through `struo_list_target_kinds`."

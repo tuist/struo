@@ -372,9 +372,9 @@ impl Server {
         ))
     }
 
-    fn load_graph(&self) -> Result<Vec<struo_frontend::GraphTarget>> {
+    fn load_target_graph(&self, target: &str) -> Result<Vec<struo_frontend::GraphTarget>> {
         struo_frontend::analysis::with_analysis_resources_blocking(self.resources.clone(), || {
-            crate::native_invocation::query_graph(&self.workspace)
+            crate::native_invocation::query_target_graph(&self.workspace, target)
                 .map(|(_, graph)| graph)
                 .context("loading graph")
         })
@@ -382,8 +382,11 @@ impl Server {
 
     fn tool_query_targets(&self, args: &Value) -> Result<Value> {
         let kind = args.get("kind").and_then(Value::as_str).map(str::to_string);
-        let graph = self.load_graph()?;
-        crate::commands::query::ensure_graph_discoverable(&graph)?;
+        let target = args.get("target").and_then(Value::as_str);
+        let graph = struo_frontend::analysis::with_analysis_resources_blocking(
+            self.resources.clone(),
+            || crate::commands::query::targets_graph(&self.workspace, target),
+        )?;
         let mut incompatible = struo_frontend::incompatible_targets(&graph);
         let records: Vec<TargetView> = graph
             .into_iter()
@@ -404,7 +407,7 @@ impl Server {
             .get("target")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("missing `target` argument"))?;
-        let graph = self.load_graph()?;
+        let graph = self.load_target_graph(target_id)?;
         let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
         Ok(serde_json::to_value(VerbView::from(target.clone()))?)
     }
@@ -414,7 +417,7 @@ impl Server {
             .get("target")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("missing `target` argument"))?;
-        let graph = self.load_graph()?;
+        let graph = self.load_target_graph(target_id)?;
         let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
         Ok(serde_json::to_value(target)?)
     }
