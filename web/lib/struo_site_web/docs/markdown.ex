@@ -103,6 +103,27 @@ defmodule StruoSiteWeb.Docs.Markdown do
     end
   end
 
+  @doc """
+  The source of a page for reading outside the site, such as by an agent.
+
+  Links point at the Markdown of other pages under `site_url`, and cards and
+  drawings become plain text.
+  """
+  @spec portable(String.t(), String.t()) :: String.t()
+  def portable(markdown, site_url) do
+    markdown
+    |> String.replace(~r/^::: cards\n.*?^:::(?:\n|\z)/ms, fn block ->
+      block
+      |> String.replace(~r/^:::.*\n?/m, "")
+      |> String.replace(~r/^- \w+ \[/m, "- [")
+    end)
+    |> String.replace(~r/^::: (?:actions|illustration [\w-]+)\n(.*?)^:::(?:\n|\z)/ms, "\\1")
+    |> String.replace(
+      ~r{\]\(/(?:docs/)?((?:guide|reference)[^)]*)\)},
+      "](#{site_url}/docs-markdown/\\1)"
+    )
+  end
+
   defp strip_frontmatter("---\n" <> rest) do
     case String.split(rest, "\n---", parts: 2) do
       [_frontmatter, body] -> String.trim_leading(body, "\n")

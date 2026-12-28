@@ -117,6 +117,16 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert redirected_to(conn, 301) == "/docs/guide/local-execution/incremental-builds"
   end
 
+  test "the pinned tool guide moved to script dependencies", %{conn: conn} do
+    conn = get(conn, "/docs/guide/scripted/tools")
+    assert redirected_to(conn, 301) == "/docs/guide/scripted/dependencies"
+  end
+
+  test "the script checks guide moved to the reference", %{conn: conn} do
+    conn = get(conn, "/docs/guide/scripted/checks")
+    assert redirected_to(conn, 301) == "/docs/reference/checks"
+  end
+
   test "removed linter references redirect to the commands that replace them", %{conn: conn} do
     conn = get(conn, "/docs/reference/prelude/ruff_lint")
     assert redirected_to(conn, 301) == "/docs/guide/graph/linting#use-another-linter"

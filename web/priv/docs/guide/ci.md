@@ -108,10 +108,10 @@ test, just without shared results.
 Run a build on one computer, then on a second one that has never built the same
 commit. The second one should report cache hits.
 
-If a script misses instead, compare what differs between the two computers. A
-script's result also depends on `PATH`, which usually differs between a laptop
-and CI. [Share results between computers](/guide/scripted/caching#share-results-between-computers)
-shows how to line them up.
+If a script misses instead, compare what differs between the two computers, such as
+the version of a tool that a `fingerprint` line prints.
+[Share results between computers](/guide/scripted/caching#share-results-between-computers)
+explains what Struo compares.
 
 ## Run only the affected tests
 

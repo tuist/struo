@@ -118,7 +118,7 @@ These builds are slower, and they still use the cache for actions whose inputs
 haven't changed. If one of them fixes the result, please
 [report it](https://github.com/tuist/struo/issues), because the normal build should
 give the same one. If a script or a target of your own is missing an input,
-[check it](/guide/scripted/checks).
+[check it](/reference/checks).
 
 ## Next steps
 
