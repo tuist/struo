@@ -57,6 +57,10 @@ pub enum QueryCmd {
     /// listed with its diagnostics, as targetless builds skip it. Use query
     /// validate-workspace to inspect all graph diagnostics.
     Targets {
+        /// Show only this target and what it depends on. The path of a script
+        /// works too, also when no `struo.star` names it.
+        target: Option<String>,
+
         /// Only include targets with this target kind.
         #[usage(long)]
         kind: Option<String>,

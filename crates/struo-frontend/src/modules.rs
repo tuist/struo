@@ -278,14 +278,12 @@ pub(crate) fn combined_analysis_module_source_for_workspace_recorded(
     Ok((source, module_files.is_empty().then_some(selected)))
 }
 
-/// Every kind a manifest can declare without a module, with `script`, whose
-/// schema is not in the prelude.
+/// Every kind a manifest can declare without a module.
 pub(crate) fn built_in_target_kind_names() -> impl Iterator<Item = &'static str> {
     PRELUDE_INDEX
         .source_by_target_kind
         .keys()
         .map(String::as_str)
-        .chain(["script"])
 }
 
 pub(crate) fn target_kind_in_built_in_files(kind: &str, files: &BTreeSet<&'static str>) -> bool {

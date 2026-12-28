@@ -81,6 +81,8 @@ fn missing_modules_return_validation_diagnostics() {
 fn render_targets_human_reports_empty_and_populated() {
     assert_eq!(render_targets_human(&[]), "targets: none\n");
     let rendered = render_targets_human(&[TargetRecord {
+        inputs: Vec::new(),
+        outputs: Vec::new(),
         id: "apps/ios/App".to_string(),
         package: "apps/ios".to_string(),
         name: "App".to_string(),
@@ -146,6 +148,8 @@ fn target_records_filters_by_kind() {
     assert_eq!(
         records,
         vec![TargetRecord {
+            inputs: Vec::new(),
+            outputs: Vec::new(),
             id: "apps/ios/App".to_string(),
             package: "apps/ios".to_string(),
             name: "App".to_string(),
