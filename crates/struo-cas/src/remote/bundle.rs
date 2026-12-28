@@ -205,6 +205,12 @@ impl BundleState {
             .and_then(|map| map.get(action).cloned())
     }
 
+    pub(super) fn has_blob(&self, digest: &Digest) -> bool {
+        self.prefetched_blobs
+            .read()
+            .is_ok_and(|map| map.contains_key(digest))
+    }
+
     pub(super) fn lookup_blob(&self, digest: &Digest) -> Option<Vec<u8>> {
         self.prefetched_blobs
             .read()

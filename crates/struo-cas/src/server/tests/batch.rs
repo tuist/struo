@@ -187,6 +187,7 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
             .expect("action should come from the prefetched bundle");
         assert!(hit.remote_unchecked);
         assert_eq!(&hit.result, expected);
+        assert!(reader.has_blob(blob).await.unwrap());
         assert!(reader.get_blob(blob).await.is_ok());
     }
 }

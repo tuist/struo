@@ -464,7 +464,7 @@ impl RemoteCache {
     ) {
         let staging_dir = staging_dir.unwrap_or_else(|| self.local.scratch_dir());
         for digest in digests {
-            if is_empty_blob(&digest) || self.bundles.lookup_blob(&digest).is_some() {
+            if is_empty_blob(&digest) || self.bundles.has_blob(&digest) {
                 continue;
             }
             let Some(tx) = self.bundles.register_file_prefetch(digest) else {
@@ -819,7 +819,10 @@ impl RemoteCache {
     }
 
     pub(crate) async fn has_blob(&self, digest: &Digest) -> Result<bool> {
-        if self.local.has_blob(digest).await? || is_empty_blob(digest) {
+        if is_empty_blob(digest)
+            || self.bundles.has_blob(digest)
+            || self.local.has_blob(digest).await?
+        {
             return Ok(true);
         }
         Ok(self.head_remote(&blob_key(digest)).await?.is_some())
