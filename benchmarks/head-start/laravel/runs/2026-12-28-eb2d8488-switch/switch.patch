@@ -1,0 +1,84 @@
+diff --git a/crates/struo-engine/src/analysis/scheduler.rs b/crates/struo-engine/src/analysis/scheduler.rs
+index 17073a50..1eb0b11a 100644
+--- a/crates/struo-engine/src/analysis/scheduler.rs
++++ b/crates/struo-engine/src/analysis/scheduler.rs
+@@ -305,8 +305,9 @@ impl<'a> BuildScheduler<'a> {
+                 let bus = context.event_bus.clone();
+                 let finish = Box::pin(async {
+                     let (target_id, outcome) = build.await?;
+-                    let materialize =
+-                        materialize || outcome.provider.materialize_before_dependent_analysis();
++                    let materialize = materialize
++                        || outcome.provider.materialize_before_dependent_analysis()
++                        || replaces_local_outputs(&context, &outcome);
+                     if materialize {
+                         materialize_completed(&context, &target_id, &outcome).await?;
+                     }
+@@ -376,6 +377,21 @@ fn collect_completed_producers<'a>(
+     producers
+ }
+ 
++// A dependency can have multiple outputs but only one reader. Leaving the
++// others from a previous build would invalidate its outcome on every edit.
++fn replaces_local_outputs(context: &BuildContext, outcome: &BuildOutcome) -> bool {
++    !context.cache.has_remote()
++        && outcome.cached_results.iter().any(|result| {
++            result.outputs.iter().any(|(path, digest)| {
++                context
++                    .source_digest_cache
++                    .recorded_output_digest(path)
++                    .is_some_and(|previous| previous != *digest)
++                    && context.workspace.join(path).symlink_metadata().is_ok()
++            })
++        })
++}
++
+ async fn materialize_completed(
+     context: &BuildContext,
+     target_id: &str,
+diff --git a/crates/struo-engine/src/analysis/tests.rs b/crates/struo-engine/src/analysis/tests.rs
+index ed663ff0..32cdf77c 100644
+--- a/crates/struo-engine/src/analysis/tests.rs
++++ b/crates/struo-engine/src/analysis/tests.rs
+@@ -872,6 +872,41 @@ async fn cached_dependency_outputs_are_materialized_before_dependents_run() {
+     }
+ }
+ 
++#[cfg(unix)]
++#[tokio::test]
++async fn switching_back_refreshes_an_unused_dependency_output_but_keeps_absent_outputs_lazy() {
++    let workspace = tempfile::tempdir().unwrap();
++    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
++    let output = workspace.path().join(".struo/out/Dep/Dep-build.txt");
++    let build = async |version: &str| {
++        let graph = vec![
++            test_target("Root", &["Dep"], "printf root > \"$1\""),
++            test_target("Dep", &[], format!("printf {version} > \"$1\"")),
++        ];
++        let session = BuildSession::new_with_analyzer(
++            workspace.path(),
++            &cache,
++            graph.clone(),
++            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
++            SandboxMode::default(),
++        );
++        session
++            .build_with_analysis(&graph[0])
++            .await
++            .unwrap()
++            .unwrap();
++        session.flush_source_digest_cache();
++    };
++    build("first").await;
++    build("second").await;
++    assert_eq!(std::fs::read_to_string(&output).unwrap(), "second");
++    build("first").await;
++    assert_eq!(std::fs::read_to_string(&output).unwrap(), "first");
++    std::fs::remove_file(&output).unwrap();
++    build("first").await;
++    assert!(!output.exists());
++}
++
+ #[cfg(unix)]
+ #[tokio::test]
+ async fn uncacheable_declared_actions_bypass_action_cache() {
