@@ -821,6 +821,7 @@ mod observation_completeness_tests {
         "evaluate_starlark",
         "download_file",
         "execution_context",
+        "execution_env",
         "execution_path",
         "expand_actions",
         "extract_archive",

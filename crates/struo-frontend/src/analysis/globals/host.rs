@@ -311,6 +311,18 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         })
     }
 
+    /// The `PATH` or `HOME` of whoever runs the command, resolved immediately
+    /// before process launch so its value stays out of the action key.
+    fn execution_env(name: &str) -> anyhow::Result<String> {
+        match name {
+            "PATH" => Ok(struo_foundation::PATH_MARKER.to_string()),
+            "HOME" => Ok(struo_foundation::HOME_MARKER.to_string()),
+            _ => Err(anyhow!(
+                "execution_env accepts `PATH` or `HOME`, got `{name}`"
+            )),
+        }
+    }
+
     /// Spell the directories in a tool's path that differ between users,
     /// such as the home directory, with markers that resolve immediately
     /// before process launch, so the action key is the same for all of them.

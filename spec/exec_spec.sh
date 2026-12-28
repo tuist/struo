@@ -109,7 +109,7 @@ Describe 'struo exec'
     The stderr should include 'cache miss'
   End
 
-  It 'shares an annotated script result across home directories but not across PATHs'
+  It 'shares an annotated script result across home directories and PATHs'
     copy_exec_fixture annotated_script
     printf 'shared across homes\n' > "$WORKSPACE/input.txt"
     mkdir -p "$SPEC_ROOT/other-home"
@@ -123,8 +123,25 @@ Describe 'struo exec'
     When call other_path
     The status should be success
     The stdout should equal 'shared across homes'
-    The stderr should include 'cache miss'
+    The stderr should include 'cache hit'
     The contents of file "$WORKSPACE/other-home.stderr" should include 'cache hit'
+  End
+
+  It 'runs an annotated script with the executing PATH and keys it on PATH only when listed'
+    mkdir -p "$WORKSPACE/scripts"
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$PATH"\n' > "$WORKSPACE/scripts/plain.sh"
+    printf '#!/usr/bin/env bash\n# struo env "PATH"\nprintf "%%s\\n" "$PATH"\n' > "$WORKSPACE/scripts/listed.sh"
+    with_path() {
+      env PATH="$1:$PATH" "$STRUO_BIN" -C "$WORKSPACE" exec --script -- bash "$2"
+    }
+    with_path "$SPEC_ROOT/one" scripts/plain.sh >"$WORKSPACE/plain.stdout" 2>/dev/null
+    with_path "$SPEC_ROOT/one" scripts/listed.sh >/dev/null 2>&1
+
+    When call with_path "$SPEC_ROOT/two" scripts/listed.sh
+    The status should be success
+    The stdout should start with "$SPEC_ROOT/two:"
+    The stderr should include 'cache miss'
+    The contents of file "$WORKSPACE/plain.stdout" should start with "$SPEC_ROOT/one:"
   End
 
   It 'runs an annotated script that does not declare HOME with the executing HOME'

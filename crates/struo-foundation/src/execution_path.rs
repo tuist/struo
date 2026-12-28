@@ -5,6 +5,8 @@ use std::path::Path;
 pub const EXECUTION_ROOT_MARKER: &str = "{{struo.execution_root}}";
 /// The executing user's home directory.
 pub const HOME_MARKER: &str = "{{struo.home}}";
+/// The executing user's `PATH`.
+pub const PATH_MARKER: &str = "{{struo.path}}";
 const DATA_DIR_MARKER: &str = "{{struo.data_dir}}";
 const CACHE_DIR_MARKER: &str = "{{struo.cache_dir}}";
 
@@ -15,6 +17,10 @@ pub fn resolve_execution_value(value: &str, execution_root: &Path) -> String {
     if value.contains("{{struo.") {
         for (marker, path) in host_directories() {
             value = value.replace(marker, &command_path(&path));
+        }
+        if value.contains(PATH_MARKER) {
+            let path = std::env::var("PATH").unwrap_or_default();
+            value = value.replace(PATH_MARKER, &path);
         }
     }
     value
@@ -195,6 +201,12 @@ mod tests {
         );
         assert_eq!(resolve_execution_value(&portable, Path::new("/ws")), value);
         assert!(portable_host_value(&value).contains(&format!("{home}/.rustup")));
+    }
+
+    #[test]
+    fn resolves_the_path_of_the_executing_user() {
+        let path = std::env::var("PATH").unwrap();
+        assert_eq!(resolve_execution_value(PATH_MARKER, Path::new("/ws")), path);
     }
 
     #[test]

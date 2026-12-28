@@ -1647,6 +1647,14 @@ async fn script_env(
             .await
             .with_context(|| format!("building tool environment for script runtime `{runtime}`"))?
     };
+    // The host's `PATH` differs between computers, so it is part of the key
+    // only when the script lists it. One made for a pinned runtime holds that
+    // runtime's version and stays.
+    if !isolated && out == tool_env(&env_keys) {
+        if let Some(path) = out.get_mut("PATH") {
+            *path = struo_core::PATH_MARKER.to_string();
+        }
+    }
     for name in env_vars {
         if let Ok(value) = env::var(name) {
             out.insert(name.clone(), value);

@@ -100,6 +100,15 @@ fn declare_output_outside_analysis_returns_bare_name() {
 }
 
 #[test]
+fn execution_env_keeps_the_value_out_of_the_action() {
+    assert_eq!(
+        eval_string(r#"value = execution_env("PATH")"#).unwrap(),
+        "{{struo.path}}"
+    );
+    assert!(run(r#"value = execution_env("TOKEN")"#).is_err());
+}
+
+#[test]
 fn execution_path_is_stable_and_rejects_workspace_escapes() {
     assert_eq!(
         eval_string(r#"value = execution_path("./.struo/cache")"#).unwrap(),
