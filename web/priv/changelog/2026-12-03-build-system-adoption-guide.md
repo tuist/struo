@@ -3,7 +3,7 @@ title: Compare build system adoption paths
 date: 2026-12-03
 ---
 
-The [getting-started guide](/docs/guide/getting-started#compare-struo-with-bazel-and-buck2)
+The [Bazel alternatives guide](/docs/guide/bazel-alternatives#compare-struo-with-bazel-and-buck2)
 now compares Struo, Bazel, and Buck2 by adoption path, existing project
 definitions, scripts, caching, and remote execution. It explains when to keep
 an existing build system and which compatibility limits to check before

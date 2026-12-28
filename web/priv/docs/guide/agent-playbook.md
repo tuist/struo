@@ -72,7 +72,7 @@ Struo does the work twice from scratch, including everything it depends on, and
 compares the outputs. Read `success` for the answer. Report a pass as "no
 difference between two runs", since it proves no more than that.
 
-See [Check a Script or Build](/guide/scripted/checks#check-repeated-execution).
+See [Checks](/reference/checks#check-repeated-execution).
 
 ## Adopt an unfamiliar external rule
 
