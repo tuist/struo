@@ -172,7 +172,7 @@ def configurations():
     pin = {{"identity": "coverage", "root": True, "package_name": "Coverage", "path": workspace_root(), "manifest": {{"name": "Coverage", "targets": [], "products": []}}}}
     selection = {{"status": "resolved", "pins": [pin], "traits": {{"coverage": []}}, "sources": {{_swiftpm_source_key(pin): {{"path": "", "local": True}}}}}}
     for enabled in [False, True]:
-        graph = swift_package_workspace_lower({{"args":{{"attrs":{{"coverage_per_test":enabled}}, "selection": selection, "root_identity": "coverage", "catalog": "catalog"}}, "label":{{"package":"", "name":"root", "id":"root"}}}})
+        graph = swift_package_workspace_lower({{"args":{{"attrs":{{"coverage_per_test":enabled}}, "selection": _json_encode(selection), "root_identity": "coverage", "catalog": "catalog"}}, "label":{{"package":"", "name":"root", "id":"root"}}}})
         results.append([target["attrs"] for target in graph["targets"] if target["kind"] != "swift_package_catalog"])
     return results
 result = repr(configurations())
@@ -223,7 +223,7 @@ fn native_package_root_generates_bundle_accessors_for_implicit_catalogs() {
 pin = {{"identity": "resources", "root": True, "package_name": "Resources", "path": workspace_root(), "manifest": {{"name": "Resources", "products": [], "targets": [{{"name": "Lib", "type": "regular"}}]}}}}
 selection = {{"status": "resolved", "pins": [pin], "traits": {{"resources": []}}, "sources": {{_swiftpm_source_key(pin): {{"path": "", "local": True}}}}}}
 graph = swift_package_workspace_lower({{
-    "args": {{"attrs": {{}}, "selection": selection, "root_identity": "resources", "catalog": "SwiftPackage"}},
+    "args": {{"attrs": {{}}, "selection": _json_encode(selection), "root_identity": "resources", "catalog": "SwiftPackage"}},
     "label": {{"package": "", "name": "root", "id": "root"}},
 }})
 lib = [target for target in graph["targets"] if target["name"] == "SwiftPackage_Resources_Lib"][0]

@@ -80,12 +80,14 @@ def swift_package_workspace_start(ctx):
 
 def swift_package_workspace_selected(ctx):
     state = dict(ctx["args"])
-    selection = json_decode(_swiftpm_metadata_contents(ctx, "./" + state["selection_name"], "selection.json"))
-    state["selection"] = selection
+    state["selection"] = _swiftpm_metadata_contents(ctx, "./" + state["selection_name"], "selection.json")
+    selection = json_decode(state["selection"])
     producers = sorted({source["producer"]: True for source in selection["sources"].values() if not source.get("local")})
     return {"deferred": [defer_graph(
         key = state["catalog"] + "_Lower", after = producers,
         implementation = "swift_package_workspace_lower", promises = {state["catalog"]: "swift_package_catalog"},
+        read_if_contains = _swiftpm_testing_filter,
+        follow_directory_links = True,
         args = state, read = {producer: ["**/*.swift", "*.swift", "**/*.modulemap", "*.modulemap", "**/.xccurrentversion", "**/*.xcdatamodel/contents", "**/Contents.json"] for producer in producers},
     )]}
 
@@ -108,7 +110,7 @@ def _swiftpm_snippet_parse_as_library(source, tools_version):
 
 def swift_package_workspace_lower(ctx):
     state = ctx["args"]
-    selection = state["selection"]
+    selection = json_decode(state["selection"])
     attrs = state["attrs"]
     packages = _swiftpm_selected_package_infos(selection, selection["sources"], state["catalog"])
     root = None

@@ -140,19 +140,21 @@ def xcode_package_workspace_discovered(ctx):
 
 def xcode_package_workspace_selected(ctx):
     state = dict(ctx["args"])
-    selection = json_decode(_swiftpm_metadata_contents(ctx, "./" + state["selection_name"], "selection.json"))
-    state["selection"] = selection
+    state["selection"] = _swiftpm_metadata_contents(ctx, "./" + state["selection_name"], "selection.json")
+    selection = json_decode(state["selection"])
     producers = sorted({source["producer"]: True for source in selection["sources"].values() if not source.get("local")})
     return {"deferred": [defer_graph(
         key = state["catalog"] + "_Lower", after = producers,
         implementation = "xcode_package_workspace_lower", promises = state["promises"], build_deps = state["build_deps"], args = state,
         selectors = {state["catalog"] + "_": "./" + state["catalog"]},
+        read_if_contains = _swiftpm_testing_filter,
+        follow_directory_links = True,
         read = {producer: ["**/*.swift", "*.swift", "**/*.modulemap", "*.modulemap", "**/.xccurrentversion", "**/*.xcdatamodel/contents", "**/Contents.json"] for producer in producers},
     )]}
 
 def xcode_package_workspace_lower(ctx):
     state = ctx["args"]
-    selection = state["selection"]
+    selection = json_decode(state["selection"])
     attrs = state["attrs"]
     specs = state["native"]["targets"]
     native = {spec["name"]: spec for spec in specs}

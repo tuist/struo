@@ -48,6 +48,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Swift package and Xcode dependency discovery now passes compact package
+  metadata and only the Swift files that may import test frameworks to the
+  next graph step. Large source trees can fit within the existing 64 MiB limit.
+- Swift packages now include sources shared through directory symlinks
+  inside a fetched package. Struo rejects cycles and links outside the package.
 - Concurrent builds protect overlapping output trees during execution,
   cleanup, and cached restoration, including uncacheable actions. A directory
   replacement can no longer delete another action's output during capture;

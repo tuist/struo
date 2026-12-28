@@ -54,6 +54,9 @@ def _swiftpm_selected_package_infos(selection, sources, target_prefix):
         packages.append({"identity": pin["identity"], "path": source["path"], "info": pin["manifest"], "pin": pin, "target_names": names})
     return packages
 
+# Keep whole candidate files so comments and multiline imports parse unchanged.
+_swiftpm_testing_filter = {"*.swift": ["XCTest", "Testing"]}
+
 def _swiftpm_source_view(ctx, source):
     producer = source["producer"]
     if producer.startswith("./"):

@@ -39,6 +39,10 @@ pub struct DeferredGraph {
     pub args: DeferredArgs,
     #[serde(default)]
     pub read: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub read_if_contains: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_directory_links: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]

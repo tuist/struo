@@ -2503,6 +2503,8 @@ def expand_package(ctx):
 | `promises` | | Local target names mapped to their kinds |
 | `args` | `None` | JSON data for the callback, copied when `defer_graph` is called |
 | `read` | `None` | For each target in `after`, globs of the output files to read |
+| `read_if_contains` | `None` | Map output-relative globs to lists of case-sensitive substrings. For each matching glob, a file selected by `read` must contain at least one listed substring or its text becomes `""`. |
+| `follow_directory_links` | `False` | List files under directory links by their linked paths. Struo rejects cycles and links outside the producer output. Linked paths count toward the same inventory limits. |
 | `build_deps` | `None` | Promised names mapped to references that the target will need. They build early and do not delay the callback |
 | `selectors` | `None` | Target-name prefixes mapped to promises; see below |
 
@@ -2522,6 +2524,11 @@ meanwhile.
 `entries` lists all file paths in the output, and `files` holds the text of those
 that `read` matches. Names are relative to the output, and a single file uses its
 own name. Empty directories are not listed. Links that leave the output fail.
+
+For example, `read_if_contains = {"*.txt": ["include", "require"]}` keeps the
+full text of matching files that contain either word and leaves other file types
+alone. Struo scans one file at a time. The 16 MiB per-file limit still applies.
+Only retained text counts toward the 64 MiB limit shared with `args`.
 
 The callback returns `{"targets": [...], "deferred": [...]}`. It cannot declare
 actions, run commands, or change the owner's roots or attributes. When it needs more

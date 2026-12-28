@@ -1019,6 +1019,8 @@ fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
         selectors,
         args,
         read,
+        read_if_contains,
+        follow_directory_links,
     } = request;
     let mut hasher = blake3::Hasher::new();
     let mut writer = BufWriter::with_capacity(16 * 1024, &mut hasher);
@@ -1068,6 +1070,13 @@ fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
     {
         let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
         read.serialize(&mut ser)?;
+    }
+    if !read_if_contains.is_empty() {
+        writer.write_all(b",")?;
+        serde_json::to_writer(&mut writer, read_if_contains)?;
+    }
+    if *follow_directory_links {
+        writer.write_all(b",true")?;
     }
     writer.write_all(b"]")?;
     writer.flush()?;
@@ -1585,6 +1594,8 @@ project(
                 selectors: BTreeMap::new(),
                 args: DeferredArgs::from(serde_json::json!({})),
                 read: BTreeMap::new(),
+                read_if_contains: BTreeMap::new(),
+                follow_directory_links: false,
             },
         }));
         let root = make_target("root", &["promise"]);
@@ -1746,6 +1757,8 @@ project(
                 selectors: BTreeMap::new(),
                 args: DeferredArgs::from(serde_json::json!({})),
                 read: BTreeMap::new(),
+                read_if_contains: BTreeMap::new(),
+                follow_directory_links: false,
             },
         }));
         let consumer = make("pkg_a:app", "pkg_a", &["pkg_b:lib"], &["public"]);
@@ -1894,6 +1907,8 @@ project(
                         selectors: BTreeMap::new(),
                         args: DeferredArgs::from(serde_json::json!({})),
                         read: BTreeMap::new(),
+                        read_if_contains: BTreeMap::new(),
+                        follow_directory_links: false,
                     },
                 })
             };
@@ -1978,6 +1993,8 @@ project(
                 selectors: BTreeMap::new(),
                 args: DeferredArgs::from(serde_json::json!({})),
                 read: BTreeMap::new(),
+                read_if_contains: BTreeMap::new(),
+                follow_directory_links: false,
             },
         }));
         let targets = HashMap::from([("loop".to_string(), Arc::new(promise.clone()))]);

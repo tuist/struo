@@ -927,6 +927,8 @@ fn promised(id: &str) -> GraphTarget {
                 selectors: BTreeMap::new(),
                 args: struo_frontend::deferred_graph::DeferredArgs::default(),
                 read: BTreeMap::new(),
+                read_if_contains: BTreeMap::new(),
+                follow_directory_links: false,
             },
         },
     ));

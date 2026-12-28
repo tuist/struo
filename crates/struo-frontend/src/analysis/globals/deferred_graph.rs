@@ -23,6 +23,8 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] promises: Value<'v>,
         #[starlark(require = named)] args: Option<Value<'v>>,
         #[starlark(require = named)] read: Option<Value<'v>>,
+        #[starlark(require = named)] read_if_contains: Option<Value<'v>>,
+        #[starlark(require = named, default = false)] follow_directory_links: bool,
         #[starlark(require = named)] selectors: Option<Value<'v>>,
         #[starlark(require = named)] build_deps: Option<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
@@ -51,6 +53,11 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
             selectors: selectors_map,
             args: crate::deferred_graph::DeferredArgs::default(),
             read: read_map,
+            follow_directory_links,
+            read_if_contains: match read_if_contains {
+                Some(value) => parse_string_seq_map(value, "read_if_contains")?,
+                None => BTreeMap::new(),
+            },
         };
         request.normalize_selectors()?;
         let arguments = args
@@ -62,7 +69,7 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
             Some(raw) => clone_json_value(heap, raw)?,
             None => Value::new_none(),
         };
-        let declaration = heap.alloc(AllocDict([
+        let mut fields = vec![
             ("key", heap.alloc_str(&request.key).to_value()),
             ("after", alloc_string_list(heap, &request.after)),
             ("after_any", Value::new_bool(request.after_any)),
@@ -78,7 +85,17 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
             ("selectors", alloc_string_map(heap, &request.selectors)),
             ("args", copied_args),
             ("read", alloc_string_list_map(heap, &request.read)),
-        ]));
+        ];
+        if read_if_contains.is_some() {
+            fields.push((
+                "read_if_contains",
+                alloc_string_list_map(heap, &request.read_if_contains),
+            ));
+        }
+        if follow_directory_links {
+            fields.push(("follow_directory_links", Value::new_bool(true)));
+        }
+        let declaration = heap.alloc(AllocDict(fields));
         with_store_mut(|store| {
             if let Some(store) = store.filter(|store| store.graph_expansion) {
                 store

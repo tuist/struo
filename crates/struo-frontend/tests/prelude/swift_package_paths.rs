@@ -472,7 +472,7 @@ def _xcode_local_swift_package_specs(ctx, packages, platform, minimum_os, varian
     ]}}
 pin = {{"identity": "root", "root": True, "package_name": "Root", "path": workspace_root(), "manifest": {{"name": "Root", "targets": [], "products": []}}}}
 selection = {{"status": "resolved", "pins": [pin], "traits": {{"root": []}}, "sources": {{_swiftpm_source_key(pin): {{"path": "", "local": True}}}}}}
-graph = swift_package_workspace_lower({{"args": {{"attrs": {{}}, "selection": selection, "root_identity": "root", "catalog": "catalog", "tools_version": "6.0.0"}}, "label": {{"package": "", "name": "root", "id": "root"}}}})
+graph = swift_package_workspace_lower({{"args": {{"attrs": {{}}, "selection": _json_encode(selection), "root_identity": "root", "catalog": "catalog", "tools_version": "6.0.0"}}, "label": {{"package": "", "name": "root", "id": "root"}}}})
 result = repr([target["srcs"] for target in graph["targets"] if target["name"] == "Support"])
 "#,
         all_prelude_source()

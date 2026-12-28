@@ -949,7 +949,7 @@ pin = {"identity": "root", "root": True, "package_name": "Root", "path": ".", "m
 selection = {"status": "resolved", "pins": [pin], "traits": {"root": []}, "sources": {_swiftpm_source_key(pin): {"local": True, "path": ""}}}
 graph = swift_package_workspace_lower({
     "label": {"id": "root", "name": "root", "package": ""},
-    "args": {"attrs": {"explicit_modules": True, "dependency_check": "error"}, "selection": selection, "root_identity": "root", "catalog": "catalog"},
+    "args": {"attrs": {"explicit_modules": True, "dependency_check": "error"}, "selection": _json_encode(selection), "root_identity": "root", "catalog": "catalog"},
 })
 result = repr([[spec["attrs"], spec.get("deps")] for spec in graph["targets"] if spec["kind"] != "swift_package_catalog"])
 "#,
@@ -1086,7 +1086,7 @@ def walk_workspace_files(path):
 pin = {"identity": "library", "root": True, "package_name": "A-B", "path": "/workspace/A", "manifest": {"name": "Library", "products": [{"name": "Library", "targets": ["Library"]}], "targets": [{"name": "Library", "type": "regular"}]}}
 selection = {"status": "resolved", "pins": [pin], "traits": {"library": []}, "sources": {_swiftpm_source_key(pin): {"path": "", "local": True}}}
 def names(catalog):
-    graph = swift_package_workspace_lower({"label": {"id": catalog, "package": ""}, "args": {"attrs": {}, "selection": selection, "root_identity": "library", "catalog": catalog}})
+    graph = swift_package_workspace_lower({"label": {"id": catalog, "package": ""}, "args": {"attrs": {}, "selection": _json_encode(selection), "root_identity": "library", "catalog": catalog}})
     return {spec["name"]: True for spec in graph["targets"]}
 left = names("selection_left")
 right = names("selection_right")
@@ -1132,7 +1132,7 @@ def walk_workspace_files(path):
     return ["Package.swift"]
 pin = {"identity": "app", "root": True, "package_name": "App", "path": "/workspace", "manifest": {"name": "App", "products": [{"name": "Vendor", "targets": ["Vendor"]}], "targets": [{"name": "Vendor", "type": "binary", "url": "https://example.invalid/Vendor.xcframework.zip", "checksum": "a" * 64}]}}
 selection = {"status": "resolved", "pins": [pin], "traits": {"app": []}, "sources": {_swiftpm_source_key(pin): {"path": "", "local": True}}}
-graph = swift_package_workspace_lower({"label": {"id": "seed", "package": ""}, "args": {"attrs": {}, "selection": selection, "root_identity": "app", "catalog": "catalog"}})
+graph = swift_package_workspace_lower({"label": {"id": "seed", "package": ""}, "args": {"attrs": {}, "selection": _json_encode(selection), "root_identity": "app", "catalog": "catalog"}})
 result = repr([[spec["attrs"]["url"], spec["attrs"]["sha256"]] for spec in graph["targets"] if spec["kind"] == "archive_download"])
 "#,
     );
@@ -1738,7 +1738,7 @@ def walk_workspace_files(path):
 app = {"identity": "app", "root": True, "package_name": "App", "path": "/workspace/Apps/App", "manifest": {"name": "App", "products": [{"name": "App", "targets": ["App"]}], "dependencies": [{"fileSystem": [{"identity": "local", "path": "/workspace/Packages/Local"}]}], "targets": [{"name": "App", "type": "regular", "dependencies": [{"product": ["Local", "local", None, None]}]}]}}
 local = {"identity": "local", "path": "/workspace/Packages/Local", "manifest": {"name": "Local", "products": [{"name": "Local", "targets": ["Local"]}], "targets": [{"name": "Local", "type": "regular"}]}}
 selection = {"status": "resolved", "pins": [app, local], "traits": {"app": [], "local": ["Extra"]}, "sources": {_swiftpm_source_key(app): {"path": "Apps/App", "local": True}, _swiftpm_source_key(local): {"path": "Packages/Local", "local": True}}}
-graph = swift_package_workspace_lower({"label": {"id": "Apps/App/seed", "package": "Apps/App"}, "args": {"attrs": {}, "selection": selection, "root_identity": "app", "catalog": "catalog"}})
+graph = swift_package_workspace_lower({"label": {"id": "Apps/App/seed", "package": "Apps/App"}, "args": {"attrs": {}, "selection": _json_encode(selection), "root_identity": "app", "catalog": "catalog"}})
 name = swift_package_selected_target_name("local", "Local", "catalog")
 specs = {spec["name"]: spec for spec in graph["targets"]}
 result = repr([specs["catalog_App_App"]["deps"], specs[name]["srcs"], "Extra" in specs[name]["attrs"]["defines"]])
@@ -1774,7 +1774,7 @@ manifest = {"name": "Root", "products": [
 ]}
 pin = {"identity": "Root", "root": True, "package_name": "Root", "path": "/workspace", "manifest": manifest}
 selection = {"status": "resolved", "pins": [pin], "traits": {"root": []}, "sources": {_swiftpm_source_key(pin): {"path": "", "local": True}}}
-graph = swift_package_workspace_lower({"label": {"id": "root", "package": ""}, "args": {"attrs": {}, "selection": selection, "root_identity": "Root", "catalog": "catalog"}})
+graph = swift_package_workspace_lower({"label": {"id": "root", "package": ""}, "args": {"attrs": {}, "selection": _json_encode(selection), "root_identity": "Root", "catalog": "catalog"}})
 result = repr(graph["targets"][-1]["deps"])
 "#,
     );
@@ -1806,7 +1806,7 @@ def lower(has_sources, tools_version = "6.0", resources = []):
     ], "toolsVersion": {"_version": tools_version}}
     pin = {"identity": "renamed", "root": True, "package_name": "renamed", "path": "/workspace/packages/renamed", "manifest": manifest}
     selection = {"status": "resolved", "pins": [pin], "traits": {"renamed": []}, "sources": {_swiftpm_source_key(pin): {"path": "packages/renamed", "local": True}}}
-    graph = swift_package_workspace_lower({"label": {"id": "packages/renamed/swift_package", "package": "packages/renamed"}, "args": {"attrs": {}, "selection": selection, "root_identity": "renamed", "catalog": "catalog"}})
+    graph = swift_package_workspace_lower({"label": {"id": "packages/renamed/swift_package", "package": "packages/renamed"}, "args": {"attrs": {}, "selection": _json_encode(selection), "root_identity": "renamed", "catalog": "catalog"}})
     return graph["targets"][-1]["deps"]
 copy = [{"path": "../Fixtures", "rule": {"copy": {}}}]
 result = repr([lower(True), lower(False), lower(False, "5.9", copy), lower(False, "6.0", copy)])
@@ -4973,6 +4973,26 @@ result = repr(_xcode_resolve_vars("$(OTHER_SWIFT_FLAGS)", subs))
 }
 
 #[test]
+fn package_discovery_filters_swift_text_without_filtering_module_maps() {
+    let source = package_source(
+        r#"
+def _swiftpm_metadata_contents(*args):
+    return _json_encode({"sources": {"library": {"producer": "./source"}}})
+request = swift_package_workspace_selected({"args": {"catalog": "catalog", "selection_name": "selected"}})["deferred"][0]
+result = _json_encode(request)
+"#,
+    );
+    let request: struo_frontend::deferred_graph::DeferredGraph =
+        serde_json::from_str(&eval_prelude_source_to_repr(source).unwrap()).unwrap();
+    assert_eq!(request.read_if_contains["*.swift"], ["XCTest", "Testing"]);
+    assert!(request.follow_directory_links);
+    assert!(request.read["./source"]
+        .iter()
+        .any(|p| p.ends_with(".modulemap")));
+    assert!(!request.read_if_contains.contains_key("*.modulemap"));
+}
+
+#[test]
 fn xcode_testing_support_requires_exact_swift_imports() {
     let source = package_source(
         r#"
@@ -6295,7 +6315,7 @@ def _xcode_local_swift_package_specs(ctx, packages, platform, minimum_os, sdk_va
 def resolve(fallback, imports):
     kit = {"name": "Kit", "kind": "apple_framework", "deps": list(fallback.values()), "attrs": {}}
     edge = {"name": "Kit", "scope": "mac", "products": [{"package_identity": "pkg", "name": "ModelsProduct"}], "imports": imports, "public_imports": ["Models_Core"], "public_name_fallbacks": fallback}
-    state = {"selection": {"sources": {}, "traits": {}}, "catalog": "Xcode", "attrs": {}, "early_names": [], "native": {"targets": [kit], "roots": ["Kit"], "attrs": {}, "package_edges": [edge], "package_scopes": {"mac": {"platform": "macos", "minimum_os": "13.0"}}}}
+    state = {"selection": _json_encode({"sources": {}, "traits": {}}), "catalog": "Xcode", "attrs": {}, "early_names": [], "native": {"targets": [kit], "roots": ["Kit"], "attrs": {}, "package_edges": [edge], "package_scopes": {"mac": {"platform": "macos", "minimum_os": "13.0"}}}}
     resolved = xcode_package_workspace_lower({"args": state, "label": {}})["targets"][0]
     return [resolved["deps"], resolved["attrs"].get("exported_deps")]
 result = repr([resolve({"Models_Core": "./Models_Core_Test"}, []), resolve({}, ["Models_Core"])])

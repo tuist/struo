@@ -80,6 +80,8 @@ mod tests {
                         selectors: BTreeMap::new(),
                         args: crate::deferred_graph::DeferredArgs::default(),
                         read: BTreeMap::new(),
+                        read_if_contains: BTreeMap::new(),
+                        follow_directory_links: false,
                     },
                 }));
                 std::fs::remove_file(&manifest).unwrap();

@@ -21,7 +21,7 @@ struct ScannedRoot {
 
 #[derive(Default)]
 pub(super) struct RootScanCache {
-    entries: Mutex<HashMap<(String, Digest), Arc<ScannedRoot>>>,
+    entries: Mutex<HashMap<(String, Digest, bool), Arc<ScannedRoot>>>,
 }
 
 #[cfg(test)]
@@ -47,6 +47,12 @@ pub(super) fn gather_with_cache(
     let mut total_bytes = expansion.request.argument_bytes()? as u64;
     let mut total_entries = 0;
     let mut path_bytes = 0;
+    let filters = expansion
+        .request
+        .read_if_contains
+        .iter()
+        .map(|(pattern, needles)| glob::Pattern::new(pattern).map(|glob| (glob, needles)))
+        .collect::<Result<Vec<_>, _>>()?;
     for (producer, roots) in outputs {
         let patterns = expansion
             .request
@@ -72,7 +78,13 @@ pub(super) fn gather_with_cache(
             let root_path = workspace.join(root);
             let cache_key = cache
                 .and_then(|_| producer_digests.and_then(|map| map.get(root).copied()))
-                .map(|digest| (root.clone(), digest));
+                .map(|digest| {
+                    (
+                        root.clone(),
+                        digest,
+                        expansion.request.follow_directory_links,
+                    )
+                });
             let scanned = if let Some(key) = &cache_key {
                 cache.and_then(|store| {
                     store
@@ -97,6 +109,7 @@ pub(super) fn gather_with_cache(
                 let scanned = scan_root_uncached(
                     &workspace,
                     &root_path,
+                    expansion.request.follow_directory_links,
                     &mut total_entries,
                     &mut path_bytes,
                 )?;
@@ -124,7 +137,12 @@ pub(super) fn gather_with_cache(
                     } else {
                         root_path.clone()
                     };
-                    let text = read_metadata_file(&file_path, &mut total_bytes)?;
+                    let text = read_metadata_file(&file_path, &mut total_bytes, |text| {
+                        filters.iter().all(|(pattern, needles)| {
+                            !pattern.matches_path(selected)
+                                || needles.iter().any(|s| text.contains(s))
+                        })
+                    })?;
                     files.insert(relative.clone(), serde_json::Value::String(text));
                 }
             }
@@ -178,6 +196,7 @@ pub(super) fn gather_with_cache(
 fn scan_root_uncached(
     workspace: &Path,
     root_path: &Path,
+    follow_directory_links: bool,
     total_entries: &mut usize,
     path_bytes: &mut usize,
 ) -> Result<Arc<ScannedRoot>> {
@@ -204,10 +223,29 @@ fn scan_root_uncached(
     let mut entries = Vec::new();
     while let Some(path) = pending.pop() {
         let metadata = std::fs::symlink_metadata(&path)?;
+        let mut directory = metadata.is_dir();
         if metadata.file_type().is_symlink() {
             validate_contained_link(&canonical_root, path.strip_prefix(root_path)?)?;
+            if follow_directory_links && path.is_dir() {
+                let target = std::fs::canonicalize(&path)?;
+                anyhow::ensure!(
+                    target.starts_with(&canonical_root),
+                    "deferred graph input symlink escapes producer output"
+                );
+                for ancestor in path
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|p| p.starts_with(root_path))
+                {
+                    anyhow::ensure!(
+                        std::fs::canonicalize(ancestor)? != target,
+                        "deferred graph input directory symlink cycle"
+                    );
+                }
+                directory = true;
+            }
         }
-        if metadata.is_dir() {
+        if directory {
             for entry in std::fs::read_dir(&path)? {
                 let path = entry?.path();
                 admit_path(&path, total_entries, path_bytes)?;
@@ -309,7 +347,11 @@ fn contained_absolute_suffix<'a>(root: &Path, target: &'a Path) -> Result<&'a Pa
     anyhow::bail!("deferred graph input symlink escapes producer output")
 }
 
-fn read_metadata_file(path: &Path, total_bytes: &mut u64) -> Result<String> {
+fn read_metadata_file(
+    path: &Path,
+    total_bytes: &mut u64,
+    retain: impl FnOnce(&str) -> bool,
+) -> Result<String> {
     let metadata = std::fs::metadata(path)?;
     anyhow::ensure!(
         metadata.is_file(),
@@ -320,18 +362,21 @@ fn read_metadata_file(path: &Path, total_bytes: &mut u64) -> Result<String> {
         length <= MAX_FILE_BYTES,
         "deferred graph input exceeds 16 MiB"
     );
-    *total_bytes = total_bytes.saturating_add(length);
-    anyhow::ensure!(
-        *total_bytes <= MAX_TOTAL_BYTES,
-        "deferred graph inputs and continuation arguments exceed 64 MiB"
-    );
-    let mut text = String::new();
+    let mut text = String::with_capacity(usize::try_from(length + 1)?);
     std::fs::File::open(path)?
         .take(length + 1)
         .read_to_string(&mut text)?;
     anyhow::ensure!(
         text.len() as u64 == length,
         "deferred graph input changed while reading"
+    );
+    if !retain(&text) {
+        return Ok(String::new());
+    }
+    *total_bytes = total_bytes.saturating_add(length);
+    anyhow::ensure!(
+        *total_bytes <= MAX_TOTAL_BYTES,
+        "deferred graph inputs and continuation arguments exceed 64 MiB"
     );
     Ok(text)
 }
@@ -362,6 +407,34 @@ fn admit_path(path: &Path, entries: &mut usize, bytes: &mut usize) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn directory_aliases_stay_inside_the_output_and_cannot_revisit_ancestors() {
+        use std::os::unix::fs::symlink;
+        let workspace = tempfile::tempdir().unwrap();
+        let base = workspace.path().canonicalize().unwrap();
+        let root = base.join("source");
+        std::fs::create_dir_all(root.join("module/links")).unwrap();
+        std::fs::create_dir(root.join("shared")).unwrap();
+        std::fs::write(root.join("shared/value"), "data").unwrap();
+        symlink("../../shared", root.join("module/links/support")).unwrap();
+        let scan = |follow| scan_root_uncached(&base, &root, follow, &mut 0, &mut 0);
+        assert_eq!(
+            scan(false).unwrap().entries,
+            ["module/links/support", "shared/value"]
+        );
+        assert_eq!(
+            scan(true).unwrap().entries,
+            ["module/links/support/value", "shared/value"]
+        );
+        let link = root.join("shared/link");
+        symlink("../module", &link).unwrap();
+        assert!(scan(true).err().unwrap().to_string().contains("cycle"));
+        std::fs::remove_file(&link).unwrap();
+        symlink("../..", &link).unwrap();
+        assert!(scan(true).err().unwrap().to_string().contains("escapes"));
+    }
 
     #[test]
     fn retained_arguments_and_new_metadata_share_the_exact_input_boundary() {
@@ -400,6 +473,19 @@ mod tests {
         assert!(error
             .to_string()
             .contains("inputs and continuation arguments exceed 64 MiB"));
+        Arc::make_mut(target.deferred.as_mut().unwrap())
+            .request
+            .read_if_contains = BTreeMap::from([("rec*".into(), vec!["abc".into(), "xyz".into()])]);
+        let inputs = gather(workspace.path(), &target, &outputs).unwrap();
+        assert_eq!(inputs["inputs"]["metadata"][0]["files"]["record"], "");
+        std::fs::write(workspace.path().join("record"), "12345xyz").unwrap();
+        let inputs = gather(workspace.path(), &target, &outputs).unwrap();
+        assert_eq!(
+            inputs["inputs"]["metadata"][0]["files"]["record"],
+            "12345xyz"
+        );
+        std::fs::write(workspace.path().join("record"), "123456abc").unwrap();
+        assert!(gather(workspace.path(), &target, &outputs).is_err());
     }
 
     #[test]

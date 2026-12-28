@@ -68,6 +68,8 @@ fn expand() -> BTreeMap<String, DeferredGraph> {
             selectors: BTreeMap::new(),
             args: DeferredArgs::from(serde_json::json!({"seed": "kept"})),
             read: BTreeMap::new(),
+            read_if_contains: BTreeMap::new(),
+            follow_directory_links: false,
         },
     }));
     let targets = engine
@@ -183,6 +185,8 @@ custom = target_kind(impl = _impl)
                     selectors: BTreeMap::new(),
                     args: DeferredArgs::from(serde_json::json!({})),
                     read: BTreeMap::new(),
+                    read_if_contains: BTreeMap::new(),
+                    follow_directory_links: false,
                 },
             }));
             engine

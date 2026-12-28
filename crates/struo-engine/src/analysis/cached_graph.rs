@@ -160,6 +160,8 @@ impl CachedGraph {
                             selectors: value.request.selectors.clone(),
                             args: DeferredArgs::default(),
                             read: BTreeMap::new(),
+                            read_if_contains: value.request.read_if_contains.clone(),
+                            follow_directory_links: value.request.follow_directory_links,
                         };
                         raw_expansions.push(value.clone());
                         result_expansions.push(CachedExpansion {

@@ -297,6 +297,10 @@ impl Serialize for RememberedRequests<'_, '_> {
             selectors: &'a BTreeMap<String, String>,
             args: DeferredArgs,
             read: BTreeMap<String, Vec<String>>,
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            read_if_contains: &'a BTreeMap<String, Vec<String>>,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            follow_directory_links: bool,
         }
         #[derive(Serialize)]
         struct DeferredExpansionRef<'a> {
@@ -332,6 +336,8 @@ impl Serialize for RememberedRequests<'_, '_> {
                         selectors: &request.selectors,
                         args: DeferredArgs::default(),
                         read: BTreeMap::new(),
+                        read_if_contains: &request.read_if_contains,
+                        follow_directory_links: request.follow_directory_links,
                     },
                 },
                 arguments: PatchRef::of(base_args.as_ref(), &request_args, PATCH_DEPTH),
@@ -1104,6 +1110,9 @@ mod tests {
         let mut req_a = (*request("step-a", &serde_json::json!({"round": 2}))).clone();
         req_a.request.after.clone_from(&shared_producers);
         req_a.request.read.clone_from(&read);
+        req_a.request.follow_directory_links = true;
+        req_a.request.read_if_contains =
+            BTreeMap::from([("*.json".into(), vec!["version".into()])]);
         let req_a = Arc::new(req_a);
         let mut req_b = (*request("step-b", &serde_json::json!({"round": 3}))).clone();
         req_b.request.after.clone_from(&shared_producers);
