@@ -150,13 +150,6 @@ impl BuildState {
         layers: &mut Vec<Arc<InputLayer>>,
         early_consumer: bool,
     ) -> Result<Option<super::SharedActionDigests>> {
-        if early_consumer && !self.def_groups[group_id].pending_refs_marked {
-            let deps = Arc::clone(&self.def_groups[group_id].deps);
-            for dep_id in deps.iter().filter(|id| reachable.contains(id.as_str())) {
-                self.pending_dep_refs.insert(dep_id.to_string());
-            }
-            self.def_groups[group_id].pending_refs_marked = true;
-        }
         let cache_valid = self.def_groups[group_id]
             .settled_cache
             .as_ref()
@@ -198,21 +191,25 @@ impl BuildState {
                 sorted,
             });
         }
-        let cache = self.def_groups[group_id]
+        let group = &mut self.def_groups[group_id];
+        let cache = group
             .settled_cache
             .as_ref()
             .expect("settled definition group cache populated");
+        if early_consumer && !group.pending_refs_marked {
+            self.pending_dep_refs
+                .extend(cache.action_digests.iter().map(|(id, _)| id.clone()));
+            group.pending_refs_marked = true;
+        }
         layers.extend(cache.layers.iter().cloned());
         let digests = (!early_consumer).then(|| (Arc::clone(&cache.action_digests), cache.sorted));
-        let group = &mut self.def_groups[group_id];
         group.group_readers = group
             .group_readers
             .checked_sub(1)
             .with_context(|| "definition group had no remaining readers")?;
         if group.group_readers == 0 {
-            group.settled_cache = None;
-            let deps = Arc::clone(&group.deps);
-            for dep_id in deps.iter().filter(|id| reachable.contains(id.as_str())) {
+            let cache = group.settled_cache.take().expect("settled group");
+            for (dep_id, _) in cache.action_digests.iter() {
                 self.release_reader(dep_id)?;
             }
         }

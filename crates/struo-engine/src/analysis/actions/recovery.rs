@@ -711,8 +711,18 @@ impl Producers {
     }
 
     pub(in crate::analysis) fn has_fingerprint(&self, path: &str, digest: Digest) -> bool {
+        self.has_any_fingerprint([(path, digest)])
+    }
+
+    pub(in crate::analysis) fn has_any_fingerprint<'a>(
+        &self,
+        inputs: impl IntoIterator<Item = (&'a str, Digest)>,
+    ) -> bool {
         let fingerprints = lock(&self.inner.fingerprints);
-        !fingerprints.is_empty() && fingerprints.contains_key(&(path.to_string(), digest))
+        !fingerprints.is_empty()
+            && inputs
+                .into_iter()
+                .any(|(path, digest)| fingerprints.contains_key(&(path.to_owned(), digest)))
     }
 
     /// The machines this invocation's commands share.

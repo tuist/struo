@@ -195,10 +195,12 @@ impl BuildState {
                 *readers += 1;
                 if !self.outcomes.contains_key(dep_id.as_str()) {
                     group.remaining_deps += 1;
-                    self.dep_to_groups
-                        .entry(dep_id.to_string())
-                        .or_default()
-                        .push(group_id);
+                    if let Some(groups) = self.dep_to_groups.get_mut(dep_id.as_str()) {
+                        groups.push(group_id);
+                    } else {
+                        self.dep_to_groups
+                            .insert(dep_id.to_string(), vec![group_id]);
+                    }
                 }
             }
         }

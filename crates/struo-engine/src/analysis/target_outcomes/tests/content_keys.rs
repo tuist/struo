@@ -275,6 +275,30 @@ async fn a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies
         )
         .await
         .expect("unpopulated borrowed reuse succeeds");
+    let producers = Producers::default();
+    let &(path, input) = borrowed.last().unwrap();
+    assert!(borrowed.len() > 1);
+    producers.record_fingerprint(
+        path,
+        input.blob_digest,
+        FingerprintKind::Directory,
+        "produce",
+    );
+    assert!(reopened
+        .reuse_with_borrowed_inputs(
+            &target,
+            &key,
+            &changed(&[], &[]),
+            &borrowed,
+            &dependency_layers,
+            &producers,
+            &cache,
+            None,
+            false,
+            |_| true,
+        )
+        .await
+        .is_none());
     // In this test the record has a removed input ("dep/removed.txt"), so
     // `into_outcome_borrowed` falls back to populating `available_inputs` and
     // clears `input_layer`. Confirm the exact match with `reused`.

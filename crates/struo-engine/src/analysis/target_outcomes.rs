@@ -311,10 +311,11 @@ impl TargetOutcomes {
         source_digest_cache: Option<&super::SourceDigestCache>,
         observations_hold: impl FnOnce(&AnalysisObservations) -> bool,
     ) -> Option<BuildOutcome> {
-        if dependency_inputs
-            .iter()
-            .any(|(path, input)| producers.has_fingerprint(path, input.blob_digest))
-        {
+        if producers.has_any_fingerprint(
+            dependency_inputs
+                .iter()
+                .map(|(path, input)| (path.as_str(), input.blob_digest)),
+        ) {
             tracing::debug!(target = %target.label.id, "fingerprint-only dependency prevents target-outcome reuse");
             return None;
         }
@@ -356,10 +357,11 @@ impl TargetOutcomes {
         populate_available_inputs: bool,
         observations_hold: impl FnOnce(&AnalysisObservations) -> bool,
     ) -> Option<BuildOutcome> {
-        if dependency_inputs
-            .iter()
-            .any(|(path, input)| producers.has_fingerprint(path, input.blob_digest))
-        {
+        if producers.has_any_fingerprint(
+            dependency_inputs
+                .iter()
+                .map(|(path, input)| (*path, input.blob_digest)),
+        ) {
             tracing::debug!(target = %target.label.id, "fingerprint-only dependency prevents target-outcome reuse");
             return None;
         }
