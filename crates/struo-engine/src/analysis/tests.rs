@@ -874,6 +874,41 @@ async fn cached_dependency_outputs_are_materialized_before_dependents_run() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn switching_back_refreshes_an_unused_dependency_output_but_keeps_absent_outputs_lazy() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let output = workspace.path().join(".struo/out/Dep/Dep-build.txt");
+    let build = async |version: &str| {
+        let graph = vec![
+            test_target("Root", &["Dep"], "printf root > \"$1\""),
+            test_target("Dep", &[], format!("printf {version} > \"$1\"")),
+        ];
+        let session = BuildSession::new_with_analyzer(
+            workspace.path(),
+            &cache,
+            graph.clone(),
+            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+            SandboxMode::default(),
+        );
+        session
+            .build_with_analysis(&graph[0])
+            .await
+            .unwrap()
+            .unwrap();
+        session.flush_source_digest_cache();
+    };
+    build("first").await;
+    build("second").await;
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), "second");
+    build("first").await;
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), "first");
+    std::fs::remove_file(&output).unwrap();
+    build("first").await;
+    assert!(!output.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn uncacheable_declared_actions_bypass_action_cache() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));

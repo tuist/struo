@@ -305,8 +305,9 @@ impl<'a> BuildScheduler<'a> {
                 let bus = context.event_bus.clone();
                 let finish = Box::pin(async {
                     let (target_id, outcome) = build.await?;
-                    let materialize =
-                        materialize || outcome.provider.materialize_before_dependent_analysis();
+                    let materialize = materialize
+                        || outcome.provider.materialize_before_dependent_analysis()
+                        || replaces_local_outputs(&context, &outcome);
                     if materialize {
                         materialize_completed(&context, &target_id, &outcome).await?;
                     }
@@ -374,6 +375,21 @@ fn collect_completed_producers<'a>(
         }
     }
     producers
+}
+
+// A dependency can have multiple outputs but only one reader. Leaving the
+// others from a previous build would invalidate its outcome on every edit.
+fn replaces_local_outputs(context: &BuildContext, outcome: &BuildOutcome) -> bool {
+    !context.cache.has_remote()
+        && outcome.cached_results.iter().any(|result| {
+            result.outputs.iter().any(|(path, digest)| {
+                context
+                    .source_digest_cache
+                    .recorded_output_digest(path)
+                    .is_some_and(|previous| previous != *digest)
+                    && context.workspace.join(path).symlink_metadata().is_ok()
+            })
+        })
 }
 
 async fn materialize_completed(
