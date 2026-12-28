@@ -1,6 +1,6 @@
 defmodule StruoSiteWeb.DocsMarkdownController do
   @moduledoc """
-  Serves the raw markdown source of a documentation page.
+  Serves the markdown source of a documentation page.
 
   Useful for "view as markdown" links and for tools or agents that prefer the
   source over rendered HTML. Path resolution and traversal safety are handled by
@@ -9,6 +9,8 @@ defmodule StruoSiteWeb.DocsMarkdownController do
   use StruoSiteWeb, :controller
 
   alias StruoSiteWeb.Docs
+  alias StruoSiteWeb.Docs.Markdown
+  alias StruoSiteWeb.Endpoint
 
   def show(conn, params) do
     segments = params["path"] || []
@@ -17,7 +19,7 @@ defmodule StruoSiteWeb.DocsMarkdownController do
       {:ok, file} ->
         conn
         |> put_resp_content_type("text/markdown")
-        |> send_file(200, file)
+        |> send_resp(200, file |> File.read!() |> Markdown.portable(Endpoint.url()))
 
       :error ->
         conn

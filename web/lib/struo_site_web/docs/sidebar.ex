@@ -163,8 +163,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         slug: "/docs/guide/scripted",
         items: [
           %Item{label: "Inputs and Outputs", slug: "/docs/guide/scripted/caching"},
-          %Item{label: "Check a Script or Build", slug: "/docs/guide/scripted/checks"},
-          %Item{label: "Use a Pinned Tool", slug: "/docs/guide/scripted/tools"},
+          %Item{label: "Dependencies", slug: "/docs/guide/scripted/dependencies"},
           %Item{label: "Cache CLI", slug: "/docs/guide/scripted/runtime"}
         ]
       },
@@ -430,6 +429,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ]
           },
           %Item{label: "Memory", slug: "/docs/reference/memory"},
+          %Item{label: "Checks", slug: "/docs/reference/checks"},
           %Item{label: "Progress File", slug: "/docs/reference/progress"},
           %Item{label: "SDKs", slug: "/docs/reference/sdk"}
         ]
@@ -463,7 +463,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         items: [
           target_group(
             "Core",
-            ~w(alias archive_download archive_extract artifact filegroup genrule loop script test_suite)
+            ~w(alias archive_download archive_extract artifact filegroup genrule loop script script_file test_suite)
           ),
           target_group("Android", ~w(android_resource android_library android_local_test
                 android_instrumentation_test android_binary)),

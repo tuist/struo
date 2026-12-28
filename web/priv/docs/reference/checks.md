@@ -1,7 +1,9 @@
-# Check a Script or Build
+# Checks
 
-A saved result is only right if Struo knows everything that affects it. Two
-checks help you find what you missed before other people reuse your results.
+Commands that find what a script or build forgot to declare. They suit a coding
+agent, which can run them and fix what they find.
+[Let an agent check the script](/guide/scripted/caching#let-an-agent-check-the-script)
+has a prompt to copy.
 
 ## Find an input you forgot
 
@@ -57,10 +59,11 @@ A pass means these two runs agreed. Both ran on the same computer, so it can't
 tell you whether another computer would produce the same files. It also can't
 run scripts that use remote execution.
 
-## Inspect retained trials
+## Read a report again
 
-The result ends with an ID. Use it to read the report again, without running
-anything:
+Struo saves what each of these checks found as a report, which it calls a
+*verification*. The output starts with the report's ID. Pass it to read the report
+again without repeating the work:
 
 ```sh
 struo query verification <ID>
@@ -88,7 +91,7 @@ one.
 
 ## Next steps
 
-- [Inputs and Outputs](/guide/scripted/caching): declare what the check found.
+- [Script Inputs and Outputs](/guide/scripted/caching): declare what a check found.
 - [Use Struo in CI](/guide/ci): share results you now trust.
 - [Verification reports](/reference/mcp/#verification-reports): the report's
   fields, for tools that read it.

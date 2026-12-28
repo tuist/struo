@@ -11,6 +11,8 @@ defmodule StruoSiteWeb.DocsLive do
   import StruoSiteWeb.Docs.Components
 
   alias StruoSiteWeb.Docs
+  alias StruoSiteWeb.Docs.Containers
+  alias StruoSiteWeb.Docs.Markdown
   alias StruoSiteWeb.Docs.OgImage
   alias StruoSiteWeb.Docs.Sidebar
   alias StruoSiteWeb.Endpoint
@@ -56,7 +58,7 @@ defmodule StruoSiteWeb.DocsLive do
            current_slug: current_slug,
            tab: Sidebar.tab_for_slug(current_slug),
            headings: page.headings,
-           markdown: page.markdown,
+           markdown: Markdown.portable(page.markdown, Endpoint.url()),
            page_title: page.title || "Documentation",
            not_found: false,
            meta_description: meta_description(page),
@@ -100,16 +102,15 @@ defmodule StruoSiteWeb.DocsLive do
         <section data-part="hero">
           <h1>Struo documentation</h1>
           <p>
-            Struo is a build system for the projects and scripts you already have. It remembers
-            what each build, test, or script produced and reuses it until something changes.
+            Struo is an automation language. You describe your builds, tests, scripts, and
+            workflows once, and people, CI, and coding agents all run them the same way.
+          </p>
+          <p>
+            Remote caching, remote execution, and observability come from the infrastructure
+            providers you choose. You can change providers without rewriting your automation.
           </p>
         </section>
-        <div data-part="feature-cards">
-          <.link :for={card <- overview_cards()} navigate={card.href} data-part="feature-card">
-            <h2>{card.title}</h2>
-            <p>{card.description}</p>
-          </.link>
-        </div>
+        <Containers.cards cards={overview_cards()} heading_level={2} />
       </div>
     </.layout>
     """
@@ -191,31 +192,49 @@ defmodule StruoSiteWeb.DocsLive do
   defp overview_cards do
     [
       %{
+        icon: "player_play",
         title: "Getting Started",
-        description: "Install Struo and see a result being reused, in about five minutes.",
+        description: "Pick what you want to do, and give its prompt to your agent.",
         href: "/docs/guide/getting-started"
       },
       %{
+        icon: "bulb",
         title: "Key Concepts",
-        description: "New to build systems? Learn the six words the guide uses.",
+        description: "Learn the seven words the guide uses, with one example.",
         href: "/docs/guide/concepts"
       },
       %{
+        icon: "file_text",
         title: "Scripts",
         description: "Skip a script when nothing it reads has changed.",
         href: "/docs/guide/scripted"
       },
       %{
+        icon: "folders",
         title: "Your Project",
-        description: "Find the guide for Rust, Go, JavaScript, Xcode, and more.",
+        description: "Find the guide for the kind of project you have.",
         href: "/docs/guide/graph/ecosystems"
       },
       %{
+        icon: "parentheses",
+        title: "Language",
+        description: "Describe what your project is made of and the workflows around it.",
+        href: "/docs/guide/language"
+      },
+      %{
+        icon: "server",
+        title: "Infrastructure",
+        description: "Choose who provides your remote cache and remote execution.",
+        href: "/docs/guide/infrastructure"
+      },
+      %{
+        icon: "checkup_list",
         title: "Use Struo in CI",
         description: "Share finished work between CI and your team.",
         href: "/docs/guide/ci"
       },
       %{
+        icon: "message_circle",
         title: "Coding Agents",
         description: "Let an agent build, test, and reuse your team's results.",
         href: "/docs/guide/harness"
