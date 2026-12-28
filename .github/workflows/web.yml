@@ -2,7 +2,7 @@ name: web
 
 on:
   push:
-    branches: [main]
+    branches: [main, "web-check/**"]
     paths:
       - ".github/workflows/web.yml"
       - "Cargo.lock"
