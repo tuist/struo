@@ -721,9 +721,10 @@ native_attrs = {{"crate_root": "native.rs", "build_script": "native_build.rs", "
 native_script = _rust_build_script_impl(ctx("native-build-script", dict(native_attrs)))
 native = _rust_compile(ctx("native", dict(native_attrs), roles = {{"build_script_deps": [native_script]}}), "rlib", "native.rs", "native/libnative.rlib")
 helper = _rust_compile(ctx("helper", {{"crate_root": "helper.rs"}}), "rlib", "helper.rs", "helper/libhelper.rlib")
-normal = _rust_compile(ctx("normal", {{"crate_root": "normal.rs"}}), "rlib", "normal.rs", "normal/libnormal.rlib")
+bindings = _rust_compile(ctx("bindings", {{"crate_root": "native.rs"}}, [native]), "rlib", "native.rs", "bindings/libbindings.rlib")
+normal = _rust_compile(ctx("normal", {{"crate_root": "normal.rs"}}, [bindings]), "rlib", "normal.rs", "normal/libnormal.rlib")
 script = _rust_build_script_impl(ctx("app-build-script", {{"crate_root": "main.rs", "build_script": "build.rs"}}, roles = {{"build_deps": [helper], "links_deps": [native_script]}}))
-_rust_compile(ctx("app", {{"crate_root": "main.rs", "build_script": "build.rs"}}, [normal, native], {{"build_deps": [helper], "build_script_deps": [script]}}), "bin", "main.rs", "app/app")
+_rust_compile(ctx("app", {{"crate_root": "main.rs", "build_script": "build.rs"}}, [normal], {{"build_deps": [helper], "build_script_deps": [script]}}), "bin", "main.rs", "app/app")
 result = "ok"
 "#,
         prelude = all_prelude_source(),
@@ -731,6 +732,21 @@ result = "ok"
     let (store, result) =
         with_active_store(store_for(root, ""), || eval_prelude_source_to_repr(source));
     result.unwrap();
+    let native_dir = &action_by_identifier(&store, "native-build-script:build-script").outputs[0];
+    for (name, needs_native) in [
+        ("native:rustc", true),
+        ("bindings:rustc", true),
+        ("normal:rustc", false),
+        ("app:rustc", true),
+    ] {
+        assert_eq!(
+            action_by_identifier(&store, name)
+                .inputs
+                .contains(native_dir),
+            needs_native,
+            "{name}"
+        );
+    }
     for identifier in [
         "app-build-script:build-script-rustc",
         "app-build-script:build-script",

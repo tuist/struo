@@ -7631,17 +7631,23 @@ ctx = {{
             "label_id": "crates/derive",
             "crate_name": "derive",
             "proc_macro": ".struo/out/crates/derive/libderive.so",
+            "transitive_rlibs": ["host/libhelper.rlib"],
         }}],
     }},
 }}
-result = repr([dep["label_id"] for dep in _rust_resolved_deps(ctx)])
+deps = _rust_resolved_deps(ctx)
+search, inputs = _rust_search_paths_and_inputs(_rust_metadata_deps(deps), {{}})
+result = repr([[dep["label_id"] for dep in deps], search, inputs])
 "#,
         all_prelude_source()
     );
 
     let out = eval_prelude_source_to_repr(source).unwrap();
 
-    assert_eq!(out, "[\"crates/core\", \"crates/derive\"]");
+    assert_eq!(
+        out,
+        r#"[["crates/core", "crates/derive"], [], [".struo/out/crates/derive/libderive.so"]]"#
+    );
 }
 
 #[cfg(unix)]

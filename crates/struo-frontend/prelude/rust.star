@@ -1157,6 +1157,10 @@ def _rust_metadata_deps(deps):
             dep = dict(dep)
             dep["rlib"] = dep.get("rmeta") or dep["rlib"]
             dep["transitive_rlibs"] = dep.get("transitive_metadata") or dep.get("transitive_rlibs") or []
+        elif dep.get("proc_macro"):
+            # The host archives are already linked into the macro dylib.
+            dep = dict(dep)
+            dep["transitive_rlibs"] = []
         result.append(dep)
     return result
 
@@ -2280,7 +2284,8 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     output = declare_output(_rust_declared_output(ctx, _rust_compile_output_name(ctx, crate_type, output_name)))
     aliases = _rust_aliases(ctx)
     deps = _rust_resolved_deps(ctx, include_dev = test)
-    compile_deps = _rust_metadata_deps(deps) if crate_type == "rlib" and not test else deps
+    metadata_only_deps = crate_type == "rlib" and not test
+    compile_deps = _rust_metadata_deps(deps) if metadata_only_deps else deps
     dep_args = _rust_dep_args(compile_deps, aliases)
     dep_search_args, dep_inputs = _rust_search_paths_and_inputs(compile_deps, aliases)
     build_deps = _rust_build_deps(ctx)
@@ -2341,7 +2346,14 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     rustc_args.extend(linker_script_args)
     rustc_args.append(crate_root)
     dependency_build_outputs = _rust_dep_build_script_outputs(deps)
-    dependency_build_inputs = _rust_dep_build_script_native_inputs(deps)
+    # Keep native search directories for linking and for crates that may
+    # bundle a static archive in their own rlib.
+    needs_native = (
+        not metadata_only_deps or build_stdout or
+        any([dep.get("links") for dep in deps]) or
+        any([flag.startswith("-l") for flag in _rust_user_flags(ctx)])
+    )
+    dependency_build_inputs = _rust_dep_build_script_native_inputs(deps) if needs_native else []
     local_state = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
     argv = (
         [_rust_execution_tool(rustc)] +
