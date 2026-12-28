@@ -188,6 +188,15 @@ pub(crate) fn expand_workspace_targets(
     if let Some(loading) = &loading {
         loading.validate_current()?;
     }
+    let mut targets = targets;
+    let mut loading = loading;
+    let mut ids = targets.iter().map(Target::id).collect::<BTreeSet<_>>();
+    if !targets
+        .iter()
+        .any(|target| target_kind_has_resolver(schemas, &target.kind))
+    {
+        load_wanted_scripts(root, &mut targets, &mut ids, loading.as_mut())?;
+    }
     if targets.len() > MAX_EXPANDED_TARGETS {
         return Err(resolution_error(
             "workspace",
@@ -293,6 +302,7 @@ where
                 &mut deferred_seeds,
                 &mut loaded_on_demand,
             )
+            && !load_wanted_scripts(root, &mut targets, &mut ids, loading.as_deref_mut())?
         {
             break;
         }
@@ -741,6 +751,41 @@ fn load_wanted_seeds(
         }
     }
     moved
+}
+
+/// Add the target of each script that a loaded target depends on by path, with
+/// the scripts it needs in turn. Returns whether any was added.
+fn load_wanted_scripts(
+    root: &Path,
+    targets: &mut Vec<Target>,
+    ids: &mut BTreeSet<String>,
+    loading: Option<&mut crate::LoadingInputs>,
+) -> Result<bool> {
+    let mut unrecorded = crate::LoadingInputs::default();
+    let loading = loading.unwrap_or(&mut unrecorded);
+    let mut wanted = targets
+        .iter()
+        .flat_map(|target| {
+            target
+                .deps
+                .iter()
+                .chain(target.dependency_edges.values().flatten())
+        })
+        .filter(|id| !ids.contains(id.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    let before = targets.len();
+    while let Some(id) = wanted.pop() {
+        if ids.contains(&id) {
+            continue;
+        }
+        if let Some(target) = crate::script_target(root, &id, loading)? {
+            wanted.extend(target.deps.iter().cloned());
+            ids.insert(id);
+            targets.push(target);
+        }
+    }
+    Ok(targets.len() > before)
 }
 
 fn target_kind_has_resolver(schemas: &[TargetKindSchema], kind: &str) -> bool {

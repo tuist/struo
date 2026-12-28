@@ -3283,21 +3283,6 @@ legacy = target_kind(capabilities = [capability("build", ["default"])], impl = _
 }
 
 #[test]
-fn analyze_target_errors_for_script_kind_without_starlark_impl() {
-    let tmp = TempDir::new().unwrap();
-    let result = analyze_target(&target("script"), tmp.path(), &[]);
-    // `script` is supplied by the CLI's script-runner path; the
-    // frontend should error with the same "no target kind found" surface
-    // it uses for unknown kinds. Confirm that here so the
-    // "no impl available" path is exercised end-to-end.
-    let err = result.unwrap_err().to_string();
-    assert!(
-        err.contains("no target kind found for kind `script`"),
-        "{err}"
-    );
-}
-
-#[test]
 fn analyze_target_errors_on_unknown_target_kind() {
     let tmp = TempDir::new().unwrap();
     let err = analyze_target(&target("mystery_kind"), tmp.path(), &[])

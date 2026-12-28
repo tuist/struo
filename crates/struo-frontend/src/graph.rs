@@ -13,13 +13,13 @@ use crate::target::{AttrValue, Target};
 mod host;
 mod prelude_schemas;
 
-use prelude_schemas::{
-    append_script_schema, parse_target_kind_schemas_with_context, prelude_message, script_schema,
-    starlark_prelude_target_kind_schemas, validate_unique_target_kinds, TargetKindSchemaSource,
-};
 pub(crate) use prelude_schemas::{
     built_in_prelude_exports, prelude_exports, remember_compiled_prelude_schemas,
     target_kind_schemas_from_compiled_exports, PreludeExports, EVALUATOR_STACK_BYTES,
+};
+use prelude_schemas::{
+    parse_target_kind_schemas_with_context, prelude_message, starlark_prelude_target_kind_schemas,
+    validate_unique_target_kinds, TargetKindSchemaSource,
 };
 
 /// Fully qualified graph target label.
@@ -906,16 +906,11 @@ fn graph_from_owned_targets_with_schemas(
 
 #[must_use]
 pub fn built_in_target_kind_schemas() -> Vec<TargetKindSchema> {
-    let Ok(schemas) = built_in_target_kind_schemas_result() else {
-        return vec![script_schema()];
-    };
-    schemas
+    built_in_target_kind_schemas_result().unwrap_or_default()
 }
 
 pub fn built_in_target_kind_schemas_result() -> Result<Vec<TargetKindSchema>> {
-    let mut schemas = starlark_prelude_target_kind_schemas()?;
-    append_script_schema(&mut schemas)?;
-    Ok(schemas)
+    starlark_prelude_target_kind_schemas()
 }
 
 pub fn target_kind_schemas_for_workspace(root: &Path) -> Result<Vec<TargetKindSchema>> {
@@ -951,7 +946,6 @@ pub(crate) fn target_kind_schemas_for_workspace_recorded(
     )?);
     validate_unique_target_kinds(&schemas)
         .map_err(|message| prelude_message(crate::modules::COMBINED_MODULE_PATH, &message))?;
-    append_script_schema(&mut schemas)?;
     Ok(schemas)
 }
 
@@ -971,7 +965,6 @@ fn merge_workspace_schemas(
     schemas.extend(workspace_schemas);
     validate_unique_target_kinds(&schemas)
         .map_err(|message| prelude_message(crate::modules::COMBINED_MODULE_PATH, &message))?;
-    append_script_schema(&mut schemas)?;
     Ok(schemas)
 }
 
@@ -1293,8 +1286,8 @@ fn graph_tools_from_parts(
     schema: Option<&TargetKindSchema>,
 ) -> Vec<ToolRequirement> {
     let mut tools = schema.map_or_else(Vec::new, |schema| schema.tools.clone());
-    if kind == "script" {
-        if let Some(AttrValue::String(runtime)) = attrs.get("script_runtime") {
+    if kind == crate::script_target::SCRIPT_FILE_KIND {
+        if let Some(AttrValue::String(runtime)) = attrs.get("runtime") {
             if !runtime.contains('/') && !runtime.contains('\\') {
                 tools.push(ToolRequirement {
                     name: runtime.clone(),

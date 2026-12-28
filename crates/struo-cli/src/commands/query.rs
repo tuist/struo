@@ -37,6 +37,11 @@ struct TargetRecord {
     visibility: Vec<String>,
     verbs: Vec<String>,
     tools: Vec<struo_frontend::ToolRequirement>,
+    /// What a script reads and writes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    inputs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    outputs: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     diagnostics: Vec<struo_frontend::Diagnostic>,
     /// Present when the target is incompatible with the configuration.
@@ -95,9 +100,13 @@ struct ModuleDiagnostic {
     repairs: Vec<&'static str>,
 }
 
-pub async fn targets(workspace: &Path, output: Output, kind: Option<&str>) -> Result<()> {
-    let (_, graph) = crate::native_invocation::query_graph(workspace).context("loading graph")?;
-    ensure_graph_discoverable(&graph)?;
+pub async fn targets(
+    workspace: &Path,
+    output: Output,
+    target: Option<&str>,
+    kind: Option<&str>,
+) -> Result<()> {
+    let graph = targets_graph(workspace, target)?;
     let empty = graph.is_empty();
     let records = target_records(graph, kind);
     let human = || {
@@ -109,6 +118,63 @@ pub async fn targets(workspace: &Path, output: Output, kind: Option<&str>) -> Re
         human
     };
     write_body(output, human, &records).await
+}
+
+/// Every target, or `target` and what it depends on.
+pub(crate) fn targets_graph(
+    workspace: &Path,
+    target: Option<&str>,
+) -> Result<Vec<struo_frontend::GraphTarget>> {
+    let Some(target) = target else {
+        let (_, graph) =
+            crate::native_invocation::query_graph(workspace).context("loading graph")?;
+        ensure_graph_discoverable(&graph)?;
+        return Ok(graph);
+    };
+    let (_, graph) =
+        crate::native_invocation::query_target_graph(workspace, target).context("loading graph")?;
+    ensure_graph_discoverable(&graph)?;
+    let id = struo_frontend::normalize_cli_target(workspace, target)?;
+    let mut wanted = vec![crate::commands::suggest::find_graph_target(&graph, &id)?
+        .label
+        .id
+        .clone()];
+    let by_id = graph
+        .iter()
+        .map(|target| (target.label.id.as_str(), target))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut reached = std::collections::HashSet::new();
+    while let Some(id) = wanted.pop() {
+        if let Some(target) = by_id.get(id.as_str()) {
+            if reached.insert(id) {
+                wanted.extend(target.deps.iter().cloned());
+                wanted.extend(target.dependency_edges.values().flatten().cloned());
+            }
+        }
+    }
+    Ok(graph
+        .into_iter()
+        .filter(|target| reached.contains(&target.label.id))
+        .collect())
+}
+
+/// The files a script reads and writes, from its `# struo` lines.
+pub(crate) fn script_files(target: &struo_frontend::GraphTarget) -> [Vec<String>; 2] {
+    let list = |name: &str| match target.attrs.get(name) {
+        Some(struo_frontend::AttrValue::List(values))
+            if target.kind == struo_frontend::SCRIPT_FILE_KIND =>
+        {
+            values
+                .iter()
+                .filter_map(struo_frontend::AttrValue::as_str)
+                .map(str::to_string)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let mut inputs = list("inputs");
+    inputs.extend(list("input_patterns"));
+    [inputs, list("outputs")]
 }
 
 /// A target that could not load only because this host lacks a tool its
@@ -523,8 +589,11 @@ fn target_records(
     graph
         .into_iter()
         .filter(|target| kind.is_none_or(|kind| target.kind == kind))
-        .map(|target| TargetRecord {
+        .map(|target| (script_files(&target), target))
+        .map(|([inputs, outputs], target)| TargetRecord {
             incompatible: incompatible.remove(&target.label.id),
+            inputs,
+            outputs,
             id: target.label.id,
             package: target.label.package,
             name: target.label.name,
@@ -540,7 +609,8 @@ fn target_records(
 }
 
 pub async fn verbs(workspace: &Path, output: Output, target_id: &str) -> Result<()> {
-    let (_, graph) = crate::native_invocation::query_graph(workspace).context("loading graph")?;
+    let (_, graph) = crate::native_invocation::query_target_graph(workspace, target_id)
+        .context("loading graph")?;
     ensure_graph_discoverable(&graph)?;
     let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
     ensure_graph_resolved(std::slice::from_ref(target))?;
@@ -740,7 +810,8 @@ fn target_kind_matches_terms(schema: &struo_frontend::TargetKindSchema, terms: &
 }
 
 pub async fn target(workspace: &Path, output: Output, target_id: &str) -> Result<()> {
-    let (_, graph) = crate::native_invocation::query_graph(workspace).context("loading graph")?;
+    let (_, graph) = crate::native_invocation::query_target_graph(workspace, target_id)
+        .context("loading graph")?;
     ensure_graph_discoverable(&graph)?;
     let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
     ensure_graph_resolved(std::slice::from_ref(target))?;
@@ -1987,6 +2058,16 @@ fn render_targets_human(records: &[TargetRecord]) -> String {
         };
         writeln!(out, "  {} ({}) [{}]", target.id, target.kind, verbs)
             .expect("writing to string cannot fail");
+        for (label, values) in [
+            ("inputs", &target.inputs),
+            ("outputs", &target.outputs),
+            ("needs", &target.deps),
+        ] {
+            if target.kind == struo_frontend::SCRIPT_FILE_KIND && !values.is_empty() {
+                writeln!(out, "    {label}: {}", values.join(", "))
+                    .expect("writing to string cannot fail");
+            }
+        }
         for tool in &target.tools {
             writeln!(
                 out,
