@@ -76,6 +76,103 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
     assert html =~ "Ruby"
   end
 
+  test "renders ::: cards as links, with a button that copies a card's prompt" do
+    %{html: html} =
+      Markdown.render("""
+      ::: cards
+      - copy [Rust & <b>](/guide/graph/rust): With a prompt.
+
+        Run `struo build` && read <page>.
+
+        Prove that it works.
+
+      - check [Loops](/guide/loops): Without one.
+      :::
+
+      After **the** cards.
+      """)
+
+    tree = Floki.parse_fragment!(html)
+
+    assert tree |> Floki.find("a[data-part=card-link]") |> Floki.attribute("href") ==
+             ["/docs/guide/graph/rust", "/docs/guide/loops"]
+
+    assert tree |> Floki.find("[data-part=title]") |> Enum.map(&String.trim(Floki.text(&1))) ==
+             ["Rust & <b>", "Loops"]
+
+    assert [_] = Floki.find(tree, "[data-part=copy-prompt]")
+    assert [prompt] = Floki.find(tree, "template[data-part=copy-source]")
+
+    assert Floki.text(prompt) ==
+             "Run `struo build` && read <page>.\n\nProve that it works."
+
+    assert html =~ "After <strong>the</strong> cards."
+  end
+
+  test "renders ::: actions as a command with its actions in order" do
+    markdown = """
+    ::: actions
+    - `struo run app`: compile → start <it>
+    :::
+
+    After **the** diagram.
+    """
+
+    %{html: html} = Markdown.render(markdown)
+    tree = Floki.parse_fragment!(html)
+
+    assert tree |> Floki.find("[data-part=command]") |> Floki.text() == "struo run app"
+
+    assert tree |> Floki.find("[data-part=steps] li") |> Enum.map(&Floki.text/1) ==
+             ["compile", "start <it>"]
+
+    assert html =~ "After <strong>the</strong> diagram."
+
+    assert Markdown.portable(markdown, "https://example.com") == """
+           - `struo run app`: compile → start <it>
+
+           After **the** diagram.
+           """
+  end
+
+  test "renders ::: illustration as a drawing with a text description" do
+    markdown = """
+    ::: illustration loop
+    1. Run the **tests**.
+    :::
+
+    After **the** drawing.
+    """
+
+    %{html: html} = Markdown.render(markdown)
+    tree = Floki.parse_fragment!(html)
+
+    assert [_] = Floki.find(tree, "[data-part=drawing][aria-hidden=true] svg")
+    assert tree |> Floki.find("[data-part=description] strong") |> Floki.text() == "tests"
+    assert html =~ "After <strong>the</strong> drawing."
+
+    assert Markdown.portable(markdown, "https://example.com") ==
+             "1. Run the **tests**.\n\nAfter **the** drawing.\n"
+  end
+
+  test "portable gives agents links they can open and cards as a list" do
+    markdown = """
+    ::: cards
+    - copy [Rust](/guide/graph/rust#build): Build it.
+    - check [Loops](#loops): Run it.
+    :::
+
+    See [the CLI](/docs/reference/cli) and [mise](https://mise.jdx.dev/).
+    """
+
+    assert Markdown.portable(markdown, "https://example.com") == """
+           - [Rust](https://example.com/docs-markdown/guide/graph/rust#build): Build it.
+           - [Loops](#loops): Run it.
+
+           See [the CLI](https://example.com/docs-markdown/reference/cli) and [mise](https://mise.jdx.dev/).
+           """
+  end
+
   test "wraps tables for the NooraTable hook" do
     %{html: html} = Markdown.render("| a | b |\n| - | - |\n| 1 | 2 |")
 

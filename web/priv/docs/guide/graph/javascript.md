@@ -111,7 +111,7 @@ chmod +x scripts/build.sh
 Change the `input` lines to match your project: your lockfile, your build
 script if you wrote one, and every configuration file the build reads. If you
 leave a file out, changing it restores the old `dist/`.
-[Check the script](/guide/scripted/checks#find-an-input-you-forgot) to find what
+[Check the script](/reference/checks#find-an-input-you-forgot) to find what
 you missed. The lockfile stands for the installed packages, so install them
 before you run the script.
 

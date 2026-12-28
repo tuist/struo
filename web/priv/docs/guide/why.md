@@ -1,73 +1,60 @@
 # Why Struo
 
-Most build and test time goes to work somebody already did. Struo lets your
-laptop, your teammates, CI, and coding agents share that work instead of
-repeating it, without replacing the tools you use.
+Your automation is written in too many languages, and too much of it belongs to
+the service that runs it. Struo gives you one language and one graph, which can
+integrate the graphs you already have, and lets you choose the infrastructure.
 
-## The same work, over and over
+## One project, many graphs
 
-You change one line in a README and open a pull request. CI installs the
-dependencies, compiles everything, and runs every test, although none of them
-read the README. A teammate pulls your branch and their laptop compiles it all
-again. Then a coding agent picks up the next task in a fresh copy of the
-repository and starts from zero.
+Every project is a graph of things that depend on each other. Today that graph is
+split into pieces that can't see one another:
 
-The results were identical each time. Nobody could reuse them, because nothing
-wrote down what they depended on.
+| Graph | Where it's written |
+| --- | --- |
+| CI jobs | `.github/workflows`, `.gitlab-ci.yml` |
+| Builds and tests | An Xcode project, `CMakeLists.txt`, `turbo.json` |
+| Project dependencies | `Cargo.toml`, `go.mod`, `package.json` |
+| System dependencies | `Brewfile`, `mise.toml`, a setup script |
 
-## Write down what the work depends on
+None of these files describes the whole project, so it's hard to optimize. People
+connect the pieces by hand, and anything built on top has to learn every format first.
 
-Struo keeps that record. For each piece of work it knows the files it reads, the
-files it writes, and the settings that affect it. If none of those changed, the
-saved result is still right, so Struo restores it. If one changed, only the work
-that depends on it runs again.
+**Struo is one [graph](/guide/graph/) that can integrate the ones you have.** It reads
+the projects it understands, and you declare the rest beside them. People, CI, and
+[coding agents](/guide/harness) then ask one graph the same questions, such as which
+tests a change affects, and reuse the same results.
 
-You get that record in one of three ways:
+## Your automation belongs to your provider
 
-- Struo reads it from a project it understands, such as a `Cargo.toml` or an
-  Xcode project.
-- You add comment lines to a script that name its inputs and outputs.
-- You describe the work in a `struo.star` file, for the parts nothing else
-  covers.
+Every CI service has its own workflow language, so leaving one means rewriting your
+automation for the next. Caching and observability are then added on top, each with
+its own setup. The longer you stay, the more it costs to leave.
 
-## Why it matters more with coding agents
+**Struo separates the work from where it runs.** You describe the work once, and
+name your [infrastructure provider](/guide/infrastructure/) in one place. To change
+providers, you change that declaration. Your automation stays the same.
 
-One developer repeats a slow test a few times a day. Five agents working in five
-copies of the repository repeat it all day, at the same time. With shared
-results, the first one to finish a test spares the others from running it.
+## Build systems ask you to start over
 
-Agents also need to know what they can run. They can ask Struo what the project
-contains, build or test exactly one part, and read the outcome as data instead
-of guessing from terminal output.
+Build systems such as Bazel proved what a single graph can do. But they don't build
+on the graphs you have. They need your project described again in their own files,
+which you write or generate, and then keep up to date.
 
-## You keep your tools and choose your infrastructure
-
-Large companies have worked this way for years with build systems such as Bazel,
-which usually means describing the whole project in new build files first. With
-Struo you can start from one script or an existing project and stop there.
-
-Struo also doesn't tie you to one service. Results can live on your computer, in
-a storage bucket you own, on a cache server, or with a hosted
-[infrastructure provider](/guide/infrastructure/). You can change that later
-without touching your builds.
-
-## When a saved result can be wrong
-
-Struo trusts what you declare. If a script reads a file that you didn't list,
-Struo can't see that file change and will restore an old result. Struo can
-[run a script with only its declared inputs](/guide/scripted/checks) to catch
-this, so check a script before you share its results.
+**Struo starts from what's already there.** It reads
+[the projects it understands](/guide/graph/ecosystems), such as a Cargo workspace or
+an Xcode project, and your existing tools keep working. You write Struo's
+[language](/guide/language) only for what those files don't say, and you can start
+with [a single script](/guide/scripted/).
 
 ## When you don't need Struo
 
-If your whole build and test run takes a few seconds, there is little to reuse.
-If your current build system already shares results reliably, improving it may
-cost less than switching.
+If one tool covers your whole project and everything runs in seconds, keep it. The
+same goes for a Bazel graph that your team already trusts.
 
 ## Next steps
 
-- [Getting Started](/guide/getting-started): see a result being reused on your
-  own computer.
-- [Key Concepts](/guide/concepts): the vocabulary, with one example.
-- [Bazel Alternatives](/guide/bazel-alternatives): compare Struo with other
-  build systems.
+- [Getting Started](/guide/getting-started): pick what you want to do, and try it.
+- [Key Concepts](/guide/concepts): the seven words the guide uses, with one
+  example.
+- [Bazel Alternatives](/guide/bazel-alternatives): compare Struo with other build
+  systems.

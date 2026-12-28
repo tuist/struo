@@ -112,7 +112,7 @@ programs.
 
 ## First experiment
 
-Pick one artifact your team rebuilds often. [Cache one script](/guide/getting-started#run-a-cacheable-script)
+Pick one artifact your team rebuilds often. [Cache one script](/guide/scripted/)
 or build a supported project with `struo build`, and confirm that a repeat run
 is a cache hit and that a deleted output is restored. Then configure a
 [shared cache](/guide/infrastructure/) and run the same commit on a second
@@ -158,7 +158,7 @@ project before adopting it.
 
 ## Next steps
 
-- [Getting Started](/guide/getting-started): try Struo on one script.
+- [Getting Started](/guide/getting-started): try Struo on a project or a script.
 - [Find Your Project Type](/guide/graph/ecosystems): see what Struo reads in your
   project.
 - [Bazel](/guide/graph/bazel): try it on a Bazel workspace.

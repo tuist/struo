@@ -1,0 +1,21 @@
+<svg viewBox="0 0 360 246">
+  <defs>
+    <marker id="graph-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path data-part="arrow" d="M0 0 8 4 0 8Z" /></marker>
+  </defs>
+  <rect data-part="node" data-accent x="35" y="6" width="130" height="46" rx="4" />
+  <text x="100" y="25">app_tests</text>
+  <text data-part="note" x="100" y="42">runs again</text>
+  <rect data-part="node" data-accent x="35" y="98" width="130" height="46" rx="4" />
+  <text x="100" y="117">app</text>
+  <text data-part="note" x="100" y="134">you edit this</text>
+  <rect data-part="node" x="195" y="98" width="130" height="46" rx="4" />
+  <text x="260" y="117">library_tests</text>
+  <text data-part="note" x="260" y="134">reused</text>
+  <rect data-part="node" x="115" y="192" width="130" height="46" rx="4" />
+  <text x="180" y="211">library</text>
+  <text data-part="note" x="180" y="228">reused</text>
+  <path data-part="edge" d="M100 52V96" marker-end="url(#graph-arrow)" />
+  <text data-part="note" x="126" y="78">needs</text>
+  <path data-part="edge" d="M100 144 155 190" marker-end="url(#graph-arrow)" />
+  <path data-part="edge" d="M260 144 205 190" marker-end="url(#graph-arrow)" />
+</svg>
