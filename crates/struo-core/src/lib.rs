@@ -200,7 +200,7 @@ pub use struo_foundation::{
     SecretContext, SecretEnvironment, SecretError, SecretProviders, SecretSource, SecretSpec,
     SecretValue, TargetResult, TestCaseResult, TestTotals, TransferSlot, WorkspacePath,
     WorkspacePathError, EXECUTION_ROOT_MARKER, GRAPH_PLAN_FEATURE, MIN_FINGERPRINT_KEY_BYTES,
-    MIN_SECRET_BYTES, SECRET_ACCESS_FEATURE, TOOL_SANDBOX_POLICY,
+    MIN_SECRET_BYTES, PATH_MARKER, SECRET_ACCESS_FEATURE, TOOL_SANDBOX_POLICY,
 };
 pub use struo_foundation::{
     merge_test_coverage, test_identity, validate_test_results, validate_test_results_for_units,

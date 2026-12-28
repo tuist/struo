@@ -49,7 +49,8 @@ pub use events::{
 };
 pub use execution_path::{
     command_path, portable_host_value, portable_tool_value, resolve_execution_argv,
-    resolve_execution_env, resolve_execution_value, EXECUTION_ROOT_MARKER,
+    resolve_execution_env, resolve_execution_value, EXECUTION_ROOT_MARKER, HOME_MARKER,
+    PATH_MARKER,
 };
 pub use executor_types::{
     static_executor_limits, tuist_limits, Executor, ExecutorLimits, Platform, ResourceDomain,

@@ -575,6 +575,10 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "All executable action primitives accept keyword-only display_name and source_files. These are presentation metadata, not cache inputs or action identity. Source files are repository-relative paths using forward slashes, without absolute paths, dot segments, empty segments, backslashes, drive prefixes, or control characters. Omission preserves legacy behavior; portable file primitives provide readable default names. Keep names free of secrets; control characters are normalized to spaces. Bundled kinds select existing workspace source files through the shared _action_source_files helper, excluding generated .struo paths and host files. Source links may be reduced and oversized names omitted to fit server event-size limits without dropping the action outcome.",
             ),
             entry(
+                "execution_env(name)",
+                "Return the PATH or HOME of whoever runs the command, resolved immediately before process launch so its value stays out of the action key.",
+            ),
+            entry(
                 "execution_path(path)",
                 "Resolve a workspace-relative path against the local, sandbox, or remote execution root immediately before process launch.",
             ),
