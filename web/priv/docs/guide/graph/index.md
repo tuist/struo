@@ -175,7 +175,7 @@ struo lint quality/python
 ### Compare two fresh builds
 
 `struo build --verify-reproducible <target>` builds a target twice and compares
-the results. See [Check a Script or Build](/guide/scripted/checks#check-repeated-execution).
+the results. See [Checks](/reference/checks#check-repeated-execution).
 
 ### Inspect the graph from a build
 

@@ -50,6 +50,8 @@ defmodule StruoSiteWeb.PageController do
                    "/docs/guide/infrastructure/tuist-tests" => "/docs/guide/graph/test-selection",
                    "/docs/guide/local-execution/unchanged-builds" =>
                      "/docs/guide/local-execution/incremental-builds",
+                   "/docs/guide/scripted/tools" => "/docs/guide/scripted/dependencies",
+                   "/docs/guide/scripted/checks" => "/docs/reference/checks",
                    "/docs/guide/infrastructure/sprites" =>
                      "/docs/guide/infrastructure#available-providers"
                  },

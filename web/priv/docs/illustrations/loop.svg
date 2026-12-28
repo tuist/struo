@@ -1,0 +1,23 @@
+<svg viewBox="0 0 360 236">
+  <defs>
+    <marker id="loop-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path data-part="arrow" d="M0 0 8 4 0 8Z" /></marker>
+  </defs>
+  <rect data-part="node" x="6" y="12" width="124" height="46" rx="4" />
+  <text x="68" y="39">run tests</text>
+  <rect data-part="node" x="230" y="12" width="124" height="46" rx="4" />
+  <text x="292" y="39">agent fixes</text>
+  <rect data-part="node" x="6" y="104" width="124" height="46" rx="4" />
+  <text x="68" y="131">person reviews</text>
+  <rect data-part="node" data-accent x="6" y="196" width="124" height="34" rx="4" />
+  <text x="68" y="217">done</text>
+  <path data-part="edge" d="M130 25H228" marker-end="url(#loop-arrow)" />
+  <text data-part="note" x="180" y="17">fail</text>
+  <path data-part="edge" d="M230 45H132" marker-end="url(#loop-arrow)" />
+  <text data-part="note" x="180" y="62">try again</text>
+  <path data-part="edge" d="M68 58V102" marker-end="url(#loop-arrow)" />
+  <text data-part="note" x="92" y="84">pass</text>
+  <path data-part="edge" d="M130 127H292V60" marker-end="url(#loop-arrow)" />
+  <text data-part="note" x="211" y="145">not right yet</text>
+  <path data-part="edge" d="M68 150V194" marker-end="url(#loop-arrow)" />
+  <text data-part="note" x="106" y="176">approved</text>
+</svg>

@@ -1,12 +1,14 @@
 # Getting Started
 
-Install Struo, run a script twice, and see the second run reuse the first
-result. This takes about five minutes and needs no account.
+Pick what you want to do, copy its prompt, and paste it to your coding agent. The agent
+installs Struo, sets it up in your project, and shows you that it works. To do it
+yourself, open the card to read its guide.
 
 ## Installation
 
-Install Struo with [mise](https://mise.jdx.dev/), a tool that installs command
-line programs:
+If you use one of the prompts below, skip this step: your agent does it. Otherwise,
+install Struo with [mise](https://mise.jdx.dev/), a tool that installs command line
+programs:
 
 ```sh
 mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"
@@ -17,123 +19,85 @@ If your shell can't find `struo`,
 [activate mise](https://mise.jdx.dev/getting-started.html) or put `mise exec --`
 in front of each command.
 
-## Run a cacheable script
+## Choose your path
 
-Create a small site to package:
+::: cards
+- player_track_next [Speed up an existing project](/guide/graph/ecosystems): Build and test only what changed, in the project you already have.
 
-```sh
-mkdir struo-demo
-cd struo-demo
-mkdir -p scripts site/css
-printf '<h1>Welcome</h1>\n' > site/index.html
-printf 'h1 { color: tomato; }\n' > site/css/main.css
-```
+  Set up Struo in this project, so that code that hasn't changed isn't built or tested again.
 
-Save this as `scripts/package-site.sh`:
+  If `struo --version` fails, install it with `mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"`. If mise is missing too, follow https://mise.jdx.dev/getting-started.html.
 
-```sh
-#!/usr/bin/env -S struo exec -- bash
-# struo input "../site"
-# struo output "../build/site.tar.gz"
-# struo cwd ".."
+  Read https://struo.run/docs-markdown/guide/graph/ecosystems and the guide it lists for this kind of project. Links that start with /guide are under https://struo.run/docs-markdown. Then run `struo build` and `struo test` from the root. Don't change the project to make a command pass. If Struo can't build or test something, show me the error and stop there.
 
-set -eu
-mkdir -p build
-tar -czf build/site.tar.gz -C site .
-tar -tzf build/site.tar.gz
-```
+  Prove that it works: build twice in a row, then change one source file, build again, and undo the change. Tell me how much was built and how much came from the cache each time. For tests, run `struo --format json test <target>` twice with a test target that `struo test` printed, and show me the `cache` field of the second run.
 
-It is an ordinary Bash script. The first line runs it through Struo, and the
-`# struo` lines say what it reads and writes. Run it:
+- file_text [Cache a script and run it remotely](/guide/scripted/): Keep your script. Add a few lines, and a provider for the remote part.
 
-```sh
-chmod +x scripts/package-site.sh
-./scripts/package-site.sh
-```
+  Cache a script in this project with Struo, so that it's skipped when nothing it reads has changed. Then run it remotely.
 
-The script lists the packaged files. The last line, from Struo, says
-`cache miss`: there was no saved result yet, so the script ran.
+  First ask me which script, and which infrastructure provider should run it. If I have no provider, do only the caching. If the script deploys, sends, or changes something outside this project, don't cache it, because a cached run is skipped. Tell me instead.
 
-Run it again:
+  If `struo --version` fails, install it with `mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"`. If mise is missing too, follow https://mise.jdx.dev/getting-started.html.
 
-```sh
-./scripts/package-site.sh
-```
+  Read https://struo.run/docs-markdown/guide/scripted/caching for the lines to add, https://struo.run/docs-markdown/reference/checks for finding inputs you missed, and https://struo.run/docs-markdown/guide/infrastructure/remote-execution for the remote part. Declare every file, environment variable, and tool version that can change the result. Keep what the script does the same. Read credentials from environment variables, and never write one to a file.
 
-The output is the same, but now the last line says `cache hit`. The script did
-not run.
+  Prove that it works. Before you add the remote part, run the script with `struo exec --sandbox inputs -- <interpreter> <script>`, and declare any project file it can't find. Run it normally twice, and show me that the second run is a cache hit. Change one of its inputs, show me that it runs again, and undo the change. If I gave you a provider, also show me a cache miss that ran there.
 
-### Restore a deleted output
+- users [Share results with CI and your team](/guide/ci): What one computer finished, the others download from your provider.
 
-Struo saved the file too, not only the fact that the script succeeded. Delete it
-and run the script once more:
+  Share Struo's results between CI and everyone who works on this project, so that each piece of work is done once.
 
-```sh
-rm -r build
-./scripts/package-site.sh
-ls build
-```
+  First ask me where to keep the results. https://struo.run/docs-markdown/guide/infrastructure lists the options. I create the storage and the credentials. Tell me which ones you need and what to call the secrets.
 
-You get another cache hit, and `site.tar.gz` is back.
+  If `struo --version` fails, install it with `mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"`. If mise is missing too, follow https://mise.jdx.dev/getting-started.html.
 
-### Change an input
+  Read https://struo.run/docs-markdown/guide/ci, then add the provider to `struo.star` and Struo to our CI workflow. Pull requests may read shared results but not publish any. Never write a credential to a file.
 
-```sh
-printf '<h1>Welcome back</h1>\n' > site/index.html
-./scripts/package-site.sh
-```
+  Show me the changes before you commit or push them. Then prove that it works: let CI finish once on the main branch, which publishes the results, and run the same commit again on a new machine. Compare the first `struo build` in both logs. Work that was built in the first run must come from the cache in the second. Some cache hits appear even without sharing, so a hit alone proves nothing.
 
-That is a cache miss, because a file the script reads has changed. Undo the
-change and you get a hit again, since Struo still has the earlier result.
+- checkup_list [Run only the tests a change affects](/guide/graph/test-selection): Skip the tests that a changed file can't break.
 
-## Understand the script contract
+  Make our pull requests run only the tests that a change can affect, using Struo.
 
-| Line | What it tells Struo |
-| --- | --- |
-| `input` | A file or directory the script reads. A change to it runs the script again. |
-| `output` | A file or directory to save and restore. |
-| `cwd` | The directory to run the script in. |
+  If `struo --version` fails, install it with `mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"`. If mise is missing too, follow https://mise.jdx.dev/getting-started.html.
 
-Paths start from the script's own directory, which is why they begin with `..`
-here. The script file is always an input, so editing it also runs it again.
+  Read https://struo.run/docs-markdown/guide/graph/test-selection and https://struo.run/docs-markdown/guide/ci. Pass the files that a pull request changes to `struo test --changed-path`. Keep running every test on the main branch. CI must fetch enough Git history to compare with the base branch, and the job must fail if that comparison fails. Otherwise the list of files is empty and every test runs without a warning.
 
-List everything the script reads. Struo can't notice a change in a file you left
-out, and would restore an old result.
-[Check a Script](/guide/scripted/checks) shows how to catch that.
+  Before you touch CI, pick a file that few tests depend on, and one that many depend on. Run `struo test --changed-path` with each, and compare the tests that ran with a full `struo test`. If a test that depends on the file was left out, stop and tell me.
 
-Don't cache a script whose purpose is to change something elsewhere, such as
-deploying or sending a message. On a cache hit, it wouldn't happen.
+  Show me the CI changes before you commit or push them. After the first pull request runs, prove that it works: show me which files it passed to Struo and which tests ran.
 
-## Try an existing project
+- message_circle [Give a coding agent your project](/guide/harness): Let your agent build and test through Struo, and reuse finished work.
 
-Struo can read many projects without any new files. In a Rust, Go, Elixir,
-Xcode, Swift package, or other supported project, ask what it found, then build
-and test it:
+  Connect yourself to Struo in this project, so that you use it from now on.
 
-```sh
-cd path/to/project
-struo query targets
-struo build
-struo test
-```
+  First ask me whether you may run builds and edit `struo.star`, or only look.
 
-A plain npm, Yarn, or Bun project isn't one of them. Follow
-[JavaScript and TypeScript](/guide/graph/javascript) instead.
+  If `struo --version` fails, install it with `mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"`. If mise is missing too, follow https://mise.jdx.dev/getting-started.html.
 
-For some project types, such as Go, Struo learns the targets during the first
-build. If the first command asks you to build, run `struo build` and try again.
+  Read https://struo.run/docs-markdown/guide/harness. Add Struo as an MCP server for the agent you are, with the full path of this project. If I said you may only look, leave out `--allow-run` and don't change any file in this project. Otherwise, add the instructions from that page to this project's `AGENTS.md` or `CLAUDE.md`, and keep what is already there.
 
-[Find Your Project Type](/guide/graph/ecosystems) lists what Struo reads and
-links to a guide for each.
+  If you have to be restarted to see the new tools, tell me how. Afterwards, prove that it works with Struo's own tools, not the terminal: build this project or, if you may only look, list its targets. If a tool fails, show me its error.
 
-### Compare Struo with Bazel and Buck2
+- reload [Automate a workflow](/guide/loops): Combine tests, commands, people, and agents in a loop.
 
-If you are choosing between build systems, read
-[Bazel Alternatives](/guide/bazel-alternatives#compare-struo-with-bazel-and-buck2).
+  Automate a workflow in this project with a Struo loop.
+
+  First ask me what to automate, what has to pass before it counts as done, and where a person should decide.
+
+  If `struo --version` fails, install it with `mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"`. If mise is missing too, follow https://mise.jdx.dev/getting-started.html.
+
+  Read https://struo.run/docs-markdown/guide/loops. Write the smallest loop that does the job. If it runs tests, use this project's own test targets: `struo test` prints their names. Add agents or a pull request only if I asked for them. Show me the loop, and ask before you commit it, because Struo runs loops from a commit.
+
+  Prove that it works: run it with `struo run`, and show me each step's result. When it asks a person something, pass the question to me and wait. Don't answer it yourself.
+:::
+
+If you aren't sure, start with the first one. It needs no account and no new files.
 
 ## Next steps
 
-- [Key Concepts](/guide/concepts): what an action, a target, and the graph
-  are.
-- [Scripts](/guide/scripted/): cache a script from your own project.
-- [Use Struo in CI](/guide/ci): let CI and your team reuse the same results.
+- [Key Concepts](/guide/concepts): the seven words the guide uses, with one
+  example.
+- [Language](/guide/language): describe what Struo can't read from your project.
+- [Infrastructure](/guide/infrastructure/): compare the providers.
