@@ -87,8 +87,8 @@ fresh client sees a miss rather than an unreadable cache entry.
 
 ## HTTP Cache Layout
 
-The [HTTP cache provider](/guide/infrastructure/http-cache) also needs no
-service-side code beyond plain key storage. Each key is one path segment
+For ordinary build results, the [HTTP cache provider](/guide/infrastructure/http-cache)
+needs only plain key storage. Each key is one path segment
 appended to the configured URL and key prefix:
 
 ```text
@@ -105,6 +105,13 @@ The server must answer:
   body readable. On `409`, Struo sends a `HEAD`; an object of the same length
   counts as stored, because content keys are immutable. Otherwise it creates
   each folder of the key prefix with WebDAV `MKCOL` and retries the `PUT` once.
+
+For [retained answers](#retained-answers), `struo cache serve` advertises
+`X-Struo-Create: 1` on action `GET` responses, including `404` misses. Struo
+sends `POST` with `If-None-Match: *` to the action key. The server atomically
+creates the record and returns `204`, or leaves an existing record untouched
+and returns `412`. In both cases Struo reads back the stored answer. It never
+retries a create as a `PUT`.
 
 Blob downloads advertise `Accept-Encoding: zstd`. Servers may return raw bytes
 as before, or a zstd stream with `Content-Encoding: zstd`. In an encoded
@@ -356,9 +363,9 @@ Cargo and Go builds depend on retained answers.
 
 | Cache | When several machines store the first answer at the same moment |
 | --- | --- |
-| Local, or object storage with conditional writes | One answer wins and every machine uses it |
+| Local, `struo cache serve` with create support, or object storage with conditional writes | One answer wins and every machine uses it |
 | Tuist and other REAPI services | Each machine can finish that build with its own answer. Later lookups all use the last one stored |
-| HTTP | Struo refuses the lookup |
+| HTTP without `X-Struo-Create: 1` | Struo refuses the lookup |
 
 `UpdateActionResult` can only overwrite, so Struo looks for an answer first,
 stores one only when there is none, and then reads back what the service holds.

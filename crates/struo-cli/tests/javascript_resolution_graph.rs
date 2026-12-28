@@ -511,7 +511,7 @@ fn unlocked_bun_resolves_and_replays_from_remote_cache_without_source_writes() {
 }
 
 #[test]
-fn registry_observations_reject_http_cache_without_atomic_creation() {
+fn registry_observations_restore_from_the_builtin_http_cache() {
     resolution_graph(false, "npm", true);
 }
 
@@ -856,18 +856,6 @@ javascript_dependencies(name = 'dependencies', lockfile = '{filename}', resoluti
     }
     stopped.store(true, Ordering::SeqCst);
     server.join().unwrap();
-    if http_cache {
-        assert!(!output.status.success());
-        assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains("immutable action results require atomic conditional creation"),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(!root.path().join(filename).exists());
-        cache_server.abort();
-        return;
-    }
     assert!(
         output.status.success(),
         "{}\n{}",
@@ -1065,6 +1053,10 @@ javascript_dependencies(name = 'dependencies', lockfile = '{filename}', resoluti
         !local_only.status.success(),
         "offline fresh-root local-only control must fail"
     );
+    if http_cache {
+        cache_server.abort();
+        return;
+    }
     let detached_outputs = second.path().join(".struo/detached-out");
     std::fs::rename(second.path().join(".struo/out"), &detached_outputs).unwrap();
     let changed_path = if matches!(manager, "npm" | "bun" | "berry") {

@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
-use super::{protocol::reply, CHUNK, IDLE};
+use super::{protocol::reply_with_headers, CHUNK, IDLE};
 use crate::TransferBudget;
 
 const ENCODER_MEMORY: u64 = 32 * 1024 * 1024;
@@ -18,6 +18,7 @@ pub(super) async fn send(
     socket: &mut TcpStream,
     source: File,
     length: u64,
+    headers: &str,
     zstd: bool,
     keep_alive: bool,
     budget: &TransferBudget,
@@ -44,7 +45,7 @@ pub(super) async fn send(
             &[CParameter::window_log(21)],
         ))
     } else {
-        reply(socket, 200, length, keep_alive).await?;
+        reply_with_headers(socket, 200, length, keep_alive, headers).await?;
         Box::pin(source)
     };
     let mut buffer = vec![0; CHUNK];

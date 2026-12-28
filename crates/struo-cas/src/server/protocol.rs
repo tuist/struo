@@ -12,6 +12,7 @@ pub(super) enum Method {
     Get,
     Head,
     Put,
+    Create,
 }
 
 pub(super) struct Request {
@@ -96,6 +97,7 @@ fn validate(
         Some("GET") => Method::Get,
         Some("HEAD") => Method::Head,
         Some("PUT") => Method::Put,
+        Some("POST") if key.starts_with("v1.ac.") => Method::Create,
         _ => return Err(405),
     };
     let mut lengths = values("content-length");
@@ -120,10 +122,10 @@ fn validate(
             }
             number
         }
-        None if method == Method::Put => return Err(411),
+        None if matches!(method, Method::Put | Method::Create) => return Err(411),
         None => 0,
     };
-    if method != Method::Put && length != 0 {
+    if matches!(method, Method::Get | Method::Head) && length != 0 {
         return Err(400);
     }
     let mut batches = values("x-struo-head-keys");
@@ -225,6 +227,7 @@ pub(super) async fn reply_with_headers(
         405 => "Method Not Allowed",
         408 => "Request Timeout",
         411 => "Length Required",
+        412 => "Precondition Failed",
         413 => "Content Too Large",
         503 => "Service Unavailable",
         507 => "Insufficient Storage",

@@ -953,11 +953,11 @@ impl RemoteCache {
         if self.local_only.active() {
             return self.local.get_action_result(action).await;
         }
-        self.require_conditional_create()?;
         let found = self.get_action_result_remote(action).await?;
         if self.local_only.active() {
             return self.local.get_action_result(action).await;
         }
+        self.require_conditional_create()?;
         Ok(found)
     }
 
@@ -969,8 +969,7 @@ impl RemoteCache {
         if self.local_only.active() {
             return self.local.establish_action_result(action, result).await;
         }
-        self.require_conditional_create()?;
-        if let Some(winner) = self.get_action_result_remote(action).await? {
+        if let Some(winner) = self.retained_action_result(action).await? {
             return Ok(winner);
         }
         if self.local_only.active() {
@@ -990,16 +989,13 @@ impl RemoteCache {
             return self.local.establish_action_result(action, result).await;
         }
         published?;
-        let winner = self
-            .get_action_result_remote(action)
-            .await?
-            .ok_or_else(|| {
-                self.error(
-                    "establish action result",
-                    ErrorKind::Protocol,
-                    "conditionally established action result is not readable".into(),
-                )
-            })?;
+        let winner = self.retained_action_result(action).await?.ok_or_else(|| {
+            self.error(
+                "establish action result",
+                ErrorKind::Protocol,
+                "conditionally established action result is not readable".into(),
+            )
+        })?;
         Ok(winner)
     }
 

@@ -30,6 +30,11 @@ server. Check any other server against the
 [HTTP cache contract](/reference/infrastructure/cache#http-cache-layout) before
 you rely on it.
 
+If your build [retains dependency answers](/reference/infrastructure/cache#retained-answers),
+upgrade both Struo and `struo cache serve`. A proxy must forward `POST` and
+preserve the `X-Struo-Create` response header, including on `404` responses.
+Struo refuses these lookups on servers that only support ordinary uploads.
+
 ## Configuration
 
 Describe the server in the `struo.star` at the root of your repository, then

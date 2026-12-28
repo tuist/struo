@@ -197,8 +197,12 @@ async fn failed_blob_publication_never_establishes_a_record_or_falls_back_locall
 #[tokio::test]
 async fn http_without_conditional_services_fails_closed() {
     let local = tempfile::tempdir().unwrap();
-    let http =
-        Arc::new(HttpCacheRemote::new("http://127.0.0.1:1", None, HttpCacheAuth::None).unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(listener, axum::Router::new()).await.unwrap();
+    });
+    let http = Arc::new(HttpCacheRemote::new(&url, None, HttpCacheAuth::None).unwrap());
     assert!(!http.supports_conditional_create());
     assert_eq!(
         http.create_bytes("ac/key", Bytes::new())

@@ -28,7 +28,7 @@ const CHUNK: usize = 64 * 1024;
 const IDLE: Duration = Duration::from_secs(10);
 const CONNECTION_MEMORY: u64 = (2 * CHUNK) as u64;
 
-/// Serve authenticated GET, HEAD and PUT requests on an already-bound listener.
+/// Serve authenticated GET, HEAD, PUT and create-only POST requests on an already-bound listener.
 ///
 /// Keys are opaque `v1.cas.<64 lowercase hex>` or `v1.ac.<64 lowercase hex>`
 /// names. Objects and in-progress replacements share `capacity_bytes`, charged

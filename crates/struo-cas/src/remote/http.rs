@@ -128,6 +128,7 @@ pub struct HttpCacheRemote {
     auth: HttpCacheAuth,
     oidc: Option<OidcCredential>,
     head_many_supported: Arc<AtomicBool>,
+    create_supported: Arc<AtomicBool>,
 }
 
 /// Private connection material for a trusted service performing cache transfers.
@@ -184,6 +185,7 @@ impl HttpCacheRemote {
             auth,
             oidc: None,
             head_many_supported: Arc::new(AtomicBool::new(false)),
+            create_supported: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -500,6 +502,15 @@ impl RemoteStore for HttpCacheRemote {
     async fn get(&self, key: &str) -> Result<Option<RemoteBody>> {
         let blob = key.starts_with("cas/");
         let response = self.send("get", self.request(Method::GET, key)?).await?;
+        if key.starts_with("ac/") {
+            self.create_supported.store(
+                response
+                    .headers()
+                    .get("x-struo-create")
+                    .is_some_and(|v| v == "1"),
+                Ordering::Relaxed,
+            );
+        }
         match response.status() {
             StatusCode::NOT_FOUND => Ok(None),
             status if status.is_success() => {
@@ -550,6 +561,30 @@ impl RemoteStore for HttpCacheRemote {
                 Ok(Some(RemoteBody { size, reader }))
             }
             status => Err(status_error("get", status)),
+        }
+    }
+
+    fn supports_conditional_create(&self) -> bool {
+        self.create_supported.load(Ordering::Relaxed)
+    }
+
+    async fn create_bytes(&self, key: &str, bytes: Bytes) -> Result<bool> {
+        if !self.supports_conditional_create() {
+            return Err(misconfigured(
+                "immutable action results require atomic conditional creation",
+            ));
+        }
+        // Older servers ignore unknown headers on PUT, so use a distinct method.
+        let request = self
+            .request(Method::POST, key)?
+            .header(CONTENT_LENGTH, bytes.len())
+            .header("if-none-match", "*")
+            .body(bytes);
+        let response = self.send("create", request).await?;
+        match response.status() {
+            StatusCode::NO_CONTENT => Ok(true),
+            StatusCode::PRECONDITION_FAILED => Ok(false),
+            status => Err(status_error("create", status)),
         }
     }
 

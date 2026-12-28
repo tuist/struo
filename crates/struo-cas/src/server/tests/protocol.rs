@@ -1,6 +1,42 @@
 use super::*;
 
 #[tokio::test]
+async fn concurrent_action_creates_keep_the_first_complete_value() {
+    use crate::{HttpCacheAuth, HttpCacheRemote, RemoteStore};
+    let root = tempfile::tempdir().unwrap();
+    let server = Server::start(root.path(), 1024 * 1024).await;
+    let client = || {
+        HttpCacheRemote::new(
+            &format!("http://{}", server.address),
+            None,
+            HttpCacheAuth::Bearer("test-secret".into()),
+        )
+        .unwrap()
+    };
+    let (a, b) = (client(), client());
+    let key = format!("ac/{:064x}", 5);
+    assert!(a.get(&key).await.unwrap().is_none());
+    assert!(b.get(&key).await.unwrap().is_none());
+    let (left, right) = tokio::join!(
+        a.create_bytes(&key, vec![1; 2 * CHUNK].into()),
+        b.create_bytes(&key, vec![2; 2 * CHUNK].into()),
+    );
+    let left = left.unwrap();
+    assert_ne!(left, right.unwrap());
+    let mut body = Vec::new();
+    client()
+        .get(&key)
+        .await
+        .unwrap()
+        .unwrap()
+        .reader
+        .read_to_end(&mut body)
+        .await
+        .unwrap();
+    assert_eq!(body, vec![if left { 1 } else { 2 }; 2 * CHUNK]);
+}
+
+#[tokio::test]
 async fn auth_precedes_paths_methods_and_lengths() {
     let root = tempfile::tempdir().unwrap();
     let server = Server::start(root.path(), 1024 * 1024).await;
