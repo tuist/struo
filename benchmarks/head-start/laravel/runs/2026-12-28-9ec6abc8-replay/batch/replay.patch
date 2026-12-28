@@ -1,0 +1,95 @@
+diff --git a/crates/struo-engine/src/analysis/actions/recovery.rs b/crates/struo-engine/src/analysis/actions/recovery.rs
+index 0faa067c..30ccb383 100644
+--- a/crates/struo-engine/src/analysis/actions/recovery.rs
++++ b/crates/struo-engine/src/analysis/actions/recovery.rs
+@@ -711,8 +711,18 @@ impl Producers {
+     }
+ 
+     pub(in crate::analysis) fn has_fingerprint(&self, path: &str, digest: Digest) -> bool {
++        self.has_any_fingerprint([(path, digest)])
++    }
++
++    pub(in crate::analysis) fn has_any_fingerprint<'a>(
++        &self,
++        inputs: impl IntoIterator<Item = (&'a str, Digest)>,
++    ) -> bool {
+         let fingerprints = lock(&self.inner.fingerprints);
+-        !fingerprints.is_empty() && fingerprints.contains_key(&(path.to_string(), digest))
++        !fingerprints.is_empty()
++            && inputs
++                .into_iter()
++                .any(|(path, digest)| fingerprints.contains_key(&(path.to_owned(), digest)))
+     }
+ 
+     /// The machines this invocation's commands share.
+diff --git a/crates/struo-engine/src/analysis/target_outcomes.rs b/crates/struo-engine/src/analysis/target_outcomes.rs
+index f264d00e..a3a41b6b 100644
+--- a/crates/struo-engine/src/analysis/target_outcomes.rs
++++ b/crates/struo-engine/src/analysis/target_outcomes.rs
+@@ -311,10 +311,11 @@ impl TargetOutcomes {
+         source_digest_cache: Option<&super::SourceDigestCache>,
+         observations_hold: impl FnOnce(&AnalysisObservations) -> bool,
+     ) -> Option<BuildOutcome> {
+-        if dependency_inputs
+-            .iter()
+-            .any(|(path, input)| producers.has_fingerprint(path, input.blob_digest))
+-        {
++        if producers.has_any_fingerprint(
++            dependency_inputs
++                .iter()
++                .map(|(path, input)| (path.as_str(), input.blob_digest)),
++        ) {
+             tracing::debug!(target = %target.label.id, "fingerprint-only dependency prevents target-outcome reuse");
+             return None;
+         }
+@@ -356,10 +357,11 @@ impl TargetOutcomes {
+         populate_available_inputs: bool,
+         observations_hold: impl FnOnce(&AnalysisObservations) -> bool,
+     ) -> Option<BuildOutcome> {
+-        if dependency_inputs
+-            .iter()
+-            .any(|(path, input)| producers.has_fingerprint(path, input.blob_digest))
+-        {
++        if producers.has_any_fingerprint(
++            dependency_inputs
++                .iter()
++                .map(|(path, input)| (*path, input.blob_digest)),
++        ) {
+             tracing::debug!(target = %target.label.id, "fingerprint-only dependency prevents target-outcome reuse");
+             return None;
+         }
+diff --git a/crates/struo-engine/src/analysis/target_outcomes/tests/content_keys.rs b/crates/struo-engine/src/analysis/target_outcomes/tests/content_keys.rs
+index 92a6b406..fa5e55cf 100644
+--- a/crates/struo-engine/src/analysis/target_outcomes/tests/content_keys.rs
++++ b/crates/struo-engine/src/analysis/target_outcomes/tests/content_keys.rs
+@@ -275,6 +275,30 @@ async fn a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies
+         )
+         .await
+         .expect("unpopulated borrowed reuse succeeds");
++    let producers = Producers::default();
++    let &(path, input) = borrowed.last().unwrap();
++    assert!(borrowed.len() > 1);
++    producers.record_fingerprint(
++        path,
++        input.blob_digest,
++        FingerprintKind::Directory,
++        "produce",
++    );
++    assert!(reopened
++        .reuse_with_borrowed_inputs(
++            &target,
++            &key,
++            &changed(&[], &[]),
++            &borrowed,
++            &dependency_layers,
++            &producers,
++            &cache,
++            None,
++            false,
++            |_| true,
++        )
++        .await
++        .is_none());
+     // In this test the record has a removed input ("dep/removed.txt"), so
+     // `into_outcome_borrowed` falls back to populating `available_inputs` and
+     // clears `input_layer`. Confirm the exact match with `reused`.

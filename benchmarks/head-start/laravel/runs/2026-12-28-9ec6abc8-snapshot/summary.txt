@@ -1,0 +1,13 @@
+before median, min, max, positive: 1490.0 945 2156 48 / 48
+exploratory build p95 (s) 2.081
+before graph median, min, max, positive: 120.04 80.55 319.84 48 / 48
+after median, min, max, positive: 1316.0 870 2257 48 / 48
+exploratory build p95 (s) 2.031
+after graph median, min, max, positive: 89.01 55.59 193.17 48 / 48
+cargo median, min, max, positive: 1200.0 866 1899 48 / 48
+exploratory build p95 (s) 1.557
+wall saved median, min, max, positive: 52.0 -523 871 29 / 48
+graph saved median, min, max, positive: 49.45 -45.65 207.13 43 / 48
+Cargo advantage median, min, max, positive: 132.5 -455 753 36 / 48
+before / after median ratio 1.04
+cargo / after median ratio 0.899

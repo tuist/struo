@@ -1,0 +1,14 @@
+unchanged
+["reused root dependency snapshot",null,null]
+damaged
+["stored root dependency snapshot",null,null]
+["completed cacheable declared graph action","cargo_laravel_rust:rustc","miss"]
+recovered
+["reused root dependency snapshot",null,null]
+["completed cacheable declared graph action","cargo_laravel_rust:rustc","miss"]
+dependency
+["completed cacheable declared graph action","cargo_laravel_rust_feature:rustc","miss"]
+["completed cacheable declared graph action","cargo_laravel_rust:rustc","miss"]
+revert
+["completed cacheable declared graph action","cargo_laravel_rust_feature:rustc","hit"]
+["completed cacheable declared graph action","cargo_laravel_rust:rustc","hit"]

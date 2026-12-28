@@ -1,0 +1,598 @@
+{
+  "cargo": {
+    "n": 3,
+    "median": 1075,
+    "low": 1072,
+    "high": 1198,
+    "samples": [
+      {
+        "case": "cargo-1",
+        "ms": 1198
+      },
+      {
+        "case": "cargo-2",
+        "ms": 1075
+      },
+      {
+        "case": "cargo-3",
+        "ms": 1072
+      }
+    ]
+  },
+  "cold": {
+    "n": 3,
+    "median": 74882,
+    "low": 50544,
+    "high": 87703,
+    "samples": [
+      {
+        "case": "cold-1",
+        "ms": 87703,
+        "cache": {
+          "miss": 1196
+        },
+        "tiers": {}
+      },
+      {
+        "case": "cold-2",
+        "ms": 74882,
+        "cache": {
+          "miss": 1196
+        },
+        "tiers": {}
+      },
+      {
+        "case": "cold-3",
+        "ms": 50544,
+        "cache": {
+          "miss": 1196
+        },
+        "tiers": {}
+      }
+    ]
+  },
+  "rtt0": {
+    "n": 3,
+    "median": 6520,
+    "low": 5680,
+    "high": 10424,
+    "samples": [
+      {
+        "case": "rtt0-1",
+        "ms": 5680,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 56
+      },
+      {
+        "case": "rtt0-2",
+        "ms": 10424,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 65,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 69
+      },
+      {
+        "case": "rtt0-3",
+        "ms": 6520,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 71,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 80
+      }
+    ],
+    "median_saved_ms": 64458,
+    "median_speedup": 7.752147239263803,
+    "wins": 3
+  },
+  "rtt10": {
+    "n": 3,
+    "median": 9164,
+    "low": 5878,
+    "high": 9855,
+    "samples": [
+      {
+        "case": "rtt10-1",
+        "ms": 9164,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 131
+      },
+      {
+        "case": "rtt10-2",
+        "ms": 9855,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 118
+      },
+      {
+        "case": "rtt10-3",
+        "ms": 5878,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 129
+      }
+    ],
+    "median_saved_ms": 65027,
+    "median_speedup": 8.598843143926505,
+    "wins": 3
+  },
+  "rtt150": {
+    "n": 3,
+    "median": 18450,
+    "low": 17669,
+    "high": 18699,
+    "samples": [
+      {
+        "case": "rtt150-1",
+        "ms": 18699,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 917
+      },
+      {
+        "case": "rtt150-2",
+        "ms": 18450,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 947
+      },
+      {
+        "case": "rtt150-3",
+        "ms": 17669,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 940
+      }
+    ],
+    "median_saved_ms": 56432,
+    "median_speedup": 4.058644986449864,
+    "wins": 3
+  },
+  "rtt400": {
+    "n": 3,
+    "median": 40816,
+    "low": 39579,
+    "high": 41888,
+    "samples": [
+      {
+        "case": "rtt400-1",
+        "ms": 41888,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 66,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 2427
+      },
+      {
+        "case": "rtt400-2",
+        "ms": 40816,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 67,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 2511
+      },
+      {
+        "case": "rtt400-3",
+        "ms": 39579,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 67,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 2446
+      }
+    ],
+    "median_saved_ms": 34066,
+    "median_speedup": 1.834623676989416,
+    "wins": 3
+  },
+  "rtt50": {
+    "n": 3,
+    "median": 9973,
+    "low": 9950,
+    "high": 13277,
+    "samples": [
+      {
+        "case": "rtt50-1",
+        "ms": 13277,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1131,
+        "connections": 64,
+        "down": 144104585,
+        "up": 7646674,
+        "flush_ms": 491
+      },
+      {
+        "case": "rtt50-2",
+        "ms": 9973,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 351
+      },
+      {
+        "case": "rtt50-3",
+        "ms": 9950,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 64,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 361
+      }
+    ],
+    "median_saved_ms": 64909,
+    "median_speedup": 6.605633802816901,
+    "wins": 3
+  },
+  "rtt600": {
+    "n": 3,
+    "median": 57298,
+    "low": 56797,
+    "high": 58018,
+    "samples": [
+      {
+        "case": "rtt600-1",
+        "ms": 58018,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 68,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 3686
+      },
+      {
+        "case": "rtt600-2",
+        "ms": 57298,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 68,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 3665
+      },
+      {
+        "case": "rtt600-3",
+        "ms": 56797,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 68,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 3670
+      }
+    ],
+    "median_saved_ms": 17584,
+    "median_speedup": 1.3068868023316695,
+    "wins": 2
+  },
+  "rtt800": {
+    "n": 3,
+    "median": 74306,
+    "low": 74044,
+    "high": 74881,
+    "samples": [
+      {
+        "case": "rtt800-1",
+        "ms": 74306,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 68,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 4851
+      },
+      {
+        "case": "rtt800-2",
+        "ms": 74881,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 68,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 4845
+      },
+      {
+        "case": "rtt800-3",
+        "ms": 74044,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {
+          "remote-bundle": 736
+        },
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ],
+        "requests": 1129,
+        "connections": 68,
+        "down": 144104533,
+        "up": 7646674,
+        "flush_ms": 4846
+      }
+    ],
+    "median_saved_ms": 1,
+    "median_speedup": 1.000013354522509,
+    "wins": 2
+  },
+  "unchanged": {
+    "n": 1,
+    "median": 3337,
+    "low": 3337,
+    "high": 3337,
+    "samples": [
+      {
+        "case": "unchanged",
+        "ms": 3337,
+        "cache": {
+          "hit": 1196
+        },
+        "tiers": {
+          "remote-bundle": 733
+        },
+        "misses": [],
+        "requests": 822,
+        "connections": 64,
+        "down": 8939996,
+        "up": 0,
+        "flush_ms": 0
+      }
+    ]
+  },
+  "warm": {
+    "n": 3,
+    "median": 6973,
+    "low": 6927,
+    "high": 7100,
+    "samples": [
+      {
+        "case": "warm-1",
+        "ms": 6973,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {},
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ]
+      },
+      {
+        "case": "warm-2",
+        "ms": 6927,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {},
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ]
+      },
+      {
+        "case": "warm-3",
+        "ms": 7100,
+        "cache": {
+          "hit": 1195,
+          "miss": 1
+        },
+        "tiers": {},
+        "misses": [
+          "cargo_laravel_rust:rustc"
+        ]
+      }
+    ]
+  }
+}

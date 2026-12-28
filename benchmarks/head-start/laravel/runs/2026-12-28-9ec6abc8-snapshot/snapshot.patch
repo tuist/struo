@@ -1,0 +1,820 @@
+diff --git a/crates/struo-engine/src/analysis.rs b/crates/struo-engine/src/analysis.rs
+index 64fd474f..50146c96 100644
+--- a/crates/struo-engine/src/analysis.rs
++++ b/crates/struo-engine/src/analysis.rs
+@@ -2034,6 +2034,16 @@ impl BuildSession {
+         let cache = self.cache.deferring_publication();
+         context.cache = cache.clone();
+         context.retained_targets = Some(Arc::new(retained.clone()));
++        let graph_digest = self
++            .validated_replay_snapshot
++            .as_ref()
++            .filter(|_| {
++                self.resolved_targets
++                    .lock()
++                    .expect("resolved graph lock")
++                    .is_empty()
++            })
++            .and_then(deferred_replay::LocalSnapshot::validated_digest);
+         let scheduler = BuildScheduler::new(
+             root_id,
+             context,
+@@ -2042,6 +2052,7 @@ impl BuildSession {
+             retained,
+             &self.uncached_work,
+         )
++        .with_graph_digest(graph_digest)
+         .with_completed(
+             &self
+                 .discovery_outcomes
+@@ -2404,6 +2415,36 @@ fn analyze_with_memo(
+     Ok(analysis)
+ }
+ 
++fn report_reused_actions(
++    bus: &struo_core::RunEventBus,
++    target_id: &str,
++    actions: &[PerActionOutcome],
++    started: i64,
++) {
++    for action in actions {
++        struo_session::bus_events::action_completed(
++            bus,
++            target_id,
++            "build",
++            action.index,
++            action.identifier.as_deref(),
++            action.display_name.as_deref(),
++            &action.source_files,
++            action.presentation.as_ref(),
++            action.history.as_ref(),
++            0,
++            true,
++            action.exit_code,
++            started,
++            "",
++            0,
++            0,
++            &action.action_digest.to_string(),
++            0,
++        );
++    }
++}
++
+ #[allow(clippy::too_many_lines)]
+ async fn build_one(
+     context: BuildContext,
+@@ -2540,28 +2581,12 @@ async fn build_one(
+                 let duration_ms =
+                     u64::try_from(build_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+                 let was_cached = matches!(outcome.cache_state, struo_core::EvidenceCacheState::Hit);
+-                for action in &outcome.per_action_outcomes {
+-                    struo_session::bus_events::action_completed(
+-                        bus,
+-                        &target_id,
+-                        "build",
+-                        action.index,
+-                        action.identifier.as_deref(),
+-                        action.display_name.as_deref(),
+-                        &action.source_files,
+-                        action.presentation.as_ref(),
+-                        action.history.as_ref(),
+-                        0,
+-                        true,
+-                        action.exit_code,
+-                        build_started_at_epoch_ms,
+-                        "",
+-                        0,
+-                        0,
+-                        &action.action_digest.to_string(),
+-                        0,
+-                    );
+-                }
++                report_reused_actions(
++                    bus,
++                    &target_id,
++                    &outcome.per_action_outcomes,
++                    build_started_at_epoch_ms,
++                );
+                 if publish_lifecycle {
+                     struo_session::bus_events::target_completed(
+                         bus,
+diff --git a/crates/struo-engine/src/analysis/actions/recovery.rs b/crates/struo-engine/src/analysis/actions/recovery.rs
+index 30ccb383..1ca882b9 100644
+--- a/crates/struo-engine/src/analysis/actions/recovery.rs
++++ b/crates/struo-engine/src/analysis/actions/recovery.rs
+@@ -714,6 +714,10 @@ impl Producers {
+         self.has_any_fingerprint([(path, digest)])
+     }
+ 
++    pub(in crate::analysis) fn has_fingerprints(&self) -> bool {
++        !lock(&self.inner.fingerprints).is_empty()
++    }
++
+     pub(in crate::analysis) fn has_any_fingerprint<'a>(
+         &self,
+         inputs: impl IntoIterator<Item = (&'a str, Digest)>,
+diff --git a/crates/struo-engine/src/analysis/deferred_replay.rs b/crates/struo-engine/src/analysis/deferred_replay.rs
+index adfb7189..fb87d04b 100644
+--- a/crates/struo-engine/src/analysis/deferred_replay.rs
++++ b/crates/struo-engine/src/analysis/deferred_replay.rs
+@@ -57,6 +57,10 @@ pub(super) struct LocalSnapshot {
+ }
+ 
+ impl LocalSnapshot {
++    pub(super) fn validated_digest(&self) -> Option<Digest> {
++        self.graph_validated.then_some(self.digest)
++    }
++
+     pub(super) fn outputs_untouched(&self, output_changes: Option<&[String]>) -> bool {
+         let Some(observed) = &self.observed_outputs else {
+             return true;
+diff --git a/crates/struo-engine/src/analysis/scheduler.rs b/crates/struo-engine/src/analysis/scheduler.rs
+index 1b414170..17073a50 100644
+--- a/crates/struo-engine/src/analysis/scheduler.rs
++++ b/crates/struo-engine/src/analysis/scheduler.rs
+@@ -36,6 +36,7 @@ pub(super) struct BuildScheduler<'a> {
+     /// target. It ends once none of them is deferred.
+     resolving: Option<Vec<String>>,
+     completed: HashMap<String, BuildOutcome>,
++    graph_digest: Option<struo_cas::Digest>,
+ }
+ 
+ impl<'a> BuildScheduler<'a> {
+@@ -64,9 +65,15 @@ impl<'a> BuildScheduler<'a> {
+             window: Arc::default(),
+             resolving: None,
+             completed: HashMap::new(),
++            graph_digest: None,
+         }
+     }
+ 
++    pub(super) fn with_graph_digest(mut self, digest: Option<struo_cas::Digest>) -> Self {
++        self.graph_digest = digest;
++        self
++    }
++
+     pub(super) fn resolving(mut self, promises: Vec<String>) -> Self {
+         self.resolving = Some(promises);
+         self
+@@ -92,6 +99,59 @@ impl<'a> BuildScheduler<'a> {
+         // Only graph expansion consumes replay observations. Other roots in
+         // this session may still be deferred, so clear just this build's copy.
+         self.context.replay = None;
++        if let Some(bus) = &self.context.event_bus {
++            let suppressed = &self.context.suppressed_target_lifecycle;
++            let count = self
++                .reachable
++                .iter()
++                .filter(|id| !suppressed.contains(*id))
++                .count();
++            struo_session::bus_events::targets_planned(bus, count);
++            super::graph_plan::publish(
++                bus,
++                self.targets,
++                self.reachable,
++                self.root_id,
++                self.retained,
++            );
++        }
++        if self.retained.len() != 1
++            || !self.retained.contains(self.root_id)
++            || !self.reachable.contains(self.root_id)
++            || self.reachable.len() < 2
++            || !self.completed.is_empty()
++            || !self.context.reuse_target_outcomes
++        {
++            self.graph_digest = None;
++        }
++        if let Some(graph) = self.graph_digest {
++            if let Some(inputs) = self
++                .context
++                .target_outcomes
++                .restore_dependencies(
++                    &self.context,
++                    graph,
++                    self.root_id,
++                    self.targets,
++                    self.reachable,
++                )
++                .await
++            {
++                let mut running = JoinSet::new();
++                self.spawn(
++                    &mut running,
++                    Arc::clone(&self.targets[self.root_id]),
++                    inputs,
++                    0,
++                );
++                let joined = running.join_next().await.context("missing root task")?;
++                let (id, outcome) = joined.context("joining graph build task")??;
++                if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
++                    self.uncached_work.store(true, Ordering::Relaxed);
++                }
++                return Ok(HashMap::from([(id, outcome)]));
++            }
++        }
+         let mut state = Box::new(BuildState::new(
+             self.targets,
+             self.reachable,
+@@ -117,23 +177,6 @@ impl<'a> BuildScheduler<'a> {
+             super::pipeline::Pipeline::new(self.reachable.len(), completed_producers);
+         self.context.pipeline = Some(Arc::new(pipeline));
+ 
+-        if let Some(bus) = &self.context.event_bus {
+-            let suppressed = &self.context.suppressed_target_lifecycle;
+-            let count = self
+-                .reachable
+-                .iter()
+-                .filter(|id| !suppressed.contains(*id))
+-                .count();
+-            struo_session::bus_events::targets_planned(bus, count);
+-            super::graph_plan::publish(
+-                bus,
+-                self.targets,
+-                self.reachable,
+-                self.root_id,
+-                self.retained,
+-            );
+-        }
+-
+         self.spawn_ready(&mut state, &mut running)?;
+         while state.completed < self.reachable.len() {
+             if running.is_empty() {
+@@ -207,6 +250,20 @@ impl<'a> BuildScheduler<'a> {
+                     .with_context(|| format!("target `{target_id}` vanished from graph"))?,
+             );
+             let inputs = state.dependency_inputs(&target, self.reachable)?;
++            if target_id == self.root_id
++                && !inputs.early_dependencies
++                && state.completed + 1 == self.reachable.len()
++            {
++                if let Some(graph) = self.graph_digest {
++                    self.context.target_outcomes.snapshot_dependencies(
++                        &self.context,
++                        graph,
++                        &target,
++                        self.reachable,
++                        &inputs,
++                    );
++                }
++            }
+             if target_id != self.root_id
+                 && !self
+                     .context
+@@ -225,37 +282,48 @@ impl<'a> BuildScheduler<'a> {
+                 "spawning graph target build task"
+             );
+ 
+-            let context = self.context.clone();
+-            let build = build_reporting_failure(self.context.clone(), target, inputs);
+-            let materialize = self.retained.contains(&target_id);
+-            // Restoration stays in the task so unrelated completions can be joined.
+-            running.spawn(self.window.hold(struo_core::with_scheduling_priority(
+-                critical_depth,
+-                async move {
+-                    let bus = context.event_bus.clone();
+-                    let finish = Box::pin(async {
+-                        let (target_id, outcome) = build.await?;
+-                        let materialize =
+-                            materialize || outcome.provider.materialize_before_dependent_analysis();
+-                        if materialize {
+-                            materialize_completed(&context, &target_id, &outcome).await?;
+-                        }
+-                        if let Some(pipeline) = &context.pipeline {
+-                            pipeline.complete(&target_id, &outcome, materialize)?;
+-                        }
+-                        Ok((target_id, outcome))
+-                    });
+-                    struo_session::bus_events::observe_target_transfers(
+-                        bus.as_ref(),
+-                        &target_id,
+-                        finish,
+-                    )
+-                    .await
+-                },
+-            )));
++            self.spawn(running, target, inputs, critical_depth);
+         }
+         Ok(())
+     }
++
++    fn spawn(
++        &self,
++        running: &mut JoinSet<Result<(String, BuildOutcome)>>,
++        target: Arc<GraphTarget>,
++        inputs: DependencyInputs,
++        critical_depth: usize,
++    ) {
++        let target_id = target.label.id.clone();
++        let context = self.context.clone();
++        let build = build_reporting_failure(self.context.clone(), target, inputs);
++        let materialize = self.retained.contains(&target_id);
++        // Restoration stays in the task so unrelated completions can be joined.
++        running.spawn(self.window.hold(struo_core::with_scheduling_priority(
++            critical_depth,
++            async move {
++                let bus = context.event_bus.clone();
++                let finish = Box::pin(async {
++                    let (target_id, outcome) = build.await?;
++                    let materialize =
++                        materialize || outcome.provider.materialize_before_dependent_analysis();
++                    if materialize {
++                        materialize_completed(&context, &target_id, &outcome).await?;
++                    }
++                    if let Some(pipeline) = &context.pipeline {
++                        pipeline.complete(&target_id, &outcome, materialize)?;
++                    }
++                    Ok((target_id, outcome))
++                });
++                struo_session::bus_events::observe_target_transfers(
++                    bus.as_ref(),
++                    &target_id,
++                    finish,
++                )
++                .await
++            },
++        )));
++    }
+ }
+ 
+ /// `build_one` reports a target that finishes. This also reports the one that
+diff --git a/crates/struo-engine/src/analysis/scheduler/state.rs b/crates/struo-engine/src/analysis/scheduler/state.rs
+index 1a2bffd8..f0dc6bed 100644
+--- a/crates/struo-engine/src/analysis/scheduler/state.rs
++++ b/crates/struo-engine/src/analysis/scheduler/state.rs
+@@ -33,9 +33,8 @@ pub(in super::super) struct DependencyInputs {
+     pub early_dependencies: bool,
+ }
+ 
+-#[cfg(test)]
+ impl DependencyInputs {
+-    pub(super) fn all_action_digests(&self) -> Vec<(String, Digest)> {
++    pub(in super::super) fn all_action_digests(&self) -> Vec<(String, Digest)> {
+         let mut all = self.action_digests.clone();
+         if let Some((defs, _)) = &self.definition_action_digests {
+             all.extend(defs.iter().cloned());
+diff --git a/crates/struo-engine/src/analysis/target_outcomes.rs b/crates/struo-engine/src/analysis/target_outcomes.rs
+index a3a41b6b..6917d449 100644
+--- a/crates/struo-engine/src/analysis/target_outcomes.rs
++++ b/crates/struo-engine/src/analysis/target_outcomes.rs
+@@ -40,6 +40,8 @@ use super::source_digest_cache::KnownChanges;
+ use super::{AvailableInput, BuildOutcome};
+ use struo_session::commands::change_tracker::ChangePosition;
+ 
++mod snapshot;
++
+ // Earlier workspace outcomes could be recorded under a stale source key.
+ const SCHEMA: &str = "struo.target-outcomes.v14";
+ const INDEX: &str = "index.json";
+@@ -184,6 +186,7 @@ pub(super) struct TargetOutcomes {
+     /// The record names this invocation reused or wrote, written back as the
+     /// index on the way out.
+     learned: std::sync::Mutex<BTreeMap<String, String>>,
++    carried: std::sync::Mutex<Vec<String>>,
+     /// Cache keys of the actions behind every outcome this invocation reused
+     /// or recorded, so a later build that skips them all still counts as
+     /// using them.
+@@ -259,6 +262,7 @@ impl TargetOutcomes {
+                 directory,
+                 stored,
+                 learned: std::sync::Mutex::new(BTreeMap::new()),
++                carried: std::sync::Mutex::default(),
+                 used: std::sync::Mutex::new(std::collections::HashSet::new()),
+                 marks_use,
+                 opened_at: SystemTime::now(),
+@@ -288,7 +292,11 @@ impl TargetOutcomes {
+     fn load(&self, target_id: &str) -> Option<Record> {
+         let name = self.stored.get(target_id)?;
+         let raw = std::fs::read(self.record_path(name)).ok()?;
+-        let mut record: Record = serde_json::from_slice(&raw).ok()?;
++        self.decode_record(&raw)
++    }
++
++    fn decode_record(&self, raw: &[u8]) -> Option<Record> {
++        let mut record: Record = serde_json::from_slice(raw).ok()?;
+         self.sets
+             .resolve_inputs(&self.workspace, &mut record.sources)
+             .ok()?;
+@@ -441,21 +449,32 @@ impl TargetOutcomes {
+         if !self.enabled {
+             return None;
+         }
+-        let (Some(sources), Some(outputs)) = (changes.sources(), changes.outputs()) else {
+-            return None;
+-        };
++        changes.sources()?;
++        changes.outputs()?;
+         let Some(record) = self.load(&target.label.id) else {
+             tracing::trace!(target = %target.label.id, "no recorded outcome for this target");
+             return None;
+         };
+-        if super::has_uncached_actions(record.cache_state, &record.per_action_outcomes) {
+-            tracing::trace!(target = %target.label.id, "recorded outcome contains mandatory uncached work");
+-            return None;
+-        }
+         if record.key != key {
+             tracing::trace!(target = %target.label.id, "target or a dependency of it moved");
+             return None;
+         }
++        self.validate_record(target, record, changes, source_digest_cache)
++    }
++
++    fn validate_record(
++        &self,
++        target: &GraphTarget,
++        record: Record,
++        changes: &KnownChanges,
++        source_digest_cache: Option<&super::SourceDigestCache>,
++    ) -> Option<Record> {
++        let sources = changes.sources()?;
++        let outputs = changes.outputs()?;
++        if super::has_uncached_actions(record.cache_state, &record.per_action_outcomes) {
++            tracing::trace!(target = %target.label.id, "recorded outcome contains mandatory uncached work");
++            return None;
++        }
+         if !record
+             .provider
+             .transitive_sets_available(&self.workspace, &self.sets)
+@@ -665,6 +684,10 @@ impl TargetOutcomes {
+         let Some(name) = self.stored.get(target_id) else {
+             return;
+         };
++        self.carried
++            .lock()
++            .expect("carried outcomes lock")
++            .push(target_id.to_owned());
+         self.learned
+             .lock()
+             .unwrap_or_else(std::sync::PoisonError::into_inner)
+diff --git a/crates/struo-engine/src/analysis/target_outcomes/snapshot.rs b/crates/struo-engine/src/analysis/target_outcomes/snapshot.rs
+new file mode 100644
+index 00000000..3a201f79
+--- /dev/null
++++ b/crates/struo-engine/src/analysis/target_outcomes/snapshot.rs
+@@ -0,0 +1,256 @@
++use std::collections::{BTreeMap, HashMap, HashSet};
++use std::io::{Read, Write};
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::Arc;
++
++use serde::{Deserialize, Serialize};
++use struo_cas::Digest;
++use struo_frontend::analysis::{CommandPolicy, SharedProvider};
++use struo_frontend::GraphTarget;
++use struo_session::bus_events;
++
++use super::super::cached_graph::{MAX_BYTES, MEMORY_BYTES};
++use super::super::input_layers::{InputLayer, InputLayers};
++use super::super::{report_reused_actions, AvailableInput, BuildContext, DependencyInputs};
++use super::{hash_field, TargetOutcomes};
++
++const FILE: &str = "root-inputs.v1";
++
++#[derive(Deserialize, Serialize)]
++struct Snapshot {
++    order: Vec<String>,
++    providers: Vec<SharedProvider>,
++    roles: BTreeMap<String, Vec<SharedProvider>>,
++    digests: Vec<(String, Digest)>,
++    paths: Vec<(String, AvailableInput)>,
++}
++
++impl TargetOutcomes {
++    // Bind the inputs to both the validated graph and every dependency's
++    // content-addressed record. The root's own record changes on each edit.
++    fn snapshot_key(
++        &self,
++        context: &BuildContext,
++        graph: Digest,
++        root: &GraphTarget,
++        reachable: &HashSet<String>,
++    ) -> Option<blake3::Hasher> {
++        let mut hash = blake3::Hasher::new();
++        hash.update(graph.as_bytes());
++        let key = context.analyzer.analysis_key(
++            root,
++            &self.workspace,
++            &[],
++            &BTreeMap::new(),
++            FILE,
++            context.analysis_memo.executable_identity()?,
++        )?;
++        hash_field(&mut hash, key.as_bytes());
++        if let Some(state) = context.producers.local_state() {
++            hash_field(&mut hash, state.workspace_key().as_bytes());
++        }
++        let mut count = 0;
++        for (id, name) in &self.stored {
++            if id != &root.label.id && reachable.contains(id) {
++                hash_field(&mut hash, id.as_bytes());
++                hash_field(&mut hash, name.as_bytes());
++                count += 1;
++            }
++        }
++        (count + 1 == reachable.len()).then_some(hash)
++    }
++
++    pub(in crate::analysis) fn snapshot_dependencies(
++        &self,
++        context: &BuildContext,
++        graph: Digest,
++        root: &GraphTarget,
++        reachable: &HashSet<String>,
++        inputs: &DependencyInputs,
++    ) -> Option<()> {
++        let _permit = context.resources.try_reserve_memory(MEMORY_BYTES)?;
++        let order = self.carried.lock().ok()?;
++        if order.len() + 1 != reachable.len()
++            || order
++                .iter()
++                .any(|id| id == &root.label.id || !reachable.contains(id))
++            || order.iter().collect::<HashSet<_>>().len() != order.len()
++        {
++            return None;
++        }
++        let mut hash = self.snapshot_key(context, graph, root, reachable)?;
++        let snapshot = Snapshot {
++            order: order.clone(),
++            providers: inputs.providers.clone(),
++            roles: inputs.providers_by_role.clone(),
++            digests: inputs.all_action_digests(),
++            paths: inputs
++                .input_layers
++                .flatten_borrowed()
++                .into_iter()
++                .map(|(path, input)| (path.to_owned(), input))
++                .collect(),
++        };
++        drop(order);
++        let mut temp = super::super::cache_record::stage_json(&self.directory, &snapshot).ok()?;
++        if temp.as_file().metadata().ok()?.len() + 32 > MAX_BYTES {
++            return None;
++        }
++        let mut file = std::fs::File::open(temp.path()).ok()?;
++        std::io::copy(&mut file, &mut hash).ok()?;
++        temp.write_all(hash.finalize().as_bytes()).ok()?;
++        temp.persist(self.directory.join(FILE)).ok()?;
++        tracing::debug!(
++            dependencies = reachable.len() - 1,
++            "stored root dependency snapshot"
++        );
++        Some(())
++    }
++
++    pub(in crate::analysis) async fn restore_dependencies(
++        &self,
++        context: &BuildContext,
++        graph: Digest,
++        root: &str,
++        targets: &HashMap<String, Arc<GraphTarget>>,
++        reachable: &HashSet<String>,
++    ) -> Option<DependencyInputs> {
++        if !self.enabled
++            || self.stored.is_empty()
++            || !self.learned.lock().ok()?.is_empty()
++            || context.producers.has_fingerprints()
++        {
++            return None;
++        }
++        context.changes.sources()?;
++        context.changes.outputs()?;
++        let file = std::fs::File::open(self.directory.join(FILE)).ok()?;
++        let permit = context.resources.try_reserve_memory(MEMORY_BYTES)?;
++        let mut bytes = Vec::new();
++        file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
++        if bytes.len() as u64 > MAX_BYTES {
++            return None;
++        }
++        let (payload, checksum) = bytes.split_at(bytes.len().checked_sub(32)?);
++        let mut hash = self.snapshot_key(context, graph, targets.get(root)?, reachable)?;
++        if hash.update(payload).finalize().as_bytes() != checksum {
++            return None;
++        }
++        let snapshot: Snapshot = serde_json::from_slice(payload).ok()?;
++        let remaining = AtomicU64::new(MAX_BYTES - bytes.len() as u64);
++        let check = |id: &String| {
++            let name = self.stored.get(id)?;
++            let file = std::fs::File::open(self.record_path(name)).ok()?;
++            let len = file.metadata().ok()?.len();
++            remaining
++                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(len))
++                .ok()?;
++            let mut raw = Vec::with_capacity(len as usize);
++            file.take(len + 1).read_to_end(&mut raw).ok()?;
++            if raw.len() as u64 != len || Digest::of_bytes(&raw).to_hex() != *name {
++                return None;
++            }
++            let record = self.validate_record(
++                targets.get(id)?,
++                self.decode_record(&raw)?,
++                &context.changes,
++                Some(&context.source_digest_cache),
++            )?;
++            if record.result.exit_code != 0
++                || record.workspace_local
++                || !record.intermediate_outputs.is_empty()
++                || record.provider.materialize_before_dependent_analysis()
++                || !context.analyzer.observations_hold(
++                    &self.workspace,
++                    &record.observations,
++                    CommandPolicy::Rerun,
++                    &context.unchanged,
++                )
++            {
++                return None;
++            }
++            if let Some(stored) = record.input_fingerprint {
++                self.fingerprints.decode(stored).ok()?;
++            }
++            Some((record.cache_keys, record.per_action_outcomes))
++        };
++        let permits = std::iter::from_fn(|| permit.try_additional_default_without_eviction())
++            .take(
++                snapshot
++                    .order
++                    .len()
++                    .min(context.resources.max_parallel_actions()),
++            )
++            .collect::<Vec<_>>();
++        if permits.is_empty() {
++            return None;
++        }
++        let workers = permits.len();
++        let mut results = std::thread::scope(|scope| {
++            let mut handles = Vec::new();
++            for (offset, worker) in permits.into_iter().enumerate() {
++                let jobs = snapshot
++                    .order
++                    .iter()
++                    .enumerate()
++                    .skip(offset)
++                    .step_by(workers);
++                handles.push(
++                    std::thread::Builder::new()
++                        .spawn_scoped(scope, move || {
++                            let _worker = worker;
++                            jobs.map(|(index, id)| Some((index, check(id)?)))
++                                .collect::<Option<Vec<_>>>()
++                        })
++                        .ok()?,
++                );
++            }
++            let mut results = Vec::with_capacity(snapshot.order.len());
++            for handle in handles {
++                results.extend(handle.join().ok()??);
++            }
++            Some(results)
++        })?;
++        results.sort_unstable_by_key(|(index, _)| *index);
++        let mut keys = Vec::new();
++        for (index, (cache_keys, actions)) in results {
++            keys.extend(cache_keys);
++            let id = &snapshot.order[index];
++            self.carry_forward(id);
++            if let Some(bus) = &context.event_bus {
++                let publish = !context.suppressed_target_lifecycle.contains(id);
++                if publish {
++                    bus_events::target_queued(bus, id);
++                    bus_events::target_executing(bus, id);
++                }
++                report_reused_actions(bus, id, &actions, bus_events::now_ms());
++                if publish {
++                    bus_events::target_completed(bus, id, 0, true, 0);
++                }
++            }
++        }
++        self.used
++            .lock()
++            .expect("used actions lock")
++            .extend(keys.iter().copied());
++        drop(permit);
++        if self.marks_use {
++            context.cache.mark_actions_used(keys).await;
++        }
++        tracing::debug!(
++            dependencies = snapshot.order.len(),
++            "reused root dependency snapshot"
++        );
++        Some(DependencyInputs {
++            providers: snapshot.providers,
++            providers_by_role: snapshot.roles,
++            action_digests: snapshot.digests,
++            definition_action_digests: None,
++            input_layers: InputLayers::new(vec![InputLayer::above(
++                &InputLayers::default(),
++                snapshot.paths,
++            )]),
++            early_dependencies: false,
++        })
++    }
++}
+diff --git a/crates/struo-engine/src/analysis/target_outcomes/tests.rs b/crates/struo-engine/src/analysis/target_outcomes/tests.rs
+index 38c61482..2848e0b4 100644
+--- a/crates/struo-engine/src/analysis/target_outcomes/tests.rs
++++ b/crates/struo-engine/src/analysis/target_outcomes/tests.rs
+@@ -392,6 +392,104 @@ async fn an_unreported_change_to_an_output_visits_it_again() {
+         .is_none());
+ }
+ 
++#[tokio::test]
++async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies() {
++    use crate::analysis::{BuildSession, DependencyInputs, InputLayers};
++    use std::sync::Arc;
++
++    let workspace = TempDir::new().unwrap();
++    let cache = struo_cas::CacheProvider::open_local(workspace.path().join("cache"));
++    let dep = target("", "dep");
++    let mut root = target("", "app");
++    root.deps.push(dep.label.id.clone());
++    let mut session = BuildSession::new_with_analyzer(
++        workspace.path(),
++        &cache,
++        vec![dep.clone(), root.clone()],
++        struo_frontend::analysis::AnalysisEngine::from_source("").unwrap(),
++        SandboxMode::Off,
++    );
++    let graph = Digest::of_bytes(b"settled");
++    let targets = session.graph_targets();
++    let reachable = targets.keys().cloned().collect();
++    let mut built = outcome(&[]);
++    built.cache_keys.push(Digest::of_bytes(b"compile"));
++    let saved = round_trip(&workspace, |outcomes| {
++        outcomes.record(
++            &dep,
++            "key".into(),
++            &AnalysisObservations::default(),
++            &inputs(&["dep.rs"]),
++            &built,
++        );
++    });
++    let source = workspace.path().join("dep.rs");
++    std::fs::write(&source, "original").unwrap();
++    session
++        .source_digest_cache
++        .digest(workspace.path(), "dep.rs")
++        .unwrap();
++    saved.carry_forward(&dep.label.id);
++    let original = DependencyInputs {
++        providers: vec![built.provider.clone()],
++        providers_by_role: BTreeMap::new(),
++        action_digests: vec![(dep.label.id.clone(), built.action_digest)],
++        definition_action_digests: None,
++        input_layers: InputLayers::default(),
++        early_dependencies: false,
++    };
++    saved
++        .snapshot_dependencies(
++            &session.build_context(),
++            graph,
++            &root,
++            &reachable,
++            &original,
++        )
++        .unwrap();
++    session.target_outcomes = Arc::new(TargetOutcomes::open(
++        workspace.path(),
++        "build",
++        SandboxMode::Off,
++        "",
++        Some(&position()),
++        TransitiveSets::default(),
++    ));
++    let store = Arc::clone(&session.target_outcomes);
++    for (key, changes) in [
++        (graph, KnownChanges::Unknown),
++        (Digest::of_bytes(b"other graph"), changed(&["app.rs"], &[])),
++        (graph, changed(&["dep.rs"], &[])),
++    ] {
++        session.with_known_changes(changes);
++        assert!(store
++            .restore_dependencies(
++                &session.build_context(),
++                key,
++                &root.label.id,
++                &targets,
++                &reachable
++            )
++            .await
++            .is_none());
++        assert!(store.used_actions().is_empty());
++    }
++    session.with_known_changes(changed(&["app.rs"], &[]));
++    let restored = store
++        .restore_dependencies(
++            &session.build_context(),
++            graph,
++            &root.label.id,
++            &targets,
++            &reachable,
++        )
++        .await
++        .unwrap();
++    assert_eq!(restored.providers, original.providers);
++    assert_eq!(restored.action_digests, original.action_digests);
++    assert_eq!(store.used_actions(), built.cache_keys);
++}
++
+ #[test]
+ fn a_missing_intermediate_output_does_not_visit_it_again() {
+     let workspace = TempDir::new().unwrap();

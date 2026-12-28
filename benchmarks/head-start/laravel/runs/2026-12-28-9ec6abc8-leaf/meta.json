@@ -1,0 +1,22 @@
+{
+  "date_utc": "2026-12-28",
+  "status": "unpublished diagnostic",
+  "repository": "https://github.com/laravel/rust-framework",
+  "revision": "ae98a69b4e90fe634950b6e7e59cb7366fa7c67a",
+  "struo_revision": "9ec6abc8f21f2535ab9f9c6d560ee55e85a69920",
+  "struo_binary_sha256": "31b6c582d8b4447dbadb8afbe775fd3a6bb7e3ed149b7173350ce7f96b5a855a",
+  "origin": "Amp orb graph driver built by mise/tasks/graph.sh: CARGO_PROFILE_BOOTSTRAP_STRIP=symbols mise exec -- cargo build --locked --profile bootstrap --package struo-cli --bin struo --target-dir <bootstrap-cache>",
+  "host": "Ubuntu 24.04.5 Linux 6.1.155+ x86_64 AMD EPYC, 16 vCPUs, 16399960 KiB visible RAM, no separate cgroup v2 memory.max exposed",
+  "struo_memory_bytes": 11195706026,
+  "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "1.100.1 (3acc79c0c 2026-11-05)",
+  "node": "26.10.0",
+  "provider": "RustFS 1.1.0 S3 on loopback via Head Start proxy, one RTT per request plus one per new connection, unlimited bandwidth",
+  "target": "cargo_laravel_rust",
+  "native": "cargo build --locked --quiet -p laravel-rust --lib --features database-sqlite",
+  "settings": "Helix adapter isolate_env only. Upstream Cargo dev profile with database-sqlite and defaults. No grammar or debug settings from Helix. Pinned upstream Cargo.lock. Cargo metadata prefetched. Per-tool incremental defaults.",
+  "rounds": 3,
+  "rtt_ms": [0, 10, 50, 150, 400, 600, 800],
+  "summary_unit": "ms",
+  "phases_unit": "seconds"
+}

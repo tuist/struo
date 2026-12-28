@@ -1,0 +1,10 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index ab7e5ec..cc8df0a 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -416,4 +416,4 @@ pub use crate::view::view;
+ pub use laravel_rust_macros::once;
+ 
+ /// The framework version.
+-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
++pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-leaf");
