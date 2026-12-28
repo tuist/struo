@@ -1,0 +1,7 @@
+case,total_ms,download_span_ms,steal_pct,cargo_crates,cargo_archive_bytes,hits,misses,remote_bundle_hits,requests,connections,down_bytes,up_bytes,version
+seed,64847,3278,0.77,0,0,0,1196,0,,,,,0.7.0
+unchanged,1214,868,1.23,0,0,1196,0,733,822,67,8953856,0,0.7.0
+cargo-4,45581,2613,0.522,296,46126870,,,,,,,,0.7.0-leaf
+home-4,12847,11956,0.193,0,0,1195,1,736,1129,64,144118421,7646687,0.7.0-leaf
+home-5,12589,11742,0.197,0,0,1195,1,736,1129,64,144118421,7646687,0.7.0-leaf
+cargo-5,46592,2369,0.876,296,46126870,,,,,,,,0.7.0-leaf
