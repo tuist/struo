@@ -765,9 +765,8 @@ impl CacheProvider {
         })
     }
 
-    /// Prefetch a remote action-result bundle and immediately begin streaming
-    /// any output blobs the bundle marks for eager materialization into
-    /// `staging_dir`.
+    /// Prefetch a remote action-result bundle and remember where to stage
+    /// hinted outputs once the caller validates the action's inputs.
     pub fn prefetch_action_bundle_with_outputs<'a>(
         &'a self,
         key: &'a Digest,
@@ -786,8 +785,14 @@ impl CacheProvider {
         })
     }
 
-    /// Claim an eagerly prefetched output file for `digest`, awaiting an
-    /// in-flight download when one was already started by the bundle prefetch.
+    /// Start streaming hinted outputs of a validated cache hit.
+    pub fn prefetch_validated_outputs(&self, result: &ActionResult) {
+        if let Self::Remote(cache) = self {
+            cache.prefetch_validated_outputs(result);
+        }
+    }
+
+    /// Claim a prefetched output file, awaiting any in-flight download.
     pub fn take_prefetched_file<'a>(
         &'a self,
         digest: &'a Digest,

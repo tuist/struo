@@ -161,10 +161,18 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
         deferred.put_action_result(&action, &result).await.unwrap();
         actions.push((action, result, blob));
     }
+    let large = deferred.put_blob(&vec![42; 65536]).await.unwrap();
+    let producer = Digest::of_bytes(b"large-output-action");
+    let mut result = actions[0].1.clone();
+    result.outputs.insert("out.txt".to_owned(), large);
+    deferred
+        .put_action_result(&producer, &result)
+        .await
+        .unwrap();
     deferred.flush_publications().await;
     let bundle_key = Digest::of_bytes(b"bundle-root");
     writer
-        .publish_action_bundle(&bundle_key, &[])
+        .publish_action_bundle(&bundle_key, &[large])
         .await
         .unwrap();
 
@@ -178,7 +186,7 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
     let reader_root = tempfile::tempdir().unwrap();
     let reader = CacheProvider::remote(reader_root.path(), remote, RemoteAccess::ReadOnly);
     let loaded = reader.prefetch_action_bundle(&bundle_key).await.unwrap();
-    assert_eq!(loaded, 3);
+    assert_eq!(loaded, 4);
     for (action, expected, blob) in &actions {
         let hit = reader
             .lookup_action_result_lazy(action)
@@ -190,4 +198,13 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
         assert!(reader.has_blob(blob).await.unwrap());
         assert!(reader.get_blob(blob).await.is_ok());
     }
+    let candidate = reader
+        .lookup_action_result_lazy(&producer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(reader.take_prefetched_file(&large).await.is_none());
+    reader.prefetch_validated_outputs(&candidate.result);
+    let file = reader.take_prefetched_file(&large).await.unwrap();
+    assert_eq!(std::fs::read(file.file.path()).unwrap(), vec![42; 65536]);
 }

@@ -1917,6 +1917,7 @@ async fn probe_cached_action(
             None => true,
         };
         if valid && lint_report::check(context, &result).await.is_ok() {
+            context.cache.prefetch_validated_outputs(&result);
             // A reused earlier variant is the most recent one again, so the
             // edits that follow push out older results before this one.
             if let Some(discovery) = context.input_discovery.filter(|_| key != action_digest) {

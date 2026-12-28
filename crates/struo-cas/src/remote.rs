@@ -449,21 +449,28 @@ impl RemoteCache {
                 encoded_bytes = body.size,
                 "prefetched remote action result bundle"
             );
-            if !prefetch_blobs.is_empty() {
-                self.spawn_blob_prefetches(prefetch_blobs, staging_dir, strip_header);
+            // Even an exact key can precede validation of discovered inputs.
+            if let Ok(mut hints) = self.bundles.output_hints.lock() {
+                let destination = bundle::PrefetchDestination {
+                    staging_dir,
+                    strip_header,
+                };
+                for digest in prefetch_blobs {
+                    hints.insert(digest, destination.clone());
+                }
             }
         }
         Ok(count)
     }
 
-    fn spawn_blob_prefetches(
-        &self,
-        digests: Vec<Digest>,
-        staging_dir: Option<PathBuf>,
-        strip_header: Option<(&'static [u8], usize)>,
-    ) {
-        let staging_dir = staging_dir.unwrap_or_else(|| self.local.scratch_dir());
-        for digest in digests {
+    pub(crate) fn prefetch_validated_outputs(&self, result: &ActionResult) {
+        let Ok(mut hints) = self.bundles.output_hints.lock() else {
+            return;
+        };
+        for &digest in result.outputs.values() {
+            let Some(destination) = hints.remove(&digest) else {
+                continue;
+            };
             if is_empty_blob(&digest) || self.bundles.has_blob(&digest) {
                 continue;
             }
@@ -477,7 +484,9 @@ impl RemoteCache {
             let budget = self.budget.clone();
             let transfers = Arc::clone(&self.transfers);
             let downloads = Arc::clone(&self.downloads);
-            let dir = staging_dir.clone();
+            let dir = destination
+                .staging_dir
+                .unwrap_or_else(|| self.local.scratch_dir());
             let handle = tokio::spawn(async move {
                 let result = prefetch_single_blob(
                     local,
@@ -487,7 +496,7 @@ impl RemoteCache {
                     downloads,
                     digest,
                     dir,
-                    strip_header,
+                    destination.strip_header,
                 )
                 .await;
                 let _ = tx.send(result);

@@ -149,12 +149,19 @@ struct ActionBundle {
     prefetch_blobs: Vec<Digest>,
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct PrefetchDestination {
+    pub staging_dir: Option<PathBuf>,
+    pub strip_header: Option<(&'static [u8], usize)>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct BundleState {
     prefetched_actions: RwLock<HashMap<Digest, ActionResult>>,
     prefetched_blobs: RwLock<HashMap<Digest, Vec<u8>>>,
     observed_actions: Mutex<HashMap<Digest, ActionResult>>,
     pending_mirrors: Mutex<Vec<(Digest, ActionResult)>>,
+    pub(super) output_hints: Mutex<HashMap<Digest, PrefetchDestination>>,
     prefetched_files: Mutex<HashMap<Digest, oneshot::Receiver<Option<PrefetchedFile>>>>,
     prefetch_tasks: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -171,6 +178,9 @@ pub(super) fn bundle_key(digest: &Digest) -> String {
 
 impl BundleState {
     pub(super) fn cancel_unclaimed_prefetches(&self) {
+        if let Ok(mut hints) = self.output_hints.lock() {
+            hints.clear();
+        }
         if let Ok(mut map) = self.prefetched_files.lock() {
             map.clear();
         }
