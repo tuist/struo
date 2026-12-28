@@ -1,0 +1,7 @@
+case,total_ms,download_span_ms,steal_pct,cargo_crates,cargo_archive_bytes,hits,misses,remote_bundle_hits,requests,connections,down_bytes,up_bytes,version
+unchanged,1437,772,0.0,0,0,1196,0,733,469,64,8950090,0,0.7.0
+unchanged,1797,1479,0.0,0,0,1196,0,733,469,64,8957772,0,0.7.0
+unchanged,1770,1459,0.0,0,0,1196,0,733,469,64,8957772,0,0.7.0
+unchanged,1524,779,2.72,0,0,1196,0,733,469,64,8950090,0,0.7.0
+unchanged,1741,894,1.821,0,0,1196,0,733,469,64,8950090,0,0.7.0
+unchanged,2064,1662,3.245,0,0,1196,0,733,469,64,8957772,0,0.7.0
