@@ -57,6 +57,10 @@ pub(super) struct LocalSnapshot {
 }
 
 impl LocalSnapshot {
+    pub(super) fn validated_digest(&self) -> Option<Digest> {
+        self.graph_validated.then_some(self.digest)
+    }
+
     pub(super) fn outputs_untouched(&self, output_changes: Option<&[String]>) -> bool {
         let Some(observed) = &self.observed_outputs else {
             return true;

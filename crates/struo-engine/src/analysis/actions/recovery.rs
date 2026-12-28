@@ -714,6 +714,10 @@ impl Producers {
         self.has_any_fingerprint([(path, digest)])
     }
 
+    pub(in crate::analysis) fn has_fingerprints(&self) -> bool {
+        !lock(&self.inner.fingerprints).is_empty()
+    }
+
     pub(in crate::analysis) fn has_any_fingerprint<'a>(
         &self,
         inputs: impl IntoIterator<Item = (&'a str, Digest)>,

@@ -40,6 +40,8 @@ use super::source_digest_cache::KnownChanges;
 use super::{AvailableInput, BuildOutcome};
 use struo_session::commands::change_tracker::ChangePosition;
 
+mod snapshot;
+
 // Earlier workspace outcomes could be recorded under a stale source key.
 const SCHEMA: &str = "struo.target-outcomes.v14";
 const INDEX: &str = "index.json";
@@ -184,6 +186,7 @@ pub(super) struct TargetOutcomes {
     /// The record names this invocation reused or wrote, written back as the
     /// index on the way out.
     learned: std::sync::Mutex<BTreeMap<String, String>>,
+    carried: std::sync::Mutex<Vec<String>>,
     /// Cache keys of the actions behind every outcome this invocation reused
     /// or recorded, so a later build that skips them all still counts as
     /// using them.
@@ -259,6 +262,7 @@ impl TargetOutcomes {
                 directory,
                 stored,
                 learned: std::sync::Mutex::new(BTreeMap::new()),
+                carried: std::sync::Mutex::default(),
                 used: std::sync::Mutex::new(std::collections::HashSet::new()),
                 marks_use,
                 opened_at: SystemTime::now(),
@@ -288,7 +292,11 @@ impl TargetOutcomes {
     fn load(&self, target_id: &str) -> Option<Record> {
         let name = self.stored.get(target_id)?;
         let raw = std::fs::read(self.record_path(name)).ok()?;
-        let mut record: Record = serde_json::from_slice(&raw).ok()?;
+        self.decode_record(&raw)
+    }
+
+    fn decode_record(&self, raw: &[u8]) -> Option<Record> {
+        let mut record: Record = serde_json::from_slice(raw).ok()?;
         self.sets
             .resolve_inputs(&self.workspace, &mut record.sources)
             .ok()?;
@@ -441,19 +449,30 @@ impl TargetOutcomes {
         if !self.enabled {
             return None;
         }
-        let (Some(sources), Some(outputs)) = (changes.sources(), changes.outputs()) else {
-            return None;
-        };
+        changes.sources()?;
+        changes.outputs()?;
         let Some(record) = self.load(&target.label.id) else {
             tracing::trace!(target = %target.label.id, "no recorded outcome for this target");
             return None;
         };
-        if super::has_uncached_actions(record.cache_state, &record.per_action_outcomes) {
-            tracing::trace!(target = %target.label.id, "recorded outcome contains mandatory uncached work");
-            return None;
-        }
         if record.key != key {
             tracing::trace!(target = %target.label.id, "target or a dependency of it moved");
+            return None;
+        }
+        self.validate_record(target, record, changes, source_digest_cache)
+    }
+
+    fn validate_record(
+        &self,
+        target: &GraphTarget,
+        record: Record,
+        changes: &KnownChanges,
+        source_digest_cache: Option<&super::SourceDigestCache>,
+    ) -> Option<Record> {
+        let sources = changes.sources()?;
+        let outputs = changes.outputs()?;
+        if super::has_uncached_actions(record.cache_state, &record.per_action_outcomes) {
+            tracing::trace!(target = %target.label.id, "recorded outcome contains mandatory uncached work");
             return None;
         }
         if !record
@@ -665,6 +684,10 @@ impl TargetOutcomes {
         let Some(name) = self.stored.get(target_id) else {
             return;
         };
+        self.carried
+            .lock()
+            .expect("carried outcomes lock")
+            .push(target_id.to_owned());
         self.learned
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

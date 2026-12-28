@@ -392,6 +392,104 @@ async fn an_unreported_change_to_an_output_visits_it_again() {
         .is_none());
 }
 
+#[tokio::test]
+async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies() {
+    use crate::analysis::{BuildSession, DependencyInputs, InputLayers};
+    use std::sync::Arc;
+
+    let workspace = TempDir::new().unwrap();
+    let cache = struo_cas::CacheProvider::open_local(workspace.path().join("cache"));
+    let dep = target("", "dep");
+    let mut root = target("", "app");
+    root.deps.push(dep.label.id.clone());
+    let mut session = BuildSession::new_with_analyzer(
+        workspace.path(),
+        &cache,
+        vec![dep.clone(), root.clone()],
+        struo_frontend::analysis::AnalysisEngine::from_source("").unwrap(),
+        SandboxMode::Off,
+    );
+    let graph = Digest::of_bytes(b"settled");
+    let targets = session.graph_targets();
+    let reachable = targets.keys().cloned().collect();
+    let mut built = outcome(&[]);
+    built.cache_keys.push(Digest::of_bytes(b"compile"));
+    let saved = round_trip(&workspace, |outcomes| {
+        outcomes.record(
+            &dep,
+            "key".into(),
+            &AnalysisObservations::default(),
+            &inputs(&["dep.rs"]),
+            &built,
+        );
+    });
+    let source = workspace.path().join("dep.rs");
+    std::fs::write(&source, "original").unwrap();
+    session
+        .source_digest_cache
+        .digest(workspace.path(), "dep.rs")
+        .unwrap();
+    saved.carry_forward(&dep.label.id);
+    let original = DependencyInputs {
+        providers: vec![built.provider.clone()],
+        providers_by_role: BTreeMap::new(),
+        action_digests: vec![(dep.label.id.clone(), built.action_digest)],
+        definition_action_digests: None,
+        input_layers: InputLayers::default(),
+        early_dependencies: false,
+    };
+    saved
+        .snapshot_dependencies(
+            &session.build_context(),
+            graph,
+            &root,
+            &reachable,
+            &original,
+        )
+        .unwrap();
+    session.target_outcomes = Arc::new(TargetOutcomes::open(
+        workspace.path(),
+        "build",
+        SandboxMode::Off,
+        "",
+        Some(&position()),
+        TransitiveSets::default(),
+    ));
+    let store = Arc::clone(&session.target_outcomes);
+    for (key, changes) in [
+        (graph, KnownChanges::Unknown),
+        (Digest::of_bytes(b"other graph"), changed(&["app.rs"], &[])),
+        (graph, changed(&["dep.rs"], &[])),
+    ] {
+        session.with_known_changes(changes);
+        assert!(store
+            .restore_dependencies(
+                &session.build_context(),
+                key,
+                &root.label.id,
+                &targets,
+                &reachable
+            )
+            .await
+            .is_none());
+        assert!(store.used_actions().is_empty());
+    }
+    session.with_known_changes(changed(&["app.rs"], &[]));
+    let restored = store
+        .restore_dependencies(
+            &session.build_context(),
+            graph,
+            &root.label.id,
+            &targets,
+            &reachable,
+        )
+        .await
+        .unwrap();
+    assert_eq!(restored.providers, original.providers);
+    assert_eq!(restored.action_digests, original.action_digests);
+    assert_eq!(store.used_actions(), built.cache_keys);
+}
+
 #[test]
 fn a_missing_intermediate_output_does_not_visit_it_again() {
     let workspace = TempDir::new().unwrap();

@@ -33,9 +33,8 @@ pub(in super::super) struct DependencyInputs {
     pub early_dependencies: bool,
 }
 
-#[cfg(test)]
 impl DependencyInputs {
-    pub(super) fn all_action_digests(&self) -> Vec<(String, Digest)> {
+    pub(in super::super) fn all_action_digests(&self) -> Vec<(String, Digest)> {
         let mut all = self.action_digests.clone();
         if let Some((defs, _)) = &self.definition_action_digests {
             all.extend(defs.iter().cloned());

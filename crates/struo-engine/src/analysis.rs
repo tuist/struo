@@ -2034,6 +2034,16 @@ impl BuildSession {
         let cache = self.cache.deferring_publication();
         context.cache = cache.clone();
         context.retained_targets = Some(Arc::new(retained.clone()));
+        let graph_digest = self
+            .validated_replay_snapshot
+            .as_ref()
+            .filter(|_| {
+                self.resolved_targets
+                    .lock()
+                    .expect("resolved graph lock")
+                    .is_empty()
+            })
+            .and_then(deferred_replay::LocalSnapshot::validated_digest);
         let scheduler = BuildScheduler::new(
             root_id,
             context,
@@ -2042,6 +2052,7 @@ impl BuildSession {
             retained,
             &self.uncached_work,
         )
+        .with_graph_digest(graph_digest)
         .with_completed(
             &self
                 .discovery_outcomes
@@ -2404,6 +2415,36 @@ fn analyze_with_memo(
     Ok(analysis)
 }
 
+fn report_reused_actions(
+    bus: &struo_core::RunEventBus,
+    target_id: &str,
+    actions: &[PerActionOutcome],
+    started: i64,
+) {
+    for action in actions {
+        struo_session::bus_events::action_completed(
+            bus,
+            target_id,
+            "build",
+            action.index,
+            action.identifier.as_deref(),
+            action.display_name.as_deref(),
+            &action.source_files,
+            action.presentation.as_ref(),
+            action.history.as_ref(),
+            0,
+            true,
+            action.exit_code,
+            started,
+            "",
+            0,
+            0,
+            &action.action_digest.to_string(),
+            0,
+        );
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 async fn build_one(
     context: BuildContext,
@@ -2540,28 +2581,12 @@ async fn build_one(
                 let duration_ms =
                     u64::try_from(build_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
                 let was_cached = matches!(outcome.cache_state, struo_core::EvidenceCacheState::Hit);
-                for action in &outcome.per_action_outcomes {
-                    struo_session::bus_events::action_completed(
-                        bus,
-                        &target_id,
-                        "build",
-                        action.index,
-                        action.identifier.as_deref(),
-                        action.display_name.as_deref(),
-                        &action.source_files,
-                        action.presentation.as_ref(),
-                        action.history.as_ref(),
-                        0,
-                        true,
-                        action.exit_code,
-                        build_started_at_epoch_ms,
-                        "",
-                        0,
-                        0,
-                        &action.action_digest.to_string(),
-                        0,
-                    );
-                }
+                report_reused_actions(
+                    bus,
+                    &target_id,
+                    &outcome.per_action_outcomes,
+                    build_started_at_epoch_ms,
+                );
                 if publish_lifecycle {
                     struo_session::bus_events::target_completed(
                         bus,

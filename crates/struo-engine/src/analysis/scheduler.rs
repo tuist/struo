@@ -36,6 +36,7 @@ pub(super) struct BuildScheduler<'a> {
     /// target. It ends once none of them is deferred.
     resolving: Option<Vec<String>>,
     completed: HashMap<String, BuildOutcome>,
+    graph_digest: Option<struo_cas::Digest>,
 }
 
 impl<'a> BuildScheduler<'a> {
@@ -64,7 +65,13 @@ impl<'a> BuildScheduler<'a> {
             window: Arc::default(),
             resolving: None,
             completed: HashMap::new(),
+            graph_digest: None,
         }
+    }
+
+    pub(super) fn with_graph_digest(mut self, digest: Option<struo_cas::Digest>) -> Self {
+        self.graph_digest = digest;
+        self
     }
 
     pub(super) fn resolving(mut self, promises: Vec<String>) -> Self {
@@ -92,6 +99,59 @@ impl<'a> BuildScheduler<'a> {
         // Only graph expansion consumes replay observations. Other roots in
         // this session may still be deferred, so clear just this build's copy.
         self.context.replay = None;
+        if let Some(bus) = &self.context.event_bus {
+            let suppressed = &self.context.suppressed_target_lifecycle;
+            let count = self
+                .reachable
+                .iter()
+                .filter(|id| !suppressed.contains(*id))
+                .count();
+            struo_session::bus_events::targets_planned(bus, count);
+            super::graph_plan::publish(
+                bus,
+                self.targets,
+                self.reachable,
+                self.root_id,
+                self.retained,
+            );
+        }
+        if self.retained.len() != 1
+            || !self.retained.contains(self.root_id)
+            || !self.reachable.contains(self.root_id)
+            || self.reachable.len() < 2
+            || !self.completed.is_empty()
+            || !self.context.reuse_target_outcomes
+        {
+            self.graph_digest = None;
+        }
+        if let Some(graph) = self.graph_digest {
+            if let Some(inputs) = self
+                .context
+                .target_outcomes
+                .restore_dependencies(
+                    &self.context,
+                    graph,
+                    self.root_id,
+                    self.targets,
+                    self.reachable,
+                )
+                .await
+            {
+                let mut running = JoinSet::new();
+                self.spawn(
+                    &mut running,
+                    Arc::clone(&self.targets[self.root_id]),
+                    inputs,
+                    0,
+                );
+                let joined = running.join_next().await.context("missing root task")?;
+                let (id, outcome) = joined.context("joining graph build task")??;
+                if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
+                    self.uncached_work.store(true, Ordering::Relaxed);
+                }
+                return Ok(HashMap::from([(id, outcome)]));
+            }
+        }
         let mut state = Box::new(BuildState::new(
             self.targets,
             self.reachable,
@@ -116,23 +176,6 @@ impl<'a> BuildScheduler<'a> {
         let (pipeline, mut ready_outputs) =
             super::pipeline::Pipeline::new(self.reachable.len(), completed_producers);
         self.context.pipeline = Some(Arc::new(pipeline));
-
-        if let Some(bus) = &self.context.event_bus {
-            let suppressed = &self.context.suppressed_target_lifecycle;
-            let count = self
-                .reachable
-                .iter()
-                .filter(|id| !suppressed.contains(*id))
-                .count();
-            struo_session::bus_events::targets_planned(bus, count);
-            super::graph_plan::publish(
-                bus,
-                self.targets,
-                self.reachable,
-                self.root_id,
-                self.retained,
-            );
-        }
 
         self.spawn_ready(&mut state, &mut running)?;
         while state.completed < self.reachable.len() {
@@ -207,6 +250,20 @@ impl<'a> BuildScheduler<'a> {
                     .with_context(|| format!("target `{target_id}` vanished from graph"))?,
             );
             let inputs = state.dependency_inputs(&target, self.reachable)?;
+            if target_id == self.root_id
+                && !inputs.early_dependencies
+                && state.completed + 1 == self.reachable.len()
+            {
+                if let Some(graph) = self.graph_digest {
+                    self.context.target_outcomes.snapshot_dependencies(
+                        &self.context,
+                        graph,
+                        &target,
+                        self.reachable,
+                        &inputs,
+                    );
+                }
+            }
             if target_id != self.root_id
                 && !self
                     .context
@@ -225,36 +282,47 @@ impl<'a> BuildScheduler<'a> {
                 "spawning graph target build task"
             );
 
-            let context = self.context.clone();
-            let build = build_reporting_failure(self.context.clone(), target, inputs);
-            let materialize = self.retained.contains(&target_id);
-            // Restoration stays in the task so unrelated completions can be joined.
-            running.spawn(self.window.hold(struo_core::with_scheduling_priority(
-                critical_depth,
-                async move {
-                    let bus = context.event_bus.clone();
-                    let finish = Box::pin(async {
-                        let (target_id, outcome) = build.await?;
-                        let materialize =
-                            materialize || outcome.provider.materialize_before_dependent_analysis();
-                        if materialize {
-                            materialize_completed(&context, &target_id, &outcome).await?;
-                        }
-                        if let Some(pipeline) = &context.pipeline {
-                            pipeline.complete(&target_id, &outcome, materialize)?;
-                        }
-                        Ok((target_id, outcome))
-                    });
-                    struo_session::bus_events::observe_target_transfers(
-                        bus.as_ref(),
-                        &target_id,
-                        finish,
-                    )
-                    .await
-                },
-            )));
+            self.spawn(running, target, inputs, critical_depth);
         }
         Ok(())
+    }
+
+    fn spawn(
+        &self,
+        running: &mut JoinSet<Result<(String, BuildOutcome)>>,
+        target: Arc<GraphTarget>,
+        inputs: DependencyInputs,
+        critical_depth: usize,
+    ) {
+        let target_id = target.label.id.clone();
+        let context = self.context.clone();
+        let build = build_reporting_failure(self.context.clone(), target, inputs);
+        let materialize = self.retained.contains(&target_id);
+        // Restoration stays in the task so unrelated completions can be joined.
+        running.spawn(self.window.hold(struo_core::with_scheduling_priority(
+            critical_depth,
+            async move {
+                let bus = context.event_bus.clone();
+                let finish = Box::pin(async {
+                    let (target_id, outcome) = build.await?;
+                    let materialize =
+                        materialize || outcome.provider.materialize_before_dependent_analysis();
+                    if materialize {
+                        materialize_completed(&context, &target_id, &outcome).await?;
+                    }
+                    if let Some(pipeline) = &context.pipeline {
+                        pipeline.complete(&target_id, &outcome, materialize)?;
+                    }
+                    Ok((target_id, outcome))
+                });
+                struo_session::bus_events::observe_target_transfers(
+                    bus.as_ref(),
+                    &target_id,
+                    finish,
+                )
+                .await
+            },
+        )));
     }
 }
 
