@@ -742,11 +742,16 @@ fn root_fingerprint(workspace: &Path) -> Result<Digest> {
             continue;
         }
         let metadata = std::fs::symlink_metadata(entry.path())?;
-        let modified = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |duration| duration.as_nanos());
+        // Atomic saves change the parent directory's mtime without detaching its watch.
+        let modified = if metadata.is_dir() {
+            0
+        } else {
+            metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |duration| duration.as_nanos())
+        };
         entries.push((
             name,
             metadata.len(),
@@ -999,6 +1004,24 @@ mod tests {
         // into is asserted exactly, and without a filesystem, in
         // `classifies_paths_by_tracked_area`.
         assert!(named(source_changed.source_changes.as_ref()).contains(&"src/main.rs".to_string()));
+
+        let replacement = temporary.path().join("replacement");
+        tokio::fs::write(&replacement, b"three").await.unwrap();
+        tokio::fs::rename(replacement, source_directory.join("main.rs"))
+            .await
+            .unwrap();
+        barrier_until(
+            &socket,
+            &[],
+            &source_changed.position,
+            "the atomic save",
+            |snapshot| {
+                named(snapshot.source_changes.as_ref())
+                    .iter()
+                    .any(|path| path == "src/main.rs")
+            },
+        )
+        .await;
 
         tokio::fs::write(&output, b"changed").await.unwrap();
         let output_changed = barrier_until(
