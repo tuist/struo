@@ -589,6 +589,20 @@ fn missing_dependency_diagnostic_at<'a>(
     known_ids: impl IntoIterator<Item = &'a str>,
 ) -> Diagnostic {
     let attribute = attribute.to_string();
+    if target.kind == "script" {
+        return Diagnostic::new(
+            "missing_script",
+            format!(
+                "`{dependency_id}`, which target `{}` names, is not a script",
+                target.label.id
+            ),
+        )
+        .with_target(&target.label.id)
+        .with_attribute(&attribute)
+        .with_repair(format!(
+            "Set `path` to a file that exists and starts with `#!`, such as `scripts/build.sh`. Without `./`, the path starts at the project root, so `{dependency_id}` is a file there"
+        ));
+    }
     let name = dependency_id.rsplit('/').next().unwrap_or(dependency_id);
     let in_package = crate::target_id(&target.label.package, dependency_id);
     let package_prefix = format!("{}/", target.label.package);
@@ -1307,8 +1321,7 @@ directory("Demos/App", Demos_App)
             ".struo/[a/b]/config/*.txt",
             ".struo/links/*.txt",
         ],
-        script_path = "a/config/value.txt",
-        script_runtime = "sh",
+        path = "build.sh",
     )
 
 directory("pkg", pkg)
@@ -1334,9 +1347,7 @@ directory("pkg", pkg)
             tmp.path().join("struo.star"),
             r#"script(
     name = "Build",
-    srcs = ["build.sh"],
-    script_path = "build.sh",
-    script_runtime = "sh",
+    path = "build.sh",
 )
 "#,
         )

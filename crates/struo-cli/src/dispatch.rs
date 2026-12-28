@@ -269,6 +269,9 @@ async fn run_command(
                 "--graph-inventory requires --format json"
             );
             let mut resolved = resolve_configuration(&config)?;
+            if let Some(target) = target.as_deref() {
+                crate::native_invocation::select_script(workspace, &mut resolved, target)?;
+            }
             if remote {
                 let execution =
                     crate::cache_provider::resolve_execution(workspace, xdg, compute.as_deref())?;
@@ -1180,8 +1183,8 @@ async fn run_query_command(
             commands::triggers::write(output, &value).await?;
             Ok(ExitCode::SUCCESS)
         }
-        Some(cli::QueryCmd::Targets { kind }) => {
-            commands::query::targets(workspace, output, kind.as_deref())
+        Some(cli::QueryCmd::Targets { target, kind }) => {
+            commands::query::targets(workspace, output, target.as_deref(), kind.as_deref())
                 .await
                 .map(|()| ExitCode::SUCCESS)
         }
@@ -1863,7 +1866,6 @@ async fn dispatch_run(workspace: &Path, xdg: &Xdg, args: RunDispatchArgs) -> Res
     let cache = crate::cache_provider::resolve(workspace, xdg)?;
     run_target_command(
         workspace,
-        xdg,
         &cache,
         output,
         Some(resolved_target),
@@ -1889,7 +1891,6 @@ async fn dispatch_exec(
 #[allow(clippy::too_many_arguments)]
 async fn run_target_command(
     workspace: &Path,
-    xdg: &Xdg,
     cache: &CacheProvider,
     output: Output,
     target: Option<String>,
@@ -1905,7 +1906,6 @@ async fn run_target_command(
         cache,
         &target,
         commands::run::RunArgs {
-            xdg: xdg.clone(),
             output,
             runtime_rpc,
             runtime_rpc_socket,

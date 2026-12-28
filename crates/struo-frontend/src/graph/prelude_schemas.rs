@@ -229,17 +229,6 @@ pub(super) fn validate_unique_target_kinds(
     Ok(())
 }
 
-pub(super) fn append_script_schema(schemas: &mut Vec<TargetKindSchema>) -> Result<()> {
-    if schemas.iter().any(|schema| schema.kind == "script") {
-        return Err(prelude_message(
-            crate::modules::COMBINED_MODULE_PATH,
-            "target kind `script` is reserved for Struo script targets",
-        ));
-    }
-    schemas.push(script_schema());
-    Ok(())
-}
-
 pub(super) fn target_kind_schema_from_value(
     value: Value<'_>,
     path: &str,
@@ -650,79 +639,4 @@ pub(super) fn list<'v>(
 ) -> std::result::Result<&'v ListRef<'v>, String> {
     ListRef::from_value(value)
         .ok_or_else(|| format!("{path} should be a list, got `{}`", value.get_type()))
-}
-
-pub(super) fn script_schema() -> TargetKindSchema {
-    TargetKindSchema {
-        kind: "script".to_string(),
-        docs: "Adapter target that wraps existing executable automation.".to_string(),
-        has_resolver: false,
-        resolver_metadata_only: false,
-        lock: None,
-        lock_per_target: false,
-        has_impl: false,
-        accepts_ready_dependencies: false,
-        attrs: vec![
-            attr(
-                "script_path",
-                "string",
-                true,
-                None,
-                "Workspace-relative script path",
-                false,
-            ),
-            attr(
-                "script_runtime",
-                "string",
-                true,
-                None,
-                "Runtime parsed from the script shebang",
-                false,
-            ),
-        ],
-        deps: Vec::new(),
-        providers: vec!["script_action".to_string()],
-        verbs: vec![verb("run", &["default"], &[])],
-        tools: Vec::new(),
-        source_references: Vec::new(),
-        examples: Vec::new(),
-    }
-}
-
-pub(super) fn attr(
-    name: &str,
-    ty: &str,
-    required: bool,
-    default: Option<&str>,
-    docs: &str,
-    configurable: bool,
-) -> AttrSchema {
-    AttrSchema {
-        name: name.to_string(),
-        ty: ty.to_string(),
-        required,
-        required_unless: None,
-        default: default.map(str::to_string),
-        docs: docs.to_string(),
-        configurable,
-        implemented: true,
-        allowed_values: Vec::new(),
-        disallowed_values: Vec::new(),
-        enables_verb: None,
-        enables_provider: None,
-    }
-}
-
-pub(super) fn verb(name: &str, output_groups: &[&str], requires_outputs: &[&str]) -> Verb {
-    Verb {
-        name: name.to_string(),
-        output_groups: output_groups
-            .iter()
-            .map(|group| (*group).to_string())
-            .collect(),
-        requires_outputs: requires_outputs
-            .iter()
-            .map(|group| (*group).to_string())
-            .collect(),
-    }
 }
