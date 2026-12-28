@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::Metadata;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(super) struct PathFingerprint {
     len: u64,
     modified_seconds: u64,
@@ -35,6 +35,9 @@ pub(super) struct PathFingerprint {
 /// `file_type` of a path that a non-directory ancestor obstructs, which no existing entry has.
 const OBSTRUCTED: u8 = 1 << 3;
 
+// Share only the tree walk, never the path's own metadata or a previous pass's result.
+type DirectoryTrees = BTreeMap<PathBuf, (PathFingerprint, String)>;
+
 /// Fingerprint `paths`. A directory is described as a whole tree, leaving out
 /// `tracked_elsewhere`: the workspace's own state directory, which every build
 /// writes to and whose outputs a receipt checks against the change tracker.
@@ -43,6 +46,7 @@ pub(super) fn capture(
     allow_not_a_directory: bool,
     tracked_elsewhere: &Path,
 ) -> Option<BTreeMap<String, Option<PathFingerprint>>> {
+    let mut trees = DirectoryTrees::new();
     paths
         .iter()
         .map(|path| {
@@ -51,6 +55,7 @@ pub(super) fn capture(
                 Path::new(path),
                 allow_not_a_directory,
                 Some(tracked_elsewhere),
+                &mut trees,
             )
             .ok()?;
             Some((key.to_owned(), fingerprint))
@@ -63,6 +68,7 @@ pub(super) fn changed(
     allow_not_a_directory: bool,
     tracked_elsewhere: &Path,
 ) -> Vec<String> {
+    let mut trees = DirectoryTrees::new();
     expected
         .iter()
         .filter(|(path, fingerprint)| {
@@ -70,6 +76,7 @@ pub(super) fn changed(
                 Path::new(path),
                 allow_not_a_directory,
                 Some(tracked_elsewhere),
+                &mut trees,
             ) {
                 Ok(actual) => actual != **fingerprint,
                 Err(_) => true,
@@ -80,7 +87,9 @@ pub(super) fn changed(
 }
 
 pub(super) fn fingerprint(path: &Path) -> Option<PathFingerprint> {
-    PathFingerprint::capture(path, false, None).ok().flatten()
+    PathFingerprint::capture(path, false, None, &mut DirectoryTrees::new())
+        .ok()
+        .flatten()
 }
 
 fn metadata_or_absent(
@@ -104,6 +113,7 @@ impl PathFingerprint {
         path: &Path,
         allow_not_a_directory: bool,
         tracked_elsewhere: Option<&Path>,
+        trees: &mut DirectoryTrees,
     ) -> std::io::Result<Option<Self>> {
         let metadata = match std::fs::symlink_metadata(path) {
             // The answer a process gets for this path stays "not a directory" for as
@@ -135,10 +145,17 @@ impl PathFingerprint {
             metadata.is_dir()
         };
         if is_dir {
-            fingerprint.tree = Some(struo_host_tree::tree_stat_fingerprint_without(
-                path,
-                tracked_elsewhere,
-            )?);
+            let directory = fingerprint.resolved.as_deref().unwrap_or(&fingerprint);
+            let canonical = path.canonicalize()?;
+            fingerprint.tree = Some(match trees.get(&canonical) {
+                Some((prior, tree)) if prior == directory => tree.clone(),
+                _ => {
+                    let tree =
+                        struo_host_tree::tree_stat_fingerprint_without(path, tracked_elsewhere)?;
+                    trees.insert(canonical, (directory.clone(), tree.clone()));
+                    tree
+                }
+            });
         }
         Ok(Some(fingerprint))
     }
@@ -307,6 +324,28 @@ mod tests {
         std::fs::write(root.join("new-entry"), b"changed").unwrap();
         assert!(capture(&paths).is_none());
         assert_eq!(changed(&missing).len(), 1);
+    }
+
+    #[test]
+    fn directory_aliases_track_nested_edits_and_link_replacement_independently() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let alias = root.join("sub/..");
+        let link = tmp.path().join("link");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub/file"), b"before").unwrap();
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let paths = [&root, &alias, &link]
+            .map(|p| p.as_os_str().to_owned())
+            .into();
+        std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+        let baseline = capture(&paths).unwrap();
+        assert!(changed(&baseline).is_empty());
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&alias, &link).unwrap();
+        assert_eq!(changed(&baseline), [link.to_str().unwrap()]);
+        std::fs::write(root.join("sub/file"), b"after").unwrap();
+        assert_eq!(changed(&baseline).len(), 3);
     }
 
     #[test]
