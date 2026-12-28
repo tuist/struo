@@ -9,7 +9,7 @@ people download, install, or open the result.
 
 ## Declare an artifact
 
-The `artifact` [target kind](/guide/concepts#target) packages files you select. Add this to `struo.star`,
+The `artifact` [target kind](/reference/prelude/) packages files you select. Add this to `struo.star`,
 next to a `public/` directory with your site:
 
 ```starlark

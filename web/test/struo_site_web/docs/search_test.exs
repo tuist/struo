@@ -18,7 +18,7 @@ defmodule StruoSiteWeb.Docs.SearchTest do
   end
 
   test "a heading finds its section, linked to the heading's anchor", %{page: page} do
-    heading = Enum.find(page.headings, &(&1.level == 3))
+    heading = Enum.find(page.headings, &(&1.level == 2))
 
     results = Search.search(heading.text)
 

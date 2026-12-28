@@ -90,8 +90,8 @@ start to finish.
 
 The cache and the workers can come from different providers.
 
-Some features need more than a cache: [publishing](/guide/infrastructure/artifacts)
-to other people, [selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection),
+Some features need more than a cache: observability, which lets you follow a build or
+test while it runs, [publishing](/guide/infrastructure/artifacts) to other people, [selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection),
 and [handing out tests](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) to
 CI jobs. Tuist is the only provider in this table that supports them today.
 

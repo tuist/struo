@@ -1,0 +1,30 @@
+<svg viewBox="0 0 360 300">
+  <defs>
+    <marker id="cache-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path data-part="arrow" d="M0 0 8 4 0 8Z" /></marker>
+  </defs>
+  <rect data-part="group" x="1" y="152" width="358" height="82" rx="4" />
+  <text data-part="note" x="180" y="170">cache</text>
+  <rect data-part="node" x="18" y="6" width="140" height="46" rx="4" />
+  <text x="88" y="25">compile</text>
+  <text data-part="note" x="88" y="42">same files</text>
+  <rect data-part="node" x="202" y="6" width="140" height="46" rx="4" />
+  <text x="272" y="25">compile</text>
+  <text data-part="note" x="272" y="42">edited files</text>
+  <path data-part="edge" d="M88 52V88" marker-end="url(#cache-arrow)" />
+  <path data-part="edge" d="M272 52V88" marker-end="url(#cache-arrow)" />
+  <text data-part="note" x="180" y="110">fingerprint</text>
+  <text data-part="key" x="88" y="110">9f2c41</text>
+  <text data-part="key" x="272" y="110">d07b8e</text>
+  <path data-part="edge" d="M88 122V178" marker-end="url(#cache-arrow)" />
+  <path data-part="edge" d="M272 122V178" marker-end="url(#cache-arrow)" />
+  <rect data-part="node" data-accent x="18" y="180" width="140" height="42" rx="4" />
+  <text x="88" y="205">compiled code</text>
+  <rect data-part="node" data-empty x="202" y="180" width="140" height="42" rx="4" />
+  <text data-part="note" x="272" y="205">nothing yet</text>
+  <path data-part="edge" d="M88 222V258" marker-end="url(#cache-arrow)" />
+  <path data-part="edge" d="M272 222V258" marker-end="url(#cache-arrow)" />
+  <text x="88" y="276">cache hit</text>
+  <text data-part="note" x="88" y="293">reuse the result</text>
+  <text x="272" y="276">cache miss</text>
+  <text data-part="note" x="272" y="293">run and save</text>
+</svg>

@@ -56,6 +56,33 @@ function setupCodeCopy(el) {
   });
 }
 
+function setupPromptCopy(el) {
+  el.querySelectorAll('[data-part="copy-prompt"]').forEach((button) => {
+    const label = button.querySelector("span");
+    button.dataset.label ??= button.getAttribute("aria-label");
+
+    button.onclick = () => {
+      const prompt = copySourceText(button.parentElement);
+      if (!prompt) return;
+      copyTextToClipboard(prompt)
+        .then(() => {
+          // Copying can move the focus to a temporary field.
+          button.focus({ preventScroll: true });
+          button.setAttribute("data-copied", "");
+          button.removeAttribute("aria-label");
+          label.textContent = "Copied, paste it to your agent";
+          clearTimeout(button.copyResetTimer);
+          button.copyResetTimer = setTimeout(() => {
+            button.removeAttribute("data-copied");
+            button.setAttribute("aria-label", button.dataset.label);
+            label.textContent = "Copy prompt";
+          }, 3000);
+        })
+        .catch((err) => console.error("Failed to copy prompt:", err));
+    };
+  });
+}
+
 const CodeCopy = {
   mounted() {
     setupCodeCopy(this.el);
@@ -65,4 +92,4 @@ const CodeCopy = {
   },
 };
 
-export { CodeCopy, setupCodeCopy, flashCopyCheck, copySourceText, sweepCopyScan };
+export { CodeCopy, setupCodeCopy, setupPromptCopy, flashCopyCheck, copySourceText, sweepCopyScan };

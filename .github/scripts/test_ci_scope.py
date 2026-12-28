@@ -24,7 +24,7 @@ class ScopeTests(unittest.TestCase):
             # A struo-cli unit test includes this page.
             ("web/priv/docs/reference/mcp/tools.md", True, True),
             # Only a spec follows this page.
-            ("web/priv/docs/guide/getting-started.md", True, False),
+            ("web/priv/docs/guide/scripted/index.md", True, False),
         ]
         for path, rust_jobs, graph_tests in scenarios:
             with self.subTest(path):
