@@ -89,6 +89,33 @@ impl JobserverSlot {
             jobserver.sync(used_cpu_slots);
         }
     }
+
+    /// Reclaim idle tokens from the FIFO up to `target_drained` so waiting CPU
+    /// requests can be admitted without oversubscribing borrowed tokens.
+    /// Returns how many CPU slots are currently unavailable because children
+    /// hold borrowed tokens, or `0` when all `target_drained` slots are owned
+    /// by the pool (or the jobserver is not active).
+    pub(super) fn reclaim_for(&mut self, target_drained: usize) -> usize {
+        match self {
+            Self::Active(jobserver) => jobserver.reclaim_for(target_drained),
+            Self::Uninitialized | Self::Disabled => 0,
+        }
+    }
+
+    pub(super) fn has_borrowed(&self) -> bool {
+        match self {
+            Self::Active(jobserver) => jobserver.has_borrowed(),
+            Self::Uninitialized | Self::Disabled => false,
+        }
+    }
+
+    #[cfg(unix)]
+    pub(super) fn reclaim_fd(&self) -> Option<std::os::fd::OwnedFd> {
+        match self {
+            Self::Active(jobserver) => jobserver.reclaim_fd(),
+            Self::Uninitialized | Self::Disabled => None,
+        }
+    }
 }
 
 /// POSIX named-FIFO jobserver synchronized with a [`super::ResourcePool`].
@@ -201,6 +228,29 @@ impl Jobserver {
             self.drained -= write_tokens(&mut self.file, self.drained - target);
         }
     }
+
+    pub(super) fn reclaim_for(&mut self, target_drained: usize) -> usize {
+        let target = target_drained.min(self.capacity);
+        if self.drained < target {
+            self.drained += read_tokens(&mut self.file, target - self.drained);
+        }
+        if self.drained < target {
+            // The FIFO drained to WouldBlock before reaching `target`, so every
+            // remaining token (`capacity - drained`) is currently held by
+            // children.
+            self.capacity.saturating_sub(self.drained)
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn has_borrowed(&self) -> bool {
+        self.drained < self.capacity
+    }
+
+    pub(super) fn reclaim_fd(&self) -> Option<std::os::fd::OwnedFd> {
+        self.file.try_clone().ok().map(std::os::fd::OwnedFd::from)
+    }
 }
 
 #[cfg(unix)]
@@ -263,6 +313,14 @@ impl Jobserver {
     }
 
     pub(super) fn sync(&mut self, _used_cpu_slots: usize) {}
+
+    pub(super) fn reclaim_for(&mut self, _target_drained: usize) -> usize {
+        0
+    }
+
+    pub(super) fn has_borrowed(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -349,6 +407,155 @@ mod tests {
         client.write_all(b"++").unwrap();
 
         drop(p1);
+        assert_eq!(drain_all(&mut client), 3);
+    }
+
+    #[tokio::test]
+    async fn waiters_pause_while_children_borrow_jobserver_tokens_and_resume_on_return() {
+        let pool = Arc::new(ResourcePool::new(ResourceLimits::new(3, 0)));
+        let p1 = pool.acquire(ResourceRequest::default()).await;
+        assert!(p1.jobserver_client().is_some());
+        let fifo = match &pool.lock_state().jobserver {
+            JobserverSlot::Active(jobserver) => jobserver.fifo_path().to_owned(),
+            _ => panic!("jobserver starts with the first cpu permit"),
+        };
+        let mut client = open_client(&fifo);
+
+        // Child borrows both spare tokens (1 implicit + 2 borrowed = 3/3 CPUs busy).
+        assert_eq!(drain_all(&mut client), 2);
+
+        let pool_waiter = Arc::clone(&pool);
+        let waiter =
+            tokio::spawn(async move { pool_waiter.acquire(ResourceRequest::default()).await });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(
+            !waiter.is_finished(),
+            "waiter must not oversubscribe while children hold borrowed jobserver tokens"
+        );
+
+        // Child finishes one sub-job and returns 1 token -> waiter wakes immediately.
+        client.write_all(b"+").unwrap();
+        let p2 = tokio::time::timeout(std::time::Duration::from_secs(2), waiter)
+            .await
+            .expect("waiter resumed once token returned")
+            .expect("waiter task succeeded");
+        assert_eq!(pool.used().0, 2);
+
+        // Remaining borrowed token still blocks a 3rd permit until returned.
+        let pool_waiter3 = Arc::clone(&pool);
+        let waiter3 =
+            tokio::spawn(async move { pool_waiter3.acquire(ResourceRequest::default()).await });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(!waiter3.is_finished());
+
+        client.write_all(b"+").unwrap();
+        let p3 = tokio::time::timeout(std::time::Duration::from_secs(2), waiter3)
+            .await
+            .expect("third waiter resumed once second token returned")
+            .expect("third waiter task succeeded");
+        assert_eq!(pool.used().0, 3);
+
+        drop(p3);
+        drop(p2);
+        drop(p1);
+        assert_eq!(drain_all(&mut client), 3);
+    }
+
+    #[tokio::test]
+    async fn multi_slot_permit_drains_jobserver_without_attaching_zero_token_client() {
+        let pool = Arc::new(ResourcePool::new(ResourceLimits::new(4, 0)));
+        let p1 = pool.acquire(ResourceRequest::default()).await;
+        assert!(p1.jobserver_client().is_some());
+        let fifo = match &pool.lock_state().jobserver {
+            JobserverSlot::Active(jobserver) => jobserver.fifo_path().to_owned(),
+            _ => panic!("jobserver active"),
+        };
+        let mut client = open_client(&fifo);
+        drop(p1);
+        assert_eq!(drain_all(&mut client), 4);
+        client.write_all(b"++++").unwrap();
+
+        let big = pool.acquire(ResourceRequest::new(4, 0)).await;
+        assert!(
+            big.jobserver_client().is_none(),
+            "multi-slot permit already reserves dedicated CPUs and must not inherit a 0-token shared jobserver"
+        );
+        assert_eq!(drain_all(&mut client), 0);
+        drop(big);
+        assert_eq!(drain_all(&mut client), 4);
+    }
+
+    #[tokio::test]
+    async fn multi_slot_waiter_holds_reclaimed_tokens_without_returning_them_to_fifo() {
+        let pool = Arc::new(ResourcePool::new(ResourceLimits::new(4, 0)));
+        let p1 = pool.acquire(ResourceRequest::default()).await;
+        assert!(p1.jobserver_client().is_some());
+        let fifo = match &pool.lock_state().jobserver {
+            JobserverSlot::Active(jobserver) => jobserver.fifo_path().to_owned(),
+            _ => panic!("jobserver active"),
+        };
+        let mut client = open_client(&fifo);
+
+        // Child borrows 2 of 3 spare tokens (leaving 1 idle in FIFO).
+        assert_eq!(drain_all(&mut client), 3);
+        client.write_all(b"+").unwrap();
+
+        // Waiter needs 2 CPU slots: the pool reclaims the 1 idle token and holds
+        // it (FIFO empty, no busy loop) until the child returns one more token.
+        let pool_waiter = Arc::clone(&pool);
+        let waiter =
+            tokio::spawn(async move { pool_waiter.acquire(ResourceRequest::new(2, 0)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(!waiter.is_finished());
+        assert_eq!(
+            drain_all(&mut client),
+            0,
+            "reclaimed token must stay reserved for the multi-slot waiter instead of bouncing back to FIFO"
+        );
+
+        client.write_all(b"+").unwrap();
+        let p2 = tokio::time::timeout(std::time::Duration::from_secs(2), waiter)
+            .await
+            .expect("multi-slot waiter resumed once second token returned")
+            .expect("waiter task succeeded");
+        assert_eq!(pool.used().0, 3);
+
+        client.write_all(b"+").unwrap();
+        drop(p2);
+        drop(p1);
+        assert_eq!(drain_all(&mut client), 4);
+    }
+
+    #[tokio::test]
+    async fn memory_blocked_waiter_does_not_arm_jobserver_reclaimer() {
+        let pool = Arc::new(ResourcePool::new(ResourceLimits::new(3, 100)));
+        let p1 = pool.acquire(ResourceRequest::new(1, 60)).await;
+        assert!(p1.jobserver_client().is_some());
+        let fifo = match &pool.lock_state().jobserver {
+            JobserverSlot::Active(jobserver) => jobserver.fifo_path().to_owned(),
+            _ => panic!("jobserver active"),
+        };
+        let mut client = open_client(&fifo);
+        assert_eq!(drain_all(&mut client), 2);
+
+        // Waiter needs 60 memory (blocked on memory, not CPU).
+        let pool_waiter = Arc::clone(&pool);
+        let waiter =
+            tokio::spawn(async move { pool_waiter.acquire(ResourceRequest::new(1, 60)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(!waiter.is_finished());
+        assert!(
+            !pool.lock_state().reclaimer_armed,
+            "memory-blocked waiter should not arm jobserver reclaimer"
+        );
+
+        client.write_all(b"++").unwrap();
+        drop(p1);
+        let p2 = tokio::time::timeout(std::time::Duration::from_secs(2), waiter)
+            .await
+            .expect("waiter resumed once memory freed")
+            .expect("waiter task succeeded");
+        drop(p2);
         assert_eq!(drain_all(&mut client), 3);
     }
 }

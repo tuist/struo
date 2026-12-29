@@ -558,8 +558,8 @@ result = repr([
 fn rust_action_estimates_scale_with_native_build_jobs() {
     for (execution, build_deps, jobs, expected_jobs, (compiler_mib, script_mib)) in [
         ("None", "[]", 4, 1, (512, 512)),
-        ("None", "[cc]", 4, 4, (512, 2048)),
-        ("None", "[cc]", 2, 2, (512, 1024)),
+        ("None", "[cc]", 4, 1, (512, 512)),
+        ("None", "[cc]", 2, 1, (512, 512)),
         ("{'provider': 'local'}", "[]", 4, 1, (512, 512)),
         (
             "{'provider': 'workers', 'executor': 'local'}",
@@ -618,7 +618,35 @@ result = repr("ok")
                 "{identifier}"
             );
         }
+        let run_action = action_by_identifier(&store, "app:build-script");
+        assert!(
+            run_action
+                .argv
+                .iter()
+                .any(|arg| arg.contains("CARGO_MAKEFLAGS")),
+            "Unix build script runner should forward MAKEFLAGS to CARGO_MAKEFLAGS: {:?}",
+            run_action.argv
+        );
     }
+
+    // Windows has no POSIX FIFO jobserver, so native build scripts keep
+    // reserving `build_script_jobs` CPU slots locally.
+    let windows_source = format!(
+        r#"{prelude}
+def execution_context():
+    return None
+def host_os():
+    return "windows"
+cc = {{"label_id": "cc", "package_name": "cc"}}
+ctx4 = {{"label": {{"package": "", "name": "app", "id": "app"}}, "attr": {{"build_script_jobs": 4}}, "deps_by_role": {{"build_deps": [cc]}}}}
+ctx2 = {{"label": {{"package": "", "name": "app", "id": "app"}}, "attr": {{"build_script_jobs": 2}}, "deps_by_role": {{"build_deps": [cc]}}}}
+result = repr([_rust_build_script_resources(ctx4), _rust_build_script_resources(ctx2)])
+"#,
+        prelude = all_prelude_source(),
+    );
+    let rendered = eval_prelude_source_to_repr(windows_source).unwrap();
+    assert!(rendered.contains("\"cpu_slots\": 4"), "{rendered}");
+    assert!(rendered.contains("\"cpu_slots\": 2"), "{rendered}");
 }
 
 // Cargo compiles a build script from its build-dependencies alone and runs it

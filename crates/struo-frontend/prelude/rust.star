@@ -381,6 +381,18 @@ def _rust_action_resources(jobs = 1):
     memory = 2 * 1024 * 1024 * 1024 if executor != "local" else jobs * 512 * 1024 * 1024
     return {"cpu_slots": jobs, "memory_bytes": memory}
 
+# Local Unix executions share a POSIX jobserver with the scheduler, so native
+# build scripts (cc, cmake, autotools) reserve one guaranteed CPU slot and
+# borrow idle cores up to `NUM_JOBS` without blocking unrelated compiles.
+# Remote workers and Windows have no shared jobserver, so they reserve `jobs`.
+def _rust_build_script_resources(ctx):
+    jobs = _rust_build_script_jobs(ctx)
+    execution = execution_context()
+    executor = (execution.get("executor") or execution.get("provider")) if execution else "local"
+    if executor == "local" and host_os() != "windows":
+        return {"cpu_slots": 1, "memory_bytes": 512 * 1024 * 1024}
+    return _rust_action_resources(jobs)
+
 def _rust_host_triple_from_version(version):
     for line in version.split("\n"):
         if line.startswith("host: "):
@@ -1654,6 +1666,7 @@ def _rust_build_script_run_shell(runner, stdout, run_env, metadata_exports, afte
     status = run_env["OUT_DIR"] + "/.struo-build-script-status"
     status_abs = _shell_quote(status)
     lines = [
+        "if [ -z \"${CARGO_MAKEFLAGS:-}\" ] && [ -n \"${MAKEFLAGS:-}\" ]; then export CARGO_MAKEFLAGS=\"$MAKEFLAGS\"; fi",
         "cd " + _shell_quote(run_env["CARGO_MANIFEST_DIR"]),
     ]
     if metadata_exports:
@@ -1795,7 +1808,7 @@ def _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, me
     # plus `build_script_data`, since only those are staged for it.
     run_action(
         display_name = "Run Rust build script · " + owner["label"]["name"],
-        resources = _rust_action_resources(_rust_build_script_jobs(ctx)),
+        resources = _rust_build_script_resources(ctx),
         history = _rust_action_history(owner, "build-script.run", target or host_triple),
         presentation = _action_metadata(package = _rust_action_metadata(ctx, "")["package"], context = [_action_context("cargo.build_target", target or host_triple)]),
         source_files = _action_source_files(_unique([runner] + metadata_inputs + source_inputs + build_script_inputs + _rust_extra_inputs(ctx))),
@@ -6038,7 +6051,7 @@ _RUST_COMMON_ATTRS = [
     attr("data", "list<string>", default = "[]", docs = "Package-relative runtime data file globs propagated to Rust binaries and tests.", configurable = False),
     attr("compile_data", "list<string>", default = "[]", docs = "Bazel-compatible compile-time data file globs included in the rustc action inputs.", configurable = False),
     attr("build_script_data", "list<string>", default = "[]", docs = "Package-relative globs of files outside `srcs` that the build script reads, such as shared protobuf definitions. A change to one reruns the build script and selects this target's tests. Generated Cargo targets take them from the cargo_workspace `build_script_data` attribute.", configurable = False),
-    attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to a build script that depends on `cc`, `cmake`, or `autotools`, which use it for parallel native compiles. Its run action reserves the same number of CPU slots. Other build scripts get one job and one slot.", configurable = False),
+    attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to a build script that depends on `cc`, `cmake`, or `autotools`, which use it for parallel native compiles. Local Unix runs reserve one CPU slot and share idle cores through the jobserver; Windows and remote workers reserve `build_script_jobs` CPU slots. Other build scripts get one job and one slot.", configurable = False),
     attr("_affected_srcs", "list<string>", docs = "Resolver-owned globs, relative to the target's package like `srcs`, of the files that always select this target's tests in `struo query affected-tests`, which matches them instead of `srcs`. Generated Cargo targets list their package's Rust files, target directories, manifest, and Cargo configuration.", configurable = False),
     attr("_affected_mentions", "list<string>", docs = "Resolver-owned globs, relative to the target's package, of files `struo query affected-tests` searches for a changed path that `_affected_srcs` leaves out. A file that mentions the path selects this target's tests. Generated Cargo targets search their package's Rust files.", configurable = False),
     attr("_affected_mentions_exclude", "list<string>", docs = "Resolver-owned globs removed from `_affected_mentions`; a search does not enter a directory one ending in `/**` removes. Generated Cargo targets leave out nested `target` and `node_modules` directories and the crate roots only the package's other targets compile.", configurable = False),
@@ -6199,7 +6212,7 @@ cargo_workspace = target_kind(
         attr("no_default_features", "bool", default = "false", docs = "Disable default Cargo workspace features during dependency resolution.", configurable = True),
         attr("target", "string", docs = "Rust compilation target triple used for dependency and feature selection. Defaults to the host target.", configurable = False),
         attr("dep_rustc_flags", "list<string>", default = "[]", docs = "Additional compiler flags applied to resolved external packages.", configurable = False),
-        attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to package build scripts that depend on `cc`, `cmake`, or `autotools`, and reserved as CPU slots for their runs. Lower it when execution hosts have fewer CPUs.", configurable = False),
+        attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to package build scripts that depend on `cc`, `cmake`, or `autotools`. Local Unix runs reserve one CPU slot and share idle cores through the jobserver; Windows and remote workers reserve `build_script_jobs` CPU slots. Lower it when remote or Windows hosts have fewer CPUs.", configurable = False),
         attr("build_script_tools", "list<string>", default = str(_CARGO_BUILD_SCRIPT_TOOLS), docs = "Host tool names that package build scripts may invoke. Each name is resolved on PATH during graph loading, a version-manager shim such as one from mise to the binary it would run, and its directory joins the build script's search path; names that resolve to nothing are ignored. Set an empty list to give build scripts nothing beyond the Rust and C toolchains.", configurable = False),
         attr("bind", "map<string, map<string, string>>", default = "{}", docs = "Binding point: package build scripts. Cargo package name, a workspace member or any registry, Git, or path package in the resolved graph, to environment variable to workspace-relative target ID, usually a system_dependency. The build scripts of packages with that name receive the target's artifact root as a declared build-host input; other packages do not. A name outside the resolved graph is an error when the workspace loads; a package without a build script is an error when it is built.", configurable = False),
         attr("test_env", "map<string, string>", default = "{}", docs = "Environment variables passed to generated test targets after inherited variables.", configurable = False),
@@ -6286,7 +6299,7 @@ cargo_dependencies = target_kind(
         attr("no_default_features", "bool", default = "false", docs = "Disable default Cargo workspace features; imported metadata must bind the same selection.", configurable = True),
         attr("target", "string", docs = "Rust compilation target triple used for dependency and feature selection. Defaults to the host target.", configurable = False),
         attr("dep_rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags applied to each resolved crate build. Proc-macro and host-tool crates do not take the panic strategy, optimization level, codegen units or link-time optimization from them, so they keep the compiler's unwind strategy and compile quickly.", configurable = False),
-        attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to package build scripts that depend on `cc`, `cmake`, or `autotools`, and reserved as CPU slots for their runs. Lower it when execution hosts have fewer CPUs.", configurable = False),
+        attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to package build scripts that depend on `cc`, `cmake`, or `autotools`. Local Unix runs reserve one CPU slot and share idle cores through the jobserver; Windows and remote workers reserve `build_script_jobs` CPU slots. Lower it when remote or Windows hosts have fewer CPUs.", configurable = False),
         attr("build_script_tools", "list<string>", default = str(_CARGO_BUILD_SCRIPT_TOOLS), docs = "Host tool names that package build scripts may invoke. Each name is resolved on PATH during graph loading, a version-manager shim such as one from mise to the binary it would run, and its directory joins the build script's search path; names that resolve to nothing are ignored. Set an empty list to give build scripts nothing beyond the Rust and C toolchains.", configurable = False),
     ] + _CARGO_DEPENDENCY_SET_ATTRS,
     resolver = _cargo_dependencies_resolver,

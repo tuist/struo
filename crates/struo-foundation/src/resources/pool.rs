@@ -18,17 +18,81 @@ mod jobserver;
 pub use cache::EvictableCache;
 pub use jobserver::JobserverClient;
 
+#[cfg(unix)]
+type ReclaimTask = (
+    tokio::runtime::Handle,
+    Weak<ResourcePool>,
+    std::os::fd::OwnedFd,
+);
+
+#[cfg(not(unix))]
+type ReclaimTask = ();
+
 #[derive(Debug, Default)]
 struct PoolState {
     queue: Queue,
     jobserver: jobserver::JobserverSlot,
     /// Whether the backing reservation shrinks to what admitted work uses.
     retired: bool,
+    reclaimer_armed: bool,
+    runtime: Option<tokio::runtime::Handle>,
+    pool_weak: Option<Weak<ResourcePool>>,
 }
 
 impl PoolState {
     fn sync_jobserver(&mut self) {
         self.jobserver.sync(self.queue.used_cpu_slots());
+    }
+
+    fn dispatch_and_sync(
+        &mut self,
+        limits: &ResourceLimits,
+    ) -> (Vec<Waker>, Option<ReclaimTask>, bool) {
+        if self.queue.used_cpu_slots() == 0 {
+            self.jobserver.sync(0);
+        }
+        let pending_cpu = self.queue.pending_cpu_slots();
+        let can_reclaim = cfg!(unix) && self.runtime.is_some() && self.pool_weak.is_some();
+        let borrowed = if pending_cpu > 0 && can_reclaim {
+            let target = self
+                .queue
+                .used_cpu_slots()
+                .saturating_add(pending_cpu)
+                .min(limits.cpu_slots);
+            self.jobserver.reclaim_for(target)
+        } else {
+            0
+        };
+        let (wakers, cpu_starved) = self.queue.dispatch_with_borrowed(limits, borrowed);
+        let need_borrowed_tokens = borrowed > 0
+            && cpu_starved
+            && self.jobserver.has_borrowed()
+            && self.queue.used_cpu_slots() > 0;
+        if !need_borrowed_tokens {
+            self.jobserver.sync(self.queue.used_cpu_slots());
+        }
+        let spawn = if need_borrowed_tokens && !self.reclaimer_armed {
+            #[cfg(unix)]
+            {
+                if let (Some(runtime), Some(weak), Some(fd)) = (
+                    self.runtime.clone(),
+                    self.pool_weak.clone(),
+                    self.jobserver.reclaim_fd(),
+                ) {
+                    self.reclaimer_armed = true;
+                    Some((runtime, weak, fd))
+                } else {
+                    None
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                None
+            }
+        } else {
+            None
+        };
+        (wakers, spawn, need_borrowed_tokens)
     }
 }
 
@@ -196,10 +260,28 @@ impl ResourcePool {
     ) -> Result<Option<ResourcePermit>> {
         let request = request.required_within(&self.limits)?;
         let mut state = self.lock_state();
-        if !state.queue.try_grant(&self.limits, &request) {
+        if state.queue.used_cpu_slots() == 0 {
+            state.jobserver.sync(0);
+        }
+        let borrowed = if request.cpu_slots > 0 {
+            let target = state
+                .queue
+                .used_cpu_slots()
+                .saturating_add(request.cpu_slots)
+                .min(self.limits.cpu_slots);
+            state.jobserver.reclaim_for(target)
+        } else {
+            0
+        };
+        if !state.queue.try_grant(&self.limits, borrowed, &request) {
+            if !state.reclaimer_armed {
+                state.sync_jobserver();
+            }
             return Ok(None);
         }
-        state.sync_jobserver();
+        if !state.reclaimer_armed {
+            state.sync_jobserver();
+        }
         drop(state);
         Ok(Some(ResourcePermit {
             reservation: Arc::new(Reservation {
@@ -247,16 +329,21 @@ impl ResourcePool {
             id: None,
             queued_at: Instant::now(),
         };
-        let (wakers, pressure) = {
+        let (wakers, spawn, pressure) = {
             let mut state = self.lock_state();
+            if state.runtime.is_none() {
+                state.runtime = tokio::runtime::Handle::try_current().ok();
+            }
+            if state.pool_weak.is_none() {
+                state.pool_weak = Some(Arc::downgrade(self));
+            }
             let id = if let Some(room) = standing {
                 state.queue.enqueue_standing(request.clone(), room)
             } else {
                 state.queue.enqueue_with_priority(request.clone(), priority)
             };
             ticket.id = Some(id);
-            let wakers = state.queue.dispatch(&self.limits);
-            state.sync_jobserver();
+            let (wakers, spawn, _) = state.dispatch_and_sync(&self.limits);
             trace!(
                 target: LOG_TARGET,
                 request_cpu_slots = request.cpu_slots,
@@ -265,9 +352,14 @@ impl ResourcePool {
                 waiting = state.queue.waiting(),
                 "resource request queued"
             );
-            (wakers, evict && state.queue.memory_pressure(&self.limits))
+            (
+                wakers,
+                spawn,
+                evict && state.queue.memory_pressure(&self.limits),
+            )
         };
         wake(wakers);
+        spawn_reclaimer(spawn);
         if pressure {
             self.evict_caches();
         }
@@ -349,14 +441,30 @@ impl ResourcePool {
     /// Hand capacity that became free to waiters, or back to the pool it came
     /// from.
     fn redistribute(&self, mut state: MutexGuard<'_, PoolState>) {
-        let wakers = state.queue.dispatch(&self.limits);
-        state.sync_jobserver();
+        let (wakers, spawn, _) = state.dispatch_and_sync(&self.limits);
+        let kept = state.retired.then(|| state.queue.used_memory_bytes());
+        drop(state);
+        wake(wakers);
+        spawn_reclaimer(spawn);
+        if let (Some(kept), Some(backing)) = (kept, &self.backing) {
+            backing.shrink_memory(kept);
+        }
+    }
+
+    #[cfg(unix)]
+    fn reclaim_jobserver_tokens(&self) -> bool {
+        let mut state = self.lock_state();
+        let (wakers, _, keep_watching) = state.dispatch_and_sync(&self.limits);
+        if !keep_watching {
+            state.reclaimer_armed = false;
+        }
         let kept = state.retired.then(|| state.queue.used_memory_bytes());
         drop(state);
         wake(wakers);
         if let (Some(kept), Some(backing)) = (kept, &self.backing) {
             backing.shrink_memory(kept);
         }
+        keep_watching
     }
 
     #[cfg(test)]
@@ -380,6 +488,57 @@ fn wake(wakers: Vec<Waker>) {
         waker.wake();
     }
 }
+
+#[cfg(unix)]
+struct ArmedGuard {
+    pool: Weak<ResourcePool>,
+    armed: bool,
+}
+
+#[cfg(unix)]
+impl Drop for ArmedGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            if let Some(pool) = self.pool.upgrade() {
+                pool.lock_state().reclaimer_armed = false;
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn spawn_reclaimer(task: Option<ReclaimTask>) {
+    let Some((runtime, weak, fd)) = task else {
+        return;
+    };
+    runtime.spawn(async move {
+        let mut guard = ArmedGuard {
+            pool: weak.clone(),
+            armed: true,
+        };
+        let Ok(async_fd) =
+            tokio::io::unix::AsyncFd::with_interest(fd, tokio::io::Interest::READABLE)
+        else {
+            return;
+        };
+        loop {
+            let Ok(mut ready) = async_fd.readable().await else {
+                break;
+            };
+            ready.clear_ready();
+            let Some(pool) = weak.upgrade() else {
+                break;
+            };
+            if !pool.reclaim_jobserver_tokens() {
+                guard.armed = false;
+                break;
+            }
+        }
+    });
+}
+
+#[cfg(not(unix))]
+fn spawn_reclaimer(_task: Option<ReclaimTask>) {}
 
 /// A queued request. Dropping it before it is admitted withdraws the
 /// request, and returns capacity granted after the caller stopped waiting.
@@ -483,7 +642,7 @@ impl ResourcePermit {
     }
 
     pub fn jobserver_client(&self) -> Option<jobserver::JobserverClient> {
-        (self.reservation.request.cpu_slots > 0
+        (self.reservation.request.cpu_slots == 1
             && !self.reservation.cpu_slots_released.load(Ordering::Acquire))
         .then(|| self.reservation.pool.jobserver_client())
         .flatten()

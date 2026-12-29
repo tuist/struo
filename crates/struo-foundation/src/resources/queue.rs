@@ -162,8 +162,13 @@ impl Queue {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn try_grant(&mut self, limits: &ResourceLimits, request: &ResourceRequest) -> bool {
-        let mut free = Free::new(limits, &self.used);
+    pub(super) fn try_grant(
+        &mut self,
+        limits: &ResourceLimits,
+        borrowed_cpu_slots: usize,
+        request: &ResourceRequest,
+    ) -> bool {
+        let mut free = Free::new_with_borrowed(limits, &self.used, borrowed_cpu_slots);
         for waiter in self.waiters.iter().filter(|waiter| !waiter.granted) {
             if waiter.reserves(limits, &self.standing) {
                 free.take(&waiter.request);
@@ -178,9 +183,23 @@ impl Queue {
 
     /// Grant every waiter that fits without taking capacity an earlier
     /// waiter is waiting for. Returns the wakers to call after unlocking.
+    #[cfg(test)]
     pub(super) fn dispatch(&mut self, limits: &ResourceLimits) -> Vec<Waker> {
-        let mut free = Free::new(limits, &self.used);
+        self.dispatch_with_borrowed(limits, 0).0
+    }
+
+    /// Grant every waiter that fits without taking capacity an earlier
+    /// waiter is waiting for. Also reports whether at least one remaining
+    /// waiter is blocked specifically by `cpu_slots` (so reclaiming borrowed
+    /// jobserver tokens can unblock it).
+    pub(super) fn dispatch_with_borrowed(
+        &mut self,
+        limits: &ResourceLimits,
+        borrowed_cpu_slots: usize,
+    ) -> (Vec<Waker>, bool) {
+        let mut free = Free::new_with_borrowed(limits, &self.used, borrowed_cpu_slots);
         let mut cpu_blocked_memory_floor = 0_u64;
+        let mut cpu_starved = false;
         let mut granted = Vec::new();
         let mut wakers = Vec::new();
         for waiter in &mut self.waiters {
@@ -200,6 +219,8 @@ impl Queue {
                     waiter.granted = true;
                     granted.push(&waiter.request);
                     wakers.extend(waiter.waker.take());
+                } else if free.blocked_only_on_cpu(&with_room) {
+                    cpu_starved = true;
                 }
                 continue;
             }
@@ -221,6 +242,9 @@ impl Queue {
                     .memory_bytes
                     .is_none_or(|free_mem| waiter.request.memory_bytes <= free_mem)
             {
+                if free.blocked_only_on_cpu(&waiter.request) {
+                    cpu_starved = true;
+                }
                 // A waiter blocked on CPU cannot start until a CPU slot frees
                 // up; keep enough headroom for the largest such waiter without
                 // letting a long CPU queue drain all free memory from 0-CPU
@@ -235,7 +259,7 @@ impl Queue {
         for request in granted {
             self.used.add(request);
         }
-        wakers
+        (wakers, cpu_starved)
     }
 
     pub(super) fn waiting(&self) -> usize {
@@ -263,6 +287,19 @@ impl Queue {
 
     pub(super) fn used_cpu_slots(&self) -> usize {
         self.used.cpu_slots
+    }
+
+    pub(super) fn pending_cpu_slots(&self) -> usize {
+        self.waiters
+            .iter()
+            .filter(|waiter| !waiter.granted)
+            .fold(0usize, |sum, waiter| {
+                let needed = waiter
+                    .request
+                    .cpu_slots
+                    .saturating_add(usize::from(waiter.standing.is_some()));
+                sum.saturating_add(needed)
+            })
     }
 
     #[cfg(test)]
@@ -294,10 +331,21 @@ struct Free<'a> {
 
 impl<'a> Free<'a> {
     fn new(limits: &'a ResourceLimits, used: &'a Usage) -> Self {
+        Self::new_with_borrowed(limits, used, 0)
+    }
+
+    fn new_with_borrowed(
+        limits: &'a ResourceLimits,
+        used: &'a Usage,
+        borrowed_cpu_slots: usize,
+    ) -> Self {
         Self {
             limits,
             used,
-            cpu_slots: limits.cpu_slots.saturating_sub(used.cpu_slots),
+            cpu_slots: limits
+                .cpu_slots
+                .saturating_sub(used.cpu_slots)
+                .saturating_sub(borrowed_cpu_slots),
             memory_bytes: (limits.memory_bytes != 0)
                 .then(|| limits.memory_bytes.saturating_sub(used.memory_bytes)),
             slots: BTreeMap::new(),
@@ -317,6 +365,17 @@ impl<'a> Free<'a> {
 
     fn fits(&mut self, request: &ResourceRequest) -> bool {
         request.cpu_slots <= self.cpu_slots
+            && self
+                .memory_bytes
+                .is_none_or(|free| request.memory_bytes <= free)
+            && request
+                .slots
+                .iter()
+                .all(|(name, count)| *count <= *self.slot(name))
+    }
+
+    fn blocked_only_on_cpu(&mut self, request: &ResourceRequest) -> bool {
+        request.cpu_slots > self.cpu_slots
             && self
                 .memory_bytes
                 .is_none_or(|free| request.memory_bytes <= free)
@@ -376,9 +435,9 @@ mod tests {
         let older = admit(&mut queue, &limits, request(3, 50));
         assert!(!granted(&mut queue, older));
         let next_id = queue.next_id;
-        assert!(!queue.try_grant(&limits, &request(1, 1)));
+        assert!(!queue.try_grant(&limits, 0, &request(1, 1)));
         assert_eq!(queue.used(), (2, 10));
-        assert!(queue.try_grant(&limits, &request(0, 40)));
+        assert!(queue.try_grant(&limits, 0, &request(0, 40)));
         assert_eq!(queue.used(), (2, 50));
         assert_eq!(queue.next_id, next_id);
     }
