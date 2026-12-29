@@ -42,6 +42,7 @@ fn evaluate(expression: &str) -> Value {
 #[test]
 fn script_programs_track_the_lockfile_only_for_npm() {
     use struo_frontend::analysis::{AnalysisEngine, AnalysisOptions};
+    use struo_frontend::LoadingInputs;
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -57,7 +58,7 @@ fn script_programs_track_the_lockfile_only_for_npm() {
             format!("#!/bin/sh\n# struo use \"node@22.24.0\"\n{extra}node --version\n"),
         )
         .unwrap();
-        let target = struo_frontend::script_target(root, "test.sh", &mut Default::default())
+        let target = struo_frontend::script_target(root, "test.sh", &mut LoadingInputs::default())
             .unwrap()
             .unwrap();
         let graph = struo_frontend::graph_from_targets(&[target]);

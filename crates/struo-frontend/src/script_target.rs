@@ -25,9 +25,9 @@ pub fn script_environment_target(id: &str, uses: &[String]) -> Target {
             AttrValue::List(uses.iter().cloned().map(AttrValue::String).collect()),
         )]
         .into(),
-        attrs: Default::default(),
+        attrs: BTreeMap::new(),
         deps: Vec::new(),
-        dependency_edges: Default::default(),
+        dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),

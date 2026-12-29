@@ -701,12 +701,9 @@ async fn script_action_with_dependency_graph(
     Ok((action, root.uncached))
 }
 
-async fn provision_script_tools(
-    cache: &CacheProvider,
-    options: &ScriptGraphOptions<'_>,
+fn script_tool_groups(
     graph: &mut BTreeMap<String, ScriptInvocation>,
-    bus: Option<&RunEventBus>,
-) -> Result<()> {
+) -> Result<Vec<Vec<&mut ScriptInvocation>>> {
     let mut groups: Vec<Vec<&mut ScriptInvocation>> = Vec::new();
     for (script, invocation) in graph
         .iter_mut()
@@ -727,6 +724,16 @@ async fn provision_script_tools(
             groups.push(vec![invocation]);
         }
     }
+    Ok(groups)
+}
+
+async fn provision_script_tools(
+    cache: &CacheProvider,
+    options: &ScriptGraphOptions<'_>,
+    graph: &mut BTreeMap<String, ScriptInvocation>,
+    bus: Option<&RunEventBus>,
+) -> Result<()> {
+    let groups = script_tool_groups(graph)?;
     if groups.is_empty() {
         return Ok(());
     }
