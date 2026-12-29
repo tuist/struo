@@ -1,0 +1,6 @@
+{"seed": 95286}
+{"round": 1, "requests_after_unchanged": 0, "steps": [["unchanged", 5240, 470, 9.4, "  Done  1215 cached  in 5.2s"], ["edit 1", 12606, 1196, 118.8, "  Done  1 built, 1155 cached  in 12.6s"], ["edit 2", 4779, 1663, 119.8, "  Done  1 built, 1137 cached  in 4.7s"]]}
+{"round": 2, "requests_after_unchanged": 0, "steps": [["unchanged", 5346, 470, 9.4, "  Done  1138 cached  in 5.3s"], ["edit 1", 13148, 1196, 118.8, "  Done  1 built, 1134 cached  in 13.1s"], ["edit 2", 4837, 1663, 119.8, "  Done  1 built, 1142 cached  in 4.8s"]]}
+{"round": 3, "requests_after_unchanged": 0, "steps": [["unchanged", 5375, 470, 9.4, "  Done  1159 cached  in 5.4s"], ["edit 1", 13469, 1196, 118.8, "  Done  1 built, 1147 cached  in 13.4s"], ["edit 2", 4723, 1663, 119.8, "  Done  1 built, 1138 cached  in 4.7s"]]}
+{"round": 4, "requests_after_unchanged": 0, "steps": [["unchanged", 5223, 470, 9.4, "  Done  1145 cached  in 5.2s"], ["edit 1", 12971, 1196, 118.8, "  Done  1 built, 1140 cached  in 13.0s"], ["edit 2", 4700, 1663, 119.8, "  Done  1 built, 1138 cached  in 4.7s"]]}
+{"round": 5, "requests_after_unchanged": 0, "steps": [["unchanged", 5237, 470, 9.4, "  Done  1130 cached  in 5.2s"], ["edit 1", 12622, 1196, 118.8, "  Done  1 built, 1145 cached  in 12.6s"], ["edit 2", 4769, 1663, 119.8, "  Done  1 built, 1149 cached  in 4.7s"]]}

@@ -54,7 +54,8 @@ paired median +4 ms over 12 pairs.
 
 - Peak memory was about 1,050 to 1,068 MiB (`data/memory.log`), measured on the first version.
 - An unchanged checkout restored from a cache gets no warm-up, because the files its
-  compiler needs are not on disk. Its first edit stays as slow as before. When the first
+  compiler needs are not on disk. Its first edit stays as slow as before: about 4 s from a
+  local cache, and about 12.7 s from the remote cache measured below. When the first
   build already contains an edit, the edited crate does get one.
 - The pausing works on Linux only. See below for macOS.
 - Later changes did not repeat every run. The build that skips requests with missing
@@ -65,7 +66,7 @@ paired median +4 ms over 12 pairs.
 ## macOS (`macos/`)
 
 A separate Tuist sandbox: 8 vCPUs, 16 GB, macOS 27.2.1, Apple silicon, `rustc 1.100.1`,
-local cache only. Release builds of `01990f83` and `d532f165`. The warm-up ran there by
+local cache only for this table. Release builds of `01990f83` and `d532f165`. The warm-up ran by
 default at the time, and never pauses on macOS. Medians in ms.
 
 | Laravel Rust | Without | With | Paired difference | Pairs |
@@ -92,3 +93,30 @@ fresh build, as incremental builds do without the warm-up.
 
 `cost.txt`: warming all 17 crates reads 340 MB of dependency outputs, 112 MB compressed,
 and leaves about 880 MB of state. The last crate alone reads 329 MB, 108 MB compressed.
+
+### Remote cache at 50 ms and 200 Mbit/s (`macos/`)
+
+Same Mac, with `struo cache serve` behind the delay proxy. Every round starts from an empty
+client and the unedited seed. `d07025f9` ran with `STRUO_WARM_UP=1`. `matched.jsonl` gives
+each binary a cache that the same binary filled, 3 rounds, medians in ms.
+
+| Fresh clone, then edits | Without | With | Downloaded |
+|---|---:|---:|---:|
+| Unchanged build | 5,314 | 5,488 | 9.4 MB |
+| First edit | 12,733 | 13,043 | 109 MB |
+| Second edit, server disconnected | 46,013 | 50,818 | 0 |
+
+The warm-up does nothing here, because the dependency outputs are not on disk after the
+unchanged build. They are downloaded by the first edit, and what that edit did not need
+is rebuilt when the server is gone.
+
+`remote2.jsonl`: later edits with the server connected took 4.7 to 4.8 s in both binaries,
+with 465 successful GETs and about 1 MB each. The second edit in a row without the server
+took 1.0 s, so asking the server costs about 3.7 s per edit at this latency.
+
+When the other binary filled the cache, the first unchanged restore took about 32 s and
+downloaded 353 MB, in both directions. No action was rebuilt. The stored project graph is
+keyed by the Struo executable, so another build of Struo has to work it out again. That
+also applies to the `base` rows of `remote2.jsonl`, whose seed came from the new binary.
+`remote.jsonl` has 5 more rounds of the new binary; its request and download counts add up
+over the steps.
