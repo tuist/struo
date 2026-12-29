@@ -1,0 +1,639 @@
+{
+  "cargo": {
+    "n": 3,
+    "median": 2409,
+    "low": 2240,
+    "high": 2986,
+    "samples": [
+      {
+        "case": "cargo-1",
+        "ms": 2409,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)"
+      },
+      {
+        "case": "cargo-2",
+        "ms": 2240,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)"
+      },
+      {
+        "case": "cargo-3",
+        "ms": 2986,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)"
+      }
+    ]
+  },
+  "cold": {
+    "n": 6,
+    "median": 49797.0,
+    "low": 36180,
+    "high": 58134,
+    "samples": [
+      {
+        "case": "cold-1",
+        "ms": 36180,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "miss": 859
+        },
+        "tiers": {}
+      },
+      {
+        "case": "cold-2",
+        "ms": 36761,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "miss": 859
+        },
+        "tiers": {}
+      },
+      {
+        "case": "cold-3",
+        "ms": 54120,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "miss": 859
+        },
+        "tiers": {}
+      },
+      {
+        "case": "cold-4",
+        "ms": 58134,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "miss": 859
+        },
+        "tiers": {}
+      },
+      {
+        "case": "cold-5",
+        "ms": 54659,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "miss": 859
+        },
+        "tiers": {}
+      },
+      {
+        "case": "cold-6",
+        "ms": 45474,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "miss": 859
+        },
+        "tiers": {}
+      }
+    ]
+  },
+  "rtt0": {
+    "n": 3,
+    "median": 3748,
+    "low": 3587,
+    "high": 5600,
+    "samples": [
+      {
+        "case": "rtt0-1",
+        "ms": 3587,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 829,
+        "connections": 64,
+        "down": 120925277,
+        "up": 17427770,
+        "flush_ms": 193
+      },
+      {
+        "case": "rtt0-2",
+        "ms": 3748,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 828,
+        "connections": 64,
+        "down": 120925251,
+        "up": 17427770,
+        "flush_ms": 253
+      },
+      {
+        "case": "rtt0-3",
+        "ms": 5600,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 829,
+        "connections": 64,
+        "down": 120925277,
+        "up": 17427770,
+        "flush_ms": 225
+      }
+    ],
+    "paired_speedups": [
+      10.086423194870365,
+      9.808164354322304,
+      9.664285714285715
+    ]
+  },
+  "rtt10": {
+    "n": 3,
+    "median": 3906,
+    "low": 3852,
+    "high": 5946,
+    "samples": [
+      {
+        "case": "rtt10-1",
+        "ms": 3906,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 829,
+        "connections": 64,
+        "down": 120925277,
+        "up": 17427770,
+        "flush_ms": 273
+      },
+      {
+        "case": "rtt10-2",
+        "ms": 3852,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 828,
+        "connections": 64,
+        "down": 120925251,
+        "up": 17427770,
+        "flush_ms": 295
+      },
+      {
+        "case": "rtt10-3",
+        "ms": 5946,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 830,
+        "connections": 64,
+        "down": 120925303,
+        "up": 17427770,
+        "flush_ms": 358
+      }
+    ],
+    "paired_speedups": [
+      9.262672811059907,
+      9.543354101765317,
+      9.101917255297678
+    ]
+  },
+  "rtt150": {
+    "n": 3,
+    "median": 13452,
+    "low": 13329,
+    "high": 14580,
+    "samples": [
+      {
+        "case": "rtt150-1",
+        "ms": 13329,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 64,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 1510
+      },
+      {
+        "case": "rtt150-2",
+        "ms": 13452,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 64,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 1129
+      },
+      {
+        "case": "rtt150-3",
+        "ms": 14580,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 64,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 1490
+      }
+    ],
+    "paired_speedups": [
+      2.714382174206617,
+      2.7327534939042524,
+      3.711934156378601
+    ]
+  },
+  "rtt400": {
+    "n": 3,
+    "median": 31111,
+    "low": 30255,
+    "high": 31977,
+    "samples": [
+      {
+        "case": "rtt400-4",
+        "ms": 31111,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 64,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 2655
+      },
+      {
+        "case": "rtt400-5",
+        "ms": 31977,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 64,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 3775
+      },
+      {
+        "case": "rtt400-6",
+        "ms": 30255,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 829,
+        "connections": 64,
+        "down": 120925277,
+        "up": 17427770,
+        "flush_ms": 2582
+      }
+    ],
+    "paired_speedups": [
+      1.8685995307126098,
+      1.7093223254213967,
+      1.5030242935052058
+    ]
+  },
+  "rtt50": {
+    "n": 3,
+    "median": 6707,
+    "low": 6342,
+    "high": 7110,
+    "samples": [
+      {
+        "case": "rtt50-1",
+        "ms": 6707,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 829,
+        "connections": 64,
+        "down": 120925277,
+        "up": 17427770,
+        "flush_ms": 639
+      },
+      {
+        "case": "rtt50-2",
+        "ms": 6342,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 64,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 624
+      },
+      {
+        "case": "rtt50-3",
+        "ms": 7110,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 828,
+        "connections": 64,
+        "down": 120925251,
+        "up": 17427770,
+        "flush_ms": 574
+      }
+    ],
+    "paired_speedups": [
+      5.394364097211868,
+      5.796436455376853,
+      7.6118143459915615
+    ]
+  },
+  "rtt800": {
+    "n": 3,
+    "median": 58067,
+    "low": 57645,
+    "high": 58139,
+    "samples": [
+      {
+        "case": "rtt800-4",
+        "ms": 58067,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 69,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 4962
+      },
+      {
+        "case": "rtt800-5",
+        "ms": 58139,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 69,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 4949
+      },
+      {
+        "case": "rtt800-6",
+        "ms": 57645,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 856,
+          "miss": 3
+        },
+        "tiers": {
+          "remote-bundle": 572
+        },
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ],
+        "requests": 827,
+        "connections": 69,
+        "down": 120925225,
+        "up": 17427770,
+        "flush_ms": 4942
+      }
+    ],
+    "paired_speedups": [
+      1.0011538395301978,
+      0.9401434493197337,
+      0.7888628675513921
+    ]
+  },
+  "unchanged": {
+    "n": 1,
+    "median": 1314,
+    "low": 1314,
+    "high": 1314,
+    "samples": [
+      {
+        "case": "unchanged",
+        "ms": 1314,
+        "version": "helix 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 859
+        },
+        "tiers": {
+          "remote-bundle": 563
+        },
+        "misses": [],
+        "requests": 582,
+        "connections": 64,
+        "down": 18166374,
+        "up": 0,
+        "flush_ms": 0
+      }
+    ]
+  },
+  "warm": {
+    "n": 3,
+    "median": 1445,
+    "low": 1403,
+    "high": 2150,
+    "samples": [
+      {
+        "case": "warm-1",
+        "ms": 1403,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 7,
+          "miss": 3
+        },
+        "tiers": {},
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ]
+      },
+      {
+        "case": "warm-2",
+        "ms": 1445,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 7,
+          "miss": 3
+        },
+        "tiers": {},
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ]
+      },
+      {
+        "case": "warm-3",
+        "ms": 2150,
+        "version": "helix-leaf 25.07.1 (1a3fdfda)",
+        "cache": {
+          "hit": 7,
+          "miss": 3
+        },
+        "tiers": {},
+        "misses": [
+          "cargo_helix_term-build-script:build-script",
+          "cargo_helix_term_bin_hx-build-script:build-script",
+          "cargo_helix_term_bin_hx:rustc"
+        ]
+      }
+    ]
+  }
+}

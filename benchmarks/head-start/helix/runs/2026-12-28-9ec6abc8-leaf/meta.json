@@ -1,0 +1,20 @@
+{
+  "date_utc": "2026-12-28",
+  "status": "unpublished diagnostic",
+  "repository": "https://github.com/helix-editor/helix",
+  "revision": "1a3fdfda6dfdda4567af6093a6249bb2bb422fc6",
+  "struo_revision": "9ec6abc8f21f2535ab9f9c6d560ee55e85a69920",
+  "struo_binary_sha256": "31b6c582d8b4447dbadb8afbe775fd3a6bb7e3ed149b7173350ce7f96b5a855a",
+  "origin": "Orb graph driver, mise/tasks/graph.sh: CARGO_PROFILE_BOOTSTRAP_STRIP=symbols mise exec -- cargo build --locked --profile bootstrap --package struo-cli --bin struo --target-dir <bootstrap-cache>",
+  "host": "Amp Linux orb, Ubuntu 24.04.5, 6.1.155+, x86_64 AMD EPYC, 16 vCPUs, 16399960 KiB visible, no separate cgroup v2 memory.max exposed",
+  "struo_memory_bytes": 11195706026,
+  "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "1.100.1 (3acc79c0c 2026-11-05)",
+  "node": "26.10.0",
+  "server": "RustFS 1.1.0 S3, local loopback via Head Start proxy, no bandwidth limit",
+  "target": "cargo_helix_term_bin_hx",
+  "native": "cargo build --locked --quiet -p helix-term --bin hx",
+  "settings": "Helix adapter isolate_env and setup, dev debug=0, no grammar downloads, locked Cargo metadata prefetched, default per-tool incremental settings",
+  "rounds": {"1-3": [0,10,50,150], "4-6": [400,800]},
+  "unit": "milliseconds"
+}

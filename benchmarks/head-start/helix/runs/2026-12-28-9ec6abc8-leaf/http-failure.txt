@@ -1,0 +1,17 @@
+
+  struo  build cargo_helix_term_bin_hx
+  ────────────────────────────────────────
+  ✗ cargo_resolve_00def27a0eea4f06e4e2d408                   failed     3ms
+  ✗ cargo_resolve_0afe8d4e0403a16909c99fd4                   failed     4ms
+  ✗ cargo_resolve_04faf7b7df0a0b708658b90a                   failed     4ms
+  ✗ cargo_helix_term_bin_hx                                  failed     359ms
+
+    │ $ cargo_resolve_00def27a0eea4f06e4e2d408 (fetch_response:.struo/out/cargo_resolve_00def27a0eea4f06e4e2d408/response)
+    │ $ cargo_resolve_0afe8d4e0403a16909c99fd4 (fetch_response:.struo/out/cargo_resolve_0afe8d4e0403a16909c99fd4/response)
+    │ $ cargo_resolve_04faf7b7df0a0b708658b90a (fetch_response:.struo/out/cargo_resolve_04faf7b7df0a0b708658b90a/response)
+
+
+  Failed  4 failed  in 359ms
+
+struo: cache provider `http_cache` is misconfigured: immutable action results require atomic conditional creation
+  while cas error: cache provider `http_cache` is misconfigured: immutable action results require atomic conditional creation
