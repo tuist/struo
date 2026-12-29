@@ -4,6 +4,7 @@
 //! said it could be reused. Spawns the real binary against an isolated cache.
 #![cfg(unix)]
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -155,6 +156,43 @@ def _group_impl(ctx):
 group = target_kind(
     verbs = [verb("build", ["default"])],
     impl = _group_impl,
+)
+
+def _split_producer_impl(ctx):
+    out = ctx["build_dir"]
+    run_action(
+        argv = ["/bin/sh", "-c", "printf needed > " + out + "/needed; python3 -c 'import sys; sys.stdout.write(\"\".join(f\"{i:08x}\" for i in range(16384)))' > " + out + "/skipped; printf produce >> runs.log"],
+        outputs = [out + "/needed", out + "/skipped"],
+        create_dirs = [out],
+        identifier = "produce",
+    )
+    return {}
+
+split_producer = target_kind(
+    verbs = [verb("build", ["default"])],
+    impl = _split_producer_impl,
+)
+
+def _split_consumer_impl(ctx):
+    out = ctx["build_dir"]
+    want = ctx["attr"]["want"]
+    src = ctx["attr"]["src"]
+    run_action(
+        argv = ["/bin/sh", "-c", "cat \"$1\" \"$2\" > \"$3\"; printf consume >> runs.log", "sh", src, want, out + "/out"],
+        inputs = [src, want],
+        outputs = [out + "/out"],
+        create_dirs = [out],
+        identifier = "consume",
+    )
+    return {}
+
+split_consumer = target_kind(
+    attrs = [
+        attr("want", "string", required = True),
+        attr("src", "string", required = True),
+    ],
+    verbs = [verb("build", ["default"])],
+    impl = _split_consumer_impl,
 )
 "#;
 
@@ -640,4 +678,161 @@ fn tracked_builds_clear_existing_receipts_when_a_dependency_becomes_uncacheable(
         );
         assert!(walk(&receipts).is_empty(), "the stale receipt was cleared");
     }
+}
+
+#[test]
+fn skipped_remote_output_evicted_from_server_rebuilds_producer_when_later_needed() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let remote = tempfile::tempdir().unwrap();
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let cache_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = runtime.spawn(struo_cas::server::serve(
+        listener,
+        remote.path().to_owned(),
+        "test-secret".to_owned(),
+        64 * 1024 * 1024,
+        struo_cas::TransferBudget::default(),
+    ));
+
+    let manifest = format!(
+        r#"load("modules/kinds.star", "split_producer", "split_consumer")
+modules(paths = ["modules/*.star"])
+infrastructure(
+    name = "cache",
+    kind = "http_cache",
+    url = "{cache_url}",
+    auth = {{"kind": "bearer", "token_env": "TEST_CACHE_TOKEN"}},
+)
+use_infrastructure(cache = {{"provider": "cache"}})
+split_producer(name = "producer")
+split_consumer(name = "first", deps = ["producer"], want = ".struo/out/producer/needed", src = "first.txt")
+split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer/skipped", src = "second.txt")
+"#
+    );
+
+    let setup_checkout = || {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let modules = root.path().join("modules");
+        std::fs::create_dir_all(&modules).unwrap();
+        std::fs::write(modules.join("kinds.star"), MODULE).unwrap();
+        std::fs::write(root.path().join("struo.star"), &manifest).unwrap();
+        std::fs::write(root.path().join("first.txt"), "one:").unwrap();
+        std::fs::write(root.path().join("second.txt"), "two:").unwrap();
+        (root, home)
+    };
+
+    let run = |root: &Path, home: &Path, target: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            .arg("-C")
+            .arg(root)
+            .args(["build", target, "--format", "json"])
+            .env("HOME", home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("STRUO_CHANGE_TRACKER", "1")
+            .env("TEST_CACHE_TOKEN", "test-secret")
+            .env_remove("STRUO_CACHE_PROVIDER")
+            .env_remove("TUIST_TOKEN")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "building {target} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+
+    // Seed the remote cache from checkout A.
+    let (seed_root, seed_home) = setup_checkout();
+    run(seed_root.path(), seed_home.path(), "first");
+    run(seed_root.path(), seed_home.path(), "second");
+
+    // In fresh checkout B, edit `first.txt` so `first` runs and downloads only
+    // `producer/needed`, skipping `producer/skipped`.
+    let (fresh_root, fresh_home) = setup_checkout();
+    std::fs::write(fresh_root.path().join("first.txt"), "edited-one:").unwrap();
+    run(fresh_root.path(), fresh_home.path(), "first");
+    assert_eq!(
+        std::fs::read_to_string(fresh_root.path().join(".struo/out/first/out")).unwrap(),
+        "edited-one:needed"
+    );
+    assert!(
+        fresh_root
+            .path()
+            .join(".struo/out/producer/needed")
+            .exists(),
+        "needed output was materialized"
+    );
+    assert!(
+        !fresh_root
+            .path()
+            .join(".struo/out/producer/skipped")
+            .exists(),
+        "unused output download was skipped"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fresh_root.path().join("runs.log")).unwrap(),
+        "consume",
+        "producer came from remote cache without running locally"
+    );
+
+    // Delete the skipped output's blob from the remote cache server.
+    let skipped_digest = walk(&seed_home.path().join("cache/struo/cas/actions"))
+        .into_iter()
+        .find_map(|path| {
+            let result: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+            result["outputs"][".struo/out/producer/skipped"]
+                .as_str()
+                .map(str::to_string)
+        })
+        .expect("seed cache stored producer action result");
+    let remote_blob = remote.path().join(format!("v1.cas.{skipped_digest}"));
+    assert!(
+        remote_blob.exists(),
+        "remote server stored the skipped blob before eviction: {}",
+        remote_blob.display()
+    );
+    std::fs::remove_file(&remote_blob).unwrap();
+    // Confirm fresh checkout's local CAS never downloaded the skipped blob.
+    let (prefix, rest) = skipped_digest.split_at(2);
+    assert!(
+        !fresh_home
+            .path()
+            .join("cache/struo/cas/cas")
+            .join(prefix)
+            .join(rest)
+            .exists(),
+        "fresh checkout never downloaded the skipped blob"
+    );
+
+    // Edit `second.txt` so `second` must materialize `producer/skipped`, which
+    // was skipped earlier and has now been deleted from the remote server.
+    let expected_skipped = (0..16384u32).fold(String::with_capacity(16384 * 8), |mut acc, i| {
+        let _ = write!(acc, "{i:08x}");
+        acc
+    });
+    std::fs::write(fresh_root.path().join("second.txt"), "edited-two:").unwrap();
+    run(fresh_root.path(), fresh_home.path(), "second");
+    assert_eq!(
+        std::fs::read_to_string(fresh_root.path().join(".struo/out/second/out")).unwrap(),
+        format!("edited-two:{expected_skipped}")
+    );
+    assert_eq!(
+        std::fs::read_to_string(fresh_root.path().join(".struo/out/producer/skipped")).unwrap(),
+        expected_skipped
+    );
+    assert_eq!(
+        std::fs::read_to_string(fresh_root.path().join("runs.log")).unwrap(),
+        "consumeproduceconsume",
+        "missing skipped remote blob triggered producer rebuild"
+    );
+
+    server.abort();
 }

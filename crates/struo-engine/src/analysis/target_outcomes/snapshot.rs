@@ -137,85 +137,17 @@ impl TargetOutcomes {
             return None;
         }
         let snapshot: Snapshot = serde_json::from_slice(payload).ok()?;
-        let remaining = AtomicU64::new(MAX_BYTES - bytes.len() as u64);
-        let check = |id: &String| {
-            let name = self.stored.get(id)?;
-            let file = std::fs::File::open(self.record_path(name)).ok()?;
-            let len = file.metadata().ok()?.len();
-            remaining
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(len))
-                .ok()?;
-            let mut raw = Vec::with_capacity(len as usize);
-            file.take(len + 1).read_to_end(&mut raw).ok()?;
-            if raw.len() as u64 != len || Digest::of_bytes(&raw).to_hex() != *name {
-                return None;
-            }
-            let record = self.validate_record(
-                targets.get(id)?,
-                self.decode_record(&raw)?,
-                &context.changes,
-                Some(&context.source_digest_cache),
-            )?;
-            if record.result.exit_code != 0
-                || record.workspace_local
-                || !record.intermediate_outputs.is_empty()
-                || record.provider.materialize_before_dependent_analysis()
-                || !context.analyzer.observations_hold(
-                    &self.workspace,
-                    &record.observations,
-                    CommandPolicy::Rerun,
-                    &context.unchanged,
-                )
-            {
-                return None;
-            }
-            if let Some(stored) = record.input_fingerprint {
-                self.fingerprints.decode(stored).ok()?;
-            }
-            Some((record.cache_keys, record.per_action_outcomes))
-        };
-        let permits = std::iter::from_fn(|| permit.try_additional_default_without_eviction())
-            .take(
-                snapshot
-                    .order
-                    .len()
-                    .min(context.resources.max_parallel_actions()),
-            )
-            .collect::<Vec<_>>();
-        if permits.is_empty() {
-            return None;
-        }
-        let workers = permits.len();
-        let mut results = std::thread::scope(|scope| {
-            let mut handles = Vec::new();
-            for (offset, worker) in permits.into_iter().enumerate() {
-                let jobs = snapshot
-                    .order
-                    .iter()
-                    .enumerate()
-                    .skip(offset)
-                    .step_by(workers);
-                handles.push(
-                    std::thread::Builder::new()
-                        .spawn_scoped(scope, move || {
-                            let _worker = worker;
-                            jobs.map(|(index, id)| Some((index, check(id)?)))
-                                .collect::<Option<Vec<_>>>()
-                        })
-                        .ok()?,
-                );
-            }
-            let mut results = Vec::with_capacity(snapshot.order.len());
-            for handle in handles {
-                results.extend(handle.join().ok()??);
-            }
-            Some(results)
-        })?;
-        results.sort_unstable_by_key(|(index, _)| *index);
+        let results = self.validate_snapshot_dependencies(
+            context,
+            targets,
+            &snapshot.order,
+            &permit,
+            MAX_BYTES - bytes.len() as u64,
+        )?;
         let mut keys = Vec::new();
-        for (index, (cache_keys, actions)) in results {
-            keys.extend(cache_keys);
-            let id = &snapshot.order[index];
+        for dep in results {
+            keys.extend(dep.cache_keys);
+            let id = &snapshot.order[dep.index];
             self.carry_forward(id);
             if let Some(bus) = &context.event_bus {
                 let publish = !context.suppressed_target_lifecycle.contains(id);
@@ -223,7 +155,7 @@ impl TargetOutcomes {
                     bus_events::target_queued(bus, id);
                     bus_events::target_executing(bus, id);
                 }
-                report_reused_actions(bus, id, &actions, bus_events::now_ms());
+                report_reused_actions(bus, id, &dep.actions, bus_events::now_ms());
                 if publish {
                     bus_events::target_completed(bus, id, 0, true, 0);
                 }
@@ -253,4 +185,103 @@ impl TargetOutcomes {
             early_dependencies: false,
         })
     }
+
+    fn validate_snapshot_dependencies(
+        &self,
+        context: &BuildContext,
+        targets: &HashMap<String, Arc<GraphTarget>>,
+        order: &[String],
+        permit: &struo_core::ResourcePermit,
+        budget: u64,
+    ) -> Option<Vec<ValidatedDependency>> {
+        let remaining = AtomicU64::new(budget);
+        let permits = std::iter::from_fn(|| permit.try_additional_default_without_eviction())
+            .take(order.len().min(context.resources.max_parallel_actions()))
+            .collect::<Vec<_>>();
+        if permits.is_empty() {
+            return None;
+        }
+        let workers = permits.len();
+        let mut results = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for (offset, worker) in permits.into_iter().enumerate() {
+                let jobs = order.iter().enumerate().skip(offset).step_by(workers);
+                let remaining = &remaining;
+                handles.push(
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || {
+                            let _worker = worker;
+                            jobs.map(|(index, id)| {
+                                self.validate_snapshot_dependency(
+                                    index, context, targets, id, remaining,
+                                )
+                            })
+                            .collect::<Option<Vec<_>>>()
+                        })
+                        .ok()?,
+                );
+            }
+            let mut results = Vec::with_capacity(order.len());
+            for handle in handles {
+                results.extend(handle.join().ok()??);
+            }
+            Some(results)
+        })?;
+        results.sort_unstable_by_key(|dep| dep.index);
+        Some(results)
+    }
+
+    fn validate_snapshot_dependency(
+        &self,
+        index: usize,
+        context: &BuildContext,
+        targets: &HashMap<String, Arc<GraphTarget>>,
+        id: &str,
+        remaining: &AtomicU64,
+    ) -> Option<ValidatedDependency> {
+        let name = self.stored.get(id)?;
+        let file = std::fs::File::open(self.record_path(name)).ok()?;
+        let len = file.metadata().ok()?.len();
+        remaining
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(len))
+            .ok()?;
+        let mut raw = Vec::with_capacity(usize::try_from(len).ok()?);
+        file.take(len + 1).read_to_end(&mut raw).ok()?;
+        if raw.len() as u64 != len || Digest::of_bytes(&raw).to_hex() != *name {
+            return None;
+        }
+        let record = self.validate_record(
+            targets.get(id)?,
+            self.decode_record(&raw)?,
+            &context.changes,
+            Some(&context.source_digest_cache),
+        )?;
+        if record.result.exit_code != 0
+            || record.workspace_local
+            || !record.intermediate_outputs.is_empty()
+            || record.provider.materialize_before_dependent_analysis()
+            || !context.analyzer.observations_hold(
+                &self.workspace,
+                &record.observations,
+                CommandPolicy::Rerun,
+                &context.unchanged,
+            )
+        {
+            return None;
+        }
+        if let Some(stored) = record.input_fingerprint {
+            self.fingerprints.decode(stored).ok()?;
+        }
+        Some(ValidatedDependency {
+            index,
+            cache_keys: record.cache_keys,
+            actions: record.per_action_outcomes,
+        })
+    }
+}
+
+struct ValidatedDependency {
+    index: usize,
+    cache_keys: Vec<Digest>,
+    actions: Vec<super::super::PerActionOutcome>,
 }

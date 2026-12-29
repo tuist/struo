@@ -115,42 +115,8 @@ impl<'a> BuildScheduler<'a> {
                 self.retained,
             );
         }
-        if self.retained.len() != 1
-            || !self.retained.contains(self.root_id)
-            || !self.reachable.contains(self.root_id)
-            || self.reachable.len() < 2
-            || !self.completed.is_empty()
-            || !self.context.reuse_target_outcomes
-        {
-            self.graph_digest = None;
-        }
-        if let Some(graph) = self.graph_digest {
-            if let Some(inputs) = self
-                .context
-                .target_outcomes
-                .restore_dependencies(
-                    &self.context,
-                    graph,
-                    self.root_id,
-                    self.targets,
-                    self.reachable,
-                )
-                .await
-            {
-                let mut running = JoinSet::new();
-                self.spawn(
-                    &mut running,
-                    Arc::clone(&self.targets[self.root_id]),
-                    inputs,
-                    0,
-                );
-                let joined = running.join_next().await.context("missing root task")?;
-                let (id, outcome) = joined.context("joining graph build task")??;
-                if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
-                    self.uncached_work.store(true, Ordering::Relaxed);
-                }
-                return Ok(HashMap::from([(id, outcome)]));
-            }
+        if let Some(outcome) = self.try_run_from_snapshot().await? {
+            return Ok(outcome);
         }
         let mut state = Box::new(BuildState::new(
             self.targets,
@@ -222,6 +188,49 @@ impl<'a> BuildScheduler<'a> {
             &self.context.resources,
         );
         Ok(state.outcomes)
+    }
+
+    async fn try_run_from_snapshot(&mut self) -> Result<Option<HashMap<String, BuildOutcome>>> {
+        if self.retained.len() != 1
+            || !self.retained.contains(self.root_id)
+            || !self.reachable.contains(self.root_id)
+            || self.reachable.len() < 2
+            || !self.completed.is_empty()
+            || !self.context.reuse_target_outcomes
+        {
+            self.graph_digest = None;
+            return Ok(None);
+        }
+        let Some(graph) = self.graph_digest else {
+            return Ok(None);
+        };
+        let Some(inputs) = self
+            .context
+            .target_outcomes
+            .restore_dependencies(
+                &self.context,
+                graph,
+                self.root_id,
+                self.targets,
+                self.reachable,
+            )
+            .await
+        else {
+            return Ok(None);
+        };
+        let mut running = JoinSet::new();
+        self.spawn(
+            &mut running,
+            Arc::clone(&self.targets[self.root_id]),
+            inputs,
+            0,
+        );
+        let joined = running.join_next().await.context("missing root task")?;
+        let (id, outcome) = joined.context("joining graph build task")??;
+        if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
+            self.uncached_work.store(true, Ordering::Relaxed);
+        }
+        Ok(Some(HashMap::from([(id, outcome)])))
     }
 
     fn accepts_ready_dependencies(&self, target: &GraphTarget) -> bool {
