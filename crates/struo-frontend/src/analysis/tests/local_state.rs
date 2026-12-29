@@ -88,3 +88,110 @@ fn local_execution_state_paths_are_reserved_without_an_owner_in_this_target() {
             .is_ok());
     }
 }
+
+#[test]
+fn graph_resolvers_cannot_read_or_declare_local_execution_state() {
+    for body in [
+        "    if local_execution_state_enabled():\n        return {}\n    return {}",
+        "    if local_execution_state_enabled(optional = True):\n        return {}\n    return {}",
+        "    local_execution_state('fixture.v1', ['resolver'], 'compiler', 1024)\n    return {}",
+    ] {
+        let workspace = TempDir::new().unwrap();
+        std::fs::write(
+            workspace.path().join("struo.star"),
+            "modules(\n    paths = [\"defs.star\"],\n)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            workspace.path().join("defs.star"),
+            format!(
+                r"
+def resolve(ctx):
+{body}
+def impl(ctx):
+    return {{}}
+custom = target_kind(resolver = resolve, impl = impl)
+"
+            ),
+        )
+        .unwrap();
+        let engine = AnalysisEngine::for_workspace_with_options(
+            workspace.path(),
+            AnalysisOptions {
+                local_execution_state: LocalStateUse::Always,
+                ..AnalysisOptions::default()
+            },
+        )
+        .unwrap();
+        let seed = crate::Target {
+            package: String::new(),
+            kind: "custom".to_string(),
+            name: "seed".to_string(),
+            deps: Vec::new(),
+            dependency_edges: BTreeMap::new(),
+            srcs: Vec::new(),
+            visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
+            attrs: BTreeMap::new(),
+            typed_attrs: BTreeMap::new(),
+            resolver_input_exclude: Vec::new(),
+            generated_by: None,
+        };
+        let error = engine
+            .load_graph_workspace_from_seeds_recorded(workspace.path(), vec![seed], vec![])
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("not graph resolution"),
+            "unexpected error: {error:#}"
+        );
+    }
+}
+
+#[test]
+fn graph_analysis_key_ignores_local_execution_state() {
+    let workspace = TempDir::new().unwrap();
+    let target = target("custom");
+    let make = |mode| {
+        AnalysisEngine::from_source_with_options(
+            r#"
+def impl(ctx):
+    return {}
+custom = {"_struo_target_kind": True, "kind": "custom", "impl": impl}
+"#
+            .to_string(),
+            AnalysisOptions {
+                local_execution_state: mode,
+                ..AnalysisOptions::default()
+            },
+        )
+        .unwrap()
+    };
+    let never = make(LocalStateUse::Never);
+    let optional = make(LocalStateUse::Optional);
+    let always = make(LocalStateUse::Always);
+
+    let g_never = never
+        .graph_analysis_key(&target, workspace.path(), &[], &BTreeMap::new(), "v", "exe")
+        .unwrap();
+    let g_optional = optional
+        .graph_analysis_key(&target, workspace.path(), &[], &BTreeMap::new(), "v", "exe")
+        .unwrap();
+    let g_always = always
+        .graph_analysis_key(&target, workspace.path(), &[], &BTreeMap::new(), "v", "exe")
+        .unwrap();
+    assert_eq!(g_never, g_optional);
+    assert_eq!(g_never, g_always);
+
+    let a_never = never
+        .analysis_key(&target, workspace.path(), &[], &BTreeMap::new(), "v", "exe")
+        .unwrap();
+    let a_optional = optional
+        .analysis_key(&target, workspace.path(), &[], &BTreeMap::new(), "v", "exe")
+        .unwrap();
+    let a_always = always
+        .analysis_key(&target, workspace.path(), &[], &BTreeMap::new(), "v", "exe")
+        .unwrap();
+    assert_ne!(a_never, a_optional);
+    assert_ne!(a_never, a_always);
+    assert_ne!(a_optional, a_always);
+}

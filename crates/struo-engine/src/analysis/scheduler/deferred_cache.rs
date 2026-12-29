@@ -552,7 +552,7 @@ fn remote_step(
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    let engine_key = engine.analysis_key(
+    let engine_key = engine.graph_analysis_key(
         &blank,
         Path::new(WORKSPACE),
         &[],
@@ -595,7 +595,7 @@ fn local_key(
         .then_some(())
         .and_then(|()| memo.executable_identity())
         .and_then(|identity| {
-            let base = engine.analysis_key(
+            let base = engine.graph_analysis_key(
                 &canonical,
                 workspace,
                 &[],
@@ -1084,7 +1084,7 @@ mod tests {
         .unwrap();
         canonical.deferred = Some(Arc::clone(&shared));
         let base = engine
-            .analysis_key(
+            .graph_analysis_key(
                 &canonical,
                 workspace.path(),
                 &[],

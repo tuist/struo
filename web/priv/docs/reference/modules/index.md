@@ -1213,7 +1213,9 @@ if local_execution_state_enabled():
 run_action(argv, inputs = ["source"], outputs = [output], local_state = state)
 ```
 
-`local_execution_state_enabled()` returns `False` outside analysis.
+`local_execution_state_enabled()` returns `False` outside analysis, and both
+`local_execution_state_enabled()` and `local_execution_state(...)` fail if
+called during graph resolution.
 `local_execution_state(...)` returns a dictionary with `path`, `compatibility`,
 `estimated_growth_bytes` and the optional fields you set:
 

@@ -297,3 +297,111 @@ fn reject_native_selection(kind: &str, overrides: &str) {
         }
     }
 }
+
+#[test]
+fn query_targets_succeeds_after_non_ci_build_with_registry_dependency() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let source = "registry+https://github.com/rust-lang/crates.io-index";
+    let (archive, checksum) = package_archive(
+        "leafdep",
+        "[package]\nname='leafdep'\nversion='1.0.0'\nedition='2021'\n",
+        "pub const VALUE: u32 = 7;\n",
+    );
+    let entry = serde_json::json!({
+        "name": "leafdep",
+        "vers": "1.0.0",
+        "deps": [],
+        "cksum": checksum,
+        "features": {},
+        "yanked": false,
+    });
+    let registry = Registry::new(
+        [
+            (
+                "/index/le/af/leafdep".into(),
+                format!("{entry}\n").into_bytes(),
+            ),
+            ("/crates/leafdep/1.0.0/download".into(), archive),
+        ]
+        .into(),
+    );
+    write_file(
+        root.path(),
+        "Cargo.toml",
+        "[package]\nname='demo'\nversion='0.1.0'\nedition='2021'\n[dependencies]\nleafdep='1.0.0'\n",
+    );
+    write_file(
+        root.path(),
+        "Cargo.lock",
+        &format!(
+            "version=4\n[[package]]\nname='demo'\nversion='0.1.0'\ndependencies=['leafdep']\n\
+             [[package]]\nname='leafdep'\nversion='1.0.0'\nsource='{source}'\nchecksum='{checksum}'\n"
+        ),
+    );
+    write_file(
+        root.path(),
+        "src/lib.rs",
+        "pub fn value() -> u32 { leafdep::VALUE }\n",
+    );
+    write_file(
+        root.path(),
+        ".cargo/config.toml",
+        &format!("[source.crates-io]\nreplace-with='local'\n[source.local]\nregistry='sparse+{}/index/'\n", registry.url),
+    );
+
+    let run_non_ci = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
+        command
+            .current_dir(root.path())
+            .args(args)
+            .env("CARGO_HOME", home.path().join("cargo"))
+            .env("XDG_CACHE_HOME", home.path().join("cache"))
+            .env("XDG_STATE_HOME", home.path().join("state"))
+            .env("STRUO_CACHE_PROVIDER", "local")
+            .env("STRUO_CHANGE_TRACKER", "0");
+        for var in [
+            "CI",
+            "GITHUB_RUN_ID",
+            "CIRCLECI",
+            "BITRISE_IO",
+            "BUILDKITE",
+            "GITLAB_CI",
+            "TF_BUILD",
+            "TEAMCITY_VERSION",
+            "CODEBUILD_BUILD_ID",
+            "TRAVIS",
+            "APPVEYOR",
+            "DRONE",
+            "BITBUCKET_BUILD_NUMBER",
+            "JENKINS_URL",
+            "BUILD_NUMBER",
+        ] {
+            command.env_remove(var);
+        }
+        command.output().unwrap()
+    };
+
+    // Outside CI, `struo build` enables automatic optional local_execution_state.
+    // `struo query targets` must still replay the settled deferred graph.
+    success(&run_non_ci(&["build"]));
+    let query = run_non_ci(&["query", "targets", "--format", "json"]);
+    assert!(
+        query.status.success(),
+        "query targets failed after non-CI build:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&query.stdout),
+        String::from_utf8_lossy(&query.stderr),
+    );
+    let targets: serde_json::Value = serde_json::from_slice(&query.stdout).unwrap();
+    let ids: Vec<&str> = targets
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|target| target["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"cargo_demo"), "missing cargo_demo in {ids:?}");
+    assert!(
+        ids.iter().any(|id| id.contains("leafdep")),
+        "missing resolved registry target leafdep in {ids:?}"
+    );
+}

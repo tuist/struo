@@ -140,6 +140,7 @@ pub struct AnalysisEngine {
     source: Arc<str>,
     analysis_key_prefix: Arc<OnceLock<(String, sha2::Sha256)>>,
     options_json: Arc<OnceLock<Option<Vec<u8>>>>,
+    graph_options_json: Arc<OnceLock<Option<Vec<u8>>>>,
     configuration_json: Arc<OnceLock<ConfigurationJson>>,
     portable_uses_built_in: bool,
     built_in_files: Option<Arc<BTreeSet<&'static str>>>,
@@ -414,6 +415,7 @@ impl AnalysisEngine {
             source,
             analysis_key_prefix: Arc::default(),
             options_json: Arc::default(),
+            graph_options_json: Arc::default(),
             configuration_json: Arc::default(),
             portable_uses_built_in: false,
             built_in_files: None,
@@ -520,6 +522,7 @@ impl AnalysisEngine {
             source: source.into(),
             analysis_key_prefix: Arc::default(),
             options_json: Arc::default(),
+            graph_options_json: Arc::default(),
             configuration_json: Arc::default(),
             portable_uses_built_in: false,
             built_in_files: None,
@@ -935,6 +938,65 @@ impl AnalysisEngine {
         verb: &str,
         executable_identity: &str,
     ) -> Option<String> {
+        let options_bytes = self
+            .options_json
+            .get_or_init(|| serde_json::to_vec(&self.options).ok())
+            .as_deref()?;
+        self.analysis_key_with_options(
+            target,
+            workspace_root,
+            dep_providers,
+            dependency_providers,
+            verb,
+            executable_identity,
+            options_bytes,
+        )
+    }
+
+    /// Key for graph-resolution caches and deferred-graph replay.
+    ///
+    /// Graph resolvers cannot read `local_execution_state`, so excluding it
+    /// lets local builds, CI builds, sandboxed builds, and read-only queries
+    /// share the same settled graph identity.
+    pub fn graph_analysis_key(
+        &self,
+        target: &GraphTarget,
+        workspace_root: &Path,
+        dep_providers: &[SharedProvider],
+        dependency_providers: &BTreeMap<String, Vec<SharedProvider>>,
+        verb: &str,
+        executable_identity: &str,
+    ) -> Option<String> {
+        let options_bytes = self
+            .graph_options_json
+            .get_or_init(|| {
+                let mut options = self.options.clone();
+                options.local_execution_state = LocalStateUse::Never;
+                serde_json::to_vec(&options).ok()
+            })
+            .as_deref()?;
+        self.analysis_key_with_options(
+            target,
+            workspace_root,
+            dep_providers,
+            dependency_providers,
+            verb,
+            executable_identity,
+            options_bytes,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn analysis_key_with_options(
+        &self,
+        target: &GraphTarget,
+        workspace_root: &Path,
+        dep_providers: &[SharedProvider],
+        dependency_providers: &BTreeMap<String, Vec<SharedProvider>>,
+        verb: &str,
+        executable_identity: &str,
+        options_bytes: &[u8],
+    ) -> Option<String> {
         let make_prefix = || {
             let mut hasher = sha2::Sha256::new();
             for bytes in [
@@ -962,10 +1024,6 @@ impl AnalysisEngine {
         part(verb.as_bytes());
         let buffer = serde_json::to_vec(target).ok()?;
         part(&buffer);
-        let options_bytes = self
-            .options_json
-            .get_or_init(|| serde_json::to_vec(&self.options).ok())
-            .as_deref()?;
         part(options_bytes);
         let (target_config_bytes, host_config_bytes) = self.configuration_json.get_or_init(|| {
             (
@@ -1441,7 +1499,8 @@ fn resolve_targets_in_starlark<T>(
             store.resolving_graph = true;
             store.execution.clone_from(&options.execution);
             store.event.clone_from(&options.event);
-            store.local_execution_state = options.local_execution_state;
+            // Graph resolution cannot read local_execution_state so settled
+            // graphs share one replay key across local, CI, and query runs.
             let (store, result) = with_active_store(store, || -> Result<Option<JsonValue>> {
                 let ctx = build_resolver_ctx(
                     &eval,

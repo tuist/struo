@@ -356,7 +356,7 @@ fn key(engine: &AnalysisEngine, workspace: &Path, graph: &[GraphTarget]) -> Opti
     let identity = current_executable_identity()?;
     let mut graph = graph.iter().collect::<Vec<_>>();
     graph.sort_by(|a, b| a.label.id.cmp(&b.label.id));
-    let first = engine.analysis_key(
+    let first = engine.graph_analysis_key(
         graph.first()?,
         workspace,
         &[],

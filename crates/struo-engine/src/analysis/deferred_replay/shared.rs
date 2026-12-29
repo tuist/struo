@@ -99,7 +99,7 @@ impl Slot {
         }))
         .ok()?;
         // The engine's part of the name: prelude, options, and configuration.
-        let engine_key = engine.analysis_key(
+        let engine_key = engine.graph_analysis_key(
             &blank,
             Path::new(spellings::WORKSPACE),
             &[],
@@ -112,7 +112,7 @@ impl Slot {
             std::env::consts::OS,
             std::env::consts::ARCH
         );
-        let remote_engine_key = engine.analysis_key(
+        let remote_engine_key = engine.graph_analysis_key(
             &blank,
             Path::new(spellings::WORKSPACE),
             &[],

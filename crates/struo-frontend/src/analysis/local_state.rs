@@ -25,9 +25,17 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
     fn local_execution_state_enabled(
         #[starlark(require = named, default = false)] optional: bool,
     ) -> anyhow::Result<bool> {
-        Ok(with_store(|store| {
-            store.is_some_and(|store| allowed(store, optional))
-        }))
+        with_store(|store| {
+            if let Some(store) = store {
+                ensure!(
+                    !store.resolving_graph,
+                    "local_execution_state_enabled is only available during target implementation, not graph resolution"
+                );
+                Ok(allowed(store, optional))
+            } else {
+                Ok(false)
+            }
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -43,6 +51,13 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] intact_exit_codes: Option<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
+        with_store(|store| {
+            ensure!(
+                !store.is_some_and(|store| store.resolving_graph),
+                "local_execution_state is only available during target implementation, not graph resolution"
+            );
+            Ok(())
+        })?;
         ensure!(
             !namespace.is_empty()
                 && namespace.len() <= 128
