@@ -1,0 +1,19 @@
+1 off cold 25932 steal 37.4 lowprio_cpu_s 0/0 warmup -/- left 14 edits 2033 561 531 542 539 529
+1 prev cold 28882 steal 38.8 lowprio_cpu_s 20/5 warmup active/active left 10 edits 2460 633 693 641 601 623
+1 new cold 27063 steal 38.7 lowprio_cpu_s 1/0 warmup active/active left 17 edits 1979 526 546 546 548 552
+2 new cold 18912 steal 18.9 lowprio_cpu_s 0/0 warmup active/active left 14 edits 1804 459 452 473 470 451
+2 prev cold 21476 steal 21.7 lowprio_cpu_s 19/6 warmup active/active left 10 edits 2315 756 642 608 655 629
+2 off cold 25378 steal 38.5 lowprio_cpu_s 0/0 warmup -/- left 17 edits 1932 538 538 546 550 545
+3 prev cold 29060 steal 38.5 lowprio_cpu_s 20/7 warmup active/active left 10 edits 2856 741 764 721 675 708
+3 new cold 26150 steal 37.5 lowprio_cpu_s 0/0 warmup active/active left 17 edits 2086 578 594 578 614 582
+3 off cold 23371 steal 32.8 lowprio_cpu_s 0/0 warmup -/- left 14 edits 1970 540 532 534 538 523
+4 off cold 25341 steal 38.1 lowprio_cpu_s 0/0 warmup -/- left 14 edits 1966 535 536 537 546 539
+4 new cold 25387 steal 38.1 lowprio_cpu_s 0/0 warmup active/active left 14 edits 1934 542 534 536 546 544
+4 prev cold 28299 steal 39.4 lowprio_cpu_s 20/6 warmup active/active left 10 edits 2404 595 661 612 626 603
+5 new cold 26428 steal 39.0 lowprio_cpu_s 0/0 warmup active/active left 13 edits 2009 556 554 549 581 535
+5 off cold 25547 steal 37.8 lowprio_cpu_s 0/0 warmup -/- left 3 edits 1932 545 534 528 544 528
+5 prev cold 25729 steal 38.9 lowprio_cpu_s 0/0 warmup -/- left 0 edits 1915 546 537 536 552 536
+6 prev cold 25099 steal 37.4 lowprio_cpu_s 0/0 warmup -/- left 0 edits 1903 547 564 528 525 532
+6 off cold 25449 steal 37.9 lowprio_cpu_s 0/0 warmup -/- left 3 edits 1958 536 545 525 547 526
+6 new cold 25271 steal 38.0 lowprio_cpu_s 0/0 warmup -/- left 0 edits 1944 546 536 536 529 530
+done

@@ -1,0 +1,15 @@
+writer base cold 31935:  1119 built 184 cached 1 hit   Done  1118 built, 183 cached  in 31.9s  
+written by base, restored by new: 2755 ms:  1302 cached 2 hit   Done  1301 cached  in 2.7s   state 1
+written by base, restored by base: 600 ms:  901 cached 2 hit   Done  900 cached  in 577ms   state 0
+written by base, restored by new: 654 ms:  876 cached 2 hit   Done  875 cached  in 628ms   state 0
+written by base, restored by base: 624 ms:  1031 cached 2 hit   Done  1030 cached  in 598ms   state 0
+written by base, restored by new: 694 ms:  1028 cached 2 hit   Done  1027 cached  in 662ms   state 0
+written by base, restored by base: 647 ms:  938 cached 2 hit   Done  937 cached  in 621ms   state 0
+writer new cold 42425:  1119 built 184 cached 1 hit   Done  1118 built, 183 cached  in 42.4s  
+written by new, restored by base: 4093 ms:  1302 cached 2 hit   Done  1301 cached  in 4.0s   state 0
+written by new, restored by new: 845 ms:  984 cached 2 hit   Done  983 cached  in 816ms   state 0
+written by new, restored by base: 829 ms:  953 cached 2 hit   Done  952 cached  in 798ms   state 0
+written by new, restored by new: 836 ms:  1054 cached 2 hit   Done  1053 cached  in 807ms   state 0
+written by new, restored by base: 832 ms:  1001 cached 2 hit   Done  1000 cached  in 799ms   state 0
+written by new, restored by new: 864 ms:  1004 cached 2 hit   Done  1003 cached  in 832ms   state 0
+done
