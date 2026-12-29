@@ -46,9 +46,13 @@ pub fn replay(
     if !seed.iter().any(|target| target.deferred.is_some()) {
         return seed;
     }
-    read_settled(engine, workspace, &seed, &UnchangedWorkspace::Unknown, None)
-        .map(|(graph, _)| graph)
-        .unwrap_or(seed)
+    match read_settled(engine, workspace, &seed, &UnchangedWorkspace::Unknown, None) {
+        Ok((graph, _)) => graph,
+        Err(reason) => {
+            tracing::debug!(reason, "could not replay stored settled graph");
+            seed
+        }
+    }
 }
 
 /// Deterministic remote action-bundle key derived from the settled-graph slot
@@ -492,6 +496,51 @@ fn read(
     unchanged: &UnchangedWorkspace,
     expected_position: Option<&ChangePosition>,
 ) -> Result<(Vec<GraphTarget>, Evidence, LocalSnapshot), &'static str> {
+    match read_file(
+        engine,
+        workspace,
+        name,
+        key,
+        partial,
+        unchanged,
+        expected_position,
+    ) {
+        Ok(result) => Ok(result),
+        Err(reason)
+            if name == super::SETTLED
+                && matches!(
+                    reason,
+                    "no settled graph is stored" | "stored graph settled another derivation"
+                ) =>
+        {
+            let Some(keyed) = super::keyed_settled_name(key) else {
+                return Err(reason);
+            };
+            read_file(
+                engine,
+                workspace,
+                &keyed,
+                key,
+                partial,
+                unchanged,
+                expected_position,
+            )
+            .map_err(|_| reason)
+        }
+        Err(reason) => Err(reason),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_file(
+    engine: &AnalysisEngine,
+    workspace: &Path,
+    name: &str,
+    key: &str,
+    partial: bool,
+    unchanged: &UnchangedWorkspace,
+    expected_position: Option<&ChangePosition>,
+) -> Result<(Vec<GraphTarget>, Evidence, LocalSnapshot), &'static str> {
     let started = std::time::Instant::now();
     let resources = struo_frontend::analysis::analysis_resource_pool();
     let _permit = resources
@@ -553,7 +602,7 @@ fn read(
     );
     let (graph, evidence) = result?;
     let validated = LocalSnapshot {
-        name,
+        name: name.to_owned(),
         key: key.to_owned(),
         digest,
         observed_outputs: Some(evidence.outputs.clone()),

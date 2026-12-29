@@ -386,6 +386,7 @@ pub fn key(
     executable_identity: &str,
     local_state: struo_frontend::analysis::LocalStateUse,
     seeds: &[&[struo_frontend::Target]],
+    requested_targets: &[String],
 ) -> Option<String> {
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut bytes = Vec::new();
@@ -400,6 +401,10 @@ pub fn key(
     part(configuration.to_hex().as_bytes());
     part(&serde_json::to_vec(seeds).ok()?);
     part(&serde_json::to_vec(&local_state).ok()?);
+    if !requested_targets.is_empty() {
+        let canonical = struo_frontend::analysis::canonical_requested_targets(requested_targets);
+        part(&serde_json::to_vec(&canonical).ok()?);
+    }
     Some(Digest::of_bytes(&bytes).to_hex())
 }
 

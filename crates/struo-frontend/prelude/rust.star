@@ -3860,14 +3860,17 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
         "_inventory_materialized": materialize_sources,
         "locked_packages": metadata["packages"] if local != None else lock.get("package") or [],
     }
-    resolution = _cargo_metadata_resolution(resolver_ctx, metadata, host_metadata, materialize_sources)
+    emit_package_ids = local.get("emit_package_ids") if local != None else None
+    resolution = _cargo_metadata_resolution(resolver_ctx, metadata, host_metadata, materialize_sources, emit_package_ids = emit_package_ids)
     build = None
     if local != None and local.get("dev_variants"):
-        build_resolution = _cargo_metadata_resolution(resolver_ctx, local["build_metadata"], local["build_host_metadata"], materialize_sources)
-        build = dict(build_resolution, metadata = local["build_metadata"], host_metadata = local["build_host_metadata"], split_host = split_host)
+        build_emit_package_ids = local.get("build_emit_package_ids")
+        build_resolution = _cargo_metadata_resolution(resolver_ctx, local["build_metadata"], local["build_host_metadata"], materialize_sources, emit_package_ids = build_emit_package_ids)
+        build = dict(build_resolution, metadata = local["build_metadata"], host_metadata = local["build_host_metadata"], split_host = split_host, emit_package_ids = build_emit_package_ids)
     return {
         "build": build,
         "dev_variants": local.get("dev_variants") if local != None else None,
+        "emit_package_ids": emit_package_ids,
         "metadata": metadata,
         "host_metadata": host_metadata,
         "specs": resolution["specs"],
@@ -5919,7 +5922,9 @@ def _cargo_workspace_emit(ctx, resolved):
             kind = _cargo_workspace_target_kind(target)
             if not kind:
                 continue
-            names = host_target_names if kind == "proc_macro" else target_names
+            host_only = kind != "test" and node.get("_graph_host_only", False)
+            is_host = kind == "proc_macro" or host_only
+            names = host_target_names if is_host else target_names
             specs = _cargo_workspace_target_specs(
                 package,
                 target,
@@ -5929,12 +5934,14 @@ def _cargo_workspace_emit(ctx, resolved):
                 names,
                 host_target_names,
                 local_library,
-                _rust_target(ctx),
+                "" if host_only else _rust_target(ctx),
             )
             for spec in specs:
+                if host_only:
+                    spec["attrs"]["_cargo_host_tool"] = True
                 _cargo_apply_shared_attrs(spec["attrs"], shared_attrs)
-                spec["attrs"]["rustc_flags"] = spec["attrs"].get("rustc_flags", []) + shared_attrs["rustflags"]["host" if kind == "proc_macro" else "target"]
-                _cargo_apply_package_attrs(spec["attrs"], package_attrs, test_profile if kind == "test" else profile, package, kind == "proc_macro")
+                spec["attrs"]["rustc_flags"] = spec["attrs"].get("rustc_flags", []) + shared_attrs["rustflags"]["host" if is_host else "target"]
+                _cargo_apply_package_attrs(spec["attrs"], package_attrs, test_profile if kind == "test" else profile, package, is_host)
                 if kind == "test":
                     _cargo_attach_bin_deps(spec, package_binaries)
             targets.extend(specs)
@@ -5959,14 +5966,14 @@ def _cargo_workspace_emit(ctx, resolved):
                     node,
                     "test",
                     source_root,
-                    target_names,
+                    names,
                     host_target_names,
                     local_library if kind != "library" else "",
-                    _rust_target(ctx),
+                    "" if host_only else _rust_target(ctx),
                 )
                 test_spec["name"] = specs[0]["name"] + "_unit_tests"
                 _cargo_apply_shared_attrs(test_spec["attrs"], shared_attrs)
-                test_spec["attrs"]["rustc_flags"] = test_spec["attrs"].get("rustc_flags", []) + shared_attrs["rustflags"]["host" if kind == "proc_macro" else "target"]
+                test_spec["attrs"]["rustc_flags"] = test_spec["attrs"].get("rustc_flags", []) + shared_attrs["rustflags"]["host" if is_host else "target"]
                 _cargo_apply_package_attrs(test_spec["attrs"], package_attrs, test_profile, package, False)
                 targets.append(test_spec)
                 test_roots.append(test_spec["name"])

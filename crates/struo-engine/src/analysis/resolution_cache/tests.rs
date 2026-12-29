@@ -40,7 +40,9 @@ fn resolution_key_distinguishes_active_and_deferred_seeds() {
         generated_by: None,
     };
     let seeds = [target];
-    let key = |active: &[struo_frontend::Target], deferred: &[struo_frontend::Target]| {
+    let key = |active: &[struo_frontend::Target],
+               deferred: &[struo_frontend::Target],
+               requested: &[String]| {
         super::key(
             "module",
             workspace.path(),
@@ -48,10 +50,23 @@ fn resolution_key_distinguishes_active_and_deferred_seeds() {
             "executable",
             struo_frontend::analysis::LocalStateUse::Never,
             &[active, deferred],
+            requested,
         )
         .unwrap()
     };
-    assert_ne!(key(&seeds, &[]), key(&[], &seeds));
+    assert_ne!(key(&seeds, &[], &[]), key(&[], &seeds, &[]));
+    assert_ne!(
+        key(&seeds, &[], &[]),
+        key(&seeds, &[], &["app".to_string()])
+    );
+    assert_eq!(
+        key(
+            &seeds,
+            &[],
+            &["b".to_string(), "a".to_string(), "a".to_string()]
+        ),
+        key(&seeds, &[], &["a".to_string(), "b".to_string()])
+    );
 }
 
 #[test]

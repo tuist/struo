@@ -66,6 +66,21 @@ pub struct AnalysisOptions {
     pub test_filters: Vec<String>,
     /// Stable batch identifier used to isolate outputs for parallel test runs.
     pub test_batch_id: Option<String>,
+    /// Target IDs requested by the current command, exposed to graph resolvers
+    /// as `ctx["requested_targets"]`. Omitted from per-target `analysis_key`
+    /// serialization because target `impl` functions never observe it, so
+    /// unchanged target analyses and outcomes are reused across selections.
+    #[serde(skip)]
+    pub requested_targets: Vec<String>,
+}
+
+/// Returns a sorted, deduplicated list of requested target IDs.
+#[must_use]
+pub fn canonical_requested_targets(targets: &[String]) -> Vec<String> {
+    let mut canonical = targets.to_vec();
+    canonical.sort();
+    canonical.dedup();
+    canonical
 }
 
 /// Result of analyzing one target.
@@ -254,6 +269,13 @@ impl AnalysisEngine {
     /// options.
     pub fn for_workspace(root: &Path) -> Result<Self> {
         Self::for_workspace_with_options(root, AnalysisOptions::default())
+    }
+
+    /// Canonical target IDs requested for graph resolution, empty for a full
+    /// workspace load.
+    #[must_use]
+    pub fn requested_targets(&self) -> &[String] {
+        &self.options.requested_targets
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1428,6 +1450,7 @@ fn resolve_targets_in_starlark<T>(
                     context.configuration,
                     context.loading,
                     workspace_root,
+                    &options.requested_targets,
                 )?;
                 let graph_data = eval
                     .eval_function(resolver, &[ctx], &[])
@@ -1653,6 +1676,7 @@ fn build_resolver_ctx<'v>(
     configuration: &crate::manifest::BuildConfiguration,
     loading: Option<&crate::LoadingInputs>,
     workspace_root: &Path,
+    requested_targets: &[String],
 ) -> Result<Value<'v>> {
     let heap = eval.heap();
     let label = heap.alloc(AllocDict([
@@ -1684,6 +1708,7 @@ fn build_resolver_ctx<'v>(
         }
         None => Value::new_none(),
     };
+    let requested = canonical_requested_targets(requested_targets);
     Ok(heap.alloc(AllocDict([
         ("label", label),
         ("attr", attr),
@@ -1697,6 +1722,7 @@ fn build_resolver_ctx<'v>(
             super::globals::selected_execution_context(eval),
         ),
         ("event", super::globals::run_event(eval)),
+        ("requested_targets", heap.alloc(AllocList(&requested))),
     ])))
 }
 

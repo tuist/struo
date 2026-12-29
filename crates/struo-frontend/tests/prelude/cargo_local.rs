@@ -663,3 +663,166 @@ result = _json_encode(dict({{t["name"]: [t["attrs"].get("features"), sorted(t.ge
     );
     assert_eq!(targets["roots"], json!(["cargo_a", "cargo_b"]));
 }
+
+#[test]
+fn cargo_local_selection_scopes_features_to_requested_members() {
+    let root = TempDir::new().unwrap();
+    for (path, text) in [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers=['a','b','dev_helper']\nexclude=['shared','ws_only']\nresolver='2'\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname='a'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nshared={path='../shared'}\n[build-dependencies]\nshared={path='../shared',features=['build_only']}\n[dev-dependencies]\ndev_helper={path='../dev_helper'}\n",
+        ),
+        ("a/src/lib.rs", ""),
+        ("a/build.rs", "fn main() {}"),
+        (
+            "b/Cargo.toml",
+            "[package]\nname='b'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nshared={path='../shared',features=['ws']}\n",
+        ),
+        ("b/src/lib.rs", ""),
+        (
+            "dev_helper/Cargo.toml",
+            "[package]\nname='dev_helper'\nversion='1.0.0'\nedition='2021'\n",
+        ),
+        ("dev_helper/src/lib.rs", ""),
+        (
+            "shared/Cargo.toml",
+            "[package]\nname='shared'\nversion='1.0.0'\nedition='2021'\n[features]\nbuild_only=[]\nws=['dep:ws_only']\n[dependencies]\nws_only={path='../ws_only',optional=true}\n",
+        ),
+        ("shared/src/lib.rs", ""),
+        (
+            "ws_only/Cargo.toml",
+            "[package]\nname='ws_only'\nversion='1.0.0'\nedition='2021'\n",
+        ),
+        ("ws_only/src/lib.rs", ""),
+    ] {
+        let path = root.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    let resolve = |requested: &[&str]| -> serde_json::Value {
+        let answer = with_active_store(store_for(root.path(), ""), || {
+            eval_prelude_source_to_repr(format!(
+                r#"
+{prelude}
+ctx = {{
+    "label": {{"id": "cargo", "name": "cargo", "package": ""}},
+    "attr": {{}},
+    "files": {{"Cargo.toml": {manifest:?}}},
+    "requested_targets": {requested:?},
+}}
+resolved = _cargo_workspace_resolver(ctx)
+result = _json_encode({{t["name"]: sorted(t["attrs"].get("features") or []) for t in resolved["targets"]}})
+"#,
+                prelude = all_prelude_source(),
+                manifest = std::fs::read_to_string(root.path().join("Cargo.toml")).unwrap(),
+            ))
+        })
+        .1
+        .unwrap();
+        serde_json::from_str(&answer).unwrap()
+    };
+
+    // Leaf `a`: `shared` does NOT get `ws` from unselected `b`, `ws_only` is absent,
+    // `shared-host` gets `build_only`, and dev-only member `dev_helper` is present for tests.
+    let only_a = resolve(&["cargo_a"]);
+    assert_eq!(only_a["shared-1.0.0"], json!([]));
+    assert_eq!(only_a["shared-1.0.0-host"], json!(["build_only"]));
+    assert!(only_a.get("ws_only-1.0.0").is_none(), "{only_a}");
+    assert!(only_a.get("cargo_b").is_none(), "{only_a}");
+    assert!(only_a.get("cargo_dev_helper").is_some(), "{only_a}");
+
+    // Sibling `b`: `shared` gets `ws` and `ws_only` appears, while `build_only` is absent.
+    let only_b = resolve(&["cargo_b"]);
+    assert_eq!(only_b["shared-1.0.0"], json!(["ws"]));
+    assert!(only_b.get("ws_only-1.0.0").is_some(), "{only_b}");
+    assert!(only_b.get("shared-1.0.0-host").is_none(), "{only_b}");
+    assert!(only_b.get("cargo_a").is_none(), "{only_b}");
+
+    // Both `a` and `b`: unifies features across both (`shared` gets `ws`, host keeps `build_only`).
+    let both = resolve(&["cargo_a", "cargo_b"]);
+    assert_eq!(both["shared-1.0.0"], json!(["ws"]));
+    assert_eq!(both["shared-1.0.0-host"], json!(["build_only"]));
+    assert!(both.get("ws_only-1.0.0").is_some(), "{both}");
+
+    // Empty selection (full workspace, e.g. `struo query`): unifies everything.
+    let all = resolve(&[]);
+    assert_eq!(all["shared-1.0.0"], json!(["ws"]));
+    assert_eq!(all["shared-1.0.0-host"], json!(["build_only"]));
+    assert!(all.get("ws_only-1.0.0").is_some(), "{all}");
+}
+
+#[test]
+fn cargo_local_host_only_workspace_member_links_host_variant_deps() {
+    let root = TempDir::new().unwrap();
+    for (path, text) in [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers=['app','macros','macro_support']\nexclude=['shared']\nresolver='2'\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname='app'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nmacros={path='../macros'}\nshared={path='../shared',features=['target_only']}\n",
+        ),
+        ("app/src/lib.rs", ""),
+        (
+            "macros/Cargo.toml",
+            "[package]\nname='macros'\nversion='1.0.0'\nedition='2021'\n[lib]\nproc-macro=true\n[dependencies]\nmacro_support={path='../macro_support'}\nshared={path='../shared',features=['host_only']}\n",
+        ),
+        ("macros/src/lib.rs", ""),
+        (
+            "macro_support/Cargo.toml",
+            "[package]\nname='macro_support'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nshared={path='../shared',features=['host_only']}\n",
+        ),
+        ("macro_support/src/lib.rs", ""),
+        (
+            "shared/Cargo.toml",
+            "[package]\nname='shared'\nversion='1.0.0'\nedition='2021'\n[features]\ntarget_only=[]\nhost_only=[]\n",
+        ),
+        ("shared/src/lib.rs", ""),
+    ] {
+        let path = root.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    let answer = with_active_store(store_for(root.path(), ""), || {
+        eval_prelude_source_to_repr(format!(
+            r#"
+{prelude}
+ctx = {{
+    "label": {{"id": "cargo", "name": "cargo", "package": ""}},
+    "attr": {{}},
+    "files": {{"Cargo.toml": {manifest:?}}},
+    "requested_targets": ["cargo_app"],
+}}
+resolved = _cargo_workspace_resolver(ctx)
+result = _json_encode({{t["name"]: sorted(t.get("deps") or []) for t in resolved["targets"]}})
+"#,
+            prelude = all_prelude_source(),
+            manifest = std::fs::read_to_string(root.path().join("Cargo.toml")).unwrap(),
+        ))
+    })
+    .1
+    .unwrap();
+    let deps: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(
+        deps["cargo_macro_support"],
+        json!(["./shared-1.0.0-host"]),
+        "{deps}"
+    );
+    assert_eq!(
+        deps["cargo_macros"],
+        json!(["./cargo_macro_support", "./shared-1.0.0-host"]),
+        "{deps}"
+    );
+    assert_eq!(
+        deps["cargo_app"],
+        json!(["./cargo_macros", "./shared-1.0.0"]),
+        "{deps}"
+    );
+}

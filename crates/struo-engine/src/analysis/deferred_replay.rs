@@ -37,6 +37,8 @@ const POSITION_MAX_BYTES: u64 = 16 * 1024;
 /// The settled graph read-only commands replay.
 const SETTLED: &str = "deferred-graph.json";
 const SETTLED_POSITION: &str = "deferred-graph.position.json";
+const SETTLED_DIR: &str = "deferred-graphs";
+const RETAINED_KEYED_SETTLED: usize = 8;
 /// Progress toward it from builds that each settled only part of the graph.
 /// Builds may start from it and settle remaining targets; read-only queries
 /// never accept it.
@@ -45,7 +47,7 @@ const PARTIAL_POSITION: &str = "deferred-graph.partial.position.json";
 
 #[derive(Clone, Debug)]
 pub(super) struct LocalSnapshot {
-    name: &'static str,
+    name: String,
     key: String,
     digest: Digest,
     /// Producer outputs whose changes after validation would invalidate this
@@ -102,11 +104,103 @@ pub(super) enum PositionMatch {
     Matched { graph_validated: bool },
 }
 
-fn position_file(name: &str) -> Option<&'static str> {
+pub(super) fn keyed_settled_name(key: &str) -> Option<String> {
+    if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("{SETTLED_DIR}/{key}.json"))
+}
+
+fn position_file(name: &str) -> Option<String> {
     match name {
-        SETTLED => Some(SETTLED_POSITION),
-        PARTIAL => Some(PARTIAL_POSITION),
-        _ => None,
+        SETTLED => Some(SETTLED_POSITION.to_owned()),
+        PARTIAL => Some(PARTIAL_POSITION.to_owned()),
+        _ => name
+            .strip_prefix("deferred-graphs/")
+            .and_then(|rest| rest.strip_suffix(".json"))
+            .map(|key| format!("{SETTLED_DIR}/{key}.position.json")),
+    }
+}
+
+fn read_stored_key(path: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct StoredKey {
+        key: String,
+    }
+    let file = std::fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > MAX_BYTES {
+        return None;
+    }
+    let mut text = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut text).ok()?;
+    serde_json::from_slice::<StoredKey>(&text)
+        .ok()
+        .map(|stored| stored.key)
+}
+
+pub(super) fn archive_previous_settled(directory: &Path, incoming_key: &str) {
+    let primary = directory.join(SETTLED);
+    let Some(previous_key) = read_stored_key(&primary) else {
+        return;
+    };
+    if previous_key == incoming_key {
+        return;
+    }
+    let Some(archived_name) = keyed_settled_name(&previous_key) else {
+        return;
+    };
+    let archive_dir = directory.join(SETTLED_DIR);
+    if std::fs::create_dir_all(&archive_dir).is_err() {
+        return;
+    }
+    let archived_path = directory.join(&archived_name);
+    if std::fs::rename(&primary, &archived_path).is_ok() {
+        if let Some(archived_pos) = position_file(&archived_name) {
+            let previous_pos = directory.join(SETTLED_POSITION);
+            let _ = std::fs::rename(&previous_pos, directory.join(archived_pos));
+        }
+        prune_keyed_settled(&archive_dir);
+    }
+}
+
+pub(super) fn remove_keyed_settled(directory: &Path, key: &str) {
+    let Some(name) = keyed_settled_name(key) else {
+        return;
+    };
+    let _ = std::fs::remove_file(directory.join(&name));
+    if let Some(pos) = position_file(&name) {
+        let _ = std::fs::remove_file(directory.join(pos));
+    }
+}
+
+fn prune_keyed_settled(archive_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(archive_dir) else {
+        return;
+    };
+    let mut snapshots = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = path.file_name()?.to_str()?;
+            let is_json = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+            if !is_json || name.ends_with(".position.json") {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect::<Vec<_>>();
+    if snapshots.len() <= RETAINED_KEYED_SETTLED {
+        return;
+    }
+    snapshots.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    for (_, path) in snapshots.into_iter().skip(RETAINED_KEYED_SETTLED) {
+        let _ = std::fs::remove_file(&path);
+        if let Some(stem) = path.file_stem().and_then(|value| value.to_str()) {
+            let _ = std::fs::remove_file(archive_dir.join(format!("{stem}.position.json")));
+        }
     }
 }
 
@@ -178,10 +272,13 @@ pub(super) fn record_position(
     snapshot: &LocalSnapshot,
     position: &ChangePosition,
 ) {
-    let Some(file_name) = position_file(snapshot.name) else {
+    let Some(file_name) = position_file(&snapshot.name) else {
         return;
     };
-    let directory = workspace.join(".struo");
+    let target = workspace.join(".struo").join(&file_name);
+    let Some(directory) = target.parent() else {
+        return;
+    };
     let stamp = PositionStampRef {
         schema: POSITION_SCHEMA,
         key: &snapshot.key,
@@ -189,13 +286,13 @@ pub(super) fn record_position(
         position,
         graph_validated: snapshot.graph_validated,
     };
-    if let Ok(temporary) = super::cache_record::stage_json(&directory, &stamp) {
+    if let Ok(temporary) = super::cache_record::stage_json(directory, &stamp) {
         if temporary
             .as_file()
             .metadata()
             .is_ok_and(|metadata| metadata.len() <= POSITION_MAX_BYTES)
         {
-            let _ = temporary.persist(directory.join(file_name));
+            let _ = temporary.persist(target);
         }
     }
 }
@@ -612,6 +709,10 @@ impl ReplayState {
             );
             let name = if complete { SETTLED } else { PARTIAL };
             let path = directory.join(name);
+            if complete {
+                archive_previous_settled(&directory, &self.key);
+                remove_keyed_settled(&directory, &self.key);
+            }
             clear_position(workspace, name);
             temporary.persist(&path)?;
             if complete {
@@ -620,7 +721,7 @@ impl ReplayState {
             }
             let bytes = std::fs::read(&path)?;
             *self.written.lock().expect("written snapshot lock") = Some(LocalSnapshot {
-                name,
+                name: name.to_owned(),
                 key: self.key.clone(),
                 digest: Digest::of_bytes(&bytes),
                 observed_outputs: None,
@@ -783,7 +884,7 @@ mod tests {
         let p1 = sample_position("watcher-a", 1, 2);
         let p2 = sample_position("watcher-a", 2, 2);
         let snapshot = LocalSnapshot {
-            name: SETTLED,
+            name: SETTLED.to_owned(),
             key: "seed-k".to_owned(),
             digest,
             observed_outputs: None,
@@ -835,7 +936,7 @@ mod tests {
     #[test]
     fn outputs_untouched_rejects_overlap_and_overflow_while_allowing_disjoint_writes() {
         let validated = LocalSnapshot {
-            name: SETTLED,
+            name: SETTLED.to_owned(),
             key: "seed-k".to_owned(),
             digest: Digest::of_bytes(b"x"),
             observed_outputs: Some(BTreeSet::from([".struo/out/left/record.json".to_owned()])),

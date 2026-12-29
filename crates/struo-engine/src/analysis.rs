@@ -532,6 +532,26 @@ impl BuildSession {
         changes: &'a KnownChanges,
         prefetch_roots: &'a [String],
     ) -> futures::future::BoxFuture<'a, Result<Self>> {
+        Self::load_workspace_with_configuration_for_selection(
+            workspace,
+            cache,
+            sandbox,
+            resolved,
+            changes,
+            prefetch_roots,
+            prefetch_roots,
+        )
+    }
+
+    pub fn load_workspace_with_configuration_for_selection<'a>(
+        workspace: &'a Path,
+        cache: &'a CacheProvider,
+        sandbox: SandboxMode,
+        resolved: &'a ResolvedConfiguration,
+        changes: &'a KnownChanges,
+        requested_targets: &'a [String],
+        prefetch_roots: &'a [String],
+    ) -> futures::future::BoxFuture<'a, Result<Self>> {
         Box::pin(async move {
             // Loading runs no action, so the records it validates one after
             // another can share what each confirmed about the workspace.
@@ -541,6 +561,7 @@ impl BuildSession {
                 sandbox,
                 resolved,
                 changes,
+                requested_targets,
                 prefetch_roots,
             )))
             .await
@@ -554,14 +575,20 @@ impl BuildSession {
         sandbox: SandboxMode,
         resolved: &ResolvedConfiguration,
         changes: &KnownChanges,
+        requested_targets: &[String],
         prefetch_roots: &[String],
     ) -> Result<Self> {
+        let requested_targets =
+            struo_frontend::analysis::canonical_requested_targets(requested_targets);
         if resolved.discovery.is_present() {
             return Self::new_with_options_with_configuration(
                 workspace,
                 cache,
                 Vec::new(),
-                AnalysisOptions::default(),
+                AnalysisOptions {
+                    requested_targets,
+                    ..AnalysisOptions::default()
+                },
                 sandbox,
                 resolved,
             )
@@ -576,7 +603,11 @@ impl BuildSession {
             .chain(resolved.native_deferred_targets.iter())
             .map(|target| target.kind.clone())
             .collect::<BTreeSet<_>>();
-        let selection = resolved.reusable_build_selection(workspace)?;
+        let selection = resolved
+            .reusable_build_selection(workspace)?
+            .filter(|selection| {
+                selection.analyzer.requested_targets() == requested_targets.as_slice()
+            });
         let analyzer = match selection {
             Some(selection) => selection.analyzer.clone(),
             None => AnalysisEngine::for_target_kinds_recorded(
@@ -585,6 +616,7 @@ impl BuildSession {
                     execution: resolved.execution.clone(),
                     event: resolved.event.clone(),
                     local_execution_state: local_state.into(),
+                    requested_targets: requested_targets.clone(),
                     ..AnalysisOptions::default()
                 },
                 &target_kinds,
@@ -605,6 +637,7 @@ impl BuildSession {
                     workspace_targets.as_slice(),
                     resolved.native_deferred_targets.as_slice(),
                 ],
+                &requested_targets,
             )
         });
         let settled_unchanged = match (changes.sources(), changes.outputs()) {

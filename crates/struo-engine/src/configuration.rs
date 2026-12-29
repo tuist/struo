@@ -158,6 +158,20 @@ impl ResolvedConfiguration {
         LoadingInputs,
         Option<struo_frontend::analysis::AnalysisObservations>,
     )> {
+        self.load_graph_with_observations_for_targets(workspace, &[])
+    }
+
+    pub fn load_graph_with_observations_for_targets(
+        &self,
+        workspace: &Path,
+        requested_targets: &[String],
+    ) -> Result<(
+        Vec<struo_frontend::GraphTarget>,
+        LoadingInputs,
+        Option<struo_frontend::analysis::AnalysisObservations>,
+    )> {
+        let requested_targets =
+            struo_frontend::analysis::canonical_requested_targets(requested_targets);
         if let Some(discovery) = self
             .discovery
             .restore::<super::analysis::DiscoverySnapshot>()?
@@ -165,16 +179,18 @@ impl ResolvedConfiguration {
             discovery.loading.validate_current()?;
             return Ok((discovery.graph, discovery.loading, None));
         }
-        if let Some(selection) = self.selected_graph(workspace)? {
-            return Ok((
-                selection.graph.clone(),
-                selection
-                    .record
-                    .loading
-                    .clone()
-                    .context("missing selection loading evidence")?,
-                Some(selection.record.observations.clone()),
-            ));
+        if requested_targets.is_empty() {
+            if let Some(selection) = self.selected_graph(workspace)? {
+                return Ok((
+                    selection.graph.clone(),
+                    selection
+                        .record
+                        .loading
+                        .clone()
+                        .context("missing selection loading evidence")?,
+                    Some(selection.record.observations.clone()),
+                ));
+            }
         }
         let (targets, loading) = self.workspace_targets_recorded(workspace)?;
         let kinds = targets.iter().map(|target| target.kind.clone()).collect();
@@ -183,6 +199,7 @@ impl ResolvedConfiguration {
             struo_frontend::analysis::AnalysisOptions {
                 execution: self.execution.clone(),
                 event: self.event.clone(),
+                requested_targets,
                 ..Default::default()
             },
             &kinds,

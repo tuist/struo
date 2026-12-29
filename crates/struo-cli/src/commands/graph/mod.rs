@@ -892,8 +892,9 @@ pub async fn test_with_filters(
     // Every failure below still ends the run on the bus, so subscribers such
     // as the progress file record the outcome before the error returns.
     let result: Result<ExitCode> = async {
+        let requested = [target_id.to_string()];
         let (graph, loading, observations) = resolved
-            .load_graph_with_observations(workspace)
+            .load_graph_with_observations_for_targets(workspace, &requested)
             .context("loading graph")?;
         resolved.loading = loading;
         resolved.resolution_observations = observations;
@@ -940,6 +941,7 @@ pub async fn test_with_filters(
             AnalysisOptions {
                 test_filters: test_filters.to_vec(),
                 test_batch_id: test_batch_id.map(str::to_string),
+                requested_targets: requested.to_vec(),
                 ..AnalysisOptions::default()
             },
             sandbox,

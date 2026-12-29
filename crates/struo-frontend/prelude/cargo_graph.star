@@ -480,6 +480,10 @@ def _cargo_graph_scope_edges(selection, prepared, members, budget):
 # variants and any `-host` variant only tests compile lower in the test scope.
 def _cargo_graph_scoped_promises(consumer, package, host_units, variants, split_host, dev_variants):
     identity = tuple(consumer["identity"])
+    in_build = (identity, "target") in host_units["build"] or (identity, "host") in host_units["build"]
+    in_test = (identity, "target") in host_units["test"] or (identity, "host") in host_units["test"]
+    if not in_build and not in_test:
+        return {"build": {}, "test": {}}
     examples = _cargo_example_names([package])
     plain = {name: kind for name, kind in consumer["promises"].items() if kind != "rust_test" and name not in examples}
     hosts = {}
@@ -490,6 +494,10 @@ def _cargo_graph_scoped_promises(consumer, package, host_units, variants, split_
             for name, kind in plain.items():
                 if kind == "rust_library":
                     hosts[scope][library + "-host" + name.removeprefix(library)] = "rust_library"
+    if not in_build:
+        test = dict(consumer["promises"])
+        test.update(hosts["test"])
+        return {"build": {}, "test": test}
     build = dict(plain)
     build.update(hosts["build"])
     test = {name: kind for name, kind in consumer["promises"].items() if name not in plain}
@@ -633,7 +641,8 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
         else:
             has_build_script = _cargo_build_script_target(prepared[identity]) != None
             is_proc_macro = prepared[identity].get("proc_macro", False)
-            target_demands = unit_demands(identity, "host" if is_proc_macro else "target", scope, has_build_script, scope == "test")
+            primary_context = "host" if is_proc_macro or (identity, "target") not in host_units[scope] else "target"
+            target_demands = unit_demands(identity, primary_context, scope, has_build_script, scope == "test")
             host_demands = unit_demands(identity, "host", scope, has_build_script, False)
             for name in consumer["promises"]:
                 is_host = name.endswith("-host") or name.endswith("-host-dev")
@@ -666,7 +675,7 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
         manifest_text = raw_files.get(_rust_attr(args["ctx"], "manifest", "Cargo.toml"))
         manifest_profile = (toml_decode(manifest_text).get("profile") or {}) if manifest_text != None else {}
     config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
-    lowering_ctx = {key: value for key, value in args["ctx"].items() if key not in ("files", "_cargo_cache_root")}
+    lowering_ctx = {key: value for key, value in args["ctx"].items() if key not in ("files", "_cargo_cache_root", "requested_targets")}
     lowering_ctx["files"] = config_files
     lowering_ctx["_cargo_manifest_profile"] = manifest_profile
     if all_sources:
@@ -936,7 +945,7 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
         manifest_text = raw_files.get(_rust_attr(original_ctx, "manifest", "Cargo.toml"))
         manifest_profile = (toml_decode(manifest_text).get("profile") or {}) if manifest_text != None else {}
     config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
-    lowering_ctx = {key: value for key, value in original_ctx.items() if key not in ("files", "_cargo_cache_root")}
+    lowering_ctx = {key: value for key, value in original_ctx.items() if key not in ("files", "_cargo_cache_root", "requested_targets")}
     lowering_ctx["files"] = config_files
     lowering_ctx["_cargo_manifest_profile"] = manifest_profile
     local = args.get("local")
@@ -1057,8 +1066,10 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
         build_promises = scoped["build"]
         dev_promises = {}
         test_promises = {}
+        examples = _cargo_example_names([package])
+        in_build = (identity, "target") in built_units or (identity, "host") in built_units
         for name, kind in scoped["test"].items():
-            if name.endswith("-dev") and kind != "rust_test":
+            if (name.endswith("-dev") or not in_build) and kind != "rust_test" and name not in examples:
                 dev_promises[name] = kind
             else:
                 test_promises[name] = kind
@@ -1307,7 +1318,8 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
         is_proc_macro = prepared[identity].get("proc_macro", False)
         if build_promises:
             gate = member_build_gate[identity]
-            target_demands = fast_unit_demands(identity, "host" if is_proc_macro else "target", "build", has_build_script, False)
+            build_context = "host" if is_proc_macro or (identity, "target") not in built_units else "target"
+            target_demands = fast_unit_demands(identity, build_context, "build", has_build_script, False)
             host_demands = fast_unit_demands(identity, "host", "build", has_build_script, False)
             demands_by_name = {}
             build_deps_map = {}
@@ -1321,12 +1333,13 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
             emit_unit_deferred(identity, "build", consumer["name"], build_promises, gate, False, [], demands_by_name, build_deps_map, nested)
         if dev_promises:
             gate = member_dev_gate[identity]
-            target_demands = fast_unit_demands(identity, "host" if is_proc_macro else "target", "test", has_build_script, False)
+            dev_context = "host" if is_proc_macro or (identity, "target") not in selected_units else "target"
+            target_demands = fast_unit_demands(identity, dev_context, "test", has_build_script, False)
             host_demands = fast_unit_demands(identity, "host", "test", has_build_script, False)
             demands_by_name = {}
             build_deps_map = {}
             for name in dev_promises:
-                refs = host_demands if name.endswith("-host-dev") else target_demands
+                refs = host_demands if (name.endswith("-host-dev") or name.endswith("-host")) else target_demands
                 if refs:
                     demands_by_name[name] = refs
                 all_refs = refs + committed.get(name, [])
@@ -1335,7 +1348,8 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
             emit_unit_deferred(identity, "dev", consumer["name"], dev_promises, gate, False, [], demands_by_name, build_deps_map, nested)
         if test_promises:
             gate = member_test_gate[identity]
-            target_demands = fast_unit_demands(identity, "host" if is_proc_macro else "target", "test", has_build_script, True)
+            test_context = "host" if is_proc_macro or (identity, "target") not in selected_units else "target"
+            target_demands = fast_unit_demands(identity, test_context, "test", has_build_script, True)
             demands_by_name = {}
             build_deps_map = {}
             for name in test_promises:
@@ -1968,17 +1982,29 @@ def _cargo_graph_resolver(ctx, publish = False, dependency_set = False):
     else:
         seed = _cargo_workspace_emit(ctx, {"metadata": metadata, "specs": [], "split_host": False})
     host = _cargo_local_platform(rustc, host_triple)
+    target_platform = host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx))
     document = local["document"]
     resolver = (document.get("workspace") or {}).get("resolver", document.get("package", {}).get("resolver"))
     if resolver == None:
         root_package = [package for package in packages if _parent_dir(package["manifest_path"]) == local["root"]]
         edition = root_package[0]["edition"] if root_package else "2015"
         resolver = "3" if edition == "2024" else ("2" if edition == "2021" else "1")
+    reachable_members = None
+    if not proposing and not dependency_set and not local.get("git_patches"):
+        scoped = _cargo_scope_workspace_selection(ctx, local, packages, prepared, ids, roots, seed["targets"], resolver, host, target_platform)
+        if scoped != None:
+            roots = scoped["roots"]
+            seed = scoped["seed"]
+            reachable_members = scoped["members"]
     lock_path = _rust_attr(ctx, "lockfile", "Cargo.lock")
     lock = (ctx.get("files") or {}).get(lock_path)
     raw_files = ctx.get("files") or {}
     config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
-    resolver_ctx = dict(ctx, files = config_files, _cargo_manifest_profile = document.get("profile") or {})
+    resolver_ctx = dict(
+        {key: value for key, value in ctx.items() if key != "requested_targets"},
+        files = config_files,
+        _cargo_manifest_profile = document.get("profile") or {},
+    )
     resolver_local = {"root": local["root"], "manifest_inputs": local["manifest_inputs"], "default_members": local["default_members"]}
     pins = struo_lock_read(ctx, _CARGO_STRUO_LOCK) if not publish else None
 
@@ -1988,11 +2014,11 @@ def _cargo_graph_resolver(ctx, publish = False, dependency_set = False):
         undeclared = workspace_root().rstrip("/") + "/" + _package_relative(ctx, lock_path)
         lock = host_file_read(undeclared) if host_file_exists(undeclared) else None
     locked = _cargo_struo_lock_packages(ctx, pins) if pins != None else (_cargo_lock_packages(toml_decode(lock), retain_replacements = True) if lock != None else [])
-    args = {"ctx": resolver_ctx, "local": resolver_local, "packages": packages, "git_patches": local.get("git_patches", []), "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": locked, "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
+    args = {"ctx": resolver_ctx, "local": resolver_local, "packages": packages, "git_patches": local.get("git_patches", []), "roots": roots, "resolver": resolver, "host": host, "target": target_platform, "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": locked, "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
     args["registry_packages"] = []
     args["consumers"] = []
     for package in packages if not dependency_set else []:
-        if package["workspace_member"]:
+        if package["workspace_member"] and (reachable_members == None or package["name"] in reachable_members):
             promises = {target["name"]: target["kind"] for target in seed["targets"] if target["attrs"].get("cargo_package") == package["name"]}
             examples = _cargo_example_names([package])
             args["consumers"].append({"identity": list(_cargo_solver_identity(package)), "name": package["name"], "promises": promises, "tests": sorted([name for name, kind in promises.items() if kind == "rust_test" or name in examples])})

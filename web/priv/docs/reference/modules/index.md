@@ -2108,6 +2108,7 @@ It receives a smaller `ctx`:
 | `ctx["configuration"]` | `os`, `arch` and `tokens` |
 | `ctx["execution"]` | See [Selected execution context](#selected-execution-context) |
 | `ctx["event"]` | The document given to `struo run --event`, or `None` for every other command |
+| `ctx["requested_targets"]` | Sorted, deduplicated list of target IDs requested by the current command, or `[]` when loading the full workspace graph (such as `struo query` or `struo lock`). Resolvers may scope feature activation or emitted targets to the requested selection while keeping workspace-wide version pins unchanged |
 | `ctx["configuration_preimages"]` | Paths of `struo.star` and the files it loads, mapped to the SHA-256 of the bytes Struo read, or `None` for a file that was absent. A missing key means unknown. The whole value is `None` when nothing was recorded |
 
 `ctx["files"]` holds the files that match the target's `resolver_inputs`, or `srcs`

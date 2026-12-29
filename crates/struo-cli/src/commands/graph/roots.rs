@@ -167,8 +167,8 @@ async fn build_roots_on(
         .collect::<Vec<_>>();
     if !pending.is_empty() {
         let changes = analysis::known_changes(initial_snapshot.as_ref(), digest_position.as_ref());
-        let mut session = analysis::BuildSession::load_workspace_with_configuration_for_targets(
-            workspace, cache, sandbox, resolved, &changes, &pending,
+        let mut session = analysis::BuildSession::load_workspace_with_configuration_for_selection(
+            workspace, cache, sandbox, resolved, &changes, roots, &pending,
         )
         .await?
         .with_resource_pool(resources)

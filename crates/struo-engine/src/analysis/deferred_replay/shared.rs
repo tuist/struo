@@ -281,6 +281,10 @@ impl Slot {
             let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
             temporary.write_all(&text)?;
             let local_file = kind.local_file();
+            if kind == Kind::Complete {
+                super::archive_previous_settled(&directory, local);
+                super::remove_keyed_settled(&directory, local);
+            }
             super::clear_position(workspace, local_file);
             temporary.persist(directory.join(local_file))?;
             Ok(())

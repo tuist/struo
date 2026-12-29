@@ -21,7 +21,34 @@ pub(crate) fn query_target_graph(
         let graph = resolved.load_graph(directory)?;
         return Ok((directory.to_path_buf(), graph));
     }
-    query_graph(directory)
+    let (workspace, graph) = query_graph(directory)?;
+    if graph.iter().any(|entry| entry.deferred.is_some()) {
+        if let Ok(id) = struo_frontend::normalize_cli_target(&workspace, target) {
+            let scoped_resolved =
+                if let Some(invocation) = struo_frontend::native_invocation(directory)? {
+                    let mut cfg = crate::commands::graph::resolve_invocation_configuration(
+                        &invocation.workspace,
+                        &[],
+                    )?;
+                    cfg.loading.merge(&invocation.loading)?;
+                    cfg.native_targets = Some(invocation.targets);
+                    cfg.native_deferred_targets = invocation.deferred_targets;
+                    cfg
+                } else {
+                    resolved
+                };
+            if let Ok((scoped, _, _)) = scoped_resolved
+                .load_graph_with_observations_for_targets(&workspace, std::slice::from_ref(&id))
+            {
+                if scoped.iter().all(|entry| entry.deferred.is_none())
+                    && scoped.iter().any(|entry| entry.label.id == id)
+                {
+                    return Ok((workspace, scoped));
+                }
+            }
+        }
+    }
+    Ok((workspace, graph))
 }
 
 /// Make `resolved` load the script at the path `target` when that is what the

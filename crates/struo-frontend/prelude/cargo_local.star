@@ -284,6 +284,162 @@ def _cargo_member_incoming_roots(packages, roots):
                 requested[root["source"]] = dict(root, features = root["features"] + features, default_features = root["default_features"] or defaults)
     return [requested[root["source"]] for root in roots]
 
+def _cargo_requested_member_roots(ctx, seed_targets, roots):
+    requested = ctx.get("requested_targets") or []
+    if not requested or len(roots) <= 1:
+        return None
+    prefix = (ctx["label"]["package"] + "/") if ctx["label"]["package"] else ""
+    target_member = {}
+    for target in seed_targets:
+        member = (target.get("attrs") or {}).get("cargo_package")
+        if member:
+            target_member[prefix + target["name"]] = member
+    selected = {}
+    for req in requested:
+        member = target_member.get(req)
+        if member == None:
+            return None
+        selected[member] = True
+    if len(selected) >= len(roots):
+        return None
+    scoped = [root for root in roots if root["name"] in selected]
+    return scoped if scoped and len(scoped) < len(roots) else None
+
+def _cargo_local_reachable_units(prepared, scoped_roots, resolver, host, target, budget):
+    local_by_key = {(pkg["name"], pkg["source"]): _cargo_solver_identity(pkg) for pkg in prepared}
+    selection_packages = []
+    for pkg in prepared:
+        edges = []
+        for slot, dep in enumerate(pkg.get("dependencies") or []):
+            child = local_by_key.get((dep["name"], dep["source"]))
+            if child != None:
+                edges.append({"slot": slot, "package": list(child)})
+        selection_packages.append({
+            "name": pkg["name"],
+            "version": pkg["version"],
+            "source": pkg["source"],
+            "dependency_edges": edges,
+        })
+    return _cargo_compile_contexts(
+        prepared,
+        {"packages": selection_packages},
+        scoped_roots,
+        resolver,
+        host,
+        target,
+        True,
+        budget,
+        partial = True,
+    )
+
+def _cargo_local_unit_signature(prepared, units, active_roots, host, target, budget):
+    local_by_key = {(pkg["name"], pkg["source"]): _cargo_solver_identity(pkg) for pkg in prepared}
+    prepared_by_id = {_cargo_solver_identity(pkg): pkg for pkg in prepared}
+    root_ids = {}
+    for root in active_roots:
+        identity = local_by_key.get((root["name"], root["source"]))
+        if identity != None:
+            root_ids[identity] = True
+    unit_features_map = {}
+    ext_reqs = []
+    definitions = {}
+    for unit in units:
+        identity = tuple(unit["package"])
+        context = unit["context"]
+        unit_features = sorted(unit.get("features") or [])
+        unit_key = (identity, context)
+        unit_features_map[unit_key] = sorted(_unique(unit_features_map.get(unit_key, []) + unit_features))
+        package = prepared_by_id.get(identity)
+        if package == None:
+            continue
+        active_slots = {}
+        for slot, dependency in enumerate(package.get("dependencies") or []):
+            kind = dependency.get("cargo_kind")
+            if kind == "dev" and identity not in root_ids:
+                continue
+            platform = host if context == "host" or kind == "build" else target
+            active = _cargo_platform_matches(dependency.get("cargo_target"), platform, budget)
+            if active == None:
+                return None
+            if active and (kind != "dev" or context == "target" or package.get("proc_macro", False)):
+                active_slots[slot] = True
+        slotted = dict(package, dependencies = [dict(dep, slot = slot) for slot, dep in enumerate(package.get("dependencies") or [])])
+        closure = _cargo_feature_closure(slotted, unit_features, default_features = False, budget = budget, active_slots = active_slots, definitions = definitions)
+        if closure["status"] != "resolved":
+            return None
+        for dependency in closure["dependencies"]:
+            if dependency["slot"] not in active_slots:
+                continue
+            if (dependency["name"], dependency["source"]) in local_by_key:
+                continue
+            domain = "host" if context == "host" or dependency.get("cargo_kind") == "build" else "target"
+            ext_reqs.append((
+                domain,
+                dependency["name"],
+                dependency["source"],
+                dependency.get("req", "*"),
+                dependency.get("default_features", True),
+                tuple(sorted(dependency.get("features") or [])),
+            ))
+    return (
+        unit_features_map,
+        sorted(_unique(ext_reqs)),
+    )
+
+def _cargo_scope_workspace_selection(ctx, local, packages, prepared, ids, roots, seed_targets, resolver, host, target):
+    if local["document"].get("patch"):
+        return None
+    scoped_roots = _cargo_requested_member_roots(ctx, seed_targets, roots)
+    if scoped_roots == None:
+        return None
+    budget = [max(1000000, len(packages) * 16000)]
+    units = _cargo_local_reachable_units(prepared, scoped_roots, resolver, host, target, budget)
+    if units == None:
+        return None
+    features_by_id = {}
+    for unit in units:
+        identity = tuple(unit["package"])
+        features_by_id[identity] = sorted(_unique(features_by_id.get(identity, []) + (unit.get("features") or [])))
+    member_by_id = {_cargo_solver_identity(pkg): pkg for pkg in packages if pkg.get("workspace_member", False)}
+    reachable_ids = {ids[identity]: True for identity in features_by_id if identity in member_by_id}
+    reachable_names = {member_by_id[identity]["name"]: True for identity in features_by_id if identity in member_by_id}
+    if not reachable_ids:
+        return None
+    if len(reachable_ids) == len(member_by_id):
+        full_units = _cargo_local_reachable_units(prepared, roots, resolver, host, target, budget)
+        if full_units != None:
+            scoped_sig = _cargo_local_unit_signature(prepared, units, scoped_roots, host, target, budget)
+            full_sig = _cargo_local_unit_signature(prepared, full_units, roots, host, target, budget)
+            if scoped_sig != None and full_sig != None:
+                scoped_units_map, scoped_exts = scoped_sig
+                full_units_map, full_exts = full_sig
+                if scoped_exts == full_exts and all([full_units_map.get(key) == features for key, features in scoped_units_map.items()]):
+                    return None
+    nodes = [
+        {"id": ids[identity], "deps": [], "features": features_by_id.get(identity, [])}
+        for identity in sorted(member_by_id)
+        if identity in features_by_id
+    ]
+    metadata = {
+        "packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None) for package in packages],
+        "_struo_workspace_inputs": local["manifest_inputs"],
+        "workspace_root": local["root"],
+        "workspace_members": [ids[_cargo_solver_identity(package)] for package in packages if package["workspace_member"]],
+        "resolve": {"nodes": nodes},
+    }
+    scoped_seed = _cargo_workspace_emit(ctx, {"metadata": metadata, "specs": [], "split_host": False, "emit_package_ids": reachable_ids})
+    prefix = (ctx["label"]["package"] + "/") if ctx["label"]["package"] else ""
+    emitted_ids = {prefix + target["name"]: True for target in scoped_seed["targets"]}
+    # If any requested target required a feature that only an unselected member
+    # enabled, keep full-workspace resolution instead of dropping that target.
+    if not all([req in emitted_ids for req in (ctx.get("requested_targets") or [])]):
+        return None
+    return {
+        "roots": scoped_roots,
+        "seed": scoped_seed,
+        "members": reachable_names,
+    }
+
 def _cargo_local_metadata(ctx, manifest, rustc, host_triple):
     local = _cargo_local_packages(ctx, manifest)
     if local == None:
@@ -301,16 +457,38 @@ def _cargo_local_metadata(ctx, manifest, rustc, host_triple):
     locked = _cargo_lock_packages(toml_decode(lock_text), retain_replacements = True) if lock_text != None else []
     host = _cargo_local_platform(rustc, host_triple)
     target = _rust_target(ctx) or host_triple
+    target_platform = host if target == host_triple else _cargo_local_platform(rustc, target)
+    ids = {_cargo_solver_identity(package): package["source"] for package in packages}
+    if (ctx.get("requested_targets") or []) and len(roots) > 1 and not local["document"].get("patch"):
+        prepared = _cargo_selection_packages(packages, [max(1000000, len(packages) * 16000)])
+        if prepared != None:
+            seed_roots = _cargo_member_incoming_roots(packages, roots)
+            seed_nodes = [
+                {"id": ids[_cargo_solver_identity(package)], "deps": [], "features": _cargo_feature_closure(package, seed_roots[index]["features"], default_features = seed_roots[index]["default_features"])["features"]}
+                for index, package in enumerate([package for package in prepared if package.get("workspace_member", False)])
+            ]
+            seed_metadata = {
+                "packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None) for package in packages],
+                "_struo_workspace_inputs": local["manifest_inputs"],
+                "workspace_root": local["root"],
+                "workspace_members": [ids[_cargo_solver_identity(package)] for package in packages if package["workspace_member"]],
+                "resolve": {"nodes": seed_nodes},
+            }
+            seed_ctx = dict(ctx, _cargo_rustc = [rustc, host_triple], _cargo_shared_attrs = _cargo_shared_attrs(ctx))
+            seed = _cargo_workspace_emit(seed_ctx, {"metadata": seed_metadata, "specs": [], "split_host": False})
+            scoped = _cargo_scope_workspace_selection(seed_ctx, local, packages, prepared, ids, roots, seed["targets"], resolver, host, target_platform)
+            if scoped != None:
+                roots = scoped["roots"]
     configuration = _cargo_config_document(ctx).get("resolver") or {}
     version = _rustc_verbose_version(rustc).split("\n", 1)[0].split(" ")[1]
-    answer = _cargo_resolve_manifest_graph(packages, roots, locked = locked, resolver = resolver, host = host, target = host if target == host_triple else _cargo_local_platform(rustc, target), dev_units = True, incompatible_rust_versions = configuration.get("incompatible-rust-versions"), rustc_version = version, workspace_root = local["root"])
+    answer = _cargo_resolve_manifest_graph(packages, roots, locked = locked, resolver = resolver, host = host, target = target_platform, dev_units = True, incompatible_rust_versions = configuration.get("incompatible-rust-versions"), rustc_version = version, workspace_root = local["root"])
     if answer["status"] != "resolved":
         _diagnostic_fail(answer["diagnostic"]["code"], "manifest", answer["diagnostic"]["message"], "Reconcile dependency requirements and Cargo.lock.")
-    ids = {_cargo_solver_identity(package): package["source"] for package in packages}
     units = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["units"]}
     variants = _cargo_host_variants(units, [4000000])
     force_split = _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple)
     members = [ids[_cargo_solver_identity(package)] for package in packages if package["workspace_member"]]
+    active_ids = {ids[_cargo_solver_identity(package)]: True for package in packages if (_cargo_solver_identity(package), "target") in units or (_cargo_solver_identity(package), "host") in units}
     metadata = {
         "packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None, _graph_share_host = not force_split and _cargo_solver_identity(package) not in variants, _graph_member_host = (force_split or _cargo_solver_identity(package) in variants) and (_cargo_solver_identity(package), "host") in units and not package.get("proc_macro", False)) for package in packages],
         "_struo_workspace_inputs": local["manifest_inputs"],
@@ -321,10 +499,15 @@ def _cargo_local_metadata(ctx, manifest, rustc, host_triple):
     }
     host_metadata = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], units, ids, "host")})
     local = {"metadata": metadata, "host_metadata": host_metadata, "split_host": force_split or bool(variants), "lock": toml_decode(lock_text) if lock_text != None else {}}
+    if len(active_ids) < len(packages):
+        local["emit_package_ids"] = active_ids
     dev_variants = _cargo_dev_variants(answer["packages"], answer["build_units"], answer["units"])
     if dev_variants:
         built = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["build_units"]}
+        built_ids = {ids[_cargo_solver_identity(package)]: True for package in packages if (_cargo_solver_identity(package), "target") in built or (_cargo_solver_identity(package), "host") in built}
         local["build_metadata"] = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "target")})
         local["build_host_metadata"] = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "host")})
         local["dev_variants"] = _cargo_dev_variant_keys(metadata["packages"], {ids[identity]: True for identity in dev_variants}, _rust_target(ctx))
+        if len(built_ids) < len(packages):
+            local["build_emit_package_ids"] = built_ids
     return local

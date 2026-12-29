@@ -42,8 +42,8 @@ use crate::target::AttrValue;
 pub use declared_args::DeclaredArgs;
 pub use declared_inputs::{DeclaredInputs, InputFragment};
 pub use engine::{
-    analyze_target, target_kind_has_impl, AnalysisEngine, AnalysisFailure, AnalysisOptions,
-    AnalysisResult, ExpandedGraph,
+    analyze_target, canonical_requested_targets, target_kind_has_impl, AnalysisEngine,
+    AnalysisFailure, AnalysisOptions, AnalysisResult, ExpandedGraph,
 };
 pub use globals::expansion_could_differ;
 pub use globals::globals_for_prelude;

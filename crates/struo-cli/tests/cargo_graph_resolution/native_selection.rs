@@ -78,6 +78,162 @@ fn cargo_vendored_workspace_replace_cannot_escape_to_native_selection() {
     );
 }
 
+#[test]
+#[allow(clippy::too_many_lines)]
+fn cargo_graph_scopes_features_and_archives_to_requested_member() {
+    let (ws_only_crate, ws_only_cksum) = package_archive(
+        "ws_only",
+        "[package]\nname='ws_only'\nversion='1.0.0'\nedition='2021'\n",
+        "pub fn marker() -> u32 { 7 }\n",
+    );
+    let (shared_crate, shared_cksum) = package_archive(
+        "shared",
+        "[package]\nname='shared'\nversion='1.0.0'\nedition='2021'\n[features]\nws=['dep:ws_only']\n[dependencies]\nws_only={version='1.0.0',optional=true}\n",
+        "pub fn has_ws() -> bool { cfg!(feature = \"ws\") }\n#[cfg(feature = \"ws\")] pub fn ws_val() -> u32 { ws_only::marker() }\n",
+    );
+    let mut files = BTreeMap::new();
+    files.insert(
+        "/index/ws/_o/ws_only".into(),
+        format!(
+            "{{\"name\":\"ws_only\",\"vers\":\"1.0.0\",\"deps\":[],\"cksum\":\"{ws_only_cksum}\",\"features\":{{}},\"yanked\":false}}\n"
+        )
+        .into_bytes(),
+    );
+    files.insert(
+        "/index/sh/ar/shared".into(),
+        format!(
+            "{{\"name\":\"shared\",\"vers\":\"1.0.0\",\"deps\":[{{\"name\":\"ws_only\",\"req\":\"^1.0.0\",\"features\":[],\"optional\":true,\"default_features\":true,\"target\":null,\"kind\":\"normal\"}}],\"cksum\":\"{shared_cksum}\",\"features\":{{\"ws\":[\"dep:ws_only\"]}},\"yanked\":false}}\n"
+        )
+        .into_bytes(),
+    );
+    files.insert("/crates/ws_only/1.0.0/download".into(), ws_only_crate);
+    files.insert("/crates/shared/1.0.0/download".into(), shared_crate);
+    let registry = Registry::new(files);
+    let source = format!("sparse+{}/index/", registry.url);
+
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write_file(
+        root.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers=['app','sibling','dev_helper']\nresolver='2'\n",
+    );
+    write_file(
+        root.path(),
+        "Cargo.lock",
+        &format!(
+            "version = 4\n\n\
+             [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"dev_helper\", \"shared\"]\n\n\
+             [[package]]\nname = \"dev_helper\"\nversion = \"0.1.0\"\n\n\
+             [[package]]\nname = \"shared\"\nversion = \"1.0.0\"\nsource = \"{source}\"\nchecksum = \"{shared_cksum}\"\ndependencies = [\"ws_only\"]\n\n\
+             [[package]]\nname = \"sibling\"\nversion = \"0.1.0\"\ndependencies = [\"shared\"]\n\n\
+             [[package]]\nname = \"ws_only\"\nversion = \"1.0.0\"\nsource = \"{source}\"\nchecksum = \"{ws_only_cksum}\"\n"
+        ),
+    );
+    write_file(
+        root.path(),
+        ".cargo/config.toml",
+        &format!(
+            "[source.crates-io]\nreplace-with = 'fixture'\n[source.fixture]\nregistry = '{source}'\n"
+        ),
+    );
+    write_file(
+        root.path(),
+        "app/Cargo.toml",
+        "[package]\nname='app'\nversion='0.1.0'\nedition='2021'\n[dependencies]\nshared='1.0.0'\n[dev-dependencies]\ndev_helper={path='../dev_helper'}\n",
+    );
+    // `app` compiles a const assertion that `ws` is NOT enabled when building `app` alone,
+    // and its test uses `dev_helper` (a dev-only workspace member).
+    write_file(
+        root.path(),
+        "app/src/lib.rs",
+        "pub fn ok() -> bool { !shared::has_ws() }\n\
+         #[cfg(test)]\nmod tests {\n    #[test]\n    fn leaf_has_no_sibling_ws_and_uses_dev_helper() {\n        assert!(super::ok());\n        assert_eq!(dev_helper::answer(), 42);\n    }\n}\n",
+    );
+    write_file(
+        root.path(),
+        "sibling/Cargo.toml",
+        "[package]\nname='sibling'\nversion='0.1.0'\nedition='2021'\n[dependencies]\nshared={version='1.0.0',features=['ws']}\n",
+    );
+    write_file(
+        root.path(),
+        "sibling/src/lib.rs",
+        "pub fn check() -> u32 { assert!(shared::has_ws()); shared::ws_val() }\n",
+    );
+    write_file(
+        root.path(),
+        "dev_helper/Cargo.toml",
+        "[package]\nname='dev_helper'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    write_file(
+        root.path(),
+        "dev_helper/src/lib.rs",
+        "pub fn answer() -> u32 { 42 }\n",
+    );
+    write_file(
+        root.path(),
+        "struo.star",
+        "local_execution_state(enabled = False)\ncargo_workspace(name = 'cargo', srcs = ['Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'app/Cargo.toml', 'sibling/Cargo.toml', 'dev_helper/Cargo.toml'])\n",
+    );
+
+    let run_struo = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_struo"))
+            .current_dir(root.path())
+            .args(args)
+            .env("CARGO_HOME", home.path().join("cargo"))
+            .env("XDG_CACHE_HOME", home.path().join("cache"))
+            .env("XDG_STATE_HOME", home.path().join("state"))
+            .env("STRUO_CHANGE_TRACKER", "0")
+            .output()
+            .unwrap()
+    };
+
+    // 1. Building `app` alone must not fetch `ws_only` and must not fail on dev-only `dev_helper`.
+    success(&run_struo(&["build", "cargo_app"]));
+    let requests = registry.requests.lock().unwrap().clone();
+    assert!(
+        requests
+            .iter()
+            .any(|p| p == "/crates/shared/1.0.0/download"),
+        "expected shared archive download: {requests:?}"
+    );
+    assert!(
+        !requests
+            .iter()
+            .any(|p| p == "/crates/ws_only/1.0.0/download"),
+        "unselected sibling crate ws_only should not be downloaded: {requests:?}"
+    );
+    // Target-scoped query for the built member replays its settled selection,
+    // while an unselected member still reports deferred_graph_incomplete.
+    success(&run_struo(&["query", "target", "cargo_app"]));
+    let unselected_query = run_struo(&["--format", "json", "query", "target", "cargo_sibling"]);
+    assert!(!unselected_query.status.success());
+    assert!(
+        String::from_utf8_lossy(&unselected_query.stderr).contains("deferred_graph_incomplete"),
+        "{}",
+        String::from_utf8_lossy(&unselected_query.stderr)
+    );
+
+    // 2. Testing `app` compiles dev-only member `dev_helper` and confirms `shared::has_ws() == false`.
+    success(&run_struo(&["test", "cargo_app_unit_tests"]));
+
+    // 3. Building `sibling` fetches `ws_only` and enables `shared/ws`.
+    success(&run_struo(&["build", "cargo_sibling"]));
+    let requests = registry.requests.lock().unwrap().clone();
+    assert!(
+        requests
+            .iter()
+            .any(|p| p == "/crates/ws_only/1.0.0/download"),
+        "expected ws_only archive download for sibling: {requests:?}"
+    );
+
+    // 4. Full workspace build succeeds cleanly after scoped builds, and a
+    // subsequent scoped build does not clobber the full-workspace settled graph.
+    success(&run_struo(&["build"]));
+    success(&run_struo(&["build", "cargo_app"]));
+    success(&run_struo(&["query", "targets"]));
+}
+
 fn reject_native_selection(kind: &str, overrides: &str) {
     for locked in [false, true] {
         let root = tempfile::tempdir().unwrap();

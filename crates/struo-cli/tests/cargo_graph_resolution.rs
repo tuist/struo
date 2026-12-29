@@ -1277,7 +1277,7 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
     }
     let built = invoke(&[
         "build",
-        if mode == "overlap" {
+        if mode == "overlap" || mode == "unified" {
             "cargo"
         } else {
             "cargo_app_bin_app"
@@ -1414,16 +1414,25 @@ support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["d
         );
     }
     let affected = invoke(&["query", "affected-tests", "--changed-path", "src/main.rs"]);
-    success(&affected);
-    let affected: serde_json::Value = serde_json::from_slice(&affected.stdout).unwrap();
-    assert!(
-        affected
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|test| test["id"] == "cargo_app_bin_app_unit_tests"),
-        "{affected}"
-    );
+    if mode == "single" {
+        // Building a single member in a multi-member workspace settles only its
+        // scoped selection, so workspace-wide affected-tests stays incomplete
+        // until the full workspace is built while target-scoped queries and
+        // single-member builds replay offline.
+        assert!(!affected.status.success());
+        assert!(String::from_utf8_lossy(&affected.stderr).contains("deferred_graph_incomplete"));
+    } else {
+        success(&affected);
+        let affected: serde_json::Value = serde_json::from_slice(&affected.stdout).unwrap();
+        assert!(
+            affected
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|test| test["id"] == "cargo_app_bin_app_unit_tests"),
+            "{affected}"
+        );
+    }
     std::fs::remove_dir_all(root.path().join(".struo/out")).unwrap();
     success(&invoke(&["build", "cargo_app_bin_app"]));
     let binary = Command::new(root.path().join(".struo/out/cargo_app_bin_app/app"))
