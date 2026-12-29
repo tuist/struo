@@ -1409,6 +1409,8 @@ impl WarmFixture {
     fn build(&self, environment: &[(&str, &str)]) -> String {
         let output = command(self.root.path(), self.home.path(), "app")
             .env("STRUO_TEST_WARM_UP_DEMAND", self.home.path().join("demand"))
+            // macOS leaves it off otherwise.
+            .envs(cfg!(target_os = "macos").then_some(("STRUO_WARM_UP", "1")))
             .envs(environment.iter().copied())
             .output()
             .unwrap();

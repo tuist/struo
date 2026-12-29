@@ -1272,7 +1272,8 @@ Don't use `local_args` for options that change what a program does.
 
 The first build runs without state, so the first edit would compile from an empty
 directory. Set `output_dir` and Struo runs the command once more after the build, in
-the background, to fill the state and discard what it wrote.
+the background, to fill the state and discard what it wrote. On macOS it does so only
+when the `STRUO_WARM_UP` environment variable is `1`.
 
 That run must not touch the real outputs, but many compilers only reuse their work
 when the output paths stay the same. So the descriptor gains `output_link`, a path

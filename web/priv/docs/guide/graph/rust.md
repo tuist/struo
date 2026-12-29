@@ -555,14 +555,17 @@ looks for a result your team or CI already built, and compiles only when there i
 none.
 
 The first build of a crate compiles in full and shares the result. When it ends, Struo
-compiles your crates once more in the background, so the compiler has its earlier work
-ready for your first edit. Edits then compile only what they affect.
+on Linux compiles your crates once more in the background, so the compiler has its earlier
+work ready for your first edit. Edits then compile only what they affect.
 
-The background run has the lowest priority. On Linux it also pauses while other programs
-need the processor, such as a build in another checkout. It stops when you build the same
-checkout again, and after a minute at most. If you edit a crate before Struo gets to it,
-that edit compiles in full. To turn the background run off, set the `STRUO_WARM_UP`
-environment variable to `0`.
+The background run has the lowest priority and pauses while other programs need the
+processor, such as a build in another checkout. It stops when you build the same checkout
+again, and after a minute at most. If you edit a crate before Struo gets to it, that edit
+compiles in full. To turn the background run off, set the `STRUO_WARM_UP` environment
+variable to `0`.
+
+On macOS the background run is off, because it can't pause there and can slow builds in
+other checkouts. Set `STRUO_WARM_UP` to `1` to turn it on.
 
 What the compiler builds from its earlier work can differ from a full compile in its
 bytes, so those results, and what is built from them, stay on your computer. CI, builds

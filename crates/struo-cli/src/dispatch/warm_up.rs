@@ -18,12 +18,14 @@ const IOPRIO_WHO_PROCESS: libc::c_int = 1;
 const IOPRIO_CLASS_IDLE: libc::c_int = 3 << 13;
 
 fn enabled() -> bool {
-    cfg!(any(target_os = "linux", target_os = "macos"))
-        && !matches!(
-            std::env::var(ENABLED_ENV).ok().as_deref(),
-            Some("0" | "false")
-        )
-        && !struo_events_client::environment::is_ci()
+    let wanted = match std::env::var(ENABLED_ENV).ok().as_deref() {
+        Some("0" | "false") => false,
+        Some("1" | "true") => cfg!(any(target_os = "linux", target_os = "macos")),
+        // Only Linux tells how much other programs need the processor. Without
+        // that a warm-up can't pause, and slows builds in other checkouts.
+        _ => cfg!(target_os = "linux"),
+    };
+    wanted && !struo_events_client::environment::is_ci()
 }
 
 pub(super) fn spawn_if_pending(xdg: &Xdg, workspace: &Path) {
