@@ -53,10 +53,42 @@ paired median +4 ms over 12 pairs.
 ## Limits
 
 - Peak memory was about 1,050 to 1,068 MiB (`data/memory.log`), measured on the first version.
-- A checkout restored from a cache gets no warm-up, because the files its compiler needs
-  are not on disk. Its first edit stays as slow as before.
-- Nothing here ran on macOS. The pausing works on Linux only.
+- An unchanged checkout restored from a cache gets no warm-up, because the files its
+  compiler needs are not on disk. Its first edit stays as slow as before. When the first
+  build already contains an edit, the edited crate does get one.
+- The pausing works on Linux only. See below for macOS.
 - Later changes did not repeat every run. The build that skips requests with missing
   inputs has `pairs-recheck.tsv` and `restore.tsv` only. Lint fixes and accepting `None`
   for `output_dir` came after all of these.
 - Files named `first-version` are from builds without the quiet period or the pausing.
+
+## macOS (`macos/`)
+
+A separate Tuist sandbox: 8 vCPUs, 16 GB, macOS 27.2.1, Apple silicon, `rustc 1.100.1`,
+local cache only. Release builds of `01990f83` and `d532f165`. The warm-up ran there by
+default at the time, and never pauses on macOS. Medians in ms.
+
+| Laravel Rust | Without | With | Paired difference | Pairs |
+|---|---:|---:|---:|---:|
+| Cold build | 50,189 | 49,658 | -711 | 5 |
+| Unchanged build | 347 | 343 | -6 | 5 |
+| First edit | 3,245 | 1,027 | -2,218 | 5 |
+| Later edits | 1,012 | 1,016 | +4 | 5 |
+| Edit 0 s after a build | 3,225 | 3,302 | +70 | 5 |
+| Edit 4 s after a build | 3,259 | 1,046 | -2,214 | 5 |
+| Second checkout, cold build | 36,069 | 36,790 | +900 | 5 |
+| Second checkout, first edit | 1,821 | 2,149 | +321 | 5 |
+| Second checkout, later edits | 744 | 796 | +55 | 5 |
+| Restored checkout, build with an edit | 3,162 | 3,260 | +100 | 4 |
+| Restored checkout, the edit after that | 3,400 | 1,189 | -2,206 | 4 |
+
+The second checkout was slower in 5 of 5 pairs for both kinds of edit, so the warm-up is
+off by default on macOS. It took about 23 s and peaked at 1,001 MiB of resident memory.
+
+`programs.jsonl`: a small program with a library, a macro and a build script, and Helix's
+`hx`, built, ran and had valid signatures. After each edit they printed the same as a
+fresh build of the same source, including panic locations. Their bytes differ from a
+fresh build, as incremental builds do without the warm-up.
+
+`cost.txt`: warming all 17 crates reads 340 MB of dependency outputs, 112 MB compressed,
+and leaves about 880 MB of state. The last crate alone reads 329 MB, 108 MB compressed.

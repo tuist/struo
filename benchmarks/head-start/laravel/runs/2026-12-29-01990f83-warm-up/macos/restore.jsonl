@@ -1,0 +1,4 @@
+{"round": 1, "unchanged": 798, "on_disk_mb": 0.0, "active": false, "requests": 0, "edits_after_unchanged": [4116, 1229, 1296], "first_build_edited": 3795, "warm_up_after_it": 4539, "edits_after_edited": [1212, 1047, 1075]}
+{"round": 2, "unchanged": 699, "on_disk_mb": 0.0, "active": false, "requests": 0, "edits_after_unchanged": [4090, 1064, 1077], "first_build_edited": 3464, "warm_up_after_it": 4049, "edits_after_edited": [1274, 1037, 1021]}
+{"round": 3, "unchanged": 693, "on_disk_mb": 0.0, "active": false, "requests": 0, "edits_after_unchanged": [3552, 1002, 1012], "first_build_edited": 3316, "warm_up_after_it": 4050, "edits_after_edited": [1163, 989, 992]}
+{"round": 4, "unchanged": 679, "on_disk_mb": 0.0, "active": false, "requests": 0, "edits_after_unchanged": [3590, 976, 1012], "first_build_edited": 3348, "warm_up_after_it": 3863, "edits_after_edited": [1160, 988, 994]}

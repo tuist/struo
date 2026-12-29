@@ -1,0 +1,10 @@
+{"round": 1, "binary": "base", "cold": 49900, "settled": null, "unchanged": [383, 341, 349], "edits": [3254, 1010, 1018, 1011]}
+{"round": 1, "binary": "new", "cold": 48168, "settled": 23690, "unchanged": [395, 343, 343], "edits": [1025, 1021, 1011, 1016]}
+{"round": 2, "binary": "new", "cold": 48332, "settled": 23491, "unchanged": [366, 363, 348], "edits": [1027, 1011, 1014, 1008]}
+{"round": 2, "binary": "base", "cold": 51798, "settled": null, "unchanged": [383, 343, 341], "edits": [3245, 1020, 1013, 1006]}
+{"round": 3, "binary": "base", "cold": 50189, "settled": null, "unchanged": [399, 344, 347], "edits": [3245, 1010, 1006, 1015]}
+{"round": 3, "binary": "new", "cold": 49658, "settled": 23415, "unchanged": [390, 340, 341], "edits": [1027, 1011, 1011, 1017]}
+{"round": 4, "binary": "new", "cold": 50561, "settled": 23276, "unchanged": [353, 342, 342], "edits": [1033, 1017, 1009, 1020]}
+{"round": 4, "binary": "base", "cold": 51272, "settled": null, "unchanged": [395, 340, 348], "edits": [3299, 1019, 1013, 1009]}
+{"round": 5, "binary": "base", "cold": 48894, "settled": null, "unchanged": [396, 340, 345], "edits": [3212, 1009, 1019, 1012]}
+{"round": 5, "binary": "new", "cold": 52883, "settled": 23341, "unchanged": [373, 342, 347], "edits": [1034, 1047, 1029, 1008]}

@@ -1,0 +1,10 @@
+{"round": 1, "warm_up": "off", "active": [false, false, false], "left": 17, "cold": 37144, "edits": [1880, 749, 734, 793, 764, 746]}
+{"round": 1, "warm_up": "on", "active": [true, true, true], "left": 10, "cold": 36437, "edits": [2149, 793, 804, 810, 784, 872]}
+{"round": 2, "warm_up": "on", "active": [true, true, true], "left": 10, "cold": 36790, "edits": [2409, 847, 798, 792, 790, 806]}
+{"round": 2, "warm_up": "off", "active": [false, false, false], "left": 17, "cold": 34424, "edits": [1806, 733, 724, 728, 726, 730]}
+{"round": 3, "warm_up": "off", "active": [false, false, false], "left": 17, "cold": 36069, "edits": [1821, 734, 737, 738, 738, 738]}
+{"round": 3, "warm_up": "on", "active": [true, true, true], "left": 10, "cold": 37258, "edits": [2142, 789, 809, 758, 811, 796]}
+{"round": 4, "warm_up": "on", "active": [true, true, true], "left": 10, "cold": 38914, "edits": [2169, 784, 801, 804, 784, 770]}
+{"round": 4, "warm_up": "off", "active": [false, false, false], "left": 17, "cold": 38014, "edits": [1839, 753, 731, 749, 768, 756]}
+{"round": 5, "warm_up": "off", "active": [false, false, false], "left": 17, "cold": 35397, "edits": [1807, 748, 736, 744, 745, 732]}
+{"round": 5, "warm_up": "on", "active": [true, true, true], "left": 10, "cold": 36174, "edits": [2097, 775, 760, 767, 773, 786]}
