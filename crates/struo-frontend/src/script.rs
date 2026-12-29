@@ -9,6 +9,7 @@ pub struct ScriptAnnotations {
     pub runtime_args: Vec<String>,
     pub needs: Vec<String>,
     pub tools: Vec<String>,
+    pub uses: Vec<String>,
     pub uncached: bool,
     pub fingerprints: Vec<String>,
     pub inputs: Vec<String>,
@@ -50,6 +51,20 @@ pub fn parse_script_annotations(path: &Path, display_name: &str) -> Result<Scrip
         parse_annotation_line(&mut annotations, rest, display_name)?;
     }
 
+    if !annotations.uses.is_empty() && !annotations.fingerprints.is_empty() {
+        return Err(Error::ScriptHeader {
+            path: display_name.to_owned(),
+            kind: ScriptHeaderError::HostFingerprint,
+        });
+    }
+    if !annotations.uses.is_empty() && annotations.env_vars.iter().any(|key| key == "PATH") {
+        return Err(Error::ScriptHeader {
+            path: display_name.to_owned(),
+            kind: ScriptHeaderError::ToolConflict {
+                name: "PATH".into(),
+            },
+        });
+    }
     let mut names = std::collections::BTreeSet::new();
     for binding in &mut annotations.tools {
         let invalid = || Error::ScriptHeader {
@@ -193,6 +208,12 @@ fn parse_annotation_line(
     line: &str,
     display_name: &str,
 ) -> Result<()> {
+    if let Some(raw) = line.strip_prefix("use ") {
+        annotations
+            .uses
+            .push(parse_quoted(raw, "use", display_name)?);
+        return Ok(());
+    }
     if let Some(raw) = line.strip_prefix("tool ") {
         annotations
             .tools

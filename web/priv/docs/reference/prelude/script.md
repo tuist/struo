@@ -48,6 +48,7 @@ If a target of the project has the same name as the file, the name means that ta
 | --- | --- |
 | `input`, `output`, `env`, `cwd` | As when the script runs itself |
 | `needs` | Builds the other script and reads its outputs |
+| `use` | Prepares a [private search path](/reference/prelude/script_environment) for the script |
 | `tool` | Builds the target and uses the [closed environment](/guide/scripted/dependencies#write-the-script-for-a-closed-environment) |
 | `fingerprint` | The command runs while Struo prepares the build |
 | `uncached` | The script runs in every build |

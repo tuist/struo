@@ -397,7 +397,7 @@ struct DeclaredActionFailure<'a> {
     identifier: &'a str,
     index: usize,
     target: &'a str,
-    exit_code: i32,
+    hint: Option<&'a str>,
     argv: &'a [String],
     arg_files: &'a [DeclaredArgFile],
     result: &'a ActionResult,
@@ -1500,7 +1500,7 @@ async fn run_cacheable_declared_action(
             identifier: context.identifier,
             index: context.index,
             target: context.target_id,
-            exit_code,
+            hint: missing_program_hint(&action, exit_code),
             argv: context.argv,
             arg_files: context.arg_files,
             result: &outcome.result,
@@ -2529,7 +2529,7 @@ async fn uncacheable_action_failure(
         identifier: context.identifier,
         index: context.index,
         target: context.target_id,
-        exit_code: result.exit_code,
+        hint: missing_program_hint(action, result.exit_code),
         argv: context.argv,
         arg_files: context.arg_files,
         result,
@@ -2607,20 +2607,33 @@ fn declared_action_evidence_record(
     }
 }
 
+pub fn missing_program_hint(action: &Action, exit_code: i32) -> Option<&'static str> {
+    let Action::RunCommand { env, .. } = action else {
+        return None;
+    };
+    (exit_code == 127 && (env.contains_key(struo_core::TOOL_SANDBOX_POLICY)
+        || env.get("PATH").is_some_and(|path| path.starts_with(struo_core::EXECUTION_ROOT_MARKER))))
+        .then_some("Isolated scripts cannot search the host PATH. Declare the missing command with `# struo use` or bind a target with `# struo tool` and call it through its root variable.")
+}
+
 async fn declared_action_failure_message(failure: DeclaredActionFailure<'_>) -> String {
     let DeclaredActionFailure {
         cache,
         identifier,
         index,
         target,
-        exit_code,
+        hint,
         argv,
         arg_files,
         result,
         ready_outputs,
     } = failure;
+    let exit_code = result.exit_code;
     let mut message =
         format!("{identifier} ({index}) failed for {target} with exit code {exit_code}");
+    if let Some(hint) = hint {
+        let _ = write!(message, "\n{hint}");
+    }
     append_declared_argv(&mut message, argv);
     append_declared_arg_files(&mut message, arg_files);
     append_captured_output(

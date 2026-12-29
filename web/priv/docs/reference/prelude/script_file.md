@@ -28,6 +28,7 @@ so change the script to change it.
 | `env` | `list<string>` | `env` lines |
 | `cwd` | `string` | The `cwd` line |
 | `fingerprints` | `list<string>` | `fingerprint` lines |
+| `uses` | `list<string>` | `use` lines, in order |
 | `tools` | `map<string, string>` | `tool` lines |
 | `uncached` | `bool` | The `uncached` line |
 | `remote` | `string` | The `remote` line |

@@ -68,6 +68,8 @@ def _js_host_platform():
 
 def _js_package_ok(entry, platform):
     if entry.get("libc"):
+        if len(platform) == 3:
+            return _js_platform_matches(entry.get("os"), platform[0]) and _js_platform_matches(entry.get("cpu"), platform[1]) and _js_platform_matches(entry["libc"], platform[2])
         _diagnostic_fail("javascript.libc", "lockfile", "libc-constrained packages require the native installer until libc selection is modeled.", ["Use the native package manager to install this workspace"])
     return _js_platform_matches(entry.get("os"), platform[0]) and _js_platform_matches(entry.get("cpu"), platform[1])
 
@@ -1148,18 +1150,20 @@ def _js_package_target(model, key):
     suffix = key[len(package["name"] + "@" + package["version"]):]
     return "js." + _js_safe(package["name"]) + "@" + package["version"] + suffix
 
+def _js_canonical_name(name):
+    parts = name.removeprefix("@").split("/")
+    return len(parts) == (2 if name.startswith("@") else 1) and all([
+        part and part not in [".", ".."] and all([char in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~" for char in part.elems()])
+        for part in parts
+    ])
+
 def _js_dependency_inventory(ctx, package):
     url = package["url"]
     remote = "://" in url
     source = _dependency_inventory_url(url) if remote else "path:" + _js_normalize(_js_join(ctx["label"]["package"], url))
     name = package["name"]
     version = package["version"]
-    parts = name.removeprefix("@").split("/")
-    canonical_name = len(parts) == (2 if name.startswith("@") else 1) and all([
-        part and part not in [".", ".."] and all([char in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~" for char in part.elems()])
-        for part in parts
-    ])
-    public = canonical_name and version == version.strip() and _js_semver_parse(version) != None and source == _js_tarball_url(_JS_DEFAULT_REGISTRY, name, version)
+    public = _js_canonical_name(name) and version == version.strip() and _js_semver_parse(version) != None and source == _js_tarball_url(_JS_DEFAULT_REGISTRY, name, version)
     record = _dependency_inventory_record(ctx, "javascript.v1", "npm", package["name"], package["version"],
         source = "https://registry.npmjs.org" if public else source,
         osv_ecosystem = "npm" if public and package["integrity"] else "")
@@ -1480,10 +1484,12 @@ fs.rmSync(root, { recursive: true, force: true })
 fs.mkdirSync(root, { recursive: true })
 for (const [kind, file, source] of plan) {
   if (kind !== "C") continue
+  if (lifecycle === "--programs" && (fs.existsSync(path.join(root, file)) || fs.existsSync(path.join(source, "node_modules"))))
+    throw Error(`Overlapping package directory: ${file}`)
   const manifest = JSON.parse(fs.readFileSync(path.join(source, "package.json"), "utf8"))
-  if (lifecycle !== "--lifecycle" && ["preinstall", "install", "postinstall"].some(name => manifest.scripts?.[name]))
+  if (!lifecycle && ["preinstall", "install", "postinstall"].some(name => manifest.scripts?.[name]))
     throw Error(`Package ${manifest.name} requires lifecycle scripts; use the native installer`)
-  if (lifecycle !== "--lifecycle" && fs.existsSync(path.join(source, "binding.gyp")))
+  if (!lifecycle && fs.existsSync(path.join(source, "binding.gyp")))
     throw Error(`Package ${manifest.name} requires a native build; use the native installer`)
   copyTree(source, path.join(root, file))
 }

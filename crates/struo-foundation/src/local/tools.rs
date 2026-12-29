@@ -8,6 +8,17 @@ use crate::NetworkPolicy;
 
 pub const POLICY: &str = "STRUO_TOOL_SANDBOX_V3";
 
+pub fn program_libraries() -> impl Iterator<Item = String> {
+    [
+        "/lib".to_owned(),
+        "/lib64".to_owned(),
+        format!("/lib/{}-linux-gnu", std::env::consts::ARCH),
+    ]
+    .into_iter()
+    .map(|dir| format!("{dir}/libstdc++.so.6"))
+    .filter(|path| cfg!(target_os = "linux") && Path::new(path).is_file())
+}
+
 /// Resolve an isolated entry point without searching the caller's PATH.
 fn runtime_path(program: &str) -> io::Result<String> {
     if program.contains('/') {
@@ -119,7 +130,16 @@ pub fn command(
             )));
         }
     }
-    let mut command = platform(root, executables.keys(), network)?;
+    let mut command = platform(root, executables.keys(), network, env)?;
+    // macOS denies writes to the system temporary directory outside the action.
+    #[cfg(target_os = "macos")]
+    if env
+        .get("PATH")
+        .is_some_and(|path| Path::new(path).starts_with(root))
+    {
+        env.entry("TMPDIR".into())
+            .or_insert_with(|| root.to_string_lossy().into_owned());
+    }
     // Apply loader overrides only inside the new mount namespace.
     if cfg!(target_os = "linux") {
         for (key, value) in env.extract_if(.., |key, _| key.starts_with("LD_")) {
@@ -136,6 +156,7 @@ fn platform<'a>(
     root: &Path,
     executables: impl Iterator<Item = &'a String>,
     network: NetworkPolicy,
+    _: &BTreeMap<String, String>,
 ) -> io::Result<Command> {
     let mut command = Command::new("/usr/bin/bwrap");
     command.args(["--die-with-parent", "--unshare-all", "--cap-drop", "ALL"]);
@@ -184,6 +205,7 @@ fn platform<'a>(
     root: &Path,
     executables: impl Iterator<Item = &'a String>,
     network: NetworkPolicy,
+    env: &BTreeMap<String, String>,
 ) -> io::Result<Command> {
     let mut command = Command::new("/usr/bin/sandbox-exec");
     // Workers can spell the canonical action root through the /var or /tmp symlink.
@@ -201,9 +223,20 @@ fn platform<'a>(
     if network.is_denied() {
         profile.push_str(super::isolation::DENY_NETWORK_RULES);
     }
-    command
-        .arg("-D")
-        .arg(format!("ROOT={}", root.canonicalize()?.display()));
+    let programs = env
+        .get("PATH")
+        .is_some_and(|path| Path::new(path).starts_with(root));
+    let root = root.canonicalize()?;
+    command.arg("-D").arg(format!("ROOT={}", root.display()));
+    // realpath checks each ancestor, but must not be able to list its contents.
+    for (i, parent) in root.ancestors().skip(1).filter(|_| programs).enumerate() {
+        command
+            .arg("-D")
+            .arg(format!("PARENT{i}={}", parent.display()));
+        profile.push_str(&format!(
+            " (allow file-read-metadata (literal (param \"PARENT{i}\")))"
+        ));
+    }
     for (i, path) in executables.enumerate() {
         let (path, filter) = match path.strip_suffix('/') {
             Some(directory) => (directory, "subpath"),
@@ -226,6 +259,7 @@ fn platform<'a>(
     _: &Path,
     _: impl Iterator<Item = &'a String>,
     _: NetworkPolicy,
+    _: &BTreeMap<String, String>,
 ) -> io::Result<Command> {
     Err(io::Error::other(
         "local artifact tool isolation requires Linux or macOS",

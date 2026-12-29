@@ -322,6 +322,9 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             .map(super::toolchain_path::unpack_action_env)
             .transpose()?
             .unwrap_or_default();
+        let programs = env
+            .get("PATH")
+            .is_some_and(|path| path.starts_with(struo_foundation::EXECUTION_ROOT_MARKER));
         let sandbox = if let Some(policy) = env.get_mut(struo_foundation::TOOL_SANDBOX_POLICY) {
             let mut runtimes: BTreeMap<String, String> = serde_json::from_str(policy)?;
             let entry = argv.args.iter().next().context("missing tool command")?;
@@ -331,6 +334,11 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     store.and_then(|store| store.execution.as_ref()),
                 )
             })?;
+            if programs && !paths.is_empty() {
+                for path in struo_foundation::local::tools::program_libraries() {
+                    runtimes.entry(path).or_default();
+                }
+            }
             for path in paths {
                 runtimes.entry(path).or_default();
             }

@@ -84,6 +84,7 @@ struct ScriptInvocation {
     script_args: Vec<String>,
     needs: Vec<WorkspacePath>,
     tools: Vec<(String, String)>,
+    uses: Vec<String>,
     uncached: bool,
     fingerprints: Vec<String>,
     inputs: Vec<WorkspacePath>,
@@ -325,6 +326,13 @@ async fn exec_body(
     )
     .await;
     write_exec_output(cache, output, streams_live, &outcome, cache_state).await?;
+    if output.format == Format::Human {
+        if let Some(hint) =
+            struo_engine::analysis::missing_program_hint(action, outcome.result.exit_code)
+        {
+            eprintln!("struo: {hint}");
+        }
+    }
     Ok(ExecOutcome {
         exit_code: outcome.result.exit_code,
     })
@@ -549,12 +557,16 @@ async fn action_from_script_invocation(
     input_digest: Option<Digest>,
     dependencies: &[DependencyFingerprint],
 ) -> Result<Action> {
-    let mut argv =
-        if !invocation.tools.is_empty() || uses_provider_environment(invocation.remote.as_ref())? {
-            vec![invocation.runtime.clone()]
-        } else {
-            resolve_runtime(&invocation.workspace, &invocation.runtime).await?
-        };
+    let mut argv = if !invocation.uses.is_empty() && !invocation.runtime.contains('/') {
+        vec![format!("/bin/{}", invocation.runtime)]
+    } else if !invocation.tools.is_empty()
+        || !invocation.uses.is_empty()
+        || uses_provider_environment(invocation.remote.as_ref())?
+    {
+        vec![invocation.runtime.clone()]
+    } else {
+        resolve_runtime(&invocation.workspace, &invocation.runtime).await?
+    };
     argv.extend(invocation.runtime_args.clone());
     argv.push(host_script_path(
         invocation.script_path.as_str(),
@@ -698,7 +710,7 @@ async fn provision_script_tools(
     let mut groups: Vec<Vec<&mut ScriptInvocation>> = Vec::new();
     for (script, invocation) in graph
         .iter_mut()
-        .filter(|(_, script)| !script.tools.is_empty())
+        .filter(|(_, script)| !script.tools.is_empty() || !script.uses.is_empty())
     {
         for (name, _) in &invocation.tools {
             anyhow::ensure!(
@@ -733,7 +745,12 @@ async fn provision_script_tools(
             cache,
             options.sandbox,
             options.resource_limits.clone(),
-            targets.into_iter().collect(),
+            targets,
+            group
+                .iter()
+                .filter(|s| !s.uses.is_empty())
+                .map(|s| (s.script_path.as_str(), s.uses.as_slice()))
+                .collect(),
             group[0].remote.clone(),
             bus,
         )
@@ -747,17 +764,44 @@ async fn provision_script_tools(
                 );
                 invocation.sandbox = SandboxMode::CopiedInputs;
             }
-            for path in
-                struo_core::tool_runtime_files(&invocation.runtime, invocation.remote.as_ref())?
-            {
+            let mut files =
+                struo_core::tool_runtime_files(&invocation.runtime, invocation.remote.as_ref())?;
+            if !invocation.uses.is_empty() && !files.is_empty() {
+                files.extend(struo_core::program_libraries());
+            }
+            for path in files {
                 let digest = struo_core::file_sha256_hex(Path::new(&path))?;
                 runtimes.insert(path, digest);
             }
-            invocation.env.insert("PATH".into(), "/nonexistent".into());
-            invocation.env.insert(
-                struo_core::TOOL_SANDBOX_POLICY.into(),
-                serde_json::to_string(&runtimes)?,
-            );
+            let search_path = if invocation.uses.is_empty() {
+                "/nonexistent".to_owned()
+            } else {
+                let root = paths
+                    .get(invocation.script_path.as_str())
+                    .context("script environment did not build")?;
+                invocation.inputs.push(root.clone());
+                format!(
+                    "{}/{}/bin",
+                    struo_core::EXECUTION_ROOT_MARKER,
+                    root.as_str()
+                )
+            };
+            invocation.env.insert("PATH".into(), search_path);
+            // Image-bound workers already isolate the inputs and key the runtime.
+            // Explicit artifact bindings still require the closed tool sandbox.
+            if !invocation.tools.is_empty()
+                || !runtimes.is_empty()
+                || invocation
+                    .remote
+                    .as_ref()
+                    .and_then(|r| r.environment.as_ref())
+                    .is_none()
+            {
+                invocation.env.insert(
+                    struo_core::TOOL_SANDBOX_POLICY.into(),
+                    serde_json::to_string(&runtimes)?,
+                );
+            }
             for (name, target) in &invocation.tools {
                 let path = paths
                     .get(target)
@@ -1193,7 +1237,7 @@ async fn script_invocation_from_annotations(
             annotations.runtime_args.clone(),
         )
     };
-    let bound = !annotations.tools.is_empty();
+    let bound = !annotations.tools.is_empty() || !annotations.uses.is_empty();
     anyhow::ensure!(
         !bound || matches!(runtime.as_str(), "sh" | "bash" | "/bin/sh" | "/usr/bin/sh" | "/bin/bash" | "/usr/bin/bash"),
         "script `{script_path}`: tool bindings require a system sh or bash runtime; use a /bin/sh wrapper and invoke the packaged interpreter through its bound path instead of `{runtime}`"
@@ -1242,6 +1286,7 @@ async fn script_invocation_from_annotations(
         script_path,
         script_args,
         needs,
+        uses: annotations.uses,
         tools: annotations
             .tools
             .iter()
@@ -1568,6 +1613,7 @@ fn has_glob(value: &str) -> bool {
 fn has_struo_annotations(annotations: &ScriptAnnotations) -> bool {
     !annotations.needs.is_empty()
         || !annotations.tools.is_empty()
+        || !annotations.uses.is_empty()
         || annotations.uncached
         || !annotations.fingerprints.is_empty()
         || !annotations.inputs.is_empty()

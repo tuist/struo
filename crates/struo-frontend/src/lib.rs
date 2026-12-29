@@ -110,7 +110,7 @@ pub use manifest_editor::{
 };
 pub use module_contract::{module_authoring_contract, ContractEntry, ModuleAuthoringContract};
 pub use script::{parse_script_annotations, script_has_struo_directives, ScriptAnnotations};
-pub use script_target::{script_target, SCRIPT_FILE_KIND};
+pub use script_target::{script_environment_target, script_target, SCRIPT_FILE_KIND};
 pub use starlark_manifest::{starlark_loads, EditableManifest};
 pub use target::{AttrValue, Target};
 pub use target_ref::{

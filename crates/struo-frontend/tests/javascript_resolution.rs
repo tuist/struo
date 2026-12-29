@@ -39,6 +39,62 @@ fn evaluate(expression: &str) -> Value {
     })
 }
 
+#[test]
+fn script_programs_track_the_lockfile_only_for_npm() {
+    use struo_frontend::analysis::{AnalysisEngine, AnalysisOptions};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = AnalysisEngine::for_target_kinds(
+        root,
+        AnalysisOptions::default(),
+        &["script_file".into()].into(),
+    )
+    .unwrap();
+    for (extra, expected) in [("", false), ("# struo use \"npm:vitest\"\n", true)] {
+        fs::write(
+            root.join("test.sh"),
+            format!("#!/bin/sh\n# struo use \"node@22.24.0\"\n{extra}node --version\n"),
+        )
+        .unwrap();
+        let target = struo_frontend::script_target(root, "test.sh", &mut Default::default())
+            .unwrap()
+            .unwrap();
+        let graph = struo_frontend::graph_from_targets(&[target]);
+        let result = engine
+            .analyze_target_verb(&graph[0], root, &[], "affected-inputs")
+            .unwrap();
+        let inputs = result.provider["affected_inputs"].as_array().unwrap();
+        assert_eq!(inputs.contains(&json!("package-lock.json")), expected);
+    }
+}
+
+#[test]
+fn script_programs_reject_overlapping_package_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let layout = evaluate("_JS_LAYOUT_SCRIPT");
+    fs::write(root.join("layout.mjs"), layout.as_str().unwrap()).unwrap();
+    fs::create_dir(root.join("pkg")).unwrap();
+    fs::write(root.join("pkg/package.json"), "{}").unwrap();
+    let copy = "C\tnode_modules/pkg\tpkg\n";
+    let run = |plan: &str| {
+        fs::write(root.join("layout.tsv"), plan).unwrap();
+        std::process::Command::new("node")
+            .current_dir(root)
+            .args(["layout.mjs", "layout.tsv", "out", "--programs"])
+            .output()
+            .unwrap()
+    };
+    assert!(run(copy).status.success());
+    let duplicate = run(&copy.repeat(2));
+    fs::create_dir(root.join("pkg/node_modules")).unwrap();
+    for result in [duplicate, run(copy)] {
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Overlapping package directory"));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn lifecycle_runner_preserves_hooks_and_validates_copy_only_packages() {

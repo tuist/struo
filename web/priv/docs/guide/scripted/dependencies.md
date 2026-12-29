@@ -4,6 +4,39 @@ A script often calls programs that have to be installed first, and each computer
 a different version. Declare them as dependencies instead. Struo downloads the same
 version for everyone, and the script runs again when that version changes.
 
+## Run an npm command
+
+If your project already lists Vitest in `package-lock.json`, save this as `test.sh`
+beside the lockfile. This example has self-contained tests in `tests/`.
+
+```sh
+#!/usr/bin/env -S struo exec -- sh
+# struo use "node@22.24.0"
+# struo use "npm:vitest"
+# struo input "tests/"
+
+vitest run
+```
+
+Run `struo exec -- sh test.sh`. The first `use` line gets Node. The second gets
+Vitest and the packages it depends on, at the versions in the lockfile. You don't
+need Node or npm installed to run the script. On Linux, install Bubblewrap first.
+
+Run it again. If the script, its tests and its programs are unchanged, Struo
+replays the previous output. Look for `struo: cache hit`. A teammate or a CI job
+using the same [shared cache](/guide/infrastructure) can reuse that result too.
+
+If your tests import code from `src/` or use `vitest.config.ts`, add
+`# struo input "src/"` or `# struo input "vitest.config.ts"` for each one
+they read. Otherwise an edit there won't trigger a run.
+
+To send a cache miss to a [remote worker](/guide/infrastructure/remote-execution),
+add `# struo remote "workers"`, replacing `workers` with your provider's name.
+Struo chooses Node and the native packages for the worker.
+
+See [script environments](/reference/prelude/script_environment) for supported
+versions and how to fix a missing lockfile entry.
+
 ## Declare a program
 
 Declare the program in `struo.star`. This example uses [jq](https://jqlang.org/), which
@@ -90,13 +123,15 @@ If two dependencies end up with the same name, choose one yourself:
 
 ## Write the script for a closed environment
 
-A script with a `tool` line sees only its declared inputs and dependencies. This changes
+Scripts with `use` or `tool` start with a private search path. This changes
 how you write it:
 
 - Use `sh` or `bash` as the interpreter. For Python or Node.js, write a short
   shell script that starts the interpreter from a dependency's directory.
-- Call programs through a dependency's variable. Programs installed on your computer
-  aren't available, but the shell's own commands are.
+- Call a `use` program by name. Call a `tool` program through its directory variable.
+  Shell builtins work, but `cp`, `sed` and `git` aren't on the search path.
+- Don't combine `use` with `fingerprint` or `env "PATH"`. Fingerprint commands
+  run on the host. Struo already compares the programs it prepares for the script.
 - On Linux, install [Bubblewrap](https://github.com/containers/bubblewrap).
   Without it, the script fails instead of running with full access.
 

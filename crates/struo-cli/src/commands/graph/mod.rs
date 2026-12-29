@@ -133,12 +133,14 @@ pub(crate) async fn build_bootstrap_archives(
     Ok(serde_json::from_value(archives.clone())?)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn build_script_tools(
     workspace: &Path,
     cache: &CacheProvider,
     sandbox: SandboxMode,
     limits: ResourceLimits,
-    targets: Vec<String>,
+    mut targets: std::collections::BTreeSet<String>,
+    environments: Vec<(&str, &[String])>,
     execution: Option<struo_core::RemoteExecution>,
     bus: Option<&struo_core::RunEventBus>,
 ) -> Result<std::collections::BTreeMap<String, struo_core::WorkspacePath>> {
@@ -146,6 +148,25 @@ pub(super) async fn build_script_tools(
     if let Some(execution) = execution {
         configuration = configuration.with_execution(execution)?;
     }
+    if !environments.is_empty() {
+        let mut seeds = if targets.is_empty() {
+            Vec::new()
+        } else {
+            let (seeds, loading) = configuration.workspace_targets_recorded(workspace)?;
+            configuration.loading = loading;
+            seeds
+        };
+        for (id, uses) in environments {
+            anyhow::ensure!(
+                !seeds.iter().any(|seed| seed.id() == id),
+                "script environment `{id}` conflicts with a workspace target"
+            );
+            seeds.push(struo_frontend::script_environment_target(id, uses));
+            targets.insert(id.into());
+        }
+        configuration.native_targets = Some(seeds);
+    }
+    let targets = targets.into_iter().collect::<Vec<_>>();
     let changes = analysis::known_changes(None, None);
     let session = analysis::BuildSession::load_workspace_with_configuration_for_targets(
         workspace,

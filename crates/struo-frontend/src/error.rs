@@ -71,10 +71,11 @@ pub enum Error {
     },
 }
 
-const SCRIPT_DIRECTIVES: [&str; 10] = [
+const SCRIPT_DIRECTIVES: [&str; 11] = [
     "input",
     "needs",
     "tool",
+    "use",
     "uncached",
     "fingerprint",
     "output",
@@ -127,6 +128,8 @@ pub enum ScriptHeaderError {
     InvalidTool,
     #[error("tool binding cannot replace `{name}`")]
     ToolConflict { name: String },
+    #[error("`# struo fingerprint` runs on the host, not in the `use` environment. Remove it and declare files with `# struo input`; Struo already fingerprints the programs.")]
+    HostFingerprint,
 }
 
 /// Structured detail for a schema failure in a `struo.star`.

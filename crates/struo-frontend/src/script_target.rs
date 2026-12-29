@@ -14,6 +14,28 @@ use crate::ScriptAnnotations;
 /// The kind of the target that a script file stands for.
 pub const SCRIPT_FILE_KIND: &str = "script_file";
 
+pub fn script_environment_target(id: &str, uses: &[String]) -> Target {
+    let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
+    Target {
+        package: package.into(),
+        name: name.into(),
+        kind: "script_environment".into(),
+        typed_attrs: [(
+            "uses".into(),
+            AttrValue::List(uses.iter().cloned().map(AttrValue::String).collect()),
+        )]
+        .into(),
+        attrs: Default::default(),
+        deps: Vec::new(),
+        dependency_edges: Default::default(),
+        srcs: Vec::new(),
+        visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
+        resolver_input_exclude: Vec::new(),
+        generated_by: None,
+    }
+}
+
 /// The target for the script at the workspace-relative path `id`, or `None`
 /// when no file with a shebang is there.
 pub fn script_target(
@@ -95,6 +117,7 @@ fn target_from_annotations(
         ("input_patterns", patterns),
         ("outputs", resolve_all("output", &annotations.outputs)?),
         ("env", annotations.env_vars),
+        ("uses", annotations.uses),
         ("fingerprints", annotations.fingerprints),
     ] {
         attrs.insert(

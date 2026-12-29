@@ -1774,7 +1774,7 @@ fn xcode_phase_uses_the_package_as_a_build_input() {
         .open(root.path().join("struo.star"))
         .unwrap()
         .write_all(
-            r#"
+            br#"
 xcode_workspace(
     name = "xcode",
     srcs = ["Generated.xcodeproj/project.pbxproj", "Hello.swift"],

@@ -186,6 +186,7 @@ pub use source_transaction::{
 };
 pub use store::{ignore_state_directory, WorkspaceStore};
 pub use stream::{ActionOutputObserver, ActionOutputStream, SecretGrant};
+pub use struo_foundation::local::tools::program_libraries;
 #[cfg(unix)]
 pub use struo_foundation::signal_action_process_groups;
 pub use struo_foundation::{

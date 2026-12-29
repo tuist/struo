@@ -105,6 +105,7 @@ through the generic test verb with normalized results.
 ## Core target kinds
 
 - [`script`](/reference/prelude/script): a name for a script with `# struo` lines.
+- [`script_environment`](/reference/prelude/script_environment): programs on a script's private search path.
 - [`script_file`](/reference/prelude/script_file): the target behind a script's path.
 - [`archive_download`](/reference/prelude/archive_download): checksum-pinned
   compressed archive materialized as a cacheable directory

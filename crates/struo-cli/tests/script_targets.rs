@@ -192,6 +192,107 @@ fn path_and_home_are_compared_only_when_listed() {
 }
 
 #[test]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
+fn plain_script_keeps_its_pre_use_action_key() {
+    let workspace = Workspace::new(&[
+        (
+            "plain.sh",
+            "#!/bin/sh\n# struo input \"message\"\nread -r text < message\necho \"$text\"\n",
+        ),
+        ("message", "stable\n"),
+    ]);
+    let output = workspace.struo(&["exec", "--", "/bin/sh", "plain.sh"]);
+    assert!(output.status.success(), "{}", log(&output));
+    assert_eq!(output.stdout, b"stable\n");
+    // Recorded with Struo 4.8.0, action digest domain v12.
+    let expected = if cfg!(target_os = "macos") {
+        "be64eea352fa3467331ac3a3f666e9adfeb20cee842701e1aa4aa9f3f1fb82d7"
+    } else {
+        "c87231d2e6ebd7eb6c221f10f468a0df8c5a6cda5ee8d958cf12706b09f18c06"
+    };
+    assert!(
+        log(&output).contains(&format!("action={expected}")),
+        "{}",
+        log(&output)
+    );
+}
+
+#[test]
+#[ignore = "downloads the pinned runtime and npm packages; requires Bubblewrap on Linux"]
+fn script_programs_key_the_transitive_install_and_exclude_host_commands() {
+    let script = "#!/bin/sh\n# struo use \"node@22.24.0\"\n# struo use \"npm:which\"\nnode-which node >/dev/null && node --version\n";
+    let workspace = Workspace::new(&[("test.sh", script)]);
+    let exec = &["exec", "--", "/bin/sh", "test.sh"];
+    let mut keys = Vec::new();
+    for (version, integrity) in [
+        ("3.1.1", "sha512-LpB/54B+/2J5hqQ7imZHfdU31OlgQqx7ZicVlkm9kzg9/w8GKLEcFfJl/t7DCEDueOyBAD6zCCwTO6Fzs0NoEQ=="),
+        ("3.1.2", "sha512-mIcis6w+JiQf3P7t7mg/35GKB4T1FQsBOtMIvuKw4YErj5RjtbhcTd5/I30fmkmGMwvI0WlzSNN+27K0QCMkAw=="),
+    ] {
+        let lock = serde_json::json!({"lockfileVersion":3,"packages":{
+            "":{"devDependencies":{"which":"4.0.0"}},
+            "node_modules/which":{"version":"4.0.0","resolved":"https://registry.npmjs.org/which/-/which-4.0.0.tgz","integrity":"sha512-GlaYyEb07DPxYCKhKzplCWBJtvxZcZMrL+4UkrTSJHHPyZU4mYYTv3qaOe77H7EODLSSopAUFAc6W8U4yqvscg==","dependencies":{"isexe":"^3.1.1"}},
+            "node_modules/isexe":{"version":version,"integrity":integrity,"resolved":format!("https://registry.npmjs.org/isexe/-/isexe-{version}.tgz")}
+        }});
+        workspace.write("package-lock.json", &lock.to_string());
+        let first = workspace.struo(exec);
+        assert!(first.status.success(), "{}", log(&first));
+        assert_eq!(first.stdout, b"v22.24.0\n");
+        let result = log(&first);
+        let key = result.split_once("cache miss action=").unwrap().1.split_whitespace().next().unwrap();
+        assert!(log(&workspace.struo(exec)).contains(&format!("cache hit action={key}")));
+        keys.push(key.to_owned());
+        workspace.succeed(&["build", "test.sh"]);
+    }
+    assert_ne!(keys[0], keys[1]);
+    workspace.write("test.sh", &format!("{script}git --version\n"));
+    for command in [exec.as_slice(), &["build", "test.sh"]] {
+        let error = workspace.fail(command);
+        assert!(
+            error.contains("# struo tool") && error.contains("# struo use"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn script_programs_require_a_locked_dependency_tree_before_running() {
+    let workspace = Workspace::new(&[(
+        "test.sh",
+        "#!/bin/sh\n# struo use \"node@22.24.0\"\n# struo use \"npm:vitest\"\nvitest run\n",
+    )]);
+    let exec = &["exec", "--", "/bin/sh", "test.sh"];
+    assert!(workspace.fail(exec).contains("package-lock.json"));
+    workspace.write(
+        "package-lock.json",
+        r#"{"lockfileVersion":3,"packages":{"":{}}}"#,
+    );
+    assert!(workspace.fail(exec).contains("npm:vitest"));
+    workspace.write("package-lock.json", r#"{"lockfileVersion":3,"packages":{
+        "":{"devDependencies":{"vitest":"1.0.0"}},
+        "node_modules/vitest":{"version":"1.0.0","integrity":"sha512-AA==","resolved":"https://registry.npmjs.org/vitest/-/vitest-1.0.0.tgz","dependencies":{"missing-child":"1"}}
+    }}"#);
+    for command in [exec.as_slice(), &["build", "test.sh"]] {
+        assert!(workspace.fail(command).contains("missing-child"));
+    }
+    workspace.write("package-lock.json", r#"{"lockfileVersion":3,"packages":{
+        "":{"dependencies":{"vitest":"1"}},
+        "node_modules/vitest":{"version":"1","integrity":"sha512-AA==","resolved":"https://registry.npmjs.org/a","dependencies":{"vitest/lib":"1"}},
+        "node_modules/vitest/lib":{"version":"1","integrity":"sha512-AA==","resolved":"https://registry.npmjs.org/b"}
+    }}"#);
+    assert!(workspace.fail(exec).contains("Invalid installation path"));
+    workspace.write(
+        "test.sh",
+        "#!/bin/sh\n# struo use \"node@22.24.0\"\n# struo fingerprint \"node --version\"\n",
+    );
+    for command in [exec.as_slice(), &["build", "test.sh"]] {
+        assert!(workspace.fail(command).contains("runs on the host"));
+    }
+}
+
+#[test]
 fn a_script_that_cannot_run_as_declared_fails() {
     let workspace = Workspace::new(&[
         ("struo.star", "script(name = 'gone', path = 'gone.sh')\n"),

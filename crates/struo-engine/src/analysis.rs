@@ -60,7 +60,7 @@ use struo_frontend::ConfigurationOverrides;
 use struo_frontend::GraphTarget;
 
 pub(crate) use self::actions::outputs_hold_checkout;
-pub use self::actions::ActionExecutionFailure;
+pub use self::actions::{missing_program_hint, ActionExecutionFailure};
 use self::actions::{
     run_declared_actions_with, validate_declared_actions, DeclaredActionValidation, Producers,
     Repair,

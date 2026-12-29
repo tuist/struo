@@ -407,6 +407,7 @@ async fn fingerprint_commands_respect_script_timeout() {
         script_args: Vec::new(),
         needs: Vec::new(),
         tools: Vec::new(),
+        uses: Vec::new(),
         uncached: false,
         fingerprints: vec!["sleep 5".to_string()],
         inputs: Vec::new(),

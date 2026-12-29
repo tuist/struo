@@ -463,7 +463,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         items: [
           target_group(
             "Core",
-            ~w(alias archive_download archive_extract artifact filegroup genrule loop script script_file test_suite)
+            ~w(alias archive_download archive_extract artifact filegroup genrule loop script script_environment script_file test_suite)
           ),
           target_group("Android", ~w(android_resource android_library android_local_test
                 android_instrumentation_test android_binary)),

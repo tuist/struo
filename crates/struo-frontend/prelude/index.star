@@ -22,7 +22,6 @@ PRELUDE_SOURCES = [
     "http_release.star",
     "lint.star",
     "general.star",
-    "script.star",
     "loop.star",
     "github_expressions.star",
     "github_machine.star",
@@ -145,6 +144,8 @@ PRELUDE_SOURCES = [
     "javascript_berry_resolution.star",
     "javascript_berry.star",
     "javascript_registry.star",
+    "script_environment.star",
+    "script.star",
     "javascript.star",
     "nx.star",
     "turbo.star",
@@ -180,6 +181,8 @@ PRELUDE_SOURCES = [
 ]
 
 PRELUDE_DEPENDENCIES = {
+    "script.star": ["script_environment.star"],
+    "script_environment.star": ["javascript_dependencies.star"],
     "nix.star": ["rust_distribution.star"],
     "release_file.star": ["struo_lock.star"],
     "github_release.star": ["release_file.star", "struo_lock.star"],
@@ -345,6 +348,7 @@ PRELUDE_TARGET_KINDS = {
     "c.star": ["c_library"],
     "llvm_ir.star": ["llvm_binary"],
     "general.star": ["genrule", "filegroup", "alias", "test_suite"],
+    "script_environment.star": ["script_environment"],
     "script.star": ["script", "script_file"],
     "loop.star": ["loop"],
     "github_jobs.star": ["github_step", "github_action_revision", "github_action", "github_job_instance"],

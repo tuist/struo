@@ -200,12 +200,13 @@ restores them.
 | `env` | An environment variable to pass in and compare. Not for [secrets](/guide/security/secrets). |
 | `fingerprint` | A command whose output is compared, such as a version check. |
 | `needs` | Another script to run first. Its outputs become inputs. |
-| `tool` | A [dependency the script uses](/guide/scripted/dependencies). |
+| `use` | A [program to run by name](/guide/scripted/dependencies#run-an-npm-command). |
+| `tool` | A [target whose directory the script uses](/guide/scripted/dependencies#declare-a-program). |
 | `uncached` | Run the script every time. Takes no value. |
 | `remote` | The [infrastructure provider](/guide/infrastructure/remote-execution) to run the script on. |
 | `output-symlinks` | `materialize-external` (the default) copies linked files. `preserve` keeps the links. |
 
-`input`, `output`, `env`, `fingerprint`, `needs`, and `tool` can appear more than
+`input`, `output`, `env`, `fingerprint`, `needs`, `use`, and `tool` can appear more than
 once.
 
 ## Next steps

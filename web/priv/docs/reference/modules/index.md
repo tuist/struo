@@ -2977,6 +2977,11 @@ link a library built for the target architecture and ABI. The package does
 not change the workspace's `PATH`. Products with Nix store references require
 a compatible store layout and are not supported by this import.
 
+Scripts can also request a [script environment](/reference/prelude/script_environment)
+with `use` lines. Its `artifact_root` contains a `bin` directory with the requested
+commands. The script's `PATH` points there. A `tool` binding instead exposes a
+target's directory through a variable without adding commands to `PATH`.
+
 For an executable, declare `dep("artifact_tools", ["artifact"])` and pass
 the same environment and inputs to the action:
 

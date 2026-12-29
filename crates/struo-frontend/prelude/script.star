@@ -21,8 +21,10 @@ def _script_file_impl(ctx):
     path = attrs["path"]
     cwd = attrs.get("cwd") or "."
     outputs = attrs.get("outputs") or []
+    uses = attrs.get("uses") or []
+    lockfiles = ["package-lock.json"] if any([use.startswith("npm:") for use in uses]) else []
     if ctx["verb"] == "affected-inputs":
-        return {"affected_inputs": attrs["inputs"], "affected_input_patterns": attrs.get("input_patterns") or []}
+        return {"affected_inputs": attrs["inputs"] + lockfiles, "affected_input_patterns": attrs.get("input_patterns") or []}
     if attrs.get("output_symlinks"):
         _script_unsupported("output_symlinks", "output-symlinks", "does not work in the graph yet", "Run the script itself, or remove the line from `" + path + "`")
     execution = ctx.get("execution")
@@ -36,16 +38,16 @@ def _script_file_impl(ctx):
     # machine gets only the variables the script lists.
     elsewhere = execution != None and (execution.get("executor") or execution.get("provider")) != "local"
     requested = attrs["runtime"]
-    resolved = requested if elsewhere else _resolve_host_executable(requested)
+    resolved = "/bin/" + requested if uses and requested in _SCRIPT_TOOL_SHELLS else requested if elsewhere else _resolve_host_executable(requested)
     if not resolved:
         _diagnostic_fail("script_runtime_not_found", "runtime", "`" + path + "` runs with `" + requested + "`, which was not found", "Install `" + requested + "` or fix the first line of the script")
-    runtime = resolved if tools or "/" in requested or "\\" in requested else requested
+    runtime = resolved if tools or uses or "/" in requested or "\\" in requested else requested
     listed = {}
     for name in attrs.get("env") or []:
         value = host_env(name, preserve_absence = True)
         if value != None:
             listed[name] = value
-    env = {} if elsewhere else {"PATH": execution_env("PATH"), "HOME": execution_env("HOME")}
+    env = {} if elsewhere or uses else {"PATH": execution_env("PATH"), "HOME": execution_env("HOME")}
     env.update(listed)
 
     identity = ["struo.script.v1", requested]
@@ -62,9 +64,15 @@ def _script_file_impl(ctx):
         identity.append(command + "\x00" + content_sha256(answer))
 
     directory, _, program = requested.rpartition("/")
-    if tools and (program not in _SCRIPT_TOOL_SHELLS or directory not in _SCRIPT_TOOL_SHELL_DIRECTORIES):
+    if (tools or uses) and (program not in _SCRIPT_TOOL_SHELLS or directory not in _SCRIPT_TOOL_SHELL_DIRECTORIES):
         _script_unsupported("tools", "tool", "needs a script that runs with `sh` or `bash`, not `" + requested + "`", "Call the interpreter from an `sh` script")
     tool_inputs = _artifact_tool_inputs(ctx, tools, env)
+    if uses:
+        root = _script_environment_impl(ctx)["artifact_root"]
+        tool_inputs.append(root)
+        env["PATH"] = execution_path(root + "/bin")
+        if not elsewhere or not execution.get("environment"):
+            env["STRUO_TOOL_SANDBOX_V3"] = "{}"
 
     inputs = attrs["inputs"] + glob(attrs.get("input_patterns") or [], workspace_relative = True)
     needed = [output for dep in ctx["deps"] for output in dep.get("files") or []]
@@ -84,7 +92,7 @@ def _script_file_impl(ctx):
         "label_id": ctx["label"]["id"],
         "target_kind": "script_file",
         "files": outputs,
-        "affected_inputs": inputs,
+        "affected_inputs": inputs + lockfiles,
     }
     if outputs:
         provider["default_output"] = outputs[0]
@@ -103,6 +111,7 @@ script_file = target_kind(
         attr("cwd", "string", docs = "Directory the script runs in.", configurable = False),
         attr("fingerprints", "list<string>", default = "[]", docs = "Commands whose output is part of the cache key.", configurable = False),
         attr("tools", "map<string, string>", default = "{}", docs = "Variables that hold the path of a built target, with that target.", configurable = False),
+        attr("uses", "list<string>", default = "[]", docs = "Programs to provision on the script's private PATH.", configurable = False),
         attr("uncached", "bool", default = "false", docs = "Run the script every time.", configurable = False),
         attr("remote", "string", docs = "Provider the script names for remote execution when it runs itself.", configurable = False),
         attr("output_symlinks", "string", docs = "How the script keeps symbolic links when it runs itself.", configurable = False),
