@@ -38,8 +38,8 @@ mod local;
 pub use struo_foundation::wait_bounded_command;
 mod local_state;
 pub use local_state::{
-    inherit_workspace_execution_lease, LocalExecutionState, LocalStateTransaction,
-    WorkspaceExecutionLease,
+    inherit_workspace_execution_lease, interrupt_warm_up, request_warm_up, warm_up_pending,
+    LocalExecutionState, LocalStateTransaction, WarmUp, WorkspaceExecutionLease,
 };
 pub use struo_foundation::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_RUNS_FEATURE};
 #[cfg(target_os = "linux")]
@@ -187,26 +187,27 @@ pub use source_transaction::{
 pub use store::{ignore_state_directory, WorkspaceStore};
 pub use stream::{ActionOutputObserver, ActionOutputStream, SecretGrant};
 pub use struo_foundation::local::tools::program_libraries;
-#[cfg(unix)]
-pub use struo_foundation::signal_action_process_groups;
 pub use struo_foundation::{
     capture_read_only_command, command_path, contains_secret_marker, maybe_run_read_only_helper,
-    portable_host_value, portable_tool_value, prepare_embedding, private_empty_file, private_path,
-    resolve_execution_argv, resolve_execution_env, resolve_execution_value, resolve_secret,
-    secret_marker, secret_marker_name, secret_marker_with_fingerprint, spawn_sandboxed_command,
-    tool_runtime_files, transfer_slot, valid_provider_name, validate_user_secret_sources,
-    AccessOutcome, ActionProcessGroup, EvictableCache, FingerprintScope, Fingerprinter, LogStream,
-    Phase, PlannedTarget, Redactor, ResolvedSecret, ResourceLimits, ResourcePermit, ResourcePool,
-    ResourceRequest, RunEvent, RunEventBus, SecretAccess, SecretAccessEvent, SecretBroker,
-    SecretContext, SecretEnvironment, SecretError, SecretProviders, SecretSource, SecretSpec,
-    SecretValue, TargetResult, TestCaseResult, TestTotals, TransferSlot, WorkspacePath,
-    WorkspacePathError, EXECUTION_ROOT_MARKER, GRAPH_PLAN_FEATURE, MIN_FINGERPRINT_KEY_BYTES,
-    MIN_SECRET_BYTES, PATH_MARKER, SECRET_ACCESS_FEATURE, TOOL_SANDBOX_POLICY,
+    memory_headroom, portable_host_value, portable_tool_value, prepare_embedding,
+    private_empty_file, private_path, resolve_execution_argv, resolve_execution_env,
+    resolve_execution_value, resolve_secret, secret_marker, secret_marker_name,
+    secret_marker_with_fingerprint, spawn_sandboxed_command, tool_runtime_files, transfer_slot,
+    valid_provider_name, validate_user_secret_sources, AccessOutcome, ActionProcessGroup,
+    CpuDemand, EvictableCache, FingerprintScope, Fingerprinter, LogStream, Phase, PlannedTarget,
+    Redactor, ResolvedSecret, ResourceLimits, ResourcePermit, ResourcePool, ResourceRequest,
+    RunEvent, RunEventBus, SecretAccess, SecretAccessEvent, SecretBroker, SecretContext,
+    SecretEnvironment, SecretError, SecretProviders, SecretSource, SecretSpec, SecretValue,
+    TargetResult, TestCaseResult, TestTotals, TransferSlot, WorkspacePath, WorkspacePathError,
+    EXECUTION_ROOT_MARKER, GRAPH_PLAN_FEATURE, MIN_FINGERPRINT_KEY_BYTES, MIN_SECRET_BYTES,
+    PATH_MARKER, SECRET_ACCESS_FEATURE, TOOL_SANDBOX_POLICY,
 };
 pub use struo_foundation::{
     merge_test_coverage, test_identity, validate_test_results, validate_test_results_for_units,
     TEST_RESULTS_SCHEMA,
 };
+#[cfg(unix)]
+pub use struo_foundation::{pause_action_process_groups, signal_action_process_groups};
 /// Describe a directory tree by the metadata of everything in it, so a caller
 /// can tell whether the tree is still the one it hashed without reading it
 /// again. See the module documentation for what the description does and does

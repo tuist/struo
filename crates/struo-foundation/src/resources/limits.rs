@@ -139,12 +139,23 @@ impl Default for ResourceLimits {
     }
 }
 
-fn detected_memory_bytes() -> Option<u64> {
+/// Memory this process can see, and how much of it nobody uses, counting what
+/// the kernel would give back.
+pub fn memory_headroom() -> Option<(u64, u64)> {
     let mut system = System::new().ok()?;
     system.refresh_memory();
-    let host = system.total_memory();
+    let host = (system.total_memory(), system.available_memory());
+    let visible = detected_memory_bytes()?;
+    if visible >= host.0 {
+        return Some(host);
+    }
+    let used = cgroup_limits(&mut system).map_or(0, |limits| limits.rss);
+    Some((visible, visible.saturating_sub(used).min(host.1)))
+}
+
+fn cgroup_limits(system: &mut System) -> Option<sysinfo::CGroupLimits> {
     #[cfg(target_os = "linux")]
-    let constrained = {
+    {
         let pid = sysinfo::Pid::from_u32(std::process::id());
         system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[pid]),
@@ -154,10 +165,16 @@ fn detected_memory_bytes() -> Option<u64> {
         system
             .process(pid)
             .and_then(sysinfo::Process::cgroup_limits)
-    };
+    }
     #[cfg(not(target_os = "linux"))]
-    let constrained = system.cgroup_limits();
-    let constrained = constrained
+    system.cgroup_limits()
+}
+
+fn detected_memory_bytes() -> Option<u64> {
+    let mut system = System::new().ok()?;
+    system.refresh_memory();
+    let host = system.total_memory();
+    let constrained = cgroup_limits(&mut system)
         .map(|limits| limits.total_memory)
         .filter(|memory| *memory > 0);
     [Some(host).filter(|memory| *memory > 0), constrained]

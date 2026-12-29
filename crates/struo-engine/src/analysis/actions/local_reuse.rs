@@ -68,12 +68,22 @@ async fn begin_state(
         context.producers.optional_state()
     }
     .context("local state requires [local_execution_state] enabled = true in struo.star")?;
+    let transaction = begin_managed(context.workspace, manager, state).await?;
+    if let Some(directory) = &state.output_dir {
+        transaction.link_outputs(&context.workspace.canonicalize()?.join(directory))?;
+    }
+    Ok(transaction)
+}
+
+pub(super) async fn begin_managed(
+    workspace: &std::path::Path,
+    manager: &struo_core::LocalExecutionState,
+    state: &DeclaredLocalState,
+) -> Result<struo_core::LocalStateTransaction> {
     let inputs = state
         .compatibility_inputs
         .iter()
-        .map(|path| {
-            struo_core::digest_source_path(context.workspace, path).map(|digest| (path, digest))
-        })
+        .map(|path| struo_core::digest_source_path(workspace, path).map(|digest| (path, digest)))
         .collect::<Result<Vec<_>, _>>()?;
     let compatibility =
         Digest::of_bytes(&serde_json::to_vec(&(&state.compatibility, inputs))?).to_hex();
@@ -85,7 +95,7 @@ async fn begin_state(
             state.portable,
         )
         .await?;
-    timestamps::validate(context.workspace, state, &transaction)?;
+    timestamps::validate(workspace, state, &transaction)?;
     Ok(transaction)
 }
 

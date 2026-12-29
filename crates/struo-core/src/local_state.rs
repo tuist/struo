@@ -19,12 +19,14 @@ mod capacity;
 mod donors;
 mod manager;
 mod records;
+mod warm_up;
 
 pub use manager::{LocalExecutionState, LocalStateTransaction};
 pub use struo_foundation::local_state::{
     inherit_workspace_execution_lease, WorkspaceExecutionLease,
 };
 pub(crate) use struo_foundation::local_state::{lease, LeaseInheritance};
+pub use warm_up::{interrupt_warm_up, request_warm_up, warm_up_pending, WarmUp};
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;

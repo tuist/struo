@@ -16,6 +16,7 @@
 //! parent's input digest composes its deps' action digests.
 
 mod actions;
+pub use actions::warm_up::run as run_warm_up;
 mod analysis_memo;
 mod cache_record;
 mod cached_graph;
@@ -1035,6 +1036,7 @@ impl BuildSession {
         let lease =
             struo_core::WorkspaceExecutionLease::acquire(&self.workspace, requested.is_some())
                 .await?;
+        struo_core::interrupt_warm_up(&self.workspace).await;
         let state = requested
             .map(|config| struo_core::LocalExecutionState::open(&self.workspace, config.max_size))
             .transpose()?;

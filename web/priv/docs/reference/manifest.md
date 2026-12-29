@@ -269,6 +269,13 @@ unknown fields fail manifest loading. It also makes builds of the same workspace
 for each other. Without the setting, a build that finds the state in use runs the
 ordinary commands instead.
 
+Without the setting, Struo also fills the state in the background after a build, so
+the first edit is as fast as later ones. This runs at the lowest priority, for up to
+a minute, and on Linux it pauses while other programs need the processor. It stops when
+another build of the workspace starts, when the workspace is deleted, or when memory or
+disk space runs low. It never runs in CI. Set the `STRUO_WARM_UP` environment variable
+to `0` to turn it off and keep the state.
+
 Struo retains mutable compiler state within the workspace under `.struo/`.
 This budget is separate from the machine-wide local cache budget. Growth
 estimates and retention cleanup do not provide a hard filesystem quota;

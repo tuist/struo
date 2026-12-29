@@ -14,6 +14,9 @@ use super::directory;
 
 static LEASES: OnceLock<Mutex<Vec<Weak<KernelLease>>>> = OnceLock::new();
 
+/// The lock every build of a workspace holds while it runs.
+pub const WORKSPACE_GATE: &str = ".struo/locks/workspace-build.lock";
+
 fn registry() -> &'static Mutex<Vec<Weak<KernelLease>>> {
     LEASES.get_or_init(Mutex::default)
 }
@@ -159,7 +162,7 @@ impl WorkspaceExecutionLease {
             let workspace = workspace.canonicalize()?;
             directory(&workspace.join(".struo"))?;
             directory(&workspace.join(".struo/locks"))?;
-            let path = workspace.join(".struo/locks/workspace-build.lock");
+            let path = workspace.join(WORKSPACE_GATE);
             let started = std::time::Instant::now();
             loop {
                 match KernelLease::acquire(&workspace, &path, true, exclusive) {

@@ -1230,6 +1230,7 @@ called during graph resolution.
 | `outputs` | Declared outputs mapped to files in the state directory. Struo copies them after the command succeeds. A missing file fails the action, and directories are not supported |
 | `portable` | `True` when the state still works after a copy to another checkout on this computer. A new checkout then starts from a copy. Cannot be combined with `timestamp_inputs` |
 | `intact_exit_codes` | Exit codes after which the state still works although the result can't be used, such as the one for errors in the source. List `0` if it also works when an input changed while the command ran. After any other such run, the next one starts from an empty directory |
+| `output_dir` | Directory that holds every declared output. Lets Struo fill the state after a build; see [Fill the state before the first edit](#fill-the-state-before-the-first-edit) |
 
 `compatibility_inputs`, `timestamp_inputs` and `outputs` hold at most 1024 entries and 64 KiB of paths each, and
 `compatibility_inputs` and `timestamp_inputs` must also be in `inputs`.
@@ -1266,6 +1267,37 @@ runs alone too. An action that reads a file made with state skips the shared cac
 
 Both commands must produce outputs that behave the same, even if their bytes differ.
 Don't use `local_args` for options that change what a program does.
+
+### Fill the state before the first edit
+
+The first build runs without state, so the first edit would compile from an empty
+directory. Set `output_dir` and Struo runs the command once more after the build, in
+the background, to fill the state and discard what it wrote.
+
+That run must not touch the real outputs, but many compilers only reuse their work
+when the output paths stay the same. So the descriptor gains `output_link`, a path
+that stays the same and that Struo points at `output_dir` for a build and at a
+temporary directory for a background run. When the command uses its state, Struo
+replaces each argument that is exactly `output_dir` or a declared output with the same
+path through the link. An output path inside a longer argument, such as `--out=path`,
+stays, so `local_args` must override it:
+
+```starlark
+state = local_execution_state(..., output_dir = ctx["build_dir"])
+run_action(
+    ["compiler", "source", "-o", ctx["build_dir"] + "/result", "--log=" + ctx["build_dir"] + "/log"],
+    inputs = ["source"],
+    outputs = [ctx["build_dir"] + "/result", ctx["build_dir"] + "/log"],
+    local_state = state,
+    local_args = ["--state-directory", state["path"], "--log=" + state["output_link"] + "/log"],
+)
+```
+
+`output_dir` needs `local_args`, must contain every declared output, and can't be
+combined with `outputs`. Struo skips the background run for commands that use
+secrets, inherit the environment, redirect their output to a file or set
+`clean_paths`. Leave `output_dir` out when the command writes other files next to its
+outputs.
 
 ### Where state works
 

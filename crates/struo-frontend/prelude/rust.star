@@ -2190,10 +2190,36 @@ def _rustc_release_version(identity):
                 return (int(parts[0], 10), int(parts[1], 10), is_nightly)
     return None
 
+# Arguments that make the compiler use its state. It only reuses work it did
+# for the same output paths, so they name the state's own link to the output
+# directory. A later `--emit` replaces the path an earlier one gave.
+def _rust_local_state_args(state, output, metadata):
+    if not state:
+        return []
+    args = ["-C", "incremental=" + state["path"]]
+    link = state.get("output_link")
+    if link:
+        prefix = len(_parent_dir(output))
+        emit = "--emit=link=" + link + output[prefix:] + ",dep-info=" + link + output[prefix:] + ".d"
+        if metadata:
+            emit += ",metadata=" + link + metadata[prefix:]
+        args.append(emit)
+    return args
+
+# Where the outputs go, or None when flags make the compiler write files that
+# the link would not move. macOS programs refer to object files beside them.
+def _rust_local_state_output_dir(flags, crate_type, output):
+    if crate_type == "bin" and host_os() == "macos":
+        return None
+    for flag in flags:
+        if "save-temps" in flag or "save_temps" in flag or flag.startswith("--emit") or flag.startswith("-o") or flag.startswith("--out-dir"):
+            return None
+    return _parent_dir(output) or None
+
 # Compiler state for this crate, or None. The arguments that use it are kept
 # apart from the shareable command, which must build the same program: nothing
 # here may change what a crate can observe, such as the environment.
-def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity, host_triple, target, args, env, deps, dependency_paths, compatibility_inputs):
+def _rust_local_state(ctx, crate_type, test, output, materialized_sources, rustc, identity, host_triple, target, args, env, deps, dependency_paths, compatibility_inputs):
     if not local_execution_state_enabled(optional = True):
         return None
     flags = _rust_codegen_flags(ctx)
@@ -2241,6 +2267,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
         # keeps the last complete one. A complete one records the sources rustc
         # read, so it stays right when they change meanwhile. Cargo relies on both.
         intact_exit_codes = [0, 1],
+        output_dir = _rust_local_state_output_dir(flags, crate_type, output),
     )
 
 def _rust_compiled_build_script(ctx):
@@ -2367,7 +2394,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         any([flag.startswith("-l") for flag in _rust_user_flags(ctx)])
     )
     dependency_build_inputs = _rust_dep_build_script_native_inputs(deps) if needs_native else []
-    local_state = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
+    local_state = _rust_local_state(ctx, crate_type, test, output, materialized_sources, rustc, identity + linker_identity, host_triple, target, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
     argv = (
         [_rust_execution_tool(rustc)] +
         _rust_remap_execution_root_args() +
@@ -2399,7 +2426,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         toolchain_identity = identity + linker_identity,
         identifier = _rust_action_identifier(ctx, "rustc"),
         local_state = local_state,
-        local_args = ["-C", "incremental=" + local_state["path"]] if local_state else [],
+        local_args = _rust_local_state_args(local_state, output, metadata),
     )
     own_proc_macro_search = []
     own_proc_macro_extern = []

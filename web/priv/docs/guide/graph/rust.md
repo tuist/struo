@@ -554,9 +554,15 @@ work from the last build, as Cargo does. You don't have to turn it on. Struo fir
 looks for a result your team or CI already built, and compiles only when there is
 none.
 
-The first build of a crate compiles in full and shares the result. The first edit also
-compiles in full, and takes a little longer because the compiler starts keeping its
-work. Later edits compile only what they affect.
+The first build of a crate compiles in full and shares the result. When it ends, Struo
+compiles your crates once more in the background, so the compiler has its earlier work
+ready for your first edit. Edits then compile only what they affect.
+
+The background run has the lowest priority. On Linux it also pauses while other programs
+need the processor, such as a build in another checkout. It stops when you build the same
+checkout again, and after a minute at most. If you edit a crate before Struo gets to it,
+that edit compiles in full. To turn the background run off, set the `STRUO_WARM_UP`
+environment variable to `0`.
 
 What the compiler builds from its earlier work can differ from a full compile in its
 bytes, so those results, and what is built from them, stay on your computer. CI, builds

@@ -50,6 +50,7 @@ mod scheduling;
 mod secret_grants;
 mod uncached;
 mod uncached_process;
+pub(super) mod warm_up;
 mod worker_lease;
 
 #[cfg(test)]
@@ -1015,6 +1016,22 @@ async fn run_declared_action<'a>(
     let phase = run.phase;
     let mut shareable = run.clone();
     shareable.declared.local_state = None;
+    if let (Some(directory), Some(link)) = (&state.output_dir, &state.output_link) {
+        // Compilers also put temporary files beside their outputs, so what the
+        // command as declared says about the directory goes through the link too.
+        let argv = run
+            .declared
+            .argv
+            .iter()
+            .map(|arg| match arg.strip_prefix(directory.as_str()) {
+                Some(rest) if rest.is_empty() || run.declared.outputs.contains(arg) => {
+                    format!("{link}{rest}")
+                }
+                _ => arg.clone(),
+            })
+            .collect();
+        run.declared.argv = argv;
+    }
     for arg in state.args {
         run.declared.argv.push(arg);
     }
@@ -1047,6 +1064,9 @@ async fn run_declared_action<'a>(
     }
     if outcome.is_none() {
         outcome = resolve(&shareable, ResolvePhase::AfterMiss, reads_private).await?;
+    }
+    if manager.is_some_and(|manager| !manager.has_built(&state.path)) {
+        warm_up::request(run.workspace, &run.declared);
     }
     if let Some(Err(error)) = manager.map(|manager| manager.mark_built(&state.path)) {
         tracing::warn!(error = %format!("{error:#}"), "could not record a local build");

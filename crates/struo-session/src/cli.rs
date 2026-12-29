@@ -988,6 +988,9 @@ pub enum Cmd {
     #[usage(name = "__cache-gc", hide = true)]
     CacheRetention,
 
+    #[usage(name = "__warm-up", hide = true)]
+    WarmUp,
+
     #[usage(name = "__orchestrator-collect", hide = true)]
     OrchestratorCollect {
         #[usage(long)]
@@ -1156,6 +1159,7 @@ impl Cmd {
             Self::Reference { .. } => vec!["reference"],
             Self::ChangeTracker => vec!["__change-tracker"],
             Self::CacheRetention => vec!["__cache-gc"],
+            Self::WarmUp => vec!["__warm-up"],
             Self::OrchestratorReceive { .. } => vec!["__orchestrator-receive"],
             Self::OrchestratorCollect { .. } => vec!["__orchestrator-collect"],
         }

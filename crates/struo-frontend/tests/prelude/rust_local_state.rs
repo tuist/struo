@@ -108,8 +108,17 @@ result = "ok"
     Ok(action_by_identifier(&store, "app:rustc").clone())
 }
 
-fn incremental(state: &struo_frontend::analysis::DeclaredLocalState) -> [String; 2] {
-    ["-C".into(), format!("incremental={}", state.path)]
+/// The arguments that make rustc use `state` for the library `app`, with its
+/// outputs written through the state's link to the output directory.
+fn incremental(state: &struo_frontend::analysis::DeclaredLocalState) -> [String; 3] {
+    let link = state.output_link.as_ref().unwrap();
+    [
+        "-C".into(),
+        format!("incremental={}", state.path),
+        format!(
+            "--emit=link={link}/libapp-APP.rlib,dep-info={link}/libapp-APP.rlib.d,metadata={link}/metadata/libapp-APP.rmeta"
+        ),
+    ]
 }
 
 #[test]
@@ -153,6 +162,13 @@ fn rust_local_state_keeps_the_shareable_command_and_adds_incremental_apart() {
     assert_eq!(state.args, incremental(state));
     assert_eq!(managed.inputs, plain.inputs);
     assert_eq!(managed.outputs, plain.outputs);
+    // The link would not move files that other flags ask for.
+    let mut extra_files = attrs.clone();
+    extra_files["rustc_flags"] = serde_json::json!(["-Csave-temps"]);
+    let extra_files = compile(workspace.path(), true, extra_files, "rlib").unwrap();
+    let extra_files = extra_files.local_state.unwrap();
+    assert!(extra_files.output_dir.is_none());
+    assert_eq!(extra_files.args, incremental(state)[..2]);
     let response = compile(workspace.path(), true, attrs.clone(), "windows").unwrap();
     assert_eq!(response.arg_files.len(), 1);
     assert!(!response.arg_files[0]
@@ -160,7 +176,10 @@ fn rust_local_state_keeps_the_shareable_command_and_adds_incremental_apart() {
         .iter()
         .any(|arg| arg.contains("incremental=")));
     let state = response.local_state.as_ref().unwrap();
-    assert_eq!(state.args, incremental(state));
+    let mut without_metadata = incremental(state);
+    let metadata = without_metadata[2].find(",metadata=").unwrap();
+    without_metadata[2].truncate(metadata);
+    assert_eq!(state.args, without_metadata);
     assert!(compile(workspace.path(), true, attrs, "bin")
         .unwrap()
         .local_state
@@ -446,10 +465,7 @@ fn rust_local_state_leaves_the_shareable_command_unchanged() {
         assert!(shareable.local_state.is_none());
         let mut stateful = compile(workspace.path(), true, attrs.clone(), variant).unwrap();
         let state = stateful.local_state.take().unwrap();
-        assert_eq!(
-            state.args,
-            ["-C".to_owned(), format!("incremental={}", state.path)]
-        );
+        assert_eq!(state.args, incremental(&state));
         assert_eq!(
             serde_json::to_value(&stateful).unwrap(),
             serde_json::to_value(&shareable).unwrap(),

@@ -325,7 +325,7 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn family(path: &str) -> Result<&str> {
+pub(super) fn family(path: &str) -> Result<&str> {
     let name = path
         .strip_prefix(".struo/local-execution-state/data/")
         .context("state path must be .struo/local-execution-state/data/<family>")?;
@@ -455,6 +455,7 @@ impl LocalExecutionState {
             &root.join("data"),
             &root.join("records"),
             &root.join("built"),
+            &root.join("links"),
         ] {
             records::directory(directory)?;
         }
@@ -505,6 +506,29 @@ impl LocalExecutionState {
     /// Whether this checkout has resolved the step that owns `path` before.
     pub fn has_built(&self, path: &str) -> bool {
         family(path).is_ok_and(|family| self.0.built.lock().unwrap().contains(family))
+    }
+
+    /// Whether a command that uses `path` now would find state in it.
+    pub fn has_state(&self, path: &str) -> bool {
+        family(path).is_ok_and(|family| {
+            records::read::<Record>(&self.record_path(family)).is_ok_and(|record| {
+                record.ready
+                    && record.workspace == self.0.key.to_string()
+                    && record.boot == self.0.boot
+            })
+        })
+    }
+
+    /// Whether the budget holds `growth` more bytes without removing state.
+    pub fn has_room(&self, growth: u64) -> bool {
+        matches!(
+            self.0
+                .ledger
+                .lock()
+                .unwrap()
+                .plan_reservation("", growth, false),
+            ReservationStep::Fits { .. }
+        )
     }
 
     /// Remember that this checkout resolved the step that owns `path`.

@@ -52,13 +52,18 @@ pub(crate) fn run() -> ExitCode {
     // caller waiting for their end of file waits for the helper too.
     if matches!(
         cli.command,
-        Some(cli::Cmd::ChangeTracker | cli::Cmd::CacheRetention)
+        Some(cli::Cmd::ChangeTracker | cli::Cmd::CacheRetention | cli::Cmd::WarmUp)
     ) && !cli.list
     {
         if let Err(error) = crate::commands::change_tracker::close_inherited_descriptors() {
             errors::write_dispatch_error(cli.format, cli.verbose, &error.into());
             return ExitCode::from(2);
         }
+    }
+    // Threads and commands inherit it, so it goes before the first of either.
+    #[cfg(unix)]
+    if matches!(cli.command, Some(cli::Cmd::WarmUp)) && !cli.list {
+        dispatch::warm_up::yield_to_everything();
     }
     #[cfg(target_os = "linux")]
     prime_fd_table();

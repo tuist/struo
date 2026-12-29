@@ -1348,3 +1348,185 @@ fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
         assert!(!root.path().join("started").exists(), "{candidates}");
     }
 }
+
+/// A compiler whose output names the state it started from, and which waits
+/// for `released` when its source starts with `slow` and it has state to fill.
+const WARM_MODULE: &str = r#"
+def _impl(ctx):
+    dir = ctx["build_dir"]
+    state = None
+    if local_execution_state_enabled(optional = True):
+        state = local_execution_state("fixture.warm.v1", [ctx["label"]["name"]], "v1", 1024, output_dir = dir)
+    script = """
+source=$(cat "$1"); out="$2"; state="$3"
+touch "$out.temporary"; rm "$out.temporary"
+if [ -n "$state" ]; then
+    history=empty; [ ! -f "$state/history" ] || history=$(cat "$state/history")
+    echo "$$" > pid
+    while [ "$source" = slow ] && [ ! -e released ]; do sleep 0.05; done
+    printf %s "$source" > "$state/history"
+else
+    history=clean
+fi
+printf %s/%s "$history" "$source" > "$out"
+"""
+    run_action(
+        argv = ["/bin/sh", "-c", script, "sh", "source", dir + "/value"],
+        inputs = ["source"], outputs = [dir + "/value"], create_dirs = [dir],
+        local_state = state, local_args = [state["path"]] if state else [],
+    )
+    return {}
+
+warm = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+struct WarmFixture {
+    root: tempfile::TempDir,
+    home: tempfile::TempDir,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+impl WarmFixture {
+    fn new(source: &str) -> Self {
+        let fixture = Self {
+            root: tempfile::tempdir().unwrap(),
+            home: tempfile::tempdir().unwrap(),
+        };
+        fixture.write("fixture.star", WARM_MODULE);
+        fixture.write(
+            "struo.star",
+            "load(\"fixture.star\", \"warm\")\nmodules(paths = [\"fixture.star\"])\nwarm(name = \"app\")\n",
+        );
+        fixture.write("source", source);
+        fixture
+    }
+
+    fn write(&self, path: &str, contents: &str) {
+        std::fs::write(self.root.path().join(path), contents).unwrap();
+    }
+
+    fn build(&self, environment: &[(&str, &str)]) -> String {
+        let output = command(self.root.path(), self.home.path(), "app")
+            .env("STRUO_TEST_WARM_UP_DEMAND", self.home.path().join("demand"))
+            .envs(environment.iter().copied())
+            .output()
+            .unwrap();
+        success(&output);
+        self.value()
+    }
+
+    /// How many processors other programs want, as the warm-up sees it.
+    fn demand(&self, processors: &str) {
+        std::fs::write(self.home.path().join("demand"), processors).unwrap();
+    }
+
+    fn value(&self) -> String {
+        std::fs::read_to_string(self.root.path().join(".struo/out/app/value")).unwrap()
+    }
+
+    fn wait_until(&self, what: &str, ready: impl Fn(&Path) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !ready(self.root.path()) {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn compiler(&self) -> Option<nix::unistd::Pid> {
+        let pid = std::fs::read_to_string(self.root.path().join("pid")).ok()?;
+        Some(nix::unistd::Pid::from_raw(pid.trim().parse().ok()?))
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn warm_up_idle(root: &Path) -> bool {
+    let warm_up = root.join(".struo/local-execution-state/warm-up");
+    !warm_up.join("active").exists()
+        && std::fs::read_dir(warm_up.join("requests"))
+            .is_ok_and(|mut requests| requests.next().is_none())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_build_fills_state_in_the_background_for_the_first_edit() {
+    let warmed = WarmFixture::new("A");
+    assert_eq!(warmed.build(&[]), "clean/A");
+    let modified = || {
+        std::fs::metadata(warmed.root.path().join(".struo/out/app"))
+            .unwrap()
+            .modified()
+            .unwrap()
+    };
+    let built = modified();
+    warmed.wait_until("the warm-up never finished", warm_up_idle);
+    assert_eq!(warmed.value(), "clean/A", "the real output stays");
+    // A change there would make the next build check every output again.
+    assert_eq!(modified(), built, "so does its directory");
+    warmed.write("source", "B");
+    assert_eq!(warmed.build(&[]), "A/B");
+
+    for off in [("STRUO_WARM_UP", "0"), ("CI", "true")] {
+        let cold = WarmFixture::new("A");
+        assert_eq!(cold.build(&[off]), "clean/A");
+        // Longer than a warm-up waits before it starts its first command.
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        assert!(cold.compiler().is_none(), "{off:?} must not warm up");
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn the_warm_up_pauses_while_other_programs_need_the_processors() {
+    let stopped = |pid: nix::unistd::Pid| {
+        let output = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .starts_with('T')
+    };
+    let fixture = WarmFixture::new("slow");
+    fixture.demand("0");
+    assert_eq!(fixture.build(&[]), "clean/slow");
+    fixture.wait_until("the warm-up never started", |_| {
+        fixture.compiler().is_some()
+    });
+    let compiler = fixture.compiler().unwrap();
+    fixture.demand("2");
+    fixture.wait_until("the compiler never paused", |_| stopped(compiler));
+    fixture.demand("0");
+    fixture.wait_until("the compiler never went on", |_| !stopped(compiler));
+    fixture.write("released", "");
+    fixture.wait_until("the warm-up never finished", warm_up_idle);
+    fixture.write("source", "B");
+    assert_eq!(fixture.build(&[]), "slow/B");
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_build_or_a_deleted_checkout_stops_the_warm_up() {
+    let alive = |pid| nix::sys::signal::kill(pid, None).is_ok();
+
+    let edited = WarmFixture::new("slow");
+    assert_eq!(edited.build(&[]), "clean/slow");
+    edited.wait_until("the warm-up never started", |_| edited.compiler().is_some());
+    let compiler = edited.compiler().unwrap();
+    edited.write("source", "B");
+    // The interrupted state is discarded, not used half written.
+    assert_eq!(edited.build(&[]), "empty/B");
+    edited.wait_until("the compiler survived the build", |_| !alive(compiler));
+    edited.write("source", "C");
+    assert_eq!(edited.build(&[]), "B/C");
+
+    let deleted = WarmFixture::new("slow");
+    assert_eq!(deleted.build(&[]), "clean/slow");
+    deleted.wait_until("the warm-up never started", |_| {
+        deleted.compiler().is_some()
+    });
+    let compiler = deleted.compiler().unwrap();
+    let moved = deleted.home.path().join("trash");
+    std::fs::rename(deleted.root.path(), &moved).unwrap();
+    deleted.wait_until("the compiler survived its checkout", |_| !alive(compiler));
+}

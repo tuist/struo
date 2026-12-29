@@ -452,6 +452,13 @@ pub struct DeclaredLocalState {
     /// ran. After any other such run the next one starts from none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intact_exit_codes: Vec<i32>,
+    /// Directory that holds the command's outputs, when `args` write them
+    /// through `output_link` instead. Struo can then fill the state ahead of
+    /// time without touching the outputs, by leading the link elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_link: Option<String>,
     /// Arguments that make the command use the state. Without any, it always
     /// needs the state. With them, the command as declared builds equivalent
     /// outputs that can be shared, and Struo adds these only to compile here.

@@ -4,12 +4,14 @@ use anyhow::{ensure, Context, Result};
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
+use starlark::values::none::NoneOr;
 use starlark::values::Value;
 
 use super::store::{with_store, AnalysisStore, DeclaredAction, DeclaredLocalState, LocalStateUse};
 use super::values::json_to_value;
 
 const PREFIX: &str = ".struo/local-execution-state/data/";
+const LINKS: &str = ".struo/local-execution-state/links/";
 
 /// Whether a command may keep state. `optional` says it also builds without.
 fn allowed(store: &AnalysisStore, optional: bool) -> bool {
@@ -49,6 +51,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] outputs: Option<Value<'v>>,
         #[starlark(require = named)] portable: Option<bool>,
         #[starlark(require = named)] intact_exit_codes: Option<Value<'v>>,
+        #[starlark(require = named, default = NoneOr::None)] output_dir: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         with_store(|store| {
@@ -77,8 +80,10 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
             family.len() <= 65536 && compatibility.len() <= 65536,
             "local_execution_state identity exceeds 64 KiB"
         );
+        let family = super::globals::sha256_hex(&family);
+        let output_dir = output_dir.into_option();
         let descriptor = DeclaredLocalState {
-            path: format!("{PREFIX}{}", super::globals::sha256_hex(&family)),
+            path: format!("{PREFIX}{family}"),
             compatibility: super::globals::sha256_hex(&compatibility),
             estimated_growth_bytes: u64::try_from(estimated_growth_bytes)?,
             compatibility_inputs: compatibility_inputs
@@ -98,6 +103,8 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
                 .map(|value| super::globals::unpack_i32_list(value, "intact_exit_codes"))
                 .transpose()?
                 .unwrap_or_default(),
+            output_dir: output_dir.map(str::to_owned),
+            output_link: output_dir.map(|_| format!("{LINKS}{family}")),
             args: Vec::new(),
         };
         Ok(json_to_value(
@@ -205,6 +212,33 @@ fn validate_paths(state: &str, action: &DeclaredAction) -> Result<()> {
     Ok(())
 }
 
+fn validate_output_dir(action: &DeclaredAction, state: &DeclaredLocalState) -> Result<()> {
+    ensure!(
+        state.output_link.is_some() == state.output_dir.is_some(),
+        "local_state output_link must come from local_execution_state(output_dir = ...)"
+    );
+    if let (Some(directory), Some(link)) = (&state.output_dir, &state.output_link) {
+        struo_foundation::WorkspacePath::try_from(directory.as_str())?;
+        ensure!(
+            link.strip_prefix(LINKS) == state.path.strip_prefix(PREFIX),
+            "local_state must use a safe managed output link"
+        );
+        ensure!(
+            !state.args.is_empty() && state.outputs.is_empty(),
+            "local_state output_dir needs local_args that write every output through output_link, and no outputs mapping"
+        );
+        for output in &action.outputs {
+            ensure!(
+                output
+                    .strip_prefix(directory.as_str())
+                    .is_some_and(|rest| rest.starts_with('/')),
+                "local_state output_dir `{directory}` must hold every declared output, but `{output}` is outside it"
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
     if with_store(|store| store.is_some_and(|store| allowed(store, true))) {
         validate_paths(".struo/local-execution-state", action)?;
@@ -244,6 +278,7 @@ pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
                     <= 65536,
             "local_state outputs exceeds its bound"
         );
+        validate_output_dir(action, state)?;
         for (output, source) in &state.outputs {
             struo_foundation::WorkspacePath::try_from(output.as_str())?;
             struo_foundation::WorkspacePath::try_from(source.as_str())?;

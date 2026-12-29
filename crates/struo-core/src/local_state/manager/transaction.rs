@@ -19,6 +19,25 @@ impl LocalStateTransaction {
         Ok(())
     }
 
+    /// Make the family's output link lead to `directory`. Compilers record the
+    /// output paths they were given, so state filled under one path is of no
+    /// use under another. The link keeps the path and moves the files.
+    #[cfg(unix)]
+    pub fn link_outputs(&self, directory: &std::path::Path) -> Result<()> {
+        let link = self.state.0.root.join("links").join(&self.family);
+        match std::fs::remove_file(&link) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        std::os::unix::fs::symlink(directory, link)?;
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    pub fn link_outputs(&self, _directory: &std::path::Path) -> Result<()> {
+        anyhow::bail!("local execution state requires Linux or macOS")
+    }
+
     /// Poll while writers run. Require free filesystem space for all outstanding
     /// growth estimates plus one percent of the configured budget as headroom.
     /// On failure the caller must cancel and reap writers, then drop this dirty

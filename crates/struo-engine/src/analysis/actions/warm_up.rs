@@ -1,0 +1,342 @@
+//! Runs the stateful form of commands that so far only built without state, at
+//! a time nobody waits for them, and keeps nothing but the state.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use struo_cas::CacheProvider;
+use struo_core::{
+    CpuDemand, LocalExecutionState, ResourceLimits, ResourcePool, SandboxMode, WarmUp,
+};
+use struo_frontend::analysis::DeclaredAction;
+
+use super::{local_reuse, lowering};
+
+/// A warm-up is a bet that the checkout gets edited. This bounds the stake on
+/// a machine that only ever builds once.
+const TIME_LIMIT: Duration = Duration::from_mins(1);
+/// The build that started this process still has to exit.
+const BUILD_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Commands that follow a build at once, such as its tests, should not find a
+/// warm-up that only just started.
+const QUIET_PERIOD: Duration = Duration::from_secs(1);
+const POLL: Duration = Duration::from_millis(20);
+const CHECK_RESOURCES_EVERY: u32 = 10;
+const SAMPLE_DEMAND_EVERY: Duration = Duration::from_millis(100);
+/// Demand below this is what an idle desktop has.
+const BUSY_PROCESSORS: f64 = 0.5;
+
+/// Leave a request to fill the state of `declared`, whose arguments already
+/// include the ones that use it.
+pub(super) fn request(workspace: &Path, declared: &DeclaredAction) {
+    let Some(state) = declared.local_state.as_ref() else {
+        return;
+    };
+    // Whatever the command writes besides its outputs would reach the
+    // workspace, and a secret must not outlive the build that asked for it.
+    if state.output_dir.is_none()
+        || !declared.secrets.is_empty()
+        || declared.inherit_parent_env
+        || !declared.clean_paths.is_empty()
+        || declared.stdout.is_some()
+        || declared.stderr.is_some()
+        || missing_input(workspace, declared).is_some()
+    {
+        return;
+    }
+    let written = serde_json::to_vec(declared)
+        .map_err(anyhow::Error::from)
+        .and_then(|request| struo_core::request_warm_up(workspace, &state.path, &request));
+    if let Err(error) = written {
+        tracing::debug!(error = %format!("{error:#}"), "could not request a state warm-up");
+    }
+}
+
+/// A cached build can leave what a command reads in the cache. Nothing is
+/// fetched for a warm-up.
+fn missing_input<'a>(workspace: &Path, declared: &'a DeclaredAction) -> Option<&'a str> {
+    declared
+        .inputs
+        .iter()
+        .map(String::as_str)
+        .chain(declared.arg_files.iter().map(|file| file.path.as_str()))
+        .find(|path| !workspace.join(path).exists())
+}
+
+/// Why a warm-up ended before its last request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Interrupted,
+    TimeLimit,
+    Memory,
+    Disk,
+}
+
+/// Whether other programs left the processors alone for a while.
+///
+/// Low priority is not enough to stay out of their way. A virtual machine or a
+/// container often has more processors than its host gives it time for, and
+/// low-priority work uses up that time like any other.
+struct Quiet {
+    demand: CpuDemand,
+    sampled: Instant,
+    since: Instant,
+}
+
+impl Quiet {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            demand: CpuDemand::new(),
+            sampled: now,
+            since: now,
+        }
+    }
+
+    /// Tests put the demand in a file, since they share the machine with others.
+    fn wanted(&mut self) -> Option<f64> {
+        match std::env::var_os("STRUO_TEST_WARM_UP_DEMAND") {
+            Some(path) => std::fs::read_to_string(path).ok()?.trim().parse().ok(),
+            None => self.demand.sample(),
+        }
+    }
+
+    fn lasted(&mut self) -> Duration {
+        let now = Instant::now();
+        if now.duration_since(self.sampled) >= SAMPLE_DEMAND_EVERY {
+            self.sampled = now;
+            if self
+                .wanted()
+                .is_some_and(|wanted| wanted >= BUSY_PROCESSORS)
+            {
+                self.since = now;
+            }
+        }
+        now.duration_since(self.since)
+    }
+
+    /// Wait until nothing else needed the processors for [`QUIET_PERIOD`].
+    async fn wait(&mut self, limits: &Limits<'_>) -> Option<Stop> {
+        loop {
+            let stop = limits.check_time();
+            if stop.is_some() || self.lasted() >= QUIET_PERIOD {
+                return stop;
+            }
+            tokio::time::sleep(POLL).await;
+        }
+    }
+}
+
+struct Limits<'a> {
+    session: &'a WarmUp,
+    deadline: Instant,
+}
+
+impl Limits<'_> {
+    fn check_time(&self) -> Option<Stop> {
+        if self.session.interrupted() {
+            Some(Stop::Interrupted)
+        } else if Instant::now() >= self.deadline {
+            Some(Stop::TimeLimit)
+        } else {
+            None
+        }
+    }
+
+    /// Whether taking `more` bytes would leave less than a sixteenth of the
+    /// memory this process can see to everything else.
+    fn check_memory(more: u64) -> Option<Stop> {
+        struo_core::memory_headroom()
+            .is_none_or(|(visible, free)| free < (visible / 16).saturating_add(more))
+            .then_some(Stop::Memory)
+    }
+}
+
+/// Fill the state earlier builds asked for. Ends early when a build starts,
+/// the checkout disappears, or memory, disk or time run short.
+pub fn run<'a>(
+    workspace: &'a Path,
+    cache: &'a CacheProvider,
+    resource_limits: ResourceLimits,
+) -> futures::future::BoxFuture<'a, Result<()>> {
+    Box::pin(async move {
+        let config = struo_frontend::load_local_execution_state(workspace)?
+            // State that was turned on makes builds wait for each other, so a
+            // warm-up would hold them up.
+            .filter(|config| config.automatic);
+        let Some(config) = config.filter(|_| !struo_events_client::environment::is_ci()) else {
+            return Ok(());
+        };
+        let workspace = &workspace.canonicalize()?;
+        let Some(session) = WarmUp::start(workspace)? else {
+            return Ok(());
+        };
+        let started = Instant::now();
+        while session.build_running()? {
+            if started.elapsed() > BUILD_EXIT_TIMEOUT {
+                return Ok(());
+            }
+            tokio::time::sleep(POLL).await;
+        }
+        let limits = Limits {
+            session: &session,
+            deadline: started + TIME_LIMIT,
+        };
+        let mut quiet = Quiet::new();
+        if quiet.wait(&limits).await == Some(Stop::Interrupted) {
+            return Ok(());
+        }
+        let Some(manager) = LocalExecutionState::open_if_idle(workspace, config.max_size)? else {
+            return Ok(());
+        };
+        let resources =
+            struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
+        let mut filled = 0;
+        let mut stopped = None;
+        for path in session.requests()? {
+            stopped = quiet.wait(&limits).await;
+            if stopped.is_some() {
+                break;
+            }
+            match fill(
+                workspace, cache, &manager, &resources, &limits, &mut quiet, &path,
+            )
+            .await
+            {
+                Ok(Some(stop)) => {
+                    stopped = Some(stop);
+                    break;
+                }
+                Ok(None) => filled += 1,
+                Err(error) => {
+                    tracing::debug!(error = %format!("{error:#}"), "skipped a state warm-up");
+                }
+            }
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+        // What did not fit in the time limit is not worth a second one.
+        if stopped == Some(Stop::TimeLimit) {
+            for path in session.requests()? {
+                let _ = tokio::fs::remove_file(&path).await;
+            }
+        }
+        tracing::info!(
+            filled,
+            ?stopped,
+            elapsed_ms = started.elapsed().as_millis(),
+            "state warm-up finished"
+        );
+        // Interrupting waits for the session, so the state goes first.
+        drop(manager);
+        drop(session);
+        Ok(())
+    })
+}
+
+async fn fill(
+    workspace: &Path,
+    cache: &CacheProvider,
+    manager: &LocalExecutionState,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+    quiet: &mut Quiet,
+    request: &Path,
+) -> Result<Option<Stop>> {
+    let declared: DeclaredAction = serde_json::from_slice(&tokio::fs::read(request).await?)?;
+    let state = declared.local_state.as_ref().context("no local state")?;
+    let output_dir = state.output_dir.as_deref().context("no output directory")?;
+    if manager.has_state(&state.path) {
+        return Ok(None);
+    }
+    if !manager.has_room(state.estimated_growth_bytes) {
+        return Ok(Some(Stop::Disk));
+    }
+    if let Some(missing) = missing_input(workspace, &declared) {
+        anyhow::bail!("input {missing} is not in the workspace");
+    }
+    let mut action = lowering::lower_command(&declared, None, SandboxMode::Off)?;
+    if lowering::needs_host_pin(&action) {
+        action = tokio::task::spawn_blocking(move || {
+            lowering::pin_toolchain_roots_to_host(&mut action);
+            action
+        })
+        .await?;
+    }
+    anyhow::ensure!(
+        matches!(
+            &action,
+            struo_core::Action::RunCommand {
+                sandbox: SandboxMode::Off,
+                ..
+            }
+        ) && struo_core::resolve_executor(&action)? == struo_core::Executor::Local,
+        "only plain local commands keep state"
+    );
+    let lease = resources
+        .acquire(struo_core::Executor::Local, action.resource_request())
+        .await;
+    if let Some(stop) = Limits::check_memory(lease.host_request().memory_bytes) {
+        return Ok(Some(stop));
+    }
+    let scratch = limits.session.scratch()?;
+    for output in &declared.outputs {
+        let inside = Path::new(output).strip_prefix(output_dir)?;
+        if let Some(parent) = inside.parent() {
+            tokio::fs::create_dir_all(scratch.join(parent)).await?;
+        }
+    }
+    let transaction = local_reuse::begin_managed(workspace, manager, state).await?;
+    transaction.link_outputs(&scratch)?;
+    let lease = lease.with_local_state_lease(Some(&transaction));
+    let stopped = {
+        let mut execute = struo_core::run_uncached_admitted_leaving_outputs(
+            &action,
+            workspace,
+            cache,
+            None,
+            Some(lease),
+        );
+        let mut polls = 0;
+        let mut paused = false;
+        let mut interval = tokio::time::interval(POLL);
+        loop {
+            tokio::select! {
+                result = &mut execute => {
+                    let exit_code = result?.exit_code;
+                    anyhow::ensure!(exit_code == 0, "the command exited with {exit_code}");
+                    break None;
+                }
+                _ = interval.tick() => {
+                    let mut stop = limits.check_time();
+                    if stop.is_none() && polls % CHECK_RESOURCES_EVERY == 0 {
+                        stop = Limits::check_memory(0).or_else(|| {
+                            transaction.check_capacity().is_err().then_some(Stop::Disk)
+                        });
+                    }
+                    polls += 1;
+                    if stop.is_some() {
+                        break stop;
+                    }
+                    let resume_after = if paused { QUIET_PERIOD } else { SAMPLE_DEMAND_EVERY };
+                    let pause = quiet.lasted() < resume_after;
+                    // Repeated while it lasts, for a command that had not
+                    // started the first time.
+                    #[cfg(unix)]
+                    if pause || paused {
+                        struo_core::pause_action_process_groups(pause);
+                    }
+                    if pause != paused {
+                        paused = pause;
+                        tracing::debug!(paused, "other programs changed what they need");
+                    }
+                }
+            }
+        }
+    };
+    if stopped.is_none() {
+        transaction.commit().await?;
+    }
+    Ok(stopped)
+}

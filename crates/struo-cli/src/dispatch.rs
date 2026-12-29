@@ -7,6 +7,7 @@ pub(crate) fn take_bootstrap_environment() {
 mod cache_budget;
 mod cache_retention;
 mod resources;
+pub(crate) mod warm_up;
 
 pub(crate) use resources::pool as resource_pool;
 pub(crate) use resources::{test_child_scope, with_command_resources};
@@ -110,6 +111,7 @@ pub(crate) async fn dispatch(cli: Cli) -> Result<ExitCode> {
         .await?;
         if runs_actions {
             cache_retention::spawn_if_due(&xdg, workspace, output);
+            warm_up::spawn_if_pending(&xdg, workspace);
         }
         result
     };
@@ -682,6 +684,10 @@ async fn run_command(
             nonce,
             argv,
         }),
+        Cmd::WarmUp => {
+            warm_up::fill(xdg, workspace, resource_limits.clone()).await;
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::CacheRetention => {
             cache_retention::collect(xdg, workspace).await;
             Ok(ExitCode::SUCCESS)

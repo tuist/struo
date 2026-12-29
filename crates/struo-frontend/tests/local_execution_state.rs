@@ -239,6 +239,60 @@ fn local_execution_state_rejects_malformed_and_aliased_declarations() {
 }
 
 #[test]
+fn an_output_directory_must_hold_every_output_the_state_link_moves() {
+    let declaration = |edit: &str, action: &str| {
+        let state = STATE.replace(
+            "estimated_growth_bytes = 1024",
+            "estimated_growth_bytes = 1024, output_dir = 'out/app'",
+        );
+        declare(
+            &format!("{state}{edit}\nrun_action(['compiler'], local_state = state, {action})\n"),
+            true,
+            "out",
+        )
+    };
+    let args = "local_args = ['--state', state['path'], '--log=' + state['output_link'] + '/log']";
+    let accepted = declaration(
+        "",
+        &format!("outputs = ['out/app/result', 'out/app/log'], {args}"),
+    )
+    .unwrap();
+    let state = accepted.actions[0].local_state.as_ref().unwrap();
+    assert_ne!(state.output_link.as_deref(), Some(state.path.as_str()));
+
+    for (edit, action, message) in [
+        (
+            "",
+            format!("outputs = ['out/apple/result'], {args}"),
+            "outside it",
+        ),
+        (
+            "",
+            "outputs = ['out/app/result']".to_owned(),
+            "needs local_args",
+        ),
+        (
+            "state['output_link'] = '.struo/local-execution-state/links/../data'",
+            format!("outputs = ['out/app/result'], {args}"),
+            "safe managed output link",
+        ),
+        (
+            "state.pop('output_dir')",
+            format!("outputs = ['out/app/result'], {args}"),
+            "output_link must come from",
+        ),
+        (
+            "state['outputs'] = {'out/app/result': 'result'}",
+            format!("outputs = ['out/app/result'], {args}"),
+            "no outputs mapping",
+        ),
+    ] {
+        let error = declaration(edit, &action).unwrap_err();
+        assert!(error.contains(message), "{edit} {action}: {error}");
+    }
+}
+
+#[test]
 fn local_execution_state_configuration_inputs_are_explicit_and_legacy_defaulted() {
     let source = format!(
         "{}run_action(['compiler'], inputs = ['configuration.stdout'], local_state = state)\n",

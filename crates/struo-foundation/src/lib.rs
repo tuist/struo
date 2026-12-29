@@ -56,10 +56,10 @@ pub use executor_types::{
     static_executor_limits, tuist_limits, Executor, ExecutorLimits, Platform, ResourceDomain,
 };
 pub use local::process_group::prepare_embedding;
-#[cfg(unix)]
-pub use local::process_group::signal_action_process_groups;
 #[doc(hidden)]
 pub use local::process_group::spawn_sandboxed_command;
+#[cfg(unix)]
+pub use local::process_group::{pause_action_process_groups, signal_action_process_groups};
 pub use local::process_group::{wait_bounded_command, GroupChild as ActionProcessGroup};
 pub use local::read_only::capture_read_only_command;
 pub use local::read_only::maybe_run_helper as maybe_run_read_only_helper;
@@ -70,8 +70,8 @@ pub use loop_events::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_RUNS_
 pub use path::{WorkspacePath, WorkspacePathError};
 pub use resource_scope::{with_resource_permit, with_scheduling_priority};
 pub use resources::{
-    transfer_slot, EvictableCache, ResourceLimits, ResourcePermit, ResourcePool, ResourceRequest,
-    TransferSlot, DEFAULT_ACTION_MEMORY_BYTES,
+    memory_headroom, transfer_slot, CpuDemand, EvictableCache, ResourceLimits, ResourcePermit,
+    ResourcePool, ResourceRequest, TransferSlot, DEFAULT_ACTION_MEMORY_BYTES,
 };
 pub use secrets::{
     contains_secret_marker, resolve_secret, secret_marker, secret_marker_name,

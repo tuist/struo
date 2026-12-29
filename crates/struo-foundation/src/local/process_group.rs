@@ -254,6 +254,13 @@ pub fn signal_action_process_groups(signal: libc::c_int) {
     registry::terminate_all(signal);
 }
 
+/// Stop every live action process group where it is, or let it go on. A paused
+/// action keeps its memory and can still be killed.
+#[cfg(unix)]
+pub fn pause_action_process_groups(paused: bool) {
+    registry::signal_all(if paused { libc::SIGSTOP } else { libc::SIGCONT });
+}
+
 #[cfg(unix)]
 #[doc(hidden)]
 pub fn registered(pgid: u32) -> bool {
