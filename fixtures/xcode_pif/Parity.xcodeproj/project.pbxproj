@@ -1,0 +1,38 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; productRefGroup = PRODUCTS; buildConfigurationList = CONFIGS; compatibilityVersion = "Xcode 14.0"; targets = (APP, LIB); };
+  CONFIGS = {isa = XCConfigurationList; buildConfigurations = (DEBUG); defaultConfigurationName = Debug; };
+  DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; ONLY_ACTIVE_ARCH = YES; }; };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (MAIN, VALUE, MESSAGE, HELPER, PRODUCTS); };
+  PRODUCTS = {isa = PBXGroup; sourceTree = "<group>"; name = Products; children = (BUNDLE, ARCHIVE); };
+  MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+  VALUE = {isa = PBXFileReference; lastKnownFileType = text; path = Value.custom; sourceTree = "<group>"; };
+  MESSAGE = {isa = PBXFileReference; lastKnownFileType = text; path = Message.txt; sourceTree = "<group>"; };
+  HELPER = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helper.swift; sourceTree = "<group>"; };
+  BUNDLE = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Parity.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  ARCHIVE = {isa = PBXFileReference; explicitFileType = archive.ar; path = libHelper.a; sourceTree = BUILT_PRODUCTS_DIR; };
+  APP = {isa = PBXNativeTarget; name = Parity; productReference = BUNDLE; productType = "com.apple.product-type.application"; buildConfigurationList = APP_CONFIGS; buildPhases = (SOURCES, LINK, RESOURCES); buildRules = (RULE); dependencies = (DEP); };
+  APP_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (APP_DEBUG); defaultConfigurationName = Debug; };
+  APP_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Parity; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.parity; GENERATE_INFOPLIST_FILE = YES; ENABLE_DEBUG_DYLIB = NO; }; };
+  DEP = {isa = PBXTargetDependency; target = LIB; targetProxy = PROXY; };
+  PROXY = {isa = PBXContainerItemProxy; containerPortal = ROOT; proxyType = 1; remoteGlobalIDString = LIB; remoteInfo = Helper; };
+  SOURCES = {isa = PBXSourcesBuildPhase; files = (MAIN_BUILD, VALUE_BUILD); };
+  MAIN_BUILD = {isa = PBXBuildFile; fileRef = MAIN; };
+  VALUE_BUILD = {isa = PBXBuildFile; fileRef = VALUE; };
+  RULE = {isa = PBXBuildRule; compilerSpec = com.apple.compilers.proxy.script; fileType = pattern.proxy; filePatterns = "*.custom"; isEditable = 1; outputFiles = ("$(DERIVED_FILE_DIR)/Value.swift"); script = "cp \"$INPUT_FILE_PATH\" \"$SCRIPT_OUTPUT_FILE_0\""; };
+  GENERATE = {isa = PBXShellScriptBuildPhase; name = Generate; shellPath = /bin/sh; inputPaths = ("$(SRCROOT)/Value.custom"); outputPaths = ("$(DERIVED_FILE_DIR)/Value.swift"); shellScript = "cp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\""; };
+  LINK = {isa = PBXFrameworksBuildPhase; files = (LIB_BUILD); };
+  LIB_BUILD = {isa = PBXBuildFile; fileRef = ARCHIVE; };
+  RESOURCES = {isa = PBXResourcesBuildPhase; files = (MESSAGE_BUILD); };
+  MESSAGE_BUILD = {isa = PBXBuildFile; fileRef = MESSAGE; };
+  LIB = {isa = PBXNativeTarget; name = Helper; productReference = ARCHIVE; productType = "com.apple.product-type.library.static"; buildConfigurationList = LIB_CONFIGS; buildPhases = (LIB_SOURCES); dependencies = (); };
+  LIB_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (LIB_DEBUG); defaultConfigurationName = Debug; };
+  LIB_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Helper; }; };
+  LIB_SOURCES = {isa = PBXSourcesBuildPhase; files = (HELPER_BUILD); };
+  HELPER_BUILD = {isa = PBXBuildFile; fileRef = HELPER; };
+ };
+ rootObject = ROOT;
+}
