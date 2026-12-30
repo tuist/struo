@@ -2132,6 +2132,7 @@ impl BuildSession {
             changes: Arc::clone(&self.changes),
             target_outcomes: Arc::clone(&self.target_outcomes),
             reuse_target_outcomes: true,
+            reuse_waiting_outputs: false,
             sandbox: self.sandbox,
             resources: Arc::clone(&self.resources),
             output_observer: self.output_observer.clone(),
@@ -2341,6 +2342,9 @@ struct BuildContext {
     pub changes: Arc<KnownChanges>,
     pub target_outcomes: Arc<TargetOutcomes>,
     pub reuse_target_outcomes: bool,
+    /// Whether a recorded outcome counts while its outputs wait in the cache
+    /// instead of on disk, without asking the cache whether it still has them.
+    pub reuse_waiting_outputs: bool,
     pub sandbox: SandboxMode,
     pub resources: Arc<ResourcePool>,
     pub output_observer: Option<Arc<dyn ActionOutputObserver>>,
@@ -2499,6 +2503,7 @@ async fn build_one(
         changes,
         target_outcomes,
         reuse_target_outcomes,
+        reuse_waiting_outputs,
         sandbox,
         resources,
         output_observer,
@@ -2584,6 +2589,7 @@ async fn build_one(
                 &producers,
                 &cache,
                 Some(&source_digest_cache),
+                reuse_waiting_outputs,
                 populate_available_inputs,
                 |observations| {
                     if let Some(replay) = &replay {

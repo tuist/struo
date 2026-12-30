@@ -86,12 +86,15 @@ pub(super) struct Pipeline {
     registry: Mutex<Registry>,
     events: mpsc::Sender<EarlyTarget>,
     completed_producers: Mutex<HashSet<String>>,
+    /// Whether outputs that wait in the cache count without asking for them.
+    pub reuse_waiting_outputs: bool,
 }
 
 impl Pipeline {
     pub fn new(
         capacity: usize,
         completed_producers: HashSet<String>,
+        reuse_waiting_outputs: bool,
     ) -> (Self, mpsc::Receiver<EarlyTarget>) {
         let (events, receiver) = mpsc::channel(capacity.max(1));
         (
@@ -99,6 +102,7 @@ impl Pipeline {
                 registry: Mutex::default(),
                 events,
                 completed_producers: Mutex::new(completed_producers),
+                reuse_waiting_outputs,
             },
             receiver,
         )

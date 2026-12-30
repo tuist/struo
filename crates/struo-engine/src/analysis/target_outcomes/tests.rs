@@ -203,24 +203,24 @@ fn a_target_reading_a_linked_file_is_checked_again_instead_of_on_the_watchers_wo
     });
     let nothing = changed(&[], &[]);
     assert!(reopened
-        .reusable(&linked, "key", &nothing, Some(&cache))
+        .reusable(&linked, "key", &nothing, Some(&cache), false)
         .is_some());
 
     std::fs::write(elsewhere.path().join("Demo.txt"), "blue").unwrap();
     std::fs::write(workspace.path().join("lib.rs"), "two").unwrap();
 
     assert!(reopened
-        .reusable(&linked, "key", &nothing, Some(&cache))
+        .reusable(&linked, "key", &nothing, Some(&cache), false)
         .is_none());
     assert!(
         reopened
-            .reusable(&plain, "key", &nothing, Some(&lost))
+            .reusable(&plain, "key", &nothing, Some(&lost), false)
             .is_none(),
         "a source the cache has no entry for is checked too"
     );
     assert!(
         reopened
-            .reusable(&plain, "key", &nothing, Some(&cache))
+            .reusable(&plain, "key", &nothing, Some(&cache), false)
             .is_some(),
         "the watcher still vouches for a plain file it knows"
     );
@@ -383,13 +383,13 @@ async fn an_unreported_change_to_an_output_visits_it_again() {
     });
     let nothing = changed(&[], &[]);
     assert!(reopened
-        .reusable(&target, "key", &nothing, Some(&digests))
+        .reusable(&target, "key", &nothing, Some(&digests), false)
         .is_some());
 
     std::fs::write(&output, "other").unwrap();
 
     assert!(reopened
-        .reusable(&target, "key", &nothing, Some(&digests))
+        .reusable(&target, "key", &nothing, Some(&digests), false)
         .is_none());
 }
 
