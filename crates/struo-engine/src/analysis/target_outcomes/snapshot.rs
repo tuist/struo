@@ -255,7 +255,7 @@ impl TargetOutcomes {
             self.decode_record(&raw)?,
             &context.changes,
             Some(&context.source_digest_cache),
-            context.reuse_waiting_outputs,
+            context.producers.may_start_over(),
         )?;
         if record.result.exit_code != 0
             || record.workspace_local

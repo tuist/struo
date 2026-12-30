@@ -194,7 +194,7 @@ impl BuildScheduler<'_> {
             eligible.iter().filter(|id| reachable.contains(*id)),
         );
         let (pipeline, ready_outputs) =
-            super::super::pipeline::Pipeline::new(targets.len(), completed_producers, false);
+            super::super::pipeline::Pipeline::new(targets.len(), completed_producers);
         self.context.pipeline = Some(Arc::new(pipeline));
         let state = DeferredState {
             partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),

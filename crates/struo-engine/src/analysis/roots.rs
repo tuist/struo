@@ -41,7 +41,7 @@ impl BuildSession {
                     reachable = reachable.len(),
                     "building graph roots through one Starlark analysis run"
                 );
-                self.build_reachable_retaining(run_id, &reachable, &retained)
+                self.build_reachable_retaining(run_id, &reachable, &retained, false)
                     .await?
             };
             let mut built = Vec::with_capacity(roots.len());

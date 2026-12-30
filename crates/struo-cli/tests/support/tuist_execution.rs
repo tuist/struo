@@ -76,6 +76,8 @@ pub struct State {
     pub batch_reads: Vec<Vec<reapi::Digest>>,
     /// Blob reads wait until this many actions have executed.
     pub reads_wait_for: usize,
+    /// Refuse blob reads, as a cache that is down does.
+    pub reads_unavailable: bool,
     /// Actions submitted and not yet answered, and the most seen at once.
     in_flight: usize,
     pub max_in_flight: usize,
@@ -578,6 +580,9 @@ impl Service {
         for _ in 0..400 {
             {
                 let state = self.state.lock().await;
+                if state.reads_unavailable {
+                    return Err(Status::unavailable("test cache outage"));
+                }
                 if state.executed.len() >= state.reads_wait_for {
                     return Ok(());
                 }

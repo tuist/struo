@@ -2030,7 +2030,7 @@ impl BuildSession {
             .collect::<Vec<_>>();
         let retained = direct_deps.iter().cloned().collect::<HashSet<_>>();
         let mut outcomes = self
-            .build_reachable_retaining(&target.label.id, &reachable, &retained)
+            .build_reachable_retaining(&target.label.id, &reachable, &retained, true)
             .await?;
         direct_deps
             .into_iter()
@@ -2050,7 +2050,7 @@ impl BuildSession {
     ) -> Result<BuildOutcome> {
         let retained = HashSet::from([root_id.to_string()]);
         let mut outcomes = self
-            .build_reachable_retaining(root_id, reachable, &retained)
+            .build_reachable_retaining(root_id, reachable, &retained, false)
             .await?;
         outcomes
             .remove(root_id)
@@ -2062,6 +2062,7 @@ impl BuildSession {
         root_id: &str,
         reachable: &HashSet<String>,
         retained: &HashSet<String>,
+        read_later: bool,
     ) -> Result<HashMap<String, BuildOutcome>> {
         let targets = self.graph_targets();
         let mut context = self.build_context();
@@ -2089,6 +2090,7 @@ impl BuildSession {
             &self.uncached_work,
         )
         .with_graph_digest(graph_digest)
+        .read_later(read_later)
         .with_completed(
             &self
                 .discovery_outcomes
@@ -2132,7 +2134,6 @@ impl BuildSession {
             changes: Arc::clone(&self.changes),
             target_outcomes: Arc::clone(&self.target_outcomes),
             reuse_target_outcomes: true,
-            reuse_waiting_outputs: false,
             sandbox: self.sandbox,
             resources: Arc::clone(&self.resources),
             output_observer: self.output_observer.clone(),
@@ -2342,9 +2343,6 @@ struct BuildContext {
     pub changes: Arc<KnownChanges>,
     pub target_outcomes: Arc<TargetOutcomes>,
     pub reuse_target_outcomes: bool,
-    /// Whether a recorded outcome counts while its outputs wait in the cache
-    /// instead of on disk, without asking the cache whether it still has them.
-    pub reuse_waiting_outputs: bool,
     pub sandbox: SandboxMode,
     pub resources: Arc<ResourcePool>,
     pub output_observer: Option<Arc<dyn ActionOutputObserver>>,
@@ -2503,7 +2501,6 @@ async fn build_one(
         changes,
         target_outcomes,
         reuse_target_outcomes,
-        reuse_waiting_outputs,
         sandbox,
         resources,
         output_observer,
@@ -2529,16 +2526,19 @@ async fn build_one(
         early_dependencies,
     } = inputs;
     let borrowed_inputs = input_layers.flatten_borrowed();
+    let analyzer = analyzer.pinned();
 
     ensure_graph_target_valid(&target)?;
     let target_id = target.label.id.clone();
     let build_started_at = std::time::Instant::now();
     let build_started_at_epoch_ms = struo_session::bus_events::now_ms();
-    let publish_lifecycle = !suppressed_target_lifecycle.contains(&target.label.id);
-    if publish_lifecycle {
+    let already_reported = producers.already_reported(&target_id);
+    let publish_lifecycle = !already_reported && !suppressed_target_lifecycle.contains(&target_id);
+    if publish_lifecycle && !producers.already_started(&target_id) {
         if let Some(bus) = &event_bus {
             struo_session::bus_events::target_executing(bus, &target_id);
         }
+        producers.note_started(&target_id);
     }
     // Names this build: the same target definition, reached through the same
     // dependency outcomes, analysed by the same code against the same
@@ -2589,7 +2589,7 @@ async fn build_one(
                 &producers,
                 &cache,
                 Some(&source_digest_cache),
-                reuse_waiting_outputs,
+                producers.may_start_over(),
                 populate_available_inputs,
                 |observations| {
                     if let Some(replay) = &replay {
@@ -2623,12 +2623,14 @@ async fn build_one(
                 let duration_ms =
                     u64::try_from(build_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
                 let was_cached = matches!(outcome.cache_state, struo_core::EvidenceCacheState::Hit);
-                report_reused_actions(
-                    bus,
-                    &target_id,
-                    &outcome.per_action_outcomes,
-                    build_started_at_epoch_ms,
-                );
+                if !already_reported {
+                    report_reused_actions(
+                        bus,
+                        &target_id,
+                        &outcome.per_action_outcomes,
+                        build_started_at_epoch_ms,
+                    );
+                }
                 if publish_lifecycle {
                     struo_session::bus_events::target_completed(
                         bus,
