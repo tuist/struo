@@ -2115,6 +2115,94 @@ result = repr([
 }
 
 #[test]
+fn swift_package_resolution_does_not_request_a_stale_sibling_manifest() {
+    let source = package_source(
+        r#"
+def edge(name):
+    return {"identity": name, "requirement": {"range": ["1.0.0", "3.0.0"]}}
+def candidate(name):
+    return {"kind": "remoteSourceControl", "location": "https://example.org/" + name, "revision": name * 40, "version": "2.0.0"}
+roots = [edge(name) for name in ["c", "b", "a", "d"]]
+packages = {name: [candidate(name)] for name in ["a", "b", "c", "d"]}
+pins = [dict(candidate(name), identity = name) for name in ["a", "b", "c"]]
+packages["c"] = [dict(candidate("c"), revision = "e" * 40)]
+batch = _swiftpm_resolve_versions(roots, packages, pins = pins)
+exact = _swiftpm_resolve_versions([edge("a"), {"identity": "b", "requirement": {"exact": "2.0.0"}}], packages, pins = pins)
+packages["a"] = [dict(candidate("a"), dependencies = [{"identity": "b", "requirement": {"exact": "1.0.0"}}])]
+packages["b"] = [candidate("b"), dict(candidate("b"), version = "1.0.0", revision = "f" * 40)]
+next = _swiftpm_resolve_versions(roots, packages, pins = pins)
+result = repr([[(r["kind"], r["identity"]) for r in batch["requests"]], next["requests"][0]["identity"], next["requests"][0]["pin"]["version"], [r["identity"] for r in exact["requests"]]])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[[("manifest", "a")], "b", "1.0.0", ["a", "b"]]"#
+    );
+}
+
+#[test]
+fn swift_package_locked_probes_preserve_serial_selection_on_stale_pins() {
+    let source = package_source(
+        r#"
+def candidate(name, version = "2.0.0"):
+    return {"kind": "remoteSourceControl", "location": "https://example.org/" + name, "revision": name * 40, "version": version}
+roots = [{"identity": name, "requirement": {"range": ["1.0.0", "3.0.0"]}} for name in ["a", "b", "c"]]
+pins = [dict(candidate(name), identity = name) for name in ["a", "b", "c"]]
+packages = {"a": [candidate("a")], "b": [candidate("b"), dict(candidate("b", "1.0.0"), revision = "d" * 40)], "c": [dict(candidate("c"), revision = "f" * 40)]}
+state = {"root_identity": "root", "selection_name": "pick", "roots": roots, "pins": pins, "packages": packages, "swift": "/swift", "toolchain_identity": "fixture", "tools_version": "5.9.0", "current_tools_version": "6.4.2"}
+batch = swift_package_resolution_round({"args": state, "after": []})["deferred"][0]
+retry = swift_package_resolution_fallback({"args": batch["args"], "after": []})["deferred"][0]
+def names(request):
+    return [response["request"]["identity"] for response in request["args"]["responses"]]
+def check_exact_retry():
+    exact = dict(state, root_identity = "", roots = [roots[0], {"identity": "b", "requirement": {"exact": "2.0.0"}}])
+    combined = swift_package_resolution_round({"args": exact, "after": []})["deferred"][0]
+    if names(combined) != ["a", "b"] or combined.get("fallback") != "swift_package_resolution_fallback":
+        fail("even exact siblings can exceed the combined tree limit")
+    single = swift_package_resolution_fallback({"args": combined["args"], "after": []})["deferred"][0]
+    if names(single) != ["a"] or single.get("fallback"):
+        fail("retry must not repeat an oversized batch")
+check_exact_retry()
+def solve(step, newer = False):
+    for _ in range(16):
+        inputs = {}
+        for response in step["args"]["responses"]:
+            request = response["request"]
+            name = request["identity"]
+            producer = response["producer"][2:]
+            dep = {"sourceControl": [{"identity": "b", "location": {"remote": [candidate("b")["location"]]}, "requirement": {"exact": ["1.0.0"]}}]}
+            manifest = {"name": name, "toolsVersion": {"_version": "5.1.0"}, "dependencies": [dep] if name == "a" else [], "products": [], "targets": []}
+            tools = "7.0.0" if newer and request["pin"]["revision"] == "b" * 40 else "5.1.0"
+            inputs[producer] = [{"kind": "tree", "output": "out/" + producer, "files": {"tools-version.txt": tools, "manifest.json": _json_encode(manifest)}}]
+        result = swift_package_resolution_round({"args": step["args"], "label": {"package": ""}, "after": sorted(inputs), "inputs": inputs})
+        if not result.get("deferred"):
+            return json_decode(result["targets"][0]["attrs"]["selection"])
+        step = result["deferred"][0]
+        for target in result["targets"]:
+            attrs = target["attrs"]
+            if attrs["operation"] == "manifest" and bool(attrs.get("speculative")) != bool(step.get("fallback")):
+                fail("only speculative manifests may time out and retry serially")
+    fail("resolution did not converge")
+parallel = solve(batch)
+def resolve_lock(previous):
+    root = {"name": "Root", "dependencies": [], "products": [], "targets": [], "toolsVersion": {"_version": "5.9.0"}}
+    args = dict(state, previous_lock = previous, manifest_producer = "manifest", path = "", absolute_path = "/root", catalog = "root", attrs = {})
+    loaded = swift_package_workspace_start({"args": args, "after": ["manifest"], "inputs": {"manifest": [{"files": {"manifest.json": _json_encode(root)}}]}})
+    parsed = loaded["deferred"][0]["args"]
+    available = dict(packages, c = packages["c"] + [dict(candidate("c", "1.5.0"), revision = "e" * 40)])
+    step = swift_package_resolution_round({"args": dict(state, packages = available, pins = parsed["pins"], previous_lock = previous), "after": []})["deferred"][0]
+    return [[pin["identity"], pin["version"]] for pin in solve(step)["pins"]]
+partial = _json_encode({"version": 2, "pins": [{"identity": "c", "location": candidate("c")["location"], "kind": "remoteSourceControl", "state": {"revision": "e" * 40, "version": "1.5.0"}}]})
+result = repr([batch["fallback"], names(batch), names(retry), retry.get("fallback"), parallel == solve(retry) and parallel == solve(batch, True), parallel["pins"][1]["version"], resolve_lock(None), resolve_lock(partial)])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["swift_package_resolution_fallback", ["a", "b"], ["a"], None, True, "1.0.0", [["a", "2.0.0"], ["b", "1.0.0"], ["c", "2.0.0"]], [["a", "2.0.0"], ["b", "1.0.0"], ["c", "1.5.0"]]]"#
+    );
+}
+
+#[test]
 fn swift_package_resolution_requests_metadata_before_releasing_a_solution() {
     let source = package_source(
         r#"

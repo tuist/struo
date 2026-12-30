@@ -42,11 +42,12 @@ struct ExpandedCompletion {
 
 enum Completion {
     Built(String, Box<BuildOutcome>),
+    Failed(String, anyhow::Error),
     Expanded(Box<ExpandedCompletion>),
 }
 
 struct RunningTasks {
-    builds: JoinSet<Result<(String, Box<BuildOutcome>)>>,
+    builds: JoinSet<Result<Completion>>,
     expansions: JoinSet<Result<ExpandedCompletion>>,
 }
 
@@ -79,7 +80,7 @@ impl RunningTasks {
         tokio::select! {
             biased;
             joined = self.builds.join_next(), if !self.builds.is_empty() => {
-                joined.map(|item| item.map(|result| result.map(|(id, outcome)| Completion::Built(id, outcome))))
+                joined
             }
             joined = self.expansions.join_next(), if !self.expansions.is_empty() => {
                 joined.map(|item| item.map(|result| result.map(|expanded| Completion::Expanded(Box::new(expanded)))))
@@ -90,9 +91,7 @@ impl RunningTasks {
     #[cfg(test)]
     fn try_join_next(&mut self) -> Option<Result<Result<Completion>, tokio::task::JoinError>> {
         if let Some(joined) = self.builds.try_join_next() {
-            return Some(
-                joined.map(|result| result.map(|(id, outcome)| Completion::Built(id, outcome))),
-            );
+            return Some(joined);
         }
         self.expansions.try_join_next().map(|joined| {
             joined.map(|result| result.map(|expanded| Completion::Expanded(Box::new(expanded))))
@@ -110,6 +109,14 @@ impl RunningTasks {
 /// continuation heaps do not peak simultaneously while keeping compiler workers
 /// fed in parallel.
 const MAX_CONCURRENT_EXPANSIONS: usize = 4;
+
+fn optional_producer(target: &GraphTarget, id: &str) -> bool {
+    target.deferred.as_ref().is_some_and(|dep| {
+        dep.request.fallback.is_some()
+            && dep.request.after.iter().any(|producer| producer == id)
+            && !target.definition_ids().any(|definition| definition == id)
+    })
+}
 
 struct DeferredState {
     targets: HashMap<String, Arc<GraphTarget>>,
@@ -262,7 +269,6 @@ impl BuildScheduler<'_> {
                 joined = running.builds.join_next(), if !running.builds.is_empty() => {
                     joined
                         .expect("non-empty builds join set")
-                        .map(|result| result.map(|(id, outcome)| Completion::Built(id, outcome)))
                 }
                 joined = running.expansions.join_next(), if !running.expansions.is_empty() => {
                     joined
@@ -272,6 +278,24 @@ impl BuildScheduler<'_> {
                 () = self.window.yielded() => continue,
             };
             match joined.context("joining deferred graph task")?? {
+                Completion::Failed(id, error) => {
+                    let mut consumers = state
+                        .reachable
+                        .iter()
+                        .filter(|name| state.targets[*name].dependency_ids().any(|dep| dep == &id))
+                        .peekable();
+                    let optional = consumers.peek().is_some()
+                        && consumers.all(|name| optional_producer(&state.targets[name], &id));
+                    if !optional
+                        || id == self.root_id
+                        || self.retained.contains(&id)
+                        || error.is::<tokio::task::JoinError>()
+                    {
+                        return Err(error);
+                    }
+                    state.active.remove(&id);
+                    state.builds.record_failed_probe(id, error)?;
+                }
                 Completion::Built(id, outcome) => {
                     state.active.remove(&id);
                     if super::super::has_uncached_actions(
@@ -312,6 +336,17 @@ impl BuildScheduler<'_> {
             remember,
             remote,
         } = expanded;
+        if producers.is_empty()
+            && target
+                .deferred
+                .as_ref()
+                .is_some_and(|dep| dep.request.fallback.is_some())
+        {
+            self.uncached_work.store(true, Ordering::Relaxed);
+            if let Some(replay) = &self.context.replay {
+                replay.invalidate();
+            }
+        }
         if let Some(remember) = remember {
             remember.write_on(remembering, Arc::clone(remember_slots));
         }
@@ -509,18 +544,24 @@ impl DeferredState {
                     critical_depth,
                     async move {
                         let (id, outcome) =
-                            build_reporting_failure(context.clone(), target, inputs).await?;
-                        materialize_completed(&context, &id, &outcome).await?;
+                            match build_reporting_failure(context.clone(), target, inputs).await {
+                                Ok(built) => built,
+                                Err(error) => return Ok(Completion::Failed(target_id, error)),
+                            };
+                        if let Err(error) = materialize_completed(&context, &id, &outcome).await {
+                            return Ok(Completion::Failed(id, error));
+                        }
                         if let Some(pipeline) = &context.pipeline {
                             pipeline.complete(&id, &outcome, true)?;
                         }
-                        Ok((id, Box::new(outcome)))
+                        Ok(Completion::Built(id, Box::new(outcome)))
                     },
                 )));
         }
         Ok(())
     }
 
+    #[allow(clippy::too_many_lines)]
     fn schedule_expansion(
         &mut self,
         scheduler: &BuildScheduler<'_>,
@@ -550,7 +591,16 @@ impl DeferredState {
         {
             return Ok(());
         }
-        let outputs = self.completed_producer_outputs(expansion)?;
+        let failed = expansion
+            .request
+            .after
+            .iter()
+            .any(|id| self.builds.failed_probes.contains_key(id));
+        let outputs = if failed {
+            BTreeMap::new()
+        } else {
+            self.completed_producer_outputs(expansion)?
+        };
         self.expanding.insert(key);
         if !partial {
             self.waiting_on_expansion.push(target.label.id.clone());
@@ -562,7 +612,7 @@ impl DeferredState {
                 (id.clone(), outcome.result.outputs.clone())
             })
             .collect::<BTreeMap<_, _>>();
-        let completed = outputs.keys().cloned().collect();
+        let mut completed = outputs.keys().cloned().collect::<Vec<_>>();
         let engine = scheduler.context.analyzer.clone();
         let memo = scheduler.context.analysis_memo.clone();
         let cache = scheduler.context.cache.clone();
@@ -582,23 +632,37 @@ impl DeferredState {
                     priority,
                 )
                 .await?;
-            let (inputs, fingerprint) = gather_expansion_inputs(
-                workspace.clone(),
-                Arc::clone(&deferred_target),
-                outputs,
-                digests,
-                scan_cache,
-            )
-            .await?;
-            let step = super::deferred_cache::evaluate_with_cache(
-                engine,
-                memo,
-                cache,
-                workspace,
-                deferred_target,
-                inputs,
-            )
-            .await?;
+            let attempt = async {
+                anyhow::ensure!(!failed, "optional producer failed");
+                let (inputs, fingerprint) = gather_expansion_inputs(
+                    workspace.clone(), Arc::clone(&deferred_target), outputs, digests, scan_cache,
+                ).await?;
+                let step = super::deferred_cache::evaluate_with_cache(
+                    engine.clone(), memo, cache, workspace.clone(), Arc::clone(&deferred_target), inputs,
+                ).await?;
+                Ok::<_, anyhow::Error>((step, fingerprint))
+            }.await;
+            let (step, fingerprint) = match attempt {
+                Ok(result) => result,
+                Err(error) if error.is::<tokio::task::JoinError>() => return Err(error),
+                Err(error) => {
+                    let expansion = deferred_target.deferred.as_ref().expect("deferred request");
+                    let Some(callback) = expansion.request.fallback.clone() else { return Err(error) };
+                    tracing::debug!(target = %target.label.id, "falling back from speculative expansion");
+                    completed.clear();
+                    let fingerprint = expansion_fingerprint(expansion)?;
+                    let mut fallback = (*deferred_target).clone();
+                    let request = &mut Arc::make_mut(fallback.deferred.as_mut().unwrap()).request;
+                    request.implementation = callback;
+                    request.after.clear();
+                    request.read.clear();
+                    request.fallback = None;
+                    let expanded = tokio::task::spawn_blocking(move || {
+                        engine.expand_graph_owned(&workspace, &fallback, serde_json::json!({"inputs": {}, "outputs": {}, "digests": {}}))
+                    }).await??;
+                    (super::deferred_cache::EvaluatedStep { expanded, remember: None, remote: None }, fingerprint)
+                }
+            };
             permit.release_cpu_slots();
             Ok(ExpandedCompletion {
                 target,
@@ -710,6 +774,18 @@ impl DeferredState {
             .filter(|id| self.reachable.contains(*id))
             .filter_map(|id| previous_targets.get(id.as_str()).cloned())
             .collect::<Vec<_>>();
+        if !self.builds.failed_probes.is_empty() {
+            for id in &changed {
+                for dep in self.targets[id].dependency_ids() {
+                    if optional_producer(&self.targets[id], dep) {
+                        continue;
+                    }
+                    if let Some(error) = self.builds.failed_probes.remove(dep) {
+                        return Err(error);
+                    }
+                }
+            }
+        }
         self.reachable.extend(newly_reachable.iter().cloned());
         self.demanded = scheduler
             .resolving
@@ -1013,6 +1089,7 @@ fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
         key,
         after,
         after_any,
+        fallback,
         implementation,
         promises,
         build_deps,
@@ -1077,6 +1154,10 @@ fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
     }
     if *follow_directory_links {
         writer.write_all(b",true")?;
+    }
+    if let Some(callback) = fallback {
+        writer.write_all(b",")?;
+        serde_json::to_writer(&mut writer, callback)?;
     }
     writer.write_all(b"]")?;
     writer.flush()?;
@@ -1217,6 +1298,71 @@ fn extend_reachable<S: std::hash::BuildHasher>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn failed_probe_is_optional_only_until_the_fallback_requires_it() {
+        for required in [false, true] {
+            let workspace = tempfile::tempdir().unwrap();
+            let module = r#"
+def _seed(ctx):
+    return {"targets": [{"name": name, "kind": "record"} for name in ["good", "bad"]], "deferred": [
+        defer_graph(key = "probe", after = ["./good", "./bad"], implementation = "accept", fallback = "recover", args = {"required": "REQUIRED"}, promises = {"chosen": "product"}),
+    ]}
+def _record(ctx):
+    if ctx["label"]["name"] == "bad":
+        fail("unavailable candidate")
+    write_path(declare_output("metadata"), "done")
+    return {}
+def accept(ctx):
+    fail("unexpected successful batch")
+def recover(ctx):
+    if ctx["inputs"] or ctx["after"] or ctx["outputs"]:
+        fail("leaked partial batch")
+    return {"deferred": [defer_graph(key = "later", after = ["./bad"], implementation = "accept", fallback = "again", args = ctx["args"], promises = {"chosen": "product"})]}
+def again(ctx):
+    return {"deferred": [defer_graph(key = "retry", after = ["./" + ctx["args"]["required"]], implementation = "finish", promises = {"chosen": "product"})]}
+def finish(ctx):
+    if sorted(ctx["inputs"]) != ["good"]:
+        fail("missing required producer")
+    return {"targets": [{"name": "chosen", "kind": "product"}]}
+record = target_kind(verbs = [verb("build", [])], impl = _record)
+product = target_kind()
+project = target_kind(resolver = _seed)
+"#;
+            std::fs::write(
+                workspace.path().join("module.star"),
+                module.replace("REQUIRED", if required { "bad" } else { "good" }),
+            )
+            .unwrap();
+            std::fs::write(workspace.path().join("struo.star"), "load(\"module.star\", \"project\")\nmodules(paths = [\"module.star\"])\nproject(name = \"root\")\n").unwrap();
+            let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+            let cache = struo_cas::CacheProvider::open_local(workspace.path().join(".struo/cache"));
+            let session = crate::analysis::BuildSession::new_with_options(
+                workspace.path(),
+                &cache,
+                graph.clone(),
+                struo_frontend::analysis::AnalysisOptions::default(),
+                struo_core::SandboxMode::default(),
+            )
+            .await
+            .unwrap();
+            let target = graph
+                .iter()
+                .find(|target| target.label.id == "chosen")
+                .unwrap();
+            let result = session.resolve_definition(target).await;
+            if required {
+                let error = result.unwrap_err();
+                assert!(
+                    format!("{error:#}").contains("unavailable candidate"),
+                    "{error:#}"
+                );
+            } else {
+                assert!(result.unwrap().deferred.is_none());
+                assert!(session.performed_uncached_work());
+            }
+        }
+    }
 
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
@@ -1588,6 +1734,7 @@ project(
                 key: "expand".into(),
                 after: Vec::new(),
                 after_any: false,
+                fallback: None,
                 implementation: "expand".into(),
                 promises: BTreeMap::from([("promise".into(), "custom".into())]),
                 build_deps: BTreeMap::new(),
@@ -1751,6 +1898,7 @@ project(
                 key: "expand_b".into(),
                 after: Vec::new(),
                 after_any: false,
+                fallback: None,
                 implementation: "expand".into(),
                 promises: BTreeMap::from([("pkg_b:lib".into(), "custom".into())]),
                 build_deps: BTreeMap::new(),
@@ -1901,6 +2049,7 @@ project(
                         key: key.to_string(),
                         after,
                         after_any,
+                        fallback: None,
                         implementation: "expand".to_string(),
                         promises: BTreeMap::from([(target.label.id.clone(), "custom".to_string())]),
                         build_deps: BTreeMap::new(),
@@ -1987,6 +2136,7 @@ project(
                 key: "loop_expand".to_string(),
                 after: Vec::new(),
                 after_any: false,
+                fallback: None,
                 implementation: "expand".to_string(),
                 promises: BTreeMap::from([("loop".to_string(), "custom".to_string())]),
                 build_deps: BTreeMap::new(),

@@ -27,6 +27,8 @@ pub struct DeferredGraph {
     pub after: Vec<String>,
     #[serde(default)]
     pub after_any: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
     pub implementation: String,
     pub promises: BTreeMap<String, String>,
     #[serde(default)]
@@ -87,6 +89,13 @@ pub(crate) fn lower(
         }
         if request.after_any && request.after.is_empty() {
             return Err(invalid("after_any requires at least one producer".into()));
+        }
+        if let Some(name) = &request.fallback {
+            if name.is_empty() || request.after_any || request.after.is_empty() {
+                return Err(invalid(
+                    "fallback requires a callback name and a nonempty all-producer batch".into(),
+                ));
+            }
         }
         request
             .argument_bytes()

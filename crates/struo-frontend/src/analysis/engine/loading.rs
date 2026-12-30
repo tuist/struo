@@ -74,6 +74,7 @@ mod tests {
                         key: "expansion".into(),
                         after: Vec::new(),
                         after_any: false,
+                        fallback: None,
                         implementation: "expand_fixture".into(),
                         promises: BTreeMap::new(),
                         build_deps: BTreeMap::new(),

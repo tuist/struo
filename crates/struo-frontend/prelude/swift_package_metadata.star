@@ -1,3 +1,30 @@
+# Only trusted tool lookups populate the seed. A manifest can modify its own
+# copy, so never use the database left behind by a previous evaluation.
+_SWIFTPM_XCRUN_LOOKUPS = """
+import base64, os, subprocess, sys
+for args in (['--sdk', 'macosx', '--show-sdk-path'], ['--sdk', 'macosx', '--show-sdk-platform-path'],
+             ['--find', 'vtool'], ['--sdk', 'macosx', '--find', 'xctest'], ['--find', 'metal'], ['--find', 'git']):
+    subprocess.run(['/usr/bin/xcrun', *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    with open(os.environ['xcrun_db'], 'rb') as f:
+        seed = f.read(16385)
+    if len(seed) <= 16384:
+        sys.stdout.buffer.write(base64.b64encode(seed))
+except OSError:
+    pass
+"""
+
+_SWIFTPM_XCRUN_EXEC = """
+import base64, os, sys
+try:
+    seed = base64.b64decode(sys.argv[1], validate=True)
+    with open(os.environ['xcrun_db'], 'xb') as f:
+        f.write(seed)
+except (ValueError, OSError):
+    del os.environ['xcrun_db']
+os.execv(sys.argv[2], sys.argv[2:])
+"""
+
 def _swiftpm_metadata_impl(ctx):
     attrs = ctx["attr"]
     operation = attrs["operation"]
@@ -69,6 +96,10 @@ def _swiftpm_metadata_impl(ctx):
         _swiftpm_registry_configuration_at(native_source, native_context)
         environment = dict(native_context["environment"], SWIFTPM_MODULECACHE_OVERRIDE = private_path("module-cache"), CLANG_MODULE_CACHE_PATH = private_path("module-cache"))
         argv = [attrs["swift"], "package", "--package-path", native_source, "--disable-automatic-resolution", "--disable-sandbox", "--disable-scm-to-registry-transformation", "--disable-keychain", "--netrc", "--netrc-file", private_empty_file(), "--manifest-cache", "none", "tools-version" if operation == "tools" else "dump-package"]
+        if operation == "manifest" and attrs.get("_xcrun_lookups"):
+            environment["xcrun_db"] = private_path("xcrun_db")
+            python = environment["DEVELOPER_DIR"] + "/usr/bin/python3"
+            argv = [python, "-I", "-S", "-c", _SWIFTPM_XCRUN_EXEC, attrs["_xcrun_lookups"]] + argv
         run_action(
             # The enclosing Struo sandbox applies to both compilation and evaluation; macOS refuses nested sandbox_apply.
             argv = argv,
@@ -83,6 +114,7 @@ def _swiftpm_metadata_impl(ctx):
             network = "deny",
             success_exit_codes = [0, 1] if attrs.get("discovery") else [0],
             identifier = "swiftpm-" + operation,
+            **({"timeout_ms": 60000} if attrs.get("speculative") else {})
         )
     else:
         selection = json_decode(attrs["selection"])
@@ -105,6 +137,7 @@ swift_package_metadata = target_kind(
     docs = "Swift package resolver metadata action. Lists Git references without selecting versions, snapshots explicit source files, evaluates a manifest from explicit sources, or writes an immutable settled selection and native lock proposal. Does not publish source-file updates.",
     attrs = [
         attr("operation", "string", required = True, allowed_values = ["git_refs", "source", "registry_metadata", "registry_archive", "registry_extract", "source_snapshot", "tools", "manifest", "selection"], configurable = False),
+        attr("_xcrun_lookups", "string", default = "", configurable = False),
         attr("location", "string", default = "", configurable = False),
         attr("revision", "string", default = "", configurable = False),
         attr("checksum", "string", default = "", configurable = False),
@@ -114,6 +147,7 @@ swift_package_metadata = target_kind(
         attr("source", "string", default = "", configurable = False),
         attr("source_inputs", "list<string>", default = "[]", configurable = False),
         attr("discovery", "bool", default = "false", docs = "Permit an unreadable optional discovery manifest to produce no package metadata. Referenced manifests remain required.", configurable = False),
+        attr("speculative", "bool", default = "false", docs = "Limit an optional manifest evaluation to one minute before serial resolution retries required work.", configurable = False),
         attr("swift", "string", default = "swift", configurable = False),
         attr("toolchain_identity", "string", default = "", configurable = False),
         attr("environment", "map<string,string>", default = "{}", configurable = False),
@@ -257,6 +291,10 @@ def _swiftpm_resolution_accept(packages, request, content, tools_version):
         fail("unknown Swift package metadata request `" + request["kind"] + "`")
     return packages
 
+def swift_package_resolution_fallback(ctx):
+    state = dict(ctx["args"], responses = [], serial = True)
+    return swift_package_resolution_round(dict(ctx, args = state))
+
 def swift_package_resolution_round(ctx):
     state = dict(ctx["args"])
     packages = dict(state.get("packages") or {})
@@ -330,7 +368,10 @@ def swift_package_resolution_round(ctx):
         packages = _swiftpm_resolution_accept(packages, request, content, state.get("current_tools_version") or state["tools_version"])
         if request["kind"] == "tools":
             checked_tools[_swiftpm_source_key(request["pin"])] = True
-    solution = {"status": "metadata", "requests": pending} if pending else _swiftpm_resolve_versions(state["roots"], packages, pins = state.get("pins") or [])
+    solution = {"status": "metadata", "requests": pending} if pending else _swiftpm_resolve_versions(
+        state["roots"], packages, pins = state.get("pins") or [],
+        batch_locked = None if state.get("serial") else ("all" if state.get("root_identity") else "exact"),
+    )
     if solution["status"] == "resolved":
         lock_pins = [dict(pin, package_name = pin["manifest"]["name"]) for pin in solution["pins"]] if state.get("static_declarations") else solution["pins"]
         lock = _swiftpm_lock_update(lock_pins, previous = state.get("previous_lock"), tools_version = state["tools_version"], origin_hash = state.get("origin_hash"), mirrors = state.get("mirrors") or {})
@@ -401,10 +442,14 @@ def swift_package_resolution_round(ctx):
                 if operation == "tools":
                     request = dict(request, kind = "tools")
                 attrs = {"operation": operation, "source": source["path"] or ".", "swift": state["swift"], "toolchain_identity": state["toolchain_identity"], "environment": state.get("environment") or {}}
+                if operation == "manifest" and solution.get("speculative"):
+                    attrs["speculative"] = True
                 if source.get("local"):
                     attrs["source_inputs"] = walk_workspace_files(source["path"])
                 else:
                     deps = [source["producer"]]
+                if operation == "manifest" and state.get("xcrun_lookups"):
+                    attrs["_xcrun_lookups"] = state["xcrun_lookups"]
                 filenames = ["manifest.json" if operation == "manifest" else "tools-version.txt"]
         if attrs["operation"] in ["registry_metadata", "registry_archive"]:
             attrs.update({"trust_identity": content_sha256(_json_encode([state["trust_identity"], state["registry_configuration"]])), "refresh_identity": state["refresh_identity"] if request["kind"] == "registry_versions" else "immutable-version-v1", "cache_only": state.get("cache_only", False)})
@@ -415,11 +460,14 @@ def swift_package_resolution_round(ctx):
         responses.append({"producer": "./" + name, "request": request})
         read["./" + name] = filenames
     state.update({"packages": packages, "sources": sources, "archives": archives, "registry_pages": pages, "checked_tools": checked_tools, "responses": responses, "producers": producers, "round": state.get("round", 0) + 1})
-    return {"targets": targets, "deferred": [{
+    continuation = {
         "key": state["selection_name"] + "_round_" + str(state["round"]),
         "after": [response["producer"] for response in responses],
         "implementation": "swift_package_resolution_round",
         "promises": {state["selection_name"]: "swift_package_metadata"},
         "args": state,
         "read": read,
-    }]}
+    }
+    if solution.get("speculative"):
+        continuation["fallback"] = "swift_package_resolution_fallback"
+    return {"targets": targets, "deferred": [continuation]}

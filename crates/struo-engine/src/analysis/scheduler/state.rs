@@ -147,6 +147,7 @@ pub(super) struct BuildState {
     deferred_ids: FxHashSet<String>,
     pub(super) ready: BinaryHeap<(bool, usize, Reverse<String>)>,
     pub(super) outcomes: HashMap<String, BuildOutcome>,
+    pub(super) failed_probes: FxHashMap<String, anyhow::Error>,
     pub(super) completed: usize,
 }
 
@@ -395,6 +396,7 @@ impl BuildState {
             deferred_ids,
             ready: BinaryHeap::new(),
             completed: outcomes.len(),
+            failed_probes: FxHashMap::default(),
             outcomes,
         };
         state.wire_initial_def_groups(target_groups);
@@ -662,7 +664,7 @@ impl BuildState {
                 .filter(|dep_id| reachable.contains(*dep_id))
             {
                 *self.remaining_readers.entry(dep_id.clone()).or_default() += 1;
-                if !self.outcomes.contains_key(dep_id) {
+                if !self.outcomes.contains_key(dep_id) && !self.failed_probes.contains_key(dep_id) {
                     dep_count += 1;
                     self.dependents
                         .entry(dep_id.clone())
@@ -860,6 +862,15 @@ impl BuildState {
         if !retain {
             self.outcomes.remove(target_id);
         }
+        Ok(())
+    }
+
+    pub(super) fn record_failed_probe(&mut self, id: String, error: anyhow::Error) -> Result<()> {
+        self.scheduled.remove(&id);
+        self.early.remove(&id);
+        self.completed += 1;
+        self.release_dependents(&id, None)?;
+        self.failed_probes.insert(id, error);
         Ok(())
     }
 
