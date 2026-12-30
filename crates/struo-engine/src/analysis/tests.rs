@@ -687,6 +687,78 @@ async fn suppressed_root_lifecycle_keeps_dependency_lifecycles_balanced() {
     assert_eq!(completed, ["Leaf"]);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_build_that_starts_over_repeats_only_news() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let runs = || std::fs::read_to_string(workspace.path().join("runs")).unwrap_or_default();
+    // What subscribers see of a second run, after a first one built `before`.
+    let events = async |before: Option<&str>, after: &str| {
+        let bus = struo_core::RunEventBus::new(64);
+        let mut events = bus.subscribe();
+        let session = BuildSession::new_with_analyzer(
+            workspace.path(),
+            &cache,
+            vec![],
+            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+            SandboxMode::default(),
+        )
+        .with_event_bus(bus);
+        let mut context = session.build_context();
+        context.producers = context.producers.for_build(true);
+        let build = async |script: &str| {
+            let inputs = super::scheduler::DependencyInputs {
+                providers: Vec::new(),
+                providers_by_role: BTreeMap::new(),
+                action_digests: Vec::new(),
+                definition_action_digests: None,
+                input_layers: super::input_layers::InputLayers::default(),
+                early_dependencies: false,
+            };
+            let target = Arc::new(test_target("Leaf", &[], script));
+            let _ =
+                super::scheduler::build_reporting_failure(context.clone(), target, inputs).await;
+        };
+        if let Some(script) = before {
+            build(script).await;
+        }
+        context.producers.start_over().await;
+        while events.try_recv().is_ok() {}
+        build(after).await;
+        let mut seen = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            seen.push(match event {
+                struo_core::RunEvent::TargetStarted { .. } => "target started",
+                struo_core::RunEvent::ActionCompleted {
+                    result: struo_core::TargetResult::Succeeded,
+                    ..
+                } => "action ran",
+                struo_core::RunEvent::ActionCompleted { .. } => "action failed",
+                struo_core::RunEvent::TargetCompleted {
+                    result: struo_core::TargetResult::Succeeded,
+                    ..
+                } => "target built",
+                struo_core::RunEvent::TargetCompleted { .. } => "target failed",
+                _ => continue,
+            });
+        }
+        seen
+    };
+
+    let script = "printf leaf > \"$1\"; printf . >> runs";
+    assert_eq!(
+        events(None, script).await,
+        ["target started", "action ran", "target built"]
+    );
+    assert!(events(Some(script), script).await.is_empty());
+    assert_eq!(runs(), ".");
+    assert_eq!(
+        events(Some(script), "exit 1").await,
+        ["action failed", "target started", "target failed"]
+    );
+}
+
 #[test]
 fn a_planned_target_names_the_declared_one_that_generated_it() {
     let targets = [

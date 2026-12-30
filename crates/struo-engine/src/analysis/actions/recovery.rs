@@ -40,6 +40,7 @@ use super::output_locks::{LockPlan, LockPlanCache, OutputLock};
 use super::{restore_outputs, SourceDigestCache};
 
 mod snapshot;
+mod start_over;
 pub(super) use snapshot::StoredAction;
 
 /// The attempt a repair reports: the producer's first attempt was the run or
@@ -144,7 +145,52 @@ struct FingerprintEvidence {
     producer: String,
 }
 
-type RepairOutcome = std::result::Result<(), String>;
+type RepairOutcome = std::result::Result<(), RepairFailure>;
+
+/// Why a producer could not run again, for every restore that waited for it.
+#[derive(Clone, Debug)]
+struct RepairFailure {
+    message: String,
+    lookup_may_recover: bool,
+}
+
+impl RepairFailure {
+    fn new(error: &anyhow::Error) -> Self {
+        Self {
+            message: format!("{error:#}"),
+            lookup_may_recover: lookup_may_recover(error),
+        }
+    }
+}
+
+impl std::fmt::Display for RepairFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for RepairFailure {}
+
+/// An output is gone, and only looking its action up again can bring it back.
+#[derive(Debug)]
+struct LookupNeeded(String);
+
+impl std::fmt::Display for LookupNeeded {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LookupNeeded {}
+
+/// Whether looking every dependency up could get past `error`.
+pub(in crate::analysis) fn lookup_may_recover(error: &anyhow::Error) -> bool {
+    confirmed_missing_blob(error).is_some()
+        || error.is::<LookupNeeded>()
+        || error
+            .downcast_ref::<RepairFailure>()
+            .is_some_and(|failure| failure.lookup_may_recover)
+}
 
 /// Where repairs report themselves.
 struct Reporting {
@@ -156,6 +202,8 @@ struct Reporting {
 #[derive(Clone)]
 pub(in crate::analysis) struct Producers {
     inner: Arc<ProducersInner>,
+    /// Set for a build that may start over.
+    first_run: Option<Arc<start_over::FirstRun>>,
 }
 
 /// Compiler state nobody asked for, opened when a command can first use it.
@@ -307,6 +355,7 @@ impl Producers {
                 remote_concurrency: OnceLock::new(),
                 uncached: Mutex::new(HashMap::new()),
             }),
+            first_run: None,
         }
     }
 
@@ -1157,10 +1206,10 @@ impl Repair<'_> {
                 }
                 let missing = confirmed_missing_blob(&error);
                 let Some(producer) = self.producers.producer_of(path, *digest) else {
-                    return Err(error.context(format!(
+                    return Err(error.context(LookupNeeded(format!(
                         "output `{path}` could not be restored and no action in this build \
                          recorded producing it; run the build again to produce it"
-                    )));
+                    ))));
                 };
                 tracing::warn!(
                     output = %path,
@@ -1210,7 +1259,7 @@ impl Repair<'_> {
             .entry(digest)
             .or_insert_with(|| self.spawn_repair(Arc::clone(producer), depth))
             .clone();
-        repair.await.map_err(anyhow::Error::msg)
+        repair.await.map_err(anyhow::Error::new)
     }
 
     fn spawn_repair(
@@ -1223,11 +1272,11 @@ impl Repair<'_> {
         let task = tokio::spawn(async move {
             let repair = env.repair();
             if !repair.producers.spend_repair() {
-                return Err(format!(
+                return Err(RepairFailure::new(&anyhow::anyhow!(
                     "this build already ran {} actions again to recover missing cache content; \
                      the cache is losing content faster than it can be repaired",
                     repair.producers.inner.limits.executions
-                ));
+                )));
             }
             let rerun = repair.rerun(&producer, depth);
             let outcome = match repair.producers.inner.limits.deadline {
@@ -1239,14 +1288,14 @@ impl Repair<'_> {
                 },
                 None => rerun.await,
             };
-            outcome.map_err(|error| format!("{error:#}"))
+            outcome.map_err(|error| RepairFailure::new(&error))
         });
         async move {
             task.await.unwrap_or_else(|error| {
-                Err(format!(
+                Err(RepairFailure::new(&anyhow::anyhow!(
                     "running action {digest} again ended without an answer ({error}); it may \
                      have partially run, so it is not attempted again"
-                ))
+                )))
             })
         }
         .boxed()
@@ -1258,10 +1307,12 @@ impl Repair<'_> {
         let digest = producer.action.digest;
         let (action, sources) = producer.action.load()?;
         let action = &action;
-        anyhow::ensure!(
-            !matches!(action, struo_core::Action::FetchResponse { .. }),
-            "retained observation is missing output content; recover the original cache blobs or change refresh_identity to acquire a new observation"
-        );
+        if matches!(action, struo_core::Action::FetchResponse { .. }) {
+            return Err(LookupNeeded(
+                "retained observation is missing output content; recover the original cache blobs or change refresh_identity to acquire a new observation".into(),
+            )
+            .into());
+        }
         anyhow::ensure!(
             !producer
                 .outputs
