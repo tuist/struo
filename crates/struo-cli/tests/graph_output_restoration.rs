@@ -161,7 +161,7 @@ group = target_kind(
 def _split_producer_impl(ctx):
     out = ctx["build_dir"]
     run_action(
-        argv = ["/bin/sh", "-c", "printf needed > " + out + "/needed; python3 -c 'import sys; sys.stdout.write(\"\".join(f\"{i:08x}\" for i in range(16384)))' > " + out + "/skipped; printf produce >> runs.log"],
+        argv = ["/bin/sh", "-c", "printf needed > " + out + "/needed; python3 -c 'import sys; sys.stdout.write(\"\".join(f\"{i:08x}\" for i in range(16384)))' > " + out + "/skipped; printf produce >> logs/runs.log"],
         outputs = [out + "/needed", out + "/skipped"],
         create_dirs = [out],
         identifier = "produce",
@@ -178,7 +178,7 @@ def _split_consumer_impl(ctx):
     want = ctx["attr"]["want"]
     src = ctx["attr"]["src"]
     run_action(
-        argv = ["/bin/sh", "-c", "cat \"$1\" \"$2\" > \"$3\"; printf consume >> runs.log", "sh", src, want, out + "/out"],
+        argv = ["/bin/sh", "-c", "cat \"$1\" \"$2\" > \"$3\"; printf consume >> logs/runs.log", "sh", src, want, out + "/out"],
         inputs = [src, want],
         outputs = [out + "/out"],
         create_dirs = [out],
@@ -707,8 +707,8 @@ infrastructure(
 )
 use_infrastructure(cache = {{"provider": "cache"}})
 split_producer(name = "producer")
-split_consumer(name = "first", deps = ["producer"], want = ".struo/out/producer/needed", src = "first.txt")
-split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer/skipped", src = "second.txt")
+split_consumer(name = "first", deps = ["producer"], want = ".struo/out/producer/needed", src = "src/first.txt")
+split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer/skipped", src = "src/second.txt")
 "#
     );
 
@@ -717,10 +717,13 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
         let home = tempfile::tempdir().unwrap();
         let modules = root.path().join("modules");
         std::fs::create_dir_all(&modules).unwrap();
+        // The file watcher starts over when an entry of the root changes.
+        std::fs::create_dir(root.path().join("src")).unwrap();
+        std::fs::create_dir(root.path().join("logs")).unwrap();
         std::fs::write(modules.join("kinds.star"), MODULE).unwrap();
         std::fs::write(root.path().join("struo.star"), &manifest).unwrap();
-        std::fs::write(root.path().join("first.txt"), "one:").unwrap();
-        std::fs::write(root.path().join("second.txt"), "two:").unwrap();
+        std::fs::write(root.path().join("src/first.txt"), "one:").unwrap();
+        std::fs::write(root.path().join("src/second.txt"), "two:").unwrap();
         (root, home)
     };
 
@@ -730,11 +733,13 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
             .arg(root)
             .args(["build", target, "--format", "json"])
             .env("HOME", home)
+            .env("XDG_RUNTIME_DIR", home)
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
             .env("STRUO_CHANGE_TRACKER", "1")
+            .env("STRUO_PROGRESS", home.join("progress.jsonl"))
             .env("TEST_CACHE_TOKEN", "test-secret")
             .env_remove("STRUO_CACHE_PROVIDER")
             .env_remove("TUIST_TOKEN")
@@ -756,7 +761,7 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
     // In fresh checkout B, edit `first.txt` so `first` runs and downloads only
     // `producer/needed`, skipping `producer/skipped`.
     let (fresh_root, fresh_home) = setup_checkout();
-    std::fs::write(fresh_root.path().join("first.txt"), "edited-one:").unwrap();
+    std::fs::write(fresh_root.path().join("src/first.txt"), "edited-one:").unwrap();
     run(fresh_root.path(), fresh_home.path(), "first");
     assert_eq!(
         std::fs::read_to_string(fresh_root.path().join(".struo/out/first/out")).unwrap(),
@@ -777,7 +782,7 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
         "unused output download was skipped"
     );
     assert_eq!(
-        std::fs::read_to_string(fresh_root.path().join("runs.log")).unwrap(),
+        std::fs::read_to_string(fresh_root.path().join("logs/runs.log")).unwrap(),
         "consume",
         "producer came from remote cache without running locally"
     );
@@ -812,13 +817,44 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
         "fresh checkout never downloaded the skipped blob"
     );
 
+    let tracked = cfg!(target_os = "linux");
+    if tracked {
+        // The first build started the file watcher, and this one records what it
+        // covers. Without a watcher, as on macOS, every build visits the producer.
+        std::fs::write(fresh_root.path().join("src/first.txt"), "next-one:").unwrap();
+        run(fresh_root.path(), fresh_home.path(), "first");
+
+        // Neither tier knows the producer's result any more either. An edit that
+        // doesn't read the skipped output must not ask about it.
+        for path in walk(&fresh_home.path().join("cache/struo/cas/actions")) {
+            std::fs::remove_file(path).unwrap();
+        }
+        for path in walk(remote.path()) {
+            let name = path.file_name().unwrap().to_string_lossy();
+            if name.starts_with("v1.ac") {
+                std::fs::remove_file(&path).unwrap();
+            }
+        }
+        std::fs::write(fresh_root.path().join("src/first.txt"), "again-one:").unwrap();
+        run(fresh_root.path(), fresh_home.path(), "first");
+        assert_eq!(
+            std::fs::read_to_string(fresh_root.path().join(".struo/out/first/out")).unwrap(),
+            "again-one:needed"
+        );
+        assert_eq!(
+            std::fs::read_to_string(fresh_root.path().join("logs/runs.log")).unwrap(),
+            "consumeconsumeconsume",
+            "an unread output was looked up"
+        );
+    }
+
     // Edit `second.txt` so `second` must materialize `producer/skipped`, which
     // was skipped earlier and has now been deleted from the remote server.
     let expected_skipped = (0..16384u32).fold(String::with_capacity(16384 * 8), |mut acc, i| {
         let _ = write!(acc, "{i:08x}");
         acc
     });
-    std::fs::write(fresh_root.path().join("second.txt"), "edited-two:").unwrap();
+    std::fs::write(fresh_root.path().join("src/second.txt"), "edited-two:").unwrap();
     run(fresh_root.path(), fresh_home.path(), "second");
     assert_eq!(
         std::fs::read_to_string(fresh_root.path().join(".struo/out/second/out")).unwrap(),
@@ -829,9 +865,22 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
         expected_skipped
     );
     assert_eq!(
-        std::fs::read_to_string(fresh_root.path().join("runs.log")).unwrap(),
-        "consumeproduceconsume",
+        std::fs::read_to_string(fresh_root.path().join("logs/runs.log")).unwrap(),
+        if tracked {
+            "consumeconsumeconsumeproduceconsume"
+        } else {
+            "consumeproduceconsume"
+        },
         "missing skipped remote blob triggered producer rebuild"
+    );
+    // The build starts over to look the producer up, which nobody should see as
+    // more targets or as a failure.
+    let progress = std::fs::read_to_string(fresh_home.path().join("progress.jsonl")).unwrap();
+    let last: serde_json::Value = serde_json::from_str(progress.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        (&last["planned"], &last["done"], &last["failed"]),
+        (&2.into(), &2.into(), &0.into()),
+        "{last}"
     );
 
     server.abort();
