@@ -1764,6 +1764,14 @@ fn resolve_fetch_response_action<'a>(
         if let Some(cache) = context.source_digest_cache {
             cache.record_outputs(&outcome.result, context.workspace);
         }
+        // An older answer would send the next build to content that is gone.
+        struo_core::remember_retained_observation(
+            action,
+            context.workspace,
+            context.cache,
+            &outcome.result,
+        )
+        .await;
         Ok((outcome, pending_outputs::Restoration::default()))
     })
 }
