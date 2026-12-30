@@ -1,0 +1,62 @@
+== reqs-490.log
+seed 490 70159
+unchanged 4486 ['Done  1216 cached  in 4.5s'] ({'GET 404': 1, 'GET 200': 468}, 8.88) idle 0.0
+edit1 22116 ['Done  1 built, 1300 cached  in 22.1s'] ({'GET 404': 1, 'GET 200': 784, 'HEAD 200': 1364, 'PUT 204': 1}, 112.49) idle 0.0
+edit2 6563 ['Done  1 built, 1163 cached  in 6.5s'] ({'GET 200': 465, 'HEAD 200': 333}, 0.52) idle 0.0
+edit3 6571 ['Done  1 built, 1179 cached  in 6.5s'] ({'GET 200': 465, 'HEAD 200': 333}, 0.52) idle 0.0
+edit4 6569 ['Done  1 built, 1254 cached  in 6.5s'] ({'GET 200': 465, 'HEAD 200': 333}, 0.52) idle 0.0
+noop 26 ['Done  1 cached  in 14ms'] ({}, 0.0) idle 0.0
+edit2 798 edit3 798 same paths 792 dups within 6
+Counter({'/v1.ac.#': 464, '/v1.cas.#': 333, '/v1.ac-bundle.#': 1})
+== reqs-new.log (this binary had the built-in rules of 01990f83)
+seed new 113550
+unchanged 15616 ['Done  1117 cached  in 15.5s'] ({'GET 404': 1, 'GET 200': 468}, 8.86) idle 0.0
+edit1 23570 ['Done  1 built, 1300 cached  in 23.5s'] ({'GET 404': 1, 'GET 200': 784, 'HEAD 200': 1364, 'PUT 204': 1}, 112.51) idle 0.0
+edit2 7887 ['Done  1 built, 1185 cached  in 7.8s'] ({'GET 200': 465, 'HEAD 200': 333}, 0.52) idle 0.0
+edit3 7785 ['Done  1 built, 1204 cached  in 7.7s'] ({'GET 200': 465, 'HEAD 200': 333}, 0.52) idle 0.0
+edit4 7927 ['Done  1 built, 1148 cached  in 7.8s'] ({'GET 200': 465, 'HEAD 200': 333}, 0.52) idle 0.0
+noop 124 ['Done  1 cached  in 48ms'] ({}, 0.0) idle 0.0
+edit2 798 edit3 798 same paths 792 dups within 6
+Counter({'/v1.ac.#': 464, '/v1.cas.#': 333, '/v1.ac-bundle.#': 1})
+== mism.log (new had the built-in rules of 01990f83)
+seed main 114916
+filled by main, restored by new 15014 ['Done  1232 cached  in 14.9s'] ({'GET 200': 468, 'GET 404': 1}, 8.87) rlib/rmeta on disk 2 requests False idle 0.0
+filled by main, restored by main 14846 ['Done  1095 cached  in 14.7s'] ({'GET 200': 468, 'GET 404': 1}, 8.87) rlib/rmeta on disk 2 requests False idle 0.0
+== mism2.log (new had the built-in rules of 01990f83)
+seed 490 63524
+filled by 490 restored by new 60499 ['Done  1301 cached  in 1m00s'] ({'GET 404': 45, 'GET 200': 2497, 'HEAD 200': 35, 'PUT 204': 44, 'HEAD 404': 1}, 392.68) libs on disk 596 requests 0 idle 0.0
+== mism3.out
+seed main 125323
+unchanged 69850 ['Done  1301 cached  in 1m09s'] ({'GET 404': 45, 'GET 200': 2497, 'HEAD 200': 30, 'PUT 204': 44, 'HEAD 404': 1}, 392.65) libs 596 requests 9 active False idle 18.5
+edit 1 6066 ['Done  1 built, 931 cached  in 6.0s'] ({'GET 404': 1, 'GET 200': 2, 'PUT 204': 1}, 0.01) libs 596 requests 0 active False idle 0.0
+edit 2 2543 ['Done  1 built, 942 cached  in 2.4s'] ({'GET 200': 1}, 0.08) libs 596 requests 0 active False idle 0.0
+edit 3 2480 ['Done  1 built, 681 cached  in 2.4s'] ({'GET 200': 1}, 0.08) libs 596 requests 0 active False idle 0.0
+== why.out
+seed main 107884
+main edit 1 10022 ['Done  1 built, 1300 cached  in 9.9s'] ({'GET 404': 1, 'GET 200': 784, 'HEAD 200': 1364, 'PUT 204': 1}, 112.57)
+main edit 2 3613 ['Done  1 built, 1248 cached  in 3.5s'] ({'GET 200': 465, 'HEAD 200': 333}, 0.51)
+== who.out
+seed main 112540
+7 requests: ['.struo/out/cargo_laravel_rust_console/liblaravel-CARGO_LARAVEL_RUST_CONSOLE.rlib', '.struo/out/cargo_laravel_rust_core/liblaravel-CARGO_LARAVEL_RUST_CORE.rlib', '.struo/out/cargo_laravel_rust_database/liblaravel-CARGO_LARAVEL_RUST_DATABASE.rlib', '.struo/out/cargo_laravel_rust_http/liblaravel-CARGO_LARAVEL_RUST_HTTP.rlib', '.struo/out/cargo_laravel_rust_inflector-host/liblaravel-CARGO_LARAVEL_RUST_INFLECTOR_HOST.rlib', '.struo/out/cargo_laravel_rust_inflector/liblaravel-CARGO_LARAVEL_RUST_INFLECTOR.rlib', '.struo/out/cargo_laravel_rust_macro_support/liblaravel_rust_macro_support-CARGO_LARAVEL_RUST_MACRO_SUPPORT.rlib']
+steps resolved 17
+== stress.log
+60 rounds, 27 with two builds at once, 28 started during a warm-up, wrong 0, failed 0, slowest 24.2 s
+idle 14.4
+== adv.log
+cold: passed the script's 90 s limit (this debug build needs about 115 s), continued by the next build
+warm-up False
+running build (31.4, 0, '')
+running warm [(21602, 'S')] rustc [(21621, 'S')]
+running after SIGKILL: warm [] rustc []
+running next edit (5.6, 0, '') right version True
+paused build (4.7, 0, '')
+paused warm [(22896, 'S')] rustc [(22915, 'T')]
+paused after SIGKILL: warm [] rustc []
+paused next edit (5.9, 0, '') right version True
+rm 0 0  left behind False warm [] rustc []
+rm 1 0  left behind False warm [] rustc []
+rm 2 0  left behind False warm [] rustc []
+rm 3 0  left behind False warm [] rustc []
+rm 4 0  left behind False warm [] rustc []
+rm 5 0  left behind False warm [] rustc []
+rm failures 0

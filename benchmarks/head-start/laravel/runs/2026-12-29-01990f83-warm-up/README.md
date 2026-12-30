@@ -115,8 +115,56 @@ with 465 successful GETs and about 1 MB each. The second edit in a row without t
 took 1.0 s, so asking the server costs about 3.7 s per edit at this latency.
 
 When the other binary filled the cache, the first unchanged restore took about 32 s and
-downloaded 353 MB, in both directions. No action was rebuilt. The stored project graph is
-keyed by the Struo executable, so another build of Struo has to work it out again. That
-also applies to the `base` rows of `remote2.jsonl`, whose seed came from the new binary.
+downloaded 353 MB, in both directions. No action was rebuilt. The name of the stored
+project graph includes the built-in rules and their options, which the two binaries differ
+in, so the second one resolves the graph again. That also applies to the `base` rows of
+`remote2.jsonl`, whose seed came from the new binary.
 `remote.jsonl` has 5 more rounds of the new binary; its request and download counts add up
 over the steps.
+
+### What an edit asks the server (`linux-requests/`)
+
+Traced on the 16 vCPU Linux machine with `struo cache serve` behind the same proxy, which
+also logged paths. The second and third edit after an unchanged restore sent the same
+requests, both with the released 4.9.0 and with a debug build of `01990f83`:
+
+| Per edit | Requests | Time span at 50 ms, 4.9.0 |
+|---|---:|---:|
+| Read a stored crates.io index answer | 464 | 2,982 ms |
+| Check that a step's saved messages still exist | 333 | 2,609 ms |
+| Read the list of cached results | 1 | |
+
+An edit took 6.6 s with 4.9.0. The Mac runs above sent only the first kind.
+
+- After a restore, the index answers are in the cache and not on disk. The trace says "a
+  recorded action output is missing or modified" for those targets, so every edit resolves
+  them again.
+- An index answer is shared by everyone who uses the cache, so Struo reads it from the
+  server even when the computer has a copy. It keeps 8 connections open, and 464 requests
+  over 8 connections at 51 ms each take about 3 s.
+- After a restore that had to resolve the graph again, the answers were on disk, and edits
+  sent 1 or 2 requests.
+
+### Restoring a cache that another Struo version filled
+
+With different built-in rules, the restore resolves the graph again and puts the libraries on
+disk. The warm-up then covers only part of the workspace: 9 and 7 of 17 crates in two runs,
+and not the edited crate. Struo decides which crates to warm while it is still
+downloading, and leaves out those whose files have not arrived. The first edit after it took
+6.1 s and later ones 2.5 s, with a debug build of the warm-up. On the Mac the first edit
+took 7.3 s.
+
+### Trying to break the warm-up (`linux-requests/stress.py`, `adv.py`)
+
+Debug build of `5ba45bd5` plus the fix below, `output.txt` has the results.
+
+- 60 rounds of random edits to a program, a library, a macro and an included file. 27 rounds
+  ran two builds at once and 28 started during a warm-up. Every build passed and every program
+  printed what its sources say.
+- Killing the warm-up process outright, running or paused, also ended its compiler. The next
+  edit built and had the new version.
+- `rm -rf` of the checkout during the warm-up worked in 6 of 6 tries and left nothing behind.
+- A process that the compiler left running could keep the warm-up alive past its one minute,
+  and it ignored the next build. It now stops in both cases.
+- A warm-up that finished just as a build started could keep what it had compiled. It is now
+  discarded.
