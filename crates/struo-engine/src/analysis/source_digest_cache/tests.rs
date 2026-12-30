@@ -642,6 +642,20 @@ fn receipt_observations_include_only_reported_changes() {
     assert!(cache.observed_digests_for(None).is_empty());
 }
 
+/// Another action may have read the file before the edit the cover saw.
+#[test]
+fn covering_a_file_does_not_accept_an_edit_made_during_the_build() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("LICENSE"), "edited").unwrap();
+    let cache = SourceDigestCache::open(workspace.path());
+    let changes = ["LICENSE".to_string()];
+
+    cache.cover_files(workspace.path(), &changes);
+
+    assert!(!cache.watcher_cannot_vouch("LICENSE"));
+    assert!(!cache.changes_match(workspace.path(), Some(&changes)));
+}
+
 #[test]
 fn changes_match_ignores_disappeared_unobserved_temporary_files() {
     let workspace = tempfile::tempdir().unwrap();
