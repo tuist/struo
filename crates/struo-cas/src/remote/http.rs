@@ -395,6 +395,13 @@ impl RemoteStore for HttpCacheRemote {
         PROVIDER
     }
 
+    /// Most requests a cached build makes are small lookups bound by round
+    /// trips. This is lower than for an object store because one small server
+    /// may answer every client, and each connection costs it memory.
+    fn max_concurrent_transfers(&self) -> usize {
+        32
+    }
+
     async fn http_connection(&self) -> Result<Option<HttpCacheConnection>> {
         // A worker receives the current access token, not the credential.
         let auth = match &self.oidc {
