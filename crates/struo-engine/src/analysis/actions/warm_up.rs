@@ -28,6 +28,10 @@ const SAMPLE_DEMAND_EVERY: Duration = Duration::from_millis(100);
 /// Demand below this is what an idle desktop has.
 const BUSY_PROCESSORS: f64 = 0.5;
 
+/// Where tests put the processors other programs want. They share the machine
+/// with others, so what those need must not decide what a test sees.
+const TEST_DEMAND: &str = "STRUO_TEST_WARM_UP_DEMAND";
+
 /// Leave a request to fill the state of `declared`, whose arguments already
 /// include the ones that use it.
 pub(super) fn request(workspace: &Path, declared: &DeclaredAction) {
@@ -95,9 +99,8 @@ impl Quiet {
         }
     }
 
-    /// Tests put the demand in a file, since they share the machine with others.
     fn wanted(&mut self) -> Option<f64> {
-        match std::env::var_os("STRUO_TEST_WARM_UP_DEMAND") {
+        match std::env::var_os(TEST_DEMAND) {
             Some(path) => std::fs::read_to_string(path).ok()?.trim().parse().ok(),
             None => self.demand.sample(),
         }
@@ -157,6 +160,9 @@ impl Limits<'_> {
     /// Whether taking `more` bytes would leave less than a sixteenth of the
     /// memory this process can see to everything else.
     fn check_memory(more: u64) -> Option<Stop> {
+        if std::env::var_os(TEST_DEMAND).is_some() {
+            return None;
+        }
         struo_core::memory_headroom()
             .is_none_or(|(visible, free)| free < (visible / 16).saturating_add(more))
             .then_some(Stop::Memory)
@@ -193,6 +199,10 @@ pub fn run<'a>(
             session: &session,
             deadline: started + TIME_LIMIT,
         };
+        // The system may kill this process, and then nothing else stops the
+        // command it runs.
+        #[cfg(target_os = "linux")]
+        struo_core::kill_actions_with_process();
         let mut quiet = Quiet::new();
         if quiet.wait(&limits).await == Some(Stop::Interrupted) {
             return Ok(());

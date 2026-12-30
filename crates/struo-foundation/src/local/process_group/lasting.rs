@@ -1,4 +1,5 @@
-//! Starts sandboxes from one thread that lives as long as this process.
+//! Starts commands that end with this process from one thread that lives as long
+//! as it does.
 //!
 //! Bubblewrap's `--die-with-parent` asks Linux for a signal when its parent
 //! dies, and Linux sends it when the *thread* that started Bubblewrap exits.
@@ -6,6 +7,7 @@
 //! killed while Struo is still waiting for it.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex, PoisonError};
 
 use tokio::process::{Child, Command};
@@ -22,7 +24,17 @@ struct Request {
 static STARTER: Mutex<Option<mpsc::Sender<Request>>> = Mutex::new(None);
 
 pub(super) fn needed(command: &std::process::Command) -> bool {
-    command.get_args().any(|arg| arg == "--die-with-parent")
+    dies_with_process() || command.get_args().any(|arg| arg == "--die-with-parent")
+}
+
+static DIE_WITH_PROCESS: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn dies_with_process() -> bool {
+    DIE_WITH_PROCESS.load(Ordering::Relaxed)
+}
+
+pub(super) fn die_with_process() {
+    DIE_WITH_PROCESS.store(true, Ordering::Relaxed);
 }
 
 /// Spawn `command` from the lasting thread and wait until it has started.
@@ -31,6 +43,9 @@ pub(super) fn needed(command: &std::process::Command) -> bool {
 /// child. The lasting thread inherits the held mask, so a handler never runs
 /// there and waits for a group that only this thread can help publish.
 pub(super) fn spawn(command: &mut Command, _held: &TerminationSignalsHeld) -> io::Result<Child> {
+    if dies_with_process() {
+        super::sys::kill_with_parent(command);
+    }
     let (reply, started) = mpsc::channel();
     let request = Request {
         command: std::mem::replace(command, Command::new("")),

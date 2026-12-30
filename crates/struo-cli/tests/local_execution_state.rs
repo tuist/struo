@@ -1351,6 +1351,7 @@ fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
 
 /// A compiler whose output names the state it started from, and which waits
 /// for `released` when its source starts with `slow` and it has state to fill.
+/// With the source `daemon`, it leaves a process outside its group that also waits.
 /// With the source `late`, a build interrupts the warm-up as the compiler exits.
 const WARM_MODULE: &str = r#"
 def _impl(ctx):
@@ -1365,7 +1366,10 @@ if [ -n "$state" ]; then
     history=empty; [ ! -f "$state/history" ] || history=$(cat "$state/history")
     echo "$$" > pid
     while [ "$source" = slow ] && [ ! -e released ]; do sleep 0.05; done
-    [ "$source" != daemon ] || { setsid sleep 30 </dev/null >/dev/null 2>&1 & echo "$!" > daemon; }
+    if [ "$source" = daemon ]; then
+        setsid /bin/sh -c 'echo "$$" > daemon; while [ ! -e released ] && [ -e daemon ]; do sleep 0.05; done' </dev/null >/dev/null 2>&1 &
+        while [ ! -s daemon ]; do sleep 0.05; done
+    fi
     printf %s "$source" > "$state/history"
 else
     history=clean
@@ -1444,6 +1448,21 @@ impl WarmFixture {
         let pid = std::fs::read_to_string(self.root.path().join("pid")).ok()?;
         Some(nix::unistd::Pid::from_raw(pid.trim().parse().ok()?))
     }
+
+    /// Wait for the process that writes its id to `file`.
+    #[cfg(target_os = "linux")]
+    fn process(&self, file: &str) -> nix::unistd::Pid {
+        let read = |root: &Path| std::fs::read_to_string(root.join(file)).unwrap_or_default();
+        self.wait_until("the warm-up never started", |root| {
+            read(root).ends_with('\n')
+        });
+        nix::unistd::Pid::from_raw(read(self.root.path()).trim().parse().unwrap())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn alive(process: nix::unistd::Pid) -> bool {
+    nix::sys::signal::kill(process, None).is_ok()
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1514,8 +1533,6 @@ fn the_warm_up_pauses_while_other_programs_need_the_processors() {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_build_or_a_deleted_checkout_stops_the_warm_up() {
-    let alive = |pid| nix::sys::signal::kill(pid, None).is_ok();
-
     let edited = WarmFixture::new("slow");
     assert_eq!(edited.build(&[]), "clean/slow");
     edited.wait_until("the warm-up never started", |_| edited.compiler().is_some());
@@ -1562,28 +1579,50 @@ fn a_warm_up_that_finishes_as_a_build_starts_keeps_no_state() {
 /// The kernel keeps the state locked for as long as such a process lives.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_process_the_compiler_leaves_behind_does_not_keep_the_warm_up_running() {
+fn a_process_the_compiler_leaves_behind_holds_up_neither_the_warm_up_nor_a_build() {
     let fixture = WarmFixture::new("daemon");
     assert_eq!(fixture.build(&[]), "clean/daemon");
-    fixture.wait_until("the warm-up never started", |root| {
-        std::fs::read_to_string(root.join("daemon")).is_ok_and(|pid| pid.ends_with('\n'))
-    });
-    let warm_up = fixture
-        .root
-        .path()
-        .join(".struo/local-execution-state/warm-up");
-    std::fs::remove_file(warm_up.join("active")).unwrap();
+    let daemon = fixture.process("daemon");
+    std::fs::remove_file(
+        fixture
+            .root
+            .path()
+            .join(".struo/local-execution-state/warm-up/active"),
+    )
+    .unwrap();
     let lock = fixture
         .root
         .path()
         .join(".struo/locks/local-state-warm-up.lock");
-    let interrupted = std::time::Instant::now();
     fixture.wait_until("the warm-up never stopped", |_| {
         std::fs::File::open(&lock).unwrap().try_lock().is_ok()
     });
-    let waited = interrupted.elapsed();
-    let daemon = std::fs::read_to_string(fixture.root.path().join("daemon")).unwrap();
-    let daemon = nix::unistd::Pid::from_raw(daemon.trim().parse().unwrap());
-    nix::sys::signal::kill(daemon, nix::sys::signal::Signal::SIGKILL).unwrap();
-    assert!(waited < std::time::Duration::from_secs(10), "{waited:?}");
+    assert!(alive(daemon), "the warm-up waited for the process");
+    // Another warm-up would fill the state between the builds below.
+    fixture.demand("2");
+    fixture.write("source", "B");
+    assert_eq!(fixture.build(&[]), "clean/B");
+    assert!(alive(daemon), "the build waited for the process");
+    fixture.write("released", "");
+    fixture.wait_until("the process never ended", |_| !alive(daemon));
+    fixture.write("source", "C");
+    assert_eq!(fixture.build(&[]), "empty/C");
+    fixture.write("source", "D");
+    assert_eq!(fixture.build(&[]), "C/D");
+}
+
+/// The system does this when memory runs out.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_killed_warm_up_takes_its_compiler_with_it() {
+    let fixture = WarmFixture::new("slow");
+    assert_eq!(fixture.build(&[]), "clean/slow");
+    let compiler = fixture.process("pid");
+    let stat = std::fs::read_to_string(format!("/proc/{compiler}/stat")).unwrap();
+    let parent = stat.rsplit(')').next().unwrap().split_whitespace().nth(1);
+    let warm_up = nix::unistd::Pid::from_raw(parent.unwrap().parse().unwrap());
+    nix::sys::signal::kill(warm_up, nix::sys::signal::Signal::SIGKILL).unwrap();
+    fixture.wait_until("the compiler survived its warm-up", |_| !alive(compiler));
+    fixture.write("source", "B");
+    assert_eq!(fixture.build(&[]), "empty/B");
 }

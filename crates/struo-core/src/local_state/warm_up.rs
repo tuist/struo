@@ -24,6 +24,11 @@ fn requests(workspace: &Path) -> PathBuf {
     workspace.join(ROOT).join("requests")
 }
 
+/// Where a warm-up sends outputs nobody reads.
+pub(super) fn outputs(workspace: &Path) -> PathBuf {
+    workspace.join(ROOT).join("outputs")
+}
+
 fn marker(workspace: &Path) -> PathBuf {
     workspace.join(ROOT).join("active")
 }
@@ -121,7 +126,7 @@ impl WarmUp {
 
     /// An empty directory for outputs nobody reads.
     pub fn scratch(&self) -> Result<PathBuf> {
-        let path = self.workspace.join(ROOT).join("outputs");
+        let path = outputs(&self.workspace);
         records::remove_data(&path)?;
         records::directory(&path)?;
         Ok(path)
@@ -130,7 +135,7 @@ impl WarmUp {
 
 impl Drop for WarmUp {
     fn drop(&mut self) {
-        let _ = records::remove_data(&self.workspace.join(ROOT).join("outputs"));
+        let _ = records::remove_data(&outputs(&self.workspace));
         let _ = fs::remove_file(marker(&self.workspace));
     }
 }

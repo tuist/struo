@@ -261,6 +261,13 @@ pub fn pause_action_process_groups(paused: bool) {
     registry::signal_all(if paused { libc::SIGSTOP } else { libc::SIGCONT });
 }
 
+/// From now on, have Linux kill the leader of each action when this process
+/// ends in any way, `SIGKILL` included. Commands the leader started run on.
+#[cfg(target_os = "linux")]
+pub fn kill_actions_with_process() {
+    lasting::die_with_process();
+}
+
 #[cfg(unix)]
 #[doc(hidden)]
 pub fn registered(pgid: u32) -> bool {

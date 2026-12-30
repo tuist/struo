@@ -25,10 +25,6 @@ impl LocalStateTransaction {
     #[cfg(unix)]
     pub fn link_outputs(&self, directory: &std::path::Path) -> Result<()> {
         let link = self.state.0.root.join("links").join(&self.family);
-        match std::fs::remove_file(&link) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
-            _ => {}
-        }
         std::os::unix::fs::symlink(directory, link)?;
         Ok(())
     }
