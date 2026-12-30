@@ -1,0 +1,236 @@
+{"round": 1, "bin": "main", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4837, "rss_mb": 169, "steal": 5.9}
+{"round": 1, "bin": "main", "case": "remote", "step": 1, "requests": 2150, "mb": 112.5, "ms": 22773, "rss_mb": 796, "steal": 3.0}
+{"round": 1, "bin": "main", "case": "remote", "step": 2, "requests": 798, "mb": 0.52, "ms": 6800, "rss_mb": 545, "steal": 3.1}
+{"round": 1, "bin": "main", "case": "remote", "step": 3, "requests": 798, "mb": 0.52, "ms": 6738, "rss_mb": 543, "steal": 3.1}
+{"round": 1, "bin": "main", "case": "remote", "step": 4, "requests": 798, "mb": 0.52, "ms": 6762, "rss_mb": 544, "steal": 2.9}
+{"round": 1, "bin": "main", "case": "local", "step": 0, "ms": 55107, "rss_mb": 1050, "steal": 47.5}
+{"round": 1, "bin": "main", "case": "local", "step": 1, "ms": 1169, "rss_mb": 547, "steal": 13.8}
+{"round": 1, "bin": "main", "case": "local", "step": 2, "ms": 933, "rss_mb": 544, "steal": 8.1}
+{"round": 1, "bin": "main", "case": "local", "step": 3, "ms": 915, "rss_mb": 544, "steal": 7.2}
+{"round": 1, "bin": "main", "case": "local", "step": 4, "ms": 893, "rss_mb": 543, "steal": 7.1}
+{"round": 1, "bin": "main", "case": "local", "step": 5, "ms": 913, "rss_mb": 544, "steal": 7.4}
+{"round": 1, "bin": "main", "case": "local", "step": 6, "ms": 970, "rss_mb": 545, "steal": 9.0}
+{"round": 1, "bin": "main", "case": "local", "step": 7, "ms": 923, "rss_mb": 544, "steal": 7.3}
+{"round": 1, "bin": "main", "case": "unchanged", "step": 0, "ms": 19, "rss_mb": 36, "steal": 5.9}
+{"round": 1, "bin": "main", "case": "unchanged", "step": 1, "ms": 17, "rss_mb": 34, "steal": 0.0}
+{"round": 1, "bin": "main", "case": "unchanged", "step": 2, "ms": 17, "rss_mb": 36, "steal": 3.8}
+{"round": 1, "bin": "fix", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4803, "rss_mb": 169, "steal": 6.8}
+{"round": 1, "bin": "fix", "case": "remote", "step": 1, "requests": 377, "mb": 112.45, "ms": 10936, "rss_mb": 801, "steal": 3.5}
+{"round": 1, "bin": "fix", "case": "remote", "step": 2, "requests": 17, "mb": 0.07, "ms": 1644, "rss_mb": 546, "steal": 8.0}
+{"round": 1, "bin": "fix", "case": "remote", "step": 3, "requests": 17, "mb": 0.07, "ms": 1656, "rss_mb": 542, "steal": 8.5}
+{"round": 1, "bin": "fix", "case": "remote", "step": 4, "requests": 17, "mb": 0.07, "ms": 1616, "rss_mb": 542, "steal": 6.6}
+{"round": 1, "bin": "fix", "case": "local", "step": 0, "ms": 54221, "rss_mb": 1063, "steal": 48.1}
+{"round": 1, "bin": "fix", "case": "local", "step": 1, "ms": 1190, "rss_mb": 546, "steal": 12.6}
+{"round": 1, "bin": "fix", "case": "local", "step": 2, "ms": 936, "rss_mb": 544, "steal": 7.6}
+{"round": 1, "bin": "fix", "case": "local", "step": 3, "ms": 956, "rss_mb": 543, "steal": 7.6}
+{"round": 1, "bin": "fix", "case": "local", "step": 4, "ms": 1009, "rss_mb": 544, "steal": 7.1}
+{"round": 1, "bin": "fix", "case": "local", "step": 5, "ms": 1060, "rss_mb": 544, "steal": 6.7}
+{"round": 1, "bin": "fix", "case": "local", "step": 6, "ms": 999, "rss_mb": 544, "steal": 7.4}
+{"round": 1, "bin": "fix", "case": "local", "step": 7, "ms": 986, "rss_mb": 544, "steal": 6.7}
+{"round": 1, "bin": "fix", "case": "unchanged", "step": 0, "ms": 19, "rss_mb": 35, "steal": 3.2}
+{"round": 1, "bin": "fix", "case": "unchanged", "step": 1, "ms": 19, "rss_mb": 35, "steal": 3.1}
+{"round": 1, "bin": "fix", "case": "unchanged", "step": 2, "ms": 19, "rss_mb": 36, "steal": 6.5}
+{"round": 1, "bin": "final", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4918, "rss_mb": 169, "steal": 6.2}
+{"round": 1, "bin": "final", "case": "remote", "step": 1, "requests": 323, "mb": 112.45, "ms": 10463, "rss_mb": 802, "steal": 4.3}
+{"round": 1, "bin": "final", "case": "remote", "step": 2, "requests": 1, "mb": 0.01, "ms": 1107, "rss_mb": 546, "steal": 6.1}
+{"round": 1, "bin": "final", "case": "remote", "step": 3, "requests": 1, "mb": 0.01, "ms": 1087, "rss_mb": 542, "steal": 6.3}
+{"round": 1, "bin": "final", "case": "remote", "step": 4, "requests": 1, "mb": 0.01, "ms": 1104, "rss_mb": 542, "steal": 6.1}
+{"round": 1, "bin": "final", "case": "local", "step": 0, "ms": 58357, "rss_mb": 1088, "steal": 48.4}
+{"round": 1, "bin": "final", "case": "local", "step": 1, "ms": 1494, "rss_mb": 546, "steal": 16.7}
+{"round": 1, "bin": "final", "case": "local", "step": 2, "ms": 1051, "rss_mb": 543, "steal": 7.4}
+{"round": 1, "bin": "final", "case": "local", "step": 3, "ms": 1012, "rss_mb": 544, "steal": 7.3}
+{"round": 1, "bin": "final", "case": "local", "step": 4, "ms": 955, "rss_mb": 544, "steal": 6.2}
+{"round": 1, "bin": "final", "case": "local", "step": 5, "ms": 1040, "rss_mb": 544, "steal": 7.1}
+{"round": 1, "bin": "final", "case": "local", "step": 6, "ms": 1066, "rss_mb": 544, "steal": 7.4}
+{"round": 1, "bin": "final", "case": "local", "step": 7, "ms": 1017, "rss_mb": 544, "steal": 7.5}
+{"round": 1, "bin": "final", "case": "unchanged", "step": 0, "ms": 21, "rss_mb": 36, "steal": 5.9}
+{"round": 1, "bin": "final", "case": "unchanged", "step": 1, "ms": 26, "rss_mb": 36, "steal": 6.8}
+{"round": 1, "bin": "final", "case": "unchanged", "step": 2, "ms": 19, "rss_mb": 35, "steal": 5.9}
+{"round": 1, "bin": "cargo", "case": "local", "step": 0, "ms": 62618, "rss_mb": 1029, "steal": 48.6}
+{"round": 1, "bin": "cargo", "case": "local", "step": 1, "ms": 920, "rss_mb": 547, "steal": 5.4}
+{"round": 1, "bin": "cargo", "case": "local", "step": 2, "ms": 956, "rss_mb": 543, "steal": 5.8}
+{"round": 1, "bin": "cargo", "case": "local", "step": 3, "ms": 904, "rss_mb": 545, "steal": 5.6}
+{"round": 1, "bin": "cargo", "case": "local", "step": 4, "ms": 947, "rss_mb": 544, "steal": 6.1}
+{"round": 1, "bin": "cargo", "case": "local", "step": 5, "ms": 954, "rss_mb": 545, "steal": 5.8}
+{"round": 1, "bin": "cargo", "case": "local", "step": 6, "ms": 938, "rss_mb": 544, "steal": 5.5}
+{"round": 1, "bin": "cargo", "case": "local", "step": 7, "ms": 949, "rss_mb": 543, "steal": 5.5}
+{"round": 1, "bin": "cargo", "case": "unchanged", "step": 0, "ms": 137, "rss_mb": 96, "steal": 0.5}
+{"round": 1, "bin": "cargo", "case": "unchanged", "step": 1, "ms": 129, "rss_mb": 97, "steal": 0.0}
+{"round": 1, "bin": "cargo", "case": "unchanged", "step": 2, "ms": 132, "rss_mb": 96, "steal": 0.5}
+{"round": 2, "bin": "fix", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 5143, "rss_mb": 169, "steal": 8.8}
+{"round": 2, "bin": "fix", "case": "remote", "step": 1, "requests": 377, "mb": 112.45, "ms": 11490, "rss_mb": 790, "steal": 3.1}
+{"round": 2, "bin": "fix", "case": "remote", "step": 2, "requests": 17, "mb": 0.07, "ms": 1766, "rss_mb": 544, "steal": 6.7}
+{"round": 2, "bin": "fix", "case": "remote", "step": 3, "requests": 17, "mb": 0.07, "ms": 1857, "rss_mb": 541, "steal": 6.4}
+{"round": 2, "bin": "fix", "case": "remote", "step": 4, "requests": 17, "mb": 0.07, "ms": 1685, "rss_mb": 543, "steal": 7.2}
+{"round": 2, "bin": "fix", "case": "local", "step": 0, "ms": 58344, "rss_mb": 1055, "steal": 47.4}
+{"round": 2, "bin": "fix", "case": "local", "step": 1, "ms": 1156, "rss_mb": 546, "steal": 11.9}
+{"round": 2, "bin": "fix", "case": "local", "step": 2, "ms": 900, "rss_mb": 544, "steal": 6.4}
+{"round": 2, "bin": "fix", "case": "local", "step": 3, "ms": 1104, "rss_mb": 544, "steal": 8.6}
+{"round": 2, "bin": "fix", "case": "local", "step": 4, "ms": 1011, "rss_mb": 544, "steal": 9.6}
+{"round": 2, "bin": "fix", "case": "local", "step": 5, "ms": 969, "rss_mb": 544, "steal": 8.0}
+{"round": 2, "bin": "fix", "case": "local", "step": 6, "ms": 955, "rss_mb": 543, "steal": 7.8}
+{"round": 2, "bin": "fix", "case": "local", "step": 7, "ms": 969, "rss_mb": 544, "steal": 7.7}
+{"round": 2, "bin": "fix", "case": "unchanged", "step": 0, "ms": 19, "rss_mb": 35, "steal": 6.1}
+{"round": 2, "bin": "fix", "case": "unchanged", "step": 1, "ms": 19, "rss_mb": 36, "steal": 6.2}
+{"round": 2, "bin": "fix", "case": "unchanged", "step": 2, "ms": 19, "rss_mb": 37, "steal": 6.5}
+{"round": 2, "bin": "final", "case": "remote", "step": 0, "requests": 469, "mb": 8.85, "ms": 5230, "rss_mb": 170, "steal": 8.5}
+{"round": 2, "bin": "final", "case": "remote", "step": 1, "requests": 323, "mb": 112.47, "ms": 9297, "rss_mb": 803, "steal": 1.9}
+{"round": 2, "bin": "final", "case": "remote", "step": 2, "requests": 1, "mb": 0.01, "ms": 846, "rss_mb": 545, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "remote", "step": 3, "requests": 1, "mb": 0.01, "ms": 813, "rss_mb": 542, "steal": 0.1}
+{"round": 2, "bin": "final", "case": "remote", "step": 4, "requests": 1, "mb": 0.01, "ms": 807, "rss_mb": 542, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "local", "step": 0, "ms": 25667, "rss_mb": 1066, "steal": 0.1}
+{"round": 2, "bin": "final", "case": "local", "step": 1, "ms": 758, "rss_mb": 546, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "local", "step": 2, "ms": 676, "rss_mb": 544, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "local", "step": 3, "ms": 674, "rss_mb": 545, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "local", "step": 4, "ms": 677, "rss_mb": 544, "steal": 0.1}
+{"round": 2, "bin": "final", "case": "local", "step": 5, "ms": 672, "rss_mb": 543, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "local", "step": 6, "ms": 676, "rss_mb": 545, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "local", "step": 7, "ms": 680, "rss_mb": 543, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "unchanged", "step": 0, "ms": 14, "rss_mb": 36, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "unchanged", "step": 1, "ms": 13, "rss_mb": 36, "steal": 0.0}
+{"round": 2, "bin": "final", "case": "unchanged", "step": 2, "ms": 13, "rss_mb": 36, "steal": 0.0}
+{"round": 2, "bin": "cargo", "case": "local", "step": 0, "ms": 28630, "rss_mb": 1062, "steal": 0.1}
+{"round": 2, "bin": "cargo", "case": "local", "step": 1, "ms": 786, "rss_mb": 547, "steal": 0.0}
+{"round": 2, "bin": "cargo", "case": "local", "step": 2, "ms": 708, "rss_mb": 543, "steal": 0.1}
+{"round": 2, "bin": "cargo", "case": "local", "step": 3, "ms": 702, "rss_mb": 543, "steal": 0.0}
+{"round": 2, "bin": "cargo", "case": "local", "step": 4, "ms": 889, "rss_mb": 544, "steal": 0.4}
+{"round": 2, "bin": "cargo", "case": "local", "step": 5, "ms": 1096, "rss_mb": 544, "steal": 11.4}
+{"round": 2, "bin": "cargo", "case": "local", "step": 6, "ms": 922, "rss_mb": 543, "steal": 5.0}
+{"round": 2, "bin": "cargo", "case": "local", "step": 7, "ms": 864, "rss_mb": 543, "steal": 5.1}
+{"round": 2, "bin": "cargo", "case": "unchanged", "step": 0, "ms": 137, "rss_mb": 96, "steal": 0.0}
+{"round": 2, "bin": "cargo", "case": "unchanged", "step": 1, "ms": 117, "rss_mb": 97, "steal": 0.5}
+{"round": 2, "bin": "cargo", "case": "unchanged", "step": 2, "ms": 121, "rss_mb": 97, "steal": 0.0}
+{"round": 2, "bin": "main", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4742, "rss_mb": 171, "steal": 5.7}
+{"round": 2, "bin": "main", "case": "remote", "step": 1, "requests": 2150, "mb": 112.5, "ms": 22607, "rss_mb": 796, "steal": 2.0}
+{"round": 2, "bin": "main", "case": "remote", "step": 2, "requests": 798, "mb": 0.52, "ms": 6838, "rss_mb": 546, "steal": 3.3}
+{"round": 2, "bin": "main", "case": "remote", "step": 3, "requests": 798, "mb": 0.52, "ms": 6923, "rss_mb": 543, "steal": 3.2}
+{"round": 2, "bin": "main", "case": "remote", "step": 4, "requests": 798, "mb": 0.52, "ms": 6784, "rss_mb": 542, "steal": 2.9}
+{"round": 2, "bin": "main", "case": "local", "step": 0, "ms": 56476, "rss_mb": 1098, "steal": 47.5}
+{"round": 2, "bin": "main", "case": "local", "step": 1, "ms": 1181, "rss_mb": 547, "steal": 12.7}
+{"round": 2, "bin": "main", "case": "local", "step": 2, "ms": 917, "rss_mb": 543, "steal": 6.9}
+{"round": 2, "bin": "main", "case": "local", "step": 3, "ms": 936, "rss_mb": 543, "steal": 7.1}
+{"round": 2, "bin": "main", "case": "local", "step": 4, "ms": 986, "rss_mb": 543, "steal": 8.6}
+{"round": 2, "bin": "main", "case": "local", "step": 5, "ms": 977, "rss_mb": 543, "steal": 8.0}
+{"round": 2, "bin": "main", "case": "local", "step": 6, "ms": 925, "rss_mb": 544, "steal": 7.3}
+{"round": 2, "bin": "main", "case": "local", "step": 7, "ms": 986, "rss_mb": 544, "steal": 7.0}
+{"round": 2, "bin": "main", "case": "unchanged", "step": 0, "ms": 19, "rss_mb": 34, "steal": 3.2}
+{"round": 2, "bin": "main", "case": "unchanged", "step": 1, "ms": 15, "rss_mb": 36, "steal": 4.2}
+{"round": 2, "bin": "main", "case": "unchanged", "step": 2, "ms": 16, "rss_mb": 35, "steal": 3.8}
+{"round": 3, "bin": "final", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 5014, "rss_mb": 171, "steal": 6.5}
+{"round": 3, "bin": "final", "case": "remote", "step": 1, "requests": 323, "mb": 112.46, "ms": 9678, "rss_mb": 812, "steal": 3.9}
+{"round": 3, "bin": "final", "case": "remote", "step": 2, "requests": 1, "mb": 0.01, "ms": 1153, "rss_mb": 546, "steal": 5.7}
+{"round": 3, "bin": "final", "case": "remote", "step": 3, "requests": 1, "mb": 0.01, "ms": 1079, "rss_mb": 544, "steal": 6.5}
+{"round": 3, "bin": "final", "case": "remote", "step": 4, "requests": 1, "mb": 0.01, "ms": 1032, "rss_mb": 543, "steal": 6.3}
+{"round": 3, "bin": "final", "case": "local", "step": 0, "ms": 54740, "rss_mb": 1041, "steal": 46.4}
+{"round": 3, "bin": "final", "case": "local", "step": 1, "ms": 1243, "rss_mb": 547, "steal": 13.2}
+{"round": 3, "bin": "final", "case": "local", "step": 2, "ms": 940, "rss_mb": 544, "steal": 7.3}
+{"round": 3, "bin": "final", "case": "local", "step": 3, "ms": 942, "rss_mb": 544, "steal": 7.3}
+{"round": 3, "bin": "final", "case": "local", "step": 4, "ms": 963, "rss_mb": 543, "steal": 6.0}
+{"round": 3, "bin": "final", "case": "local", "step": 5, "ms": 991, "rss_mb": 544, "steal": 8.6}
+{"round": 3, "bin": "final", "case": "local", "step": 6, "ms": 956, "rss_mb": 543, "steal": 7.5}
+{"round": 3, "bin": "final", "case": "local", "step": 7, "ms": 959, "rss_mb": 544, "steal": 7.2}
+{"round": 3, "bin": "final", "case": "unchanged", "step": 0, "ms": 20, "rss_mb": 35, "steal": 2.9}
+{"round": 3, "bin": "final", "case": "unchanged", "step": 1, "ms": 19, "rss_mb": 35, "steal": 3.1}
+{"round": 3, "bin": "final", "case": "unchanged", "step": 2, "ms": 19, "rss_mb": 35, "steal": 0.0}
+{"round": 3, "bin": "cargo", "case": "local", "step": 0, "ms": 61518, "rss_mb": 1038, "steal": 48.8}
+{"round": 3, "bin": "cargo", "case": "local", "step": 1, "ms": 897, "rss_mb": 548, "steal": 5.8}
+{"round": 3, "bin": "cargo", "case": "local", "step": 2, "ms": 914, "rss_mb": 544, "steal": 6.6}
+{"round": 3, "bin": "cargo", "case": "local", "step": 3, "ms": 993, "rss_mb": 543, "steal": 5.2}
+{"round": 3, "bin": "cargo", "case": "local", "step": 4, "ms": 895, "rss_mb": 544, "steal": 5.9}
+{"round": 3, "bin": "cargo", "case": "local", "step": 5, "ms": 871, "rss_mb": 543, "steal": 6.2}
+{"round": 3, "bin": "cargo", "case": "local", "step": 6, "ms": 864, "rss_mb": 544, "steal": 5.8}
+{"round": 3, "bin": "cargo", "case": "local", "step": 7, "ms": 891, "rss_mb": 544, "steal": 6.1}
+{"round": 3, "bin": "cargo", "case": "unchanged", "step": 0, "ms": 122, "rss_mb": 96, "steal": 0.5}
+{"round": 3, "bin": "cargo", "case": "unchanged", "step": 1, "ms": 119, "rss_mb": 97, "steal": 0.5}
+{"round": 3, "bin": "cargo", "case": "unchanged", "step": 2, "ms": 129, "rss_mb": 96, "steal": 0.0}
+{"round": 3, "bin": "main", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4688, "rss_mb": 169, "steal": 5.0}
+{"round": 3, "bin": "main", "case": "remote", "step": 1, "requests": 2150, "mb": 112.5, "ms": 22620, "rss_mb": 802, "steal": 1.6}
+{"round": 3, "bin": "main", "case": "remote", "step": 2, "requests": 798, "mb": 0.52, "ms": 6896, "rss_mb": 546, "steal": 3.7}
+{"round": 3, "bin": "main", "case": "remote", "step": 3, "requests": 798, "mb": 0.52, "ms": 6835, "rss_mb": 543, "steal": 3.0}
+{"round": 3, "bin": "main", "case": "remote", "step": 4, "requests": 798, "mb": 0.52, "ms": 6794, "rss_mb": 543, "steal": 3.2}
+{"round": 3, "bin": "main", "case": "local", "step": 0, "ms": 55597, "rss_mb": 1040, "steal": 48.3}
+{"round": 3, "bin": "main", "case": "local", "step": 1, "ms": 1248, "rss_mb": 547, "steal": 13.5}
+{"round": 3, "bin": "main", "case": "local", "step": 2, "ms": 944, "rss_mb": 544, "steal": 7.9}
+{"round": 3, "bin": "main", "case": "local", "step": 3, "ms": 891, "rss_mb": 543, "steal": 6.6}
+{"round": 3, "bin": "main", "case": "local", "step": 4, "ms": 894, "rss_mb": 543, "steal": 6.6}
+{"round": 3, "bin": "main", "case": "local", "step": 5, "ms": 922, "rss_mb": 544, "steal": 7.1}
+{"round": 3, "bin": "main", "case": "local", "step": 6, "ms": 951, "rss_mb": 544, "steal": 8.2}
+{"round": 3, "bin": "main", "case": "local", "step": 7, "ms": 938, "rss_mb": 543, "steal": 7.6}
+{"round": 3, "bin": "main", "case": "unchanged", "step": 0, "ms": 20, "rss_mb": 35, "steal": 0.0}
+{"round": 3, "bin": "main", "case": "unchanged", "step": 1, "ms": 20, "rss_mb": 36, "steal": 9.1}
+{"round": 3, "bin": "main", "case": "unchanged", "step": 2, "ms": 19, "rss_mb": 37, "steal": 0.0}
+{"round": 3, "bin": "fix", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 5207, "rss_mb": 169, "steal": 9.1}
+{"round": 3, "bin": "fix", "case": "remote", "step": 1, "requests": 377, "mb": 112.45, "ms": 10777, "rss_mb": 804, "steal": 3.3}
+{"round": 3, "bin": "fix", "case": "remote", "step": 2, "requests": 17, "mb": 0.07, "ms": 1587, "rss_mb": 545, "steal": 6.5}
+{"round": 3, "bin": "fix", "case": "remote", "step": 3, "requests": 17, "mb": 0.07, "ms": 1577, "rss_mb": 543, "steal": 6.9}
+{"round": 3, "bin": "fix", "case": "remote", "step": 4, "requests": 17, "mb": 0.07, "ms": 1595, "rss_mb": 543, "steal": 7.4}
+{"round": 3, "bin": "fix", "case": "local", "step": 0, "ms": 55220, "rss_mb": 1039, "steal": 47.9}
+{"round": 3, "bin": "fix", "case": "local", "step": 1, "ms": 1153, "rss_mb": 546, "steal": 12.9}
+{"round": 3, "bin": "fix", "case": "local", "step": 2, "ms": 950, "rss_mb": 543, "steal": 8.0}
+{"round": 3, "bin": "fix", "case": "local", "step": 3, "ms": 931, "rss_mb": 544, "steal": 7.3}
+{"round": 3, "bin": "fix", "case": "local", "step": 4, "ms": 901, "rss_mb": 543, "steal": 6.7}
+{"round": 3, "bin": "fix", "case": "local", "step": 5, "ms": 955, "rss_mb": 544, "steal": 7.2}
+{"round": 3, "bin": "fix", "case": "local", "step": 6, "ms": 920, "rss_mb": 544, "steal": 7.0}
+{"round": 3, "bin": "fix", "case": "local", "step": 7, "ms": 894, "rss_mb": 543, "steal": 6.3}
+{"round": 3, "bin": "fix", "case": "unchanged", "step": 0, "ms": 20, "rss_mb": 35, "steal": 3.1}
+{"round": 3, "bin": "fix", "case": "unchanged", "step": 1, "ms": 19, "rss_mb": 35, "steal": 9.1}
+{"round": 3, "bin": "fix", "case": "unchanged", "step": 2, "ms": 17, "rss_mb": 36, "steal": 7.1}
+{"round": 4, "bin": "cargo", "case": "local", "step": 0, "ms": 62103, "rss_mb": 1064, "steal": 47.0}
+{"round": 4, "bin": "cargo", "case": "local", "step": 1, "ms": 1058, "rss_mb": 547, "steal": 5.3}
+{"round": 4, "bin": "cargo", "case": "local", "step": 2, "ms": 1106, "rss_mb": 544, "steal": 5.8}
+{"round": 4, "bin": "cargo", "case": "local", "step": 3, "ms": 1567, "rss_mb": 544, "steal": 5.8}
+{"round": 4, "bin": "cargo", "case": "local", "step": 4, "ms": 953, "rss_mb": 544, "steal": 6.1}
+{"round": 4, "bin": "cargo", "case": "local", "step": 5, "ms": 974, "rss_mb": 544, "steal": 6.0}
+{"round": 4, "bin": "cargo", "case": "local", "step": 6, "ms": 978, "rss_mb": 544, "steal": 6.6}
+{"round": 4, "bin": "cargo", "case": "local", "step": 7, "ms": 1031, "rss_mb": 544, "steal": 7.0}
+{"round": 4, "bin": "cargo", "case": "unchanged", "step": 0, "ms": 162, "rss_mb": 96, "steal": 0.4}
+{"round": 4, "bin": "cargo", "case": "unchanged", "step": 1, "ms": 146, "rss_mb": 96, "steal": 0.9}
+{"round": 4, "bin": "cargo", "case": "unchanged", "step": 2, "ms": 168, "rss_mb": 96, "steal": 0.0}
+{"round": 4, "bin": "main", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4993, "rss_mb": 168, "steal": 5.8}
+{"round": 4, "bin": "main", "case": "remote", "step": 1, "requests": 2150, "mb": 112.53, "ms": 24147, "rss_mb": 802, "steal": 3.2}
+{"round": 4, "bin": "main", "case": "remote", "step": 2, "requests": 798, "mb": 0.52, "ms": 6962, "rss_mb": 546, "steal": 3.5}
+{"round": 4, "bin": "main", "case": "remote", "step": 3, "requests": 798, "mb": 0.52, "ms": 7050, "rss_mb": 543, "steal": 4.3}
+{"round": 4, "bin": "main", "case": "remote", "step": 4, "requests": 798, "mb": 0.52, "ms": 7065, "rss_mb": 543, "steal": 3.7}
+{"round": 4, "bin": "main", "case": "local", "step": 0, "ms": 53149, "rss_mb": 1071, "steal": 48.7}
+{"round": 4, "bin": "main", "case": "local", "step": 1, "ms": 1236, "rss_mb": 546, "steal": 14.3}
+{"round": 4, "bin": "main", "case": "local", "step": 2, "ms": 935, "rss_mb": 543, "steal": 7.4}
+{"round": 4, "bin": "main", "case": "local", "step": 3, "ms": 951, "rss_mb": 544, "steal": 7.3}
+{"round": 4, "bin": "main", "case": "local", "step": 4, "ms": 929, "rss_mb": 543, "steal": 6.8}
+{"round": 4, "bin": "main", "case": "local", "step": 5, "ms": 941, "rss_mb": 544, "steal": 7.2}
+{"round": 4, "bin": "main", "case": "local", "step": 6, "ms": 939, "rss_mb": 543, "steal": 6.9}
+{"round": 4, "bin": "main", "case": "local", "step": 7, "ms": 930, "rss_mb": 543, "steal": 7.3}
+{"round": 4, "bin": "main", "case": "unchanged", "step": 0, "ms": 22, "rss_mb": 36, "steal": 8.1}
+{"round": 4, "bin": "main", "case": "unchanged", "step": 1, "ms": 18, "rss_mb": 36, "steal": 3.1}
+{"round": 4, "bin": "main", "case": "unchanged", "step": 2, "ms": 19, "rss_mb": 36, "steal": 6.2}
+{"round": 4, "bin": "fix", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4702, "rss_mb": 169, "steal": 5.4}
+{"round": 4, "bin": "fix", "case": "remote", "step": 1, "requests": 377, "mb": 112.46, "ms": 10835, "rss_mb": 802, "steal": 3.9}
+{"round": 4, "bin": "fix", "case": "remote", "step": 2, "requests": 17, "mb": 0.07, "ms": 1635, "rss_mb": 546, "steal": 7.4}
+{"round": 4, "bin": "fix", "case": "remote", "step": 3, "requests": 17, "mb": 0.07, "ms": 1638, "rss_mb": 543, "steal": 7.8}
+{"round": 4, "bin": "fix", "case": "remote", "step": 4, "requests": 17, "mb": 0.07, "ms": 1636, "rss_mb": 544, "steal": 7.7}
+{"round": 4, "bin": "fix", "case": "local", "step": 0, "ms": 54157, "rss_mb": 1047, "steal": 48.2}
+{"round": 4, "bin": "fix", "case": "local", "step": 1, "ms": 1180, "rss_mb": 546, "steal": 14.4}
+{"round": 4, "bin": "fix", "case": "local", "step": 2, "ms": 922, "rss_mb": 543, "steal": 7.7}
+{"round": 4, "bin": "fix", "case": "local", "step": 3, "ms": 964, "rss_mb": 544, "steal": 7.4}
+{"round": 4, "bin": "fix", "case": "local", "step": 4, "ms": 895, "rss_mb": 543, "steal": 6.9}
+{"round": 4, "bin": "fix", "case": "local", "step": 5, "ms": 923, "rss_mb": 545, "steal": 7.6}
+{"round": 4, "bin": "fix", "case": "local", "step": 6, "ms": 918, "rss_mb": 544, "steal": 7.3}
+{"round": 4, "bin": "fix", "case": "local", "step": 7, "ms": 930, "rss_mb": 544, "steal": 7.4}
+{"round": 4, "bin": "fix", "case": "unchanged", "step": 0, "ms": 17, "rss_mb": 36, "steal": 0.0}
+{"round": 4, "bin": "fix", "case": "unchanged", "step": 1, "ms": 18, "rss_mb": 36, "steal": 6.5}
+{"round": 4, "bin": "fix", "case": "unchanged", "step": 2, "ms": 22, "rss_mb": 35, "steal": 10.5}
+{"round": 4, "bin": "final", "case": "remote", "step": 0, "requests": 469, "mb": 8.86, "ms": 4705, "rss_mb": 170, "steal": 6.8}
+{"round": 4, "bin": "final", "case": "remote", "step": 1, "requests": 323, "mb": 112.45, "ms": 9371, "rss_mb": 803, "steal": 3.4}
+{"round": 4, "bin": "final", "case": "remote", "step": 2, "requests": 1, "mb": 0.01, "ms": 981, "rss_mb": 546, "steal": 5.7}
+{"round": 4, "bin": "final", "case": "remote", "step": 3, "requests": 1, "mb": 0.01, "ms": 1003, "rss_mb": 543, "steal": 6.7}
+{"round": 4, "bin": "final", "case": "remote", "step": 4, "requests": 1, "mb": 0.01, "ms": 1376, "rss_mb": 543, "steal": 7.7}
+{"round": 4, "bin": "final", "case": "local", "step": 0, "ms": 54722, "rss_mb": 1048, "steal": 47.9}
+{"round": 4, "bin": "final", "case": "local", "step": 1, "ms": 1246, "rss_mb": 546, "steal": 12.2}
+{"round": 4, "bin": "final", "case": "local", "step": 2, "ms": 872, "rss_mb": 544, "steal": 6.5}
+{"round": 4, "bin": "final", "case": "local", "step": 3, "ms": 912, "rss_mb": 543, "steal": 7.2}
+{"round": 4, "bin": "final", "case": "local", "step": 4, "ms": 937, "rss_mb": 543, "steal": 7.4}
+{"round": 4, "bin": "final", "case": "local", "step": 5, "ms": 949, "rss_mb": 544, "steal": 7.9}
+{"round": 4, "bin": "final", "case": "local", "step": 6, "ms": 912, "rss_mb": 544, "steal": 7.4}
+{"round": 4, "bin": "final", "case": "local", "step": 7, "ms": 939, "rss_mb": 543, "steal": 7.6}
+{"round": 4, "bin": "final", "case": "unchanged", "step": 0, "ms": 19, "rss_mb": 35, "steal": 3.0}
+{"round": 4, "bin": "final", "case": "unchanged", "step": 1, "ms": 18, "rss_mb": 35, "steal": 6.5}
+{"round": 4, "bin": "final", "case": "unchanged", "step": 2, "ms": 18, "rss_mb": 36, "steal": 6.7}
