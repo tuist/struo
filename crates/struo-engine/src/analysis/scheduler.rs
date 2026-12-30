@@ -123,7 +123,7 @@ impl<'a> BuildScheduler<'a> {
         match self.run_settled().await {
             Err(error)
                 if self.context.reuse_waiting_outputs
-                    && super::actions::can_recompute_output(&error) =>
+                    && lookup_may_recover(&self.context.producers, &error) =>
             {
                 tracing::debug!(
                     error = %format!("{error:#}"),
@@ -383,6 +383,13 @@ impl<'a> BuildScheduler<'a> {
     }
 }
 
+/// Whether looking every dependency up could get past `error`. A remote worker
+/// that is unavailable looks like a cache that is, and has used its retries.
+fn lookup_may_recover(producers: &super::actions::Producers, error: &anyhow::Error) -> bool {
+    super::actions::confirmed_missing_blob(error).is_some()
+        || (producers.execution().is_none() && super::actions::can_recompute_output(error))
+}
+
 /// `build_one` reports a target that finishes. This also reports the one that
 /// stops the build, so subscribers can tell it from the targets it stopped.
 async fn build_reporting_failure(
@@ -395,10 +402,11 @@ async fn build_reporting_failure(
         || context.failure_reported_by_run.as_deref() == Some(id);
     let bus = context.event_bus.clone().filter(|_| !reported_elsewhere);
     let starts_over = context.reuse_waiting_outputs;
+    let producers = context.producers.clone();
     let started_at = std::time::Instant::now();
     let result = build_one(context, Arc::clone(&target), inputs).await;
     if let (Err(error), Some(bus)) = (&result, bus) {
-        if starts_over && super::actions::can_recompute_output(error) {
+        if starts_over && lookup_may_recover(&producers, error) {
             return result;
         }
         let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
