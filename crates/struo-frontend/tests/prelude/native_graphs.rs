@@ -2163,8 +2163,16 @@ def check_exact_retry():
     if names(single) != ["a"] or single.get("fallback"):
         fail("retry must not repeat an oversized batch")
 check_exact_retry()
-def solve(step, newer = False, large = None):
+def solve(step, newer = False, large = None, later = None):
+    probe = None
+    revisited = False
     for _ in range(16):
+        if later and names(step) == ["c", "z"] and step["args"]["responses"][0]["request"]["kind"] == "manifest":
+            if not probe or step["args"]["responses"][1]["producer"] != probe or not step.get("fallback"):
+                fail("the later batch must read the completed Z probe")
+            revisited = True
+            if later == "fail":
+                step = swift_package_resolution_fallback({"args": step["args"], "after": []})["deferred"][0]
         inputs = {}
         for response in step["args"]["responses"]:
             request = response["request"]
@@ -2173,6 +2181,10 @@ def solve(step, newer = False, large = None):
             sibling = large or "b"
             dep = {"sourceControl": [{"identity": sibling, "location": {"remote": [candidate(sibling)["location"]]}, "requirement": {"exact": ["1.0.0"]}}]}
             manifest = {"name": name, "toolsVersion": {"_version": "5.1.0"}, "dependencies": [dep] if name == "a" else [], "products": [], "targets": []}
+            if later and name == "z" and names(step) == ["a", "z"] and request["kind"] == "manifest":
+                probe = response["producer"]
+            if later and name == "b":
+                manifest["dependencies"] = [{"sourceControl": [{"identity": "c", "location": {"remote": [candidate("c")["location"]]}, "requirement": {"exact": ["2.0.0"]}}]}]
             if large and request["kind"] == "manifest" and name in [large, "b"]:
                 count = 90000 if name == large and request["pin"]["version"] == "2.0.0" else 50000
                 manifest["targets"] = [{"name": "B", "type": "regular", "exclude": [str(i) for i in range(count)]}]
@@ -2180,6 +2192,8 @@ def solve(step, newer = False, large = None):
             inputs[producer] = [{"kind": "tree", "output": "out/" + producer, "files": {"tools-version.txt": tools, "manifest.json": _json_encode(manifest)}}]
         result = swift_package_resolution_round({"args": step["args"], "label": {"package": ""}, "after": sorted(inputs), "inputs": inputs})
         if not result.get("deferred"):
+            if later and not revisited:
+                fail("expected a later batch after B introduced C")
             return json_decode(result["targets"][0]["attrs"]["selection"])
         step = result["deferred"][0]
         if large and names(step) == ["c"]:
@@ -2190,6 +2204,13 @@ def solve(step, newer = False, large = None):
                 fail("only speculative manifests may time out and retry serially")
     fail("resolution did not converge")
 parallel = solve(batch)
+def check_later_batch():
+    args = dict(state, roots = [roots[0], dict(roots[0], identity = "z")], pins = [pins[0], pins[2], dict(candidate("z"), identity = "z")], packages = dict(packages, c = [candidate("c")], z = [candidate("z")]))
+    first = swift_package_resolution_round({"args": args, "after": []})["deferred"][0]
+    selected = solve(first, later = "success")
+    if [pin["identity"] for pin in selected["pins"]] != ["a", "b", "c", "z"] or solve(first, later = "fail") != selected:
+        fail("retrying C must retain Z and produce the same selection")
+check_later_batch()
 def resolve_lock(previous):
     root = {"name": "Root", "dependencies": [], "products": [], "targets": [], "toolsVersion": {"_version": "5.9.0"}}
     args = dict(state, previous_lock = previous, manifest_producer = "manifest", path = "", absolute_path = "/root", catalog = "root", attrs = {})
