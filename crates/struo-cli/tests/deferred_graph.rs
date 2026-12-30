@@ -2749,6 +2749,58 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
 }
 
 #[test]
+fn a_checkout_with_other_configuration_does_not_reuse_a_shared_graph() {
+    let module = r#"
+def _seed(ctx):
+    return {
+        "targets": [{"name": "left", "kind": "record", "srcs": ["left.json"], "attrs": {"source": "left.json"}}],
+        "roots": ["./first"],
+        "deferred": [defer_graph(key = "first", after = ["./left"], implementation = "define", promises = {"first": "product"}, read = {"./left": ["record.json"]})],
+    }
+
+def define(ctx):
+    value = "plus" if "plus" in ctx["configuration"]["tokens"] else "plain"
+    return {"targets": [{"name": "first", "kind": "product", "attrs": {"value": value}}]}
+
+def _record(ctx):
+    copy_path(ctx["attr"]["source"], declare_output("record.json"))
+    return {}
+
+def _product(ctx):
+    write_path(declare_output("value.txt"), ctx["attr"]["value"])
+    return {}
+
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed)
+"#;
+    let store = tempfile::tempdir().unwrap();
+    let value = |config: &[&str]| {
+        let checkout = Workspace::new(module);
+        write_remote_manifest(&checkout, store.path(), "");
+        let output = invoke_with_remote(&checkout, &[&["build", "first"], config].concat(), &[]);
+        succeeds(output);
+        let resolved = checkout.root.path().join(".struo/out");
+        let mut found = Vec::new();
+        let mut pending = vec![resolved];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.ends_with("value.txt") {
+                    found.push(std::fs::read_to_string(path).unwrap());
+                }
+            }
+        }
+        found
+    };
+    assert_eq!(value(&[]), ["plain"]);
+    assert_eq!(value(&["--config", "token=plus"]), ["plus"]);
+    assert_eq!(value(&[]), ["plain"]);
+}
+
+#[test]
 fn settled_replay_does_not_trust_unchanged_workspace_without_matching_position() {
     let module = r#"
 def _seed(ctx):
