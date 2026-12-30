@@ -939,6 +939,79 @@ async fn an_operation_lost_on_every_submission_fails_without_uploading_again() {
     );
 }
 
+/// `copy_path` runs on this machine even with `--remote`.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_made_here_is_made_again_when_the_cache_that_holds_it_is_down() {
+    const COPIES: &str = r#"
+def _impl(ctx):
+    out = declare_output("value")
+    source = ctx["attr"].get("source")
+    copy_path(source if source else ctx["deps"][0]["value"], out)
+    return {"value": out}
+
+distributed = target_kind(
+    attrs = [attr("source", "string")],
+    deps = [dep("deps", ["copy"])],
+    providers = ["copy"],
+    verbs = [verb("build", ["default"])],
+    impl = _impl,
+)
+"#;
+    let server = tuist_execution::start().await;
+    let checkout = || {
+        let root = workspace(
+            &server.url,
+            COPIES,
+            r#"
+distributed(name = "made", source = "src/made")
+distributed(name = "beside", source = "src/beside", deps = ["made"])
+distributed(name = "app", deps = ["made"])
+"#,
+        );
+        // The file watcher starts over when an entry of the root changes.
+        std::fs::create_dir(root.path().join("src")).unwrap();
+        std::fs::write(root.path().join("src/made"), "made").unwrap();
+        std::fs::write(root.path().join("src/beside"), "one").unwrap();
+        (root, tempfile::tempdir().unwrap())
+    };
+    let build = async |root: &Path, home: &Path, target: &str| {
+        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_struo"))
+            .current_dir(root)
+            .args(["build", "--remote", target])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", home)
+            .env("XDG_RUNTIME_DIR", home)
+            .env("TUIST_TOKEN", "test-token")
+            .env("STRUO_CHANGE_TRACKER", "1")
+            .output()
+            .await
+            .unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+    };
+    let (first, first_home) = checkout();
+    build(first.path(), first_home.path(), "beside").await;
+
+    // Nothing here reads what `made` produced, so it stays in the cache.
+    let (root, home) = checkout();
+    for edit in ["two", "three"] {
+        std::fs::write(root.path().join("src/beside"), edit).unwrap();
+        build(root.path(), home.path(), "beside").await;
+    }
+    let value = |target: &str| {
+        let directory = root.path().join(".struo/out").join(target);
+        let configuration = std::fs::read_dir(directory).ok()?.next()?.unwrap();
+        std::fs::read_to_string(configuration.path().join("value")).ok()
+    };
+    assert_eq!(value("beside").as_deref(), Some("three"));
+    assert_eq!(value("made"), None, "an unread output was downloaded");
+
+    server.service.state.lock().await.reads_unavailable = true;
+    build(root.path(), home.path(), "app").await;
+    assert_eq!(value("app").as_deref(), Some("made"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_output_larger_than_the_budget_is_refused_before_it_is_downloaded() {
     let (_server, root) = faulted([tuist_execution::Fault::Oversize]).await;

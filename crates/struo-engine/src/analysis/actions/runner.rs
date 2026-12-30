@@ -472,6 +472,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                                 .operation
                                 .as_ref()
                                 .is_some_and(DeclaredActionOperation::is_bookkeeping);
+                            let repeats = producers.already_reported(&target.label.id);
                             let policy = super::CachedResultPolicy::for_action(&declared, count);
                             let identifier = declared.identifier.clone();
                             let display_name = declared.display_name.clone();
@@ -480,7 +481,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                             let history = declared.history.clone();
                             let action_index = u32::try_from(index + offset).unwrap_or(u32::MAX);
                             let worker = WorkerLease::new(workers, |worker_id| {
-                                if let Some(bus) = event_bus.filter(|_| reported) {
+                                if let Some(bus) = event_bus.filter(|_| reported && !repeats) {
                                     struo_session::bus_events::action_attempt_started(
                                         bus,
                                         &target.label.id,
@@ -571,10 +572,13 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                                         }),
                                 };
                             let failed = outcome.is_err() || exit_code != 0;
-                            if let Some(bus) = event_bus.filter(|_| reported || failed) {
+                            let starts_over = producers.may_start_over()
+                                && outcome.as_ref().is_err_and(super::lookup_may_recover);
+                            let news = failed || (reported && !(repeats && was_cached));
+                            if let Some(bus) = event_bus.filter(|_| news && !starts_over) {
                                 // A reported action announced its start when
                                 // it took its lane.
-                                if !reported {
+                                if !reported || repeats {
                                     struo_session::bus_events::action_attempt_started(
                                         bus,
                                         &target.label.id,

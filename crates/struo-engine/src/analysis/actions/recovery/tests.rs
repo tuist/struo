@@ -1038,6 +1038,115 @@ async fn a_cancelled_waiter_leaves_the_repair_running_and_it_is_not_run_twice() 
 
 #[cfg(unix)]
 #[tokio::test]
+async fn starting_over_waits_for_repairs_and_retries_what_a_lookup_may_help() {
+    let workspace = Workspace::new();
+    let producers = Producers::with_limits(RepairLimits {
+        executions: 1,
+        ..RepairLimits::default()
+    })
+    .for_build(true);
+    let first = workspace
+        .build_with(analysis(&counting("first")), &producers, None)
+        .await
+        .unwrap();
+    let digest = first.result.outputs[PRODUCED];
+    workspace.lose(digest);
+    let recorded = producers.producer_of(PRODUCED, digest).unwrap();
+    let missing = BTreeMap::from([("missing".to_string(), Digest::of_bytes(b"missing"))]);
+    let producer = |inputs| Producer {
+        target_id: recorded.target_id.clone(),
+        verb: recorded.verb.clone(),
+        index: recorded.index,
+        identifier: recorded.identifier.clone(),
+        report: ProducerReport::default(),
+        action: producers
+            .store_action(
+                &recorded.action.load().unwrap().0,
+                recorded.action.digest,
+                &[],
+            )
+            .unwrap(),
+        setup: None,
+        inputs,
+        outputs: recorded.outputs.clone(),
+    };
+
+    // Nobody recorded what makes `missing`, and the only task that waits for
+    // this repair stops before it hears that.
+    producers.record(producer(missing));
+    let mut waiter = Box::pin(workspace.restore(&producers, digest));
+    while lock(&producers.inner.repairs).is_empty() {
+        assert!(futures::poll!(&mut waiter).is_pending());
+        tokio::task::yield_now().await;
+    }
+    drop(waiter);
+    // A source changed under this action, and the next run repeats it.
+    producers.note_unkeyed(digest, Digest::of_bytes(b"changed"));
+    producers.start_over().await;
+    assert!(lock(&producers.inner.repairs).is_empty());
+    assert_eq!(producers.later_key(digest), None);
+
+    // The lookup found it, so the producer has all it needs.
+    producers.record(producer(BTreeMap::new()));
+    workspace.restore(&producers, digest).await.unwrap();
+    assert_eq!(workspace.read(PRODUCED), "first");
+    assert_eq!(workspace.runs(), 2);
+}
+
+/// The command may write files it doesn't declare, which a step before it
+/// removes again.
+#[tokio::test]
+async fn starting_over_runs_an_uncached_command_again() {
+    let workspace = Workspace::new();
+    let producers = Producers::default().for_build(true);
+    std::fs::write(workspace.path().join("stamp"), "done").unwrap();
+    let runs = std::cell::Cell::new(0);
+    let run = async || {
+        let command = async || {
+            runs.set(runs.get() + 1);
+            Ok(single_output("stamp", Digest::of_bytes(b"done")))
+        };
+        producers
+            .run_uncached_once(workspace.path(), Digest::of_bytes(b"command"), command)
+            .await
+            .unwrap();
+        runs.get()
+    };
+
+    assert_eq!(run().await, 1);
+    assert_eq!(run().await, 1, "another target declares it too");
+    producers.start_over().await;
+    assert_eq!(run().await, 2);
+}
+
+/// The next run removes and replaces outputs again, in its own order.
+#[cfg(unix)]
+#[tokio::test]
+async fn starting_over_forgets_which_outputs_are_on_disk_and_who_wrote_them() {
+    let workspace = Workspace::new();
+    let producers = Producers::default().for_build(true);
+    let lease = struo_core::WorkspaceExecutionLease::acquire(workspace.path(), true)
+        .await
+        .unwrap();
+    producers.set_local_reuse(lease, None);
+    let first = workspace
+        .build_with(analysis(&counting("first")), &producers, None)
+        .await
+        .unwrap();
+    let digest = first.result.outputs[PRODUCED];
+    workspace.restore(&producers, digest).await.unwrap();
+    let replaced = single_output(PRODUCED, Digest::of_bytes(b"replaced"));
+    producers.note_written(&replaced.outputs);
+
+    producers.start_over().await;
+    workspace.lose(digest);
+    workspace.restore(&producers, digest).await.unwrap();
+    assert_eq!(workspace.read(PRODUCED), "first");
+    assert_eq!(workspace.runs(), 2);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_repair_that_runs_out_of_time_fails_and_is_not_attempted_again() {
     let workspace = Workspace::new();
     let producers = Producers::with_limits(RepairLimits {
