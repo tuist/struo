@@ -8,6 +8,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use sha2::Digest as _;
+
 const MODULE: &str = r#"
 def _wide_impl(ctx):
     out = ctx["build_dir"]
@@ -821,15 +823,7 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
         "fresh checkout never downloaded the skipped blob"
     );
 
-    let tracked = cfg!(target_os = "linux");
-    if tracked {
-        // The first build started the file watcher, and this one records what it
-        // covers. Without a watcher, as on macOS, every build visits the producer.
-        std::fs::write(fresh_root.path().join("src/first.txt"), "next-one:").unwrap();
-        run(fresh_root.path(), fresh_home.path(), "first");
-
-        // Neither tier knows the producer's result any more either. An edit that
-        // doesn't read the skipped output must not ask about it.
+    let forget_results = || {
         for path in walk(&fresh_home.path().join("cache/struo/cas/actions")) {
             std::fs::remove_file(path).unwrap();
         }
@@ -839,6 +833,17 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
                 std::fs::remove_file(&path).unwrap();
             }
         }
+    };
+    let tracked = cfg!(target_os = "linux");
+    if tracked {
+        // The first build started the file watcher, and this one records what it
+        // covers. Without a watcher, as on macOS, every build visits the producer.
+        std::fs::write(fresh_root.path().join("src/first.txt"), "next-one:").unwrap();
+        run(fresh_root.path(), fresh_home.path(), "first");
+
+        // Neither tier knows the producer's result any more either. An edit that
+        // doesn't read the skipped output must not ask about it.
+        forget_results();
         std::fs::write(fresh_root.path().join("src/first.txt"), "again-one:").unwrap();
         run(fresh_root.path(), fresh_home.path(), "first");
         assert_eq!(
@@ -887,5 +892,225 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
         "{last}"
     );
 
+    if tracked {
+        // The watcher vouches for a file no action read, but an edit to it still
+        // counts. The producer's result is gone, so visiting it runs it.
+        run(fresh_root.path(), fresh_home.path(), "first");
+        forget_results();
+        let runs = || std::fs::read_to_string(fresh_root.path().join("logs/runs.log")).unwrap();
+        let before = runs().matches("produce").count();
+        std::fs::write(fresh_root.path().join("src/unread.txt"), "edited").unwrap();
+        run(fresh_root.path(), fresh_home.path(), "first");
+        assert_eq!(runs().matches("produce").count(), before + 1);
+    }
+
     server.abort();
+}
+
+/// Checkouts of one chain of steps that share a remote cache.
+struct Steps {
+    store: tempfile::TempDir,
+    made: String,
+}
+
+impl Steps {
+    fn new() -> Self {
+        Self {
+            store: tempfile::tempdir().unwrap(),
+            // A cache keeps smaller outputs inside the result that names them.
+            made: "made".repeat(10_000),
+        }
+    }
+
+    fn checkout(&self) -> StepsCheckout {
+        const STEPS: &str = r#"
+def _step(ctx):
+    out = declare_output("value")
+    inputs = ["src/" + ctx["label"]["name"]] + ctx["attr"].get("reads", [])
+    run_action(
+        argv = ["/bin/sh", "-c", "out=$1; shift; cat \"$@\" > \"$out\"", "sh", out] + inputs,
+        inputs = inputs,
+        outputs = [out],
+    )
+    return {}
+
+step = target_kind(
+    attrs = [attr("reads", "list<string>")],
+    deps = [dep("deps", ["step"])],
+    providers = ["step"],
+    verbs = [verb("build", ["default"])],
+    impl = _step,
+)
+"#;
+        let checkout = StepsCheckout {
+            root: tempfile::tempdir().unwrap(),
+            home: tempfile::tempdir().unwrap(),
+        };
+        let root = checkout.root.path();
+        // The file watcher starts over when an entry of the root changes.
+        std::fs::create_dir(root.join("src")).unwrap();
+        checkout.edit("made", &self.made);
+        for name in ["middle", "app"] {
+            checkout.edit(name, &format!("{name} "));
+        }
+        std::fs::write(root.join("steps.star"), STEPS).unwrap();
+        std::fs::write(
+            root.join("struo.star"),
+            format!(
+                r#"load("steps.star", "step")
+modules(paths = ["steps.star"])
+infrastructure(name = "shared", kind = "object_store", url = "file://{}")
+use_infrastructure(cache = {{"provider": "shared"}})
+step(name = "made")
+step(name = "middle", deps = ["made"], reads = [".struo/out/made/value"])
+step(name = "app", deps = ["middle"], reads = [".struo/out/middle/value"])
+"#,
+                self.store.path().display()
+            ),
+        )
+        .unwrap();
+        checkout
+    }
+
+    /// Both caches keep the results and lose what they name.
+    fn lose_content(&self, checkout: &StepsCheckout) {
+        std::fs::remove_dir_all(self.store.path().join("v2/cas")).unwrap();
+        std::fs::remove_dir_all(checkout.home.path().join(".cache/struo/cas/cas")).unwrap();
+    }
+}
+
+struct StepsCheckout {
+    root: tempfile::TempDir,
+    home: tempfile::TempDir,
+}
+
+impl StepsCheckout {
+    fn edit(&self, name: &str, contents: &str) {
+        std::fs::write(self.root.path().join("src").join(name), contents).unwrap();
+    }
+
+    /// Run a command that has to succeed and return what it printed.
+    fn build(&self, target: &str) -> String {
+        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            .current_dir(self.root.path())
+            .args(["build", target])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", self.home.path())
+            .env("XDG_RUNTIME_DIR", self.home.path())
+            .env("STRUO_CHANGE_TRACKER", "1")
+            .output()
+            .unwrap();
+        let report = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{report}");
+        report
+    }
+
+    fn value(&self, target: &str) -> Option<String> {
+        let path = self.root.path().join(".struo/out").join(target);
+        std::fs::read_to_string(path.join("value")).ok()
+    }
+}
+
+/// Making `middle` again needs `made`, which this build only knows as a
+/// dependency that an earlier build left in the cache.
+#[test]
+fn a_step_whose_input_the_cache_also_lost_is_made_again() {
+    let steps = Steps::new();
+    let made = &steps.made;
+    let seed = steps.checkout();
+    seed.build("app");
+    seed.edit("middle", "changed ");
+    seed.build("app");
+
+    let fresh = steps.checkout();
+    for app in ["one ", "two "] {
+        fresh.edit("app", app);
+        fresh.build("app");
+        assert_eq!(fresh.value("app").unwrap(), format!("{app}middle {made}"));
+    }
+    assert_eq!(fresh.value("made"), None);
+    steps.lose_content(&fresh);
+    fresh.edit("app", "three ");
+    fresh.edit("middle", "changed ");
+    let report = fresh.build("app");
+    assert_eq!(fresh.value("app").unwrap(), format!("three changed {made}"));
+    for target in ["made", "middle", "app"] {
+        let lines = report.matches(&format!("✓ {target} ")).count();
+        assert_eq!(lines, 1, "{target} is reported once:\n{report}");
+    }
+}
+
+/// The second run makes `stamp` again, so what the first one read from it no
+/// longer describes the file its readers get.
+#[test]
+fn a_build_that_starts_over_hashes_generated_files_again() {
+    let steps = Steps::new();
+    let seed = steps.checkout();
+    seed.build("app");
+    seed.edit("middle", "changed ");
+    seed.build("app");
+
+    let fresh = steps.checkout();
+    let append = |file: &str, text: &str| {
+        let path = fresh.root.path().join(file);
+        let contents = std::fs::read_to_string(&path).unwrap() + text;
+        std::fs::write(path, contents).unwrap();
+    };
+    append(
+        "steps.star",
+        r#"
+def _stamp(ctx):
+    out = declare_output("value")
+    run_action(argv = ["/bin/sh", "-c", "echo run >> src/runs; cat src/runs > \"$1\"", "sh", out], outputs = [out], cacheable = False)
+    return {}
+
+def _hashed(ctx):
+    stamp = workspace_root() + "/.struo/out/stamp"
+    write_path(declare_output("value"), host_file_sha256(stamp + "/value"))
+    write_path(declare_output("printed"), host_command(["/bin/cat", stamp + "/value"]))
+    write_path(declare_output("listed"), host_tree_sha256(stamp))
+    materialize_host_tree(stamp, declare_output("copied"))
+    return {}
+
+stamp = target_kind(impl = _stamp, providers = ["step"], verbs = [verb("build", ["default"])])
+hashed = target_kind(impl = _hashed, deps = [dep("deps", ["step"])], providers = ["step"], verbs = [verb("build", ["default"])])
+"#,
+    );
+    append(
+        "struo.star",
+        r#"load("steps.star", "hashed", "stamp")
+stamp(name = "stamp")
+hashed(name = "hashed", deps = ["stamp"])
+step(name = "reader", deps = ["stamp"], reads = ["src/runs"])
+step(name = "last", deps = ["made", "hashed", "reader"], reads = [".struo/out/made/value"])
+"#,
+    );
+    fresh.edit("last", "last ");
+    fresh.edit("reader", "");
+    for app in ["one ", "two "] {
+        fresh.edit("app", app);
+        fresh.build("app");
+    }
+    steps.lose_content(&fresh);
+    // Only `last` reads `made`, after the others have read what `stamp` wrote.
+    fresh.build("last");
+    let stamp = fresh.value("stamp").unwrap();
+    assert_eq!(stamp, "run\nrun\n", "the build started over");
+    assert_eq!(fresh.value("reader").unwrap(), stamp);
+    assert_eq!(
+        fresh.value("hashed").unwrap(),
+        hex::encode(sha2::Sha256::digest(&stamp))
+    );
+    let hashed = |output: &str| {
+        let path = fresh.root.path().join(".struo/out/hashed").join(output);
+        std::fs::read_to_string(path).unwrap()
+    };
+    assert_eq!(hashed("printed").trim(), stamp.trim());
+    assert_eq!(hashed("copied/value"), stamp);
+    let tree = fresh.root.path().join(".struo/out/stamp");
+    assert_eq!(
+        hashed("listed"),
+        struo_host_tree::host_tree_sha256_hex(&tree).unwrap()
+    );
 }
