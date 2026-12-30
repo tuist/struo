@@ -130,7 +130,12 @@ response(name = "probe", url = {url:?}, refresh = {refresh:?}, cache_only = {})
     }
 
     fn build(&self) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_struo"))
+        self.command().output().unwrap()
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
+        command
             .current_dir(self.0.path())
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -138,9 +143,8 @@ response(name = "probe", url = {url:?}, refresh = {refresh:?}, cache_only = {})
             .env("XDG_CACHE_HOME", self.0.path().join("cache"))
             .env("XDG_CONFIG_HOME", self.0.path().join("config"))
             .env("XDG_STATE_HOME", self.0.path().join("state"))
-            .args(["--format", "json", "--cpu-limit", "2", "build", "resolved"])
-            .output()
-            .unwrap()
+            .args(["--format", "json", "--cpu-limit", "2", "build", "resolved"]);
+        command
     }
 
     fn value(&self) -> String {
@@ -203,4 +207,73 @@ fn authorization_and_server_failures_are_not_metadata_absence() {
             .exists());
     }
     assert_eq!(server.requests.load(Ordering::SeqCst), 3);
+}
+
+/// Without a file watcher, as on macOS, every build visits every dependency.
+#[test]
+fn an_edit_asks_no_cache_for_answers_the_resolved_graph_already_used() {
+    let server = Server::new(200);
+    let store = tempfile::tempdir().unwrap();
+    let checkout = || {
+        let workspace = Workspace::new();
+        let module = MODULE.replace(
+            "    write_path(declare_output(\"value.txt\"), ctx[\"attr\"][\"value\"])\n",
+            r#"    out = declare_output("value.txt")
+    run_action(argv = ["/bin/sh", "-c", "printf '%s ' \"$1\" | cat - source > \"$2\"", "sh", ctx["attr"]["value"], out], inputs = ["source"], outputs = [out])
+"#,
+        )
+        // A graph is only replayed when the kinds allow every edge in it.
+        .replace(
+            "project = target_kind(",
+            "project = target_kind(deps = [dep(\"deps\", [\"product\"])], ",
+        )
+        .replace(
+            "product = target_kind(",
+            "product = target_kind(providers = [\"product\"], ",
+        );
+        std::fs::write(workspace.0.path().join("metadata.star"), module).unwrap();
+        std::fs::write(workspace.0.path().join("source"), "one").unwrap();
+        workspace.configure(&server.url, "epoch-1", false);
+        let manifest = workspace.0.path().join("struo.star");
+        let configured = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(
+            manifest,
+            format!(
+                "{configured}\nuse_infrastructure(cache = {{'provider': 'shared'}})\ninfrastructure(name = 'shared', kind = 'object_store', url = 'file://{}')\n",
+                store.path().display()
+            ),
+        )
+        .unwrap();
+        workspace
+    };
+    let build = |workspace: &Workspace| {
+        success(
+            workspace
+                .command()
+                .env("STRUO_CHANGE_TRACKER", "0")
+                .output()
+                .unwrap(),
+        );
+        workspace.value()
+    };
+    assert_eq!(build(&checkout()), "selected-17 one");
+    let restored = checkout();
+    assert_eq!(build(&restored), "selected-17 one");
+    assert_eq!(server.requests.load(Ordering::SeqCst), 1);
+
+    std::fs::remove_dir_all(store.path()).unwrap();
+    std::fs::create_dir(store.path()).unwrap();
+    std::fs::write(restored.0.path().join("source"), "two").unwrap();
+    assert_eq!(build(&restored), "selected-17 two");
+    assert_eq!(server.requests.load(Ordering::SeqCst), 1);
+
+    // Resolving again reads the answer, which nobody has any more.
+    let module = restored.0.path().join("metadata.star");
+    let changed = std::fs::read_to_string(&module).unwrap().replace(
+        "return {\"targets\"",
+        "value += \"!\"\n    return {\"targets\"",
+    );
+    std::fs::write(&module, changed).unwrap();
+    assert_eq!(build(&restored), "selected-17! two");
+    assert_eq!(server.requests.load(Ordering::SeqCst), 2);
 }

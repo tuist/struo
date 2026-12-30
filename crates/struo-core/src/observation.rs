@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use struo_cas::{ActionResult, CacheProvider, Digest};
 
@@ -125,6 +126,59 @@ pub async fn lookup_retained_observation(
         })?
         .map(|result| remap(&result, OUTPUT, destination(action)?))
         .transpose()
+}
+
+fn recalled_key(action: &Action, workspace: &Path) -> Result<Digest> {
+    let mut digest = crate::InputDigestBuilder::new(b"struo.recalled-observation.v1");
+    digest.push_bytes(key(action)?.as_bytes());
+    digest.push_bytes(workspace.as_os_str().as_encoded_bytes());
+    Ok(digest.finish())
+}
+
+/// The answer this workspace last got from a remote cache, without asking it
+/// again. Only for callers that need to know which answer it was: the cache may
+/// have lost its content since, and then a lookup can acquire a new one.
+pub async fn recall_retained_observation(
+    action: &Action,
+    workspace: &Path,
+    cache: &CacheProvider,
+) -> Option<ActionResult> {
+    if !cache.has_remote() {
+        return None;
+    }
+    let recalled = cache
+        .local_tier()
+        .get_action_result(&recalled_key(action, workspace).ok()?)
+        .await
+        .ok()??;
+    remap(&recalled, OUTPUT, destination(action).ok()?).ok()
+}
+
+/// Keep an answer from a remote cache for [`recall_retained_observation`].
+pub async fn remember_retained_observation(
+    action: &Action,
+    workspace: &Path,
+    cache: &CacheProvider,
+    result: &ActionResult,
+) {
+    if !cache.has_remote()
+        || recall_retained_observation(action, workspace, cache)
+            .await
+            .as_ref()
+            == Some(result)
+    {
+        return;
+    }
+    let remembered = async {
+        let retained = remap(result, destination(action)?, OUTPUT)?;
+        cache
+            .put_local_hint(&recalled_key(action, workspace)?, &retained)
+            .await?;
+        Ok::<_, Error>(())
+    };
+    if let Err(error) = remembered.await {
+        tracing::debug!(%error, "could not remember a retained answer");
+    }
 }
 
 /// Establish one logical response independently of its caller's output path.

@@ -271,6 +271,7 @@ async fn a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies
             &cache,
             None,
             false,
+            false,
             |_| true,
         )
         .await
@@ -294,6 +295,7 @@ async fn a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies
             &producers,
             &cache,
             None,
+            false,
             false,
             |_| true,
         )
@@ -395,6 +397,7 @@ async fn borrowed_reuse_without_removals_skips_populating_available_inputs() {
             &Producers::default(),
             &cache,
             None,
+            false,
             false,
             |_| true,
         )
