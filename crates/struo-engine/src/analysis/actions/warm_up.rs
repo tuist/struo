@@ -1,7 +1,7 @@
 //! Runs the stateful form of commands that so far only built without state, at
 //! a time nobody waits for them, and keeps nothing but the state.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -145,6 +145,15 @@ impl Limits<'_> {
         }
     }
 
+    async fn reached(&self) -> Stop {
+        loop {
+            if let Some(stop) = self.check_time() {
+                return stop;
+            }
+            tokio::time::sleep(POLL).await;
+        }
+    }
+
     /// Whether taking `more` bytes would leave less than a sixteenth of the
     /// memory this process can see to everything else.
     fn check_memory(more: u64) -> Option<Stop> {
@@ -235,6 +244,18 @@ pub fn run<'a>(
     })
 }
 
+/// A directory with room for `outputs`, laid out as they are in `output_dir`.
+async fn scratch_for(session: &WarmUp, outputs: &[String], output_dir: &str) -> Result<PathBuf> {
+    let scratch = session.scratch()?;
+    for output in outputs {
+        let inside = Path::new(output).strip_prefix(output_dir)?;
+        if let Some(parent) = inside.parent() {
+            tokio::fs::create_dir_all(scratch.join(parent)).await?;
+        }
+    }
+    Ok(scratch)
+}
+
 async fn fill(
     workspace: &Path,
     cache: &CacheProvider,
@@ -280,14 +301,13 @@ async fn fill(
     if let Some(stop) = Limits::check_memory(lease.host_request().memory_bytes) {
         return Ok(Some(stop));
     }
-    let scratch = limits.session.scratch()?;
-    for output in &declared.outputs {
-        let inside = Path::new(output).strip_prefix(output_dir)?;
-        if let Some(parent) = inside.parent() {
-            tokio::fs::create_dir_all(scratch.join(parent)).await?;
-        }
-    }
-    let transaction = local_reuse::begin_managed(workspace, manager, state).await?;
+    let scratch = scratch_for(limits.session, &declared.outputs, output_dir).await?;
+    // A process that left its group can hold the state open for as long as it
+    // likes, so waiting for the state has the same limits as the command.
+    let transaction = tokio::select! {
+        transaction = local_reuse::begin_managed(workspace, manager, state) => transaction?,
+        stop = limits.reached() => return Ok(Some(stop)),
+    };
     transaction.link_outputs(&scratch)?;
     let lease = lease.with_local_state_lease(Some(&transaction));
     let stopped = {
@@ -335,8 +355,12 @@ async fn fill(
             }
         }
     };
-    if stopped.is_none() {
-        transaction.commit().await?;
+    // A build that started meanwhile may have replaced what the command read.
+    if let Some(stop) = stopped.or_else(|| limits.check_time()) {
+        return Ok(Some(stop));
     }
-    Ok(stopped)
+    tokio::select! {
+        committed = transaction.commit() => committed.map(|()| None),
+        stop = limits.reached() => Ok(Some(stop)),
+    }
 }

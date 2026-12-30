@@ -1351,6 +1351,7 @@ fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
 
 /// A compiler whose output names the state it started from, and which waits
 /// for `released` when its source starts with `slow` and it has state to fill.
+/// With the source `late`, a build interrupts the warm-up as the compiler exits.
 const WARM_MODULE: &str = r#"
 def _impl(ctx):
     dir = ctx["build_dir"]
@@ -1364,11 +1365,15 @@ if [ -n "$state" ]; then
     history=empty; [ ! -f "$state/history" ] || history=$(cat "$state/history")
     echo "$$" > pid
     while [ "$source" = slow ] && [ ! -e released ]; do sleep 0.05; done
+    [ "$source" != daemon ] || { setsid sleep 30 </dev/null >/dev/null 2>&1 & echo "$!" > daemon; }
     printf %s "$source" > "$state/history"
 else
     history=clean
 fi
 printf %s/%s "$history" "$source" > "$out"
+if [ "$source" = late ] && [ -n "$state" ]; then
+    exec rm -f .struo/local-execution-state/warm-up/active
+fi
 """
     run_action(
         argv = ["/bin/sh", "-c", script, "sh", "source", dir + "/value"],
@@ -1531,4 +1536,54 @@ fn a_build_or_a_deleted_checkout_stops_the_warm_up() {
     let moved = deleted.home.path().join("trash");
     std::fs::rename(deleted.root.path(), &moved).unwrap();
     deleted.wait_until("the compiler survived its checkout", |_| !alive(compiler));
+}
+
+/// The build may have replaced what the compiler read, even though the compiler
+/// itself succeeded.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_warm_up_that_finishes_as_a_build_starts_keeps_no_state() {
+    let fixture = WarmFixture::new("late");
+    assert_eq!(fixture.build(&[]), "clean/late");
+    fixture.wait_until("the warm-up never started", |_| {
+        fixture.compiler().is_some()
+    });
+    let lock = fixture
+        .root
+        .path()
+        .join(".struo/locks/local-state-warm-up.lock");
+    fixture.wait_until("the warm-up never stopped", |_| {
+        std::fs::File::open(&lock).unwrap().try_lock().is_ok()
+    });
+    fixture.write("source", "B");
+    assert_eq!(fixture.build(&[]), "empty/B");
+}
+
+/// The kernel keeps the state locked for as long as such a process lives.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_process_the_compiler_leaves_behind_does_not_keep_the_warm_up_running() {
+    let fixture = WarmFixture::new("daemon");
+    assert_eq!(fixture.build(&[]), "clean/daemon");
+    fixture.wait_until("the warm-up never started", |root| {
+        std::fs::read_to_string(root.join("daemon")).is_ok_and(|pid| pid.ends_with('\n'))
+    });
+    let warm_up = fixture
+        .root
+        .path()
+        .join(".struo/local-execution-state/warm-up");
+    std::fs::remove_file(warm_up.join("active")).unwrap();
+    let lock = fixture
+        .root
+        .path()
+        .join(".struo/locks/local-state-warm-up.lock");
+    let interrupted = std::time::Instant::now();
+    fixture.wait_until("the warm-up never stopped", |_| {
+        std::fs::File::open(&lock).unwrap().try_lock().is_ok()
+    });
+    let waited = interrupted.elapsed();
+    let daemon = std::fs::read_to_string(fixture.root.path().join("daemon")).unwrap();
+    let daemon = nix::unistd::Pid::from_raw(daemon.trim().parse().unwrap());
+    nix::sys::signal::kill(daemon, nix::sys::signal::Signal::SIGKILL).unwrap();
+    assert!(waited < std::time::Duration::from_secs(10), "{waited:?}");
 }
