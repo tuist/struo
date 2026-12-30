@@ -186,6 +186,8 @@ pub use source_transaction::{
 };
 pub use store::{ignore_state_directory, WorkspaceStore};
 pub use stream::{ActionOutputObserver, ActionOutputStream, SecretGrant};
+#[cfg(target_os = "linux")]
+pub use struo_foundation::kill_actions_with_process;
 pub use struo_foundation::local::tools::program_libraries;
 pub use struo_foundation::{
     capture_read_only_command, command_path, contains_secret_marker, maybe_run_read_only_helper,

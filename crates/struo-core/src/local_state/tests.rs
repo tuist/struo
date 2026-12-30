@@ -46,6 +46,38 @@ async fn source_independence_compatibility_and_dirty_recovery() {
     recovered.commit().await.unwrap();
 }
 
+/// A command without an output directory leaves the link alone, and must not
+/// pass for the warm-up that used the state before it.
+#[cfg(unix)]
+#[tokio::test]
+async fn only_the_last_holder_of_state_can_pass_for_a_leftover_warm_up() {
+    let (workspace, _lease, state) = setup().await;
+    let lock = async || {
+        let path = ".struo/locks/local-execution-state/a.lock";
+        let file = lock_file(&workspace.path().join(path)).unwrap();
+        // A process that another test is starting can briefly share the lock.
+        while try_lock(&file, true).is_err() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        file
+    };
+    let warm_up = state.begin(A, "same", 0, false).await.unwrap();
+    let outputs = warm_up::outputs(&workspace.path().canonicalize().unwrap());
+    warm_up.link_outputs(&outputs).unwrap();
+    drop(warm_up);
+    let leftover = lock().await;
+    tokio::time::timeout(Duration::from_secs(20), state.held_by_leftover_warm_up(A))
+        .await
+        .expect("the warm-up's command holds the state");
+    drop(leftover);
+
+    drop(state.begin(A, "same", 0, false).await.unwrap());
+    let _leftover = lock().await;
+    tokio::time::timeout(Duration::from_secs(2), state.held_by_leftover_warm_up(A))
+        .await
+        .expect_err("a build's command holds the state");
+}
+
 #[tokio::test]
 async fn workspace_copy_and_boot_change_fence_ready_state() {
     let (workspace, lease, state) = setup().await;
