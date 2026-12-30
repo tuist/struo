@@ -309,7 +309,8 @@ impl SourceDigestCache {
     }
 
     /// Give the watcher something to vouch for in declared files no action
-    /// hashed, such as a license that a compiler reports it never read.
+    /// hashed, such as a license that a compiler reports it never read. That is
+    /// no observation: another action may have read the file before an edit.
     pub(super) fn cover_files<'a>(
         &self,
         workspace: &Path,
@@ -328,7 +329,7 @@ impl SourceDigestCache {
                     .symlink_metadata()
                     .is_ok_and(|metadata| metadata.is_file())
             {
-                let _ = self.digest(workspace, relative);
+                let _ = self.entry_digest(workspace, relative);
             }
         }
     }
@@ -355,6 +356,12 @@ impl SourceDigestCache {
     }
 
     pub(super) fn digest(&self, workspace: &Path, relative: &str) -> std::io::Result<Digest> {
+        let digest = self.entry_digest(workspace, relative)?;
+        self.record_observation(relative, digest);
+        Ok(digest)
+    }
+
+    fn entry_digest(&self, workspace: &Path, relative: &str) -> std::io::Result<Digest> {
         // Nothing wrote here since the entry was recorded, so the entry is the
         // answer and the filesystem has nothing to add. This is where a watcher
         // earns its keep: for a directory it replaces a walk of every entry
@@ -369,7 +376,6 @@ impl SourceDigestCache {
                 .filter(|entry| watched(relative, entry))
                 .map(|entry| entry.digest)
             {
-                self.record_observation(relative, digest);
                 return Ok(digest);
             }
         }
@@ -411,7 +417,6 @@ impl SourceDigestCache {
             })
             .map(|entry| entry.digest)
         {
-            self.record_observation(relative, digest);
             return Ok(digest);
         }
         let struo_core::SourceDigest {
@@ -439,7 +444,6 @@ impl SourceDigestCache {
         if !(unsettled && previous.is_some_and(|entry| entry.digest == digest)) {
             self.inner.dirty.store(true, Ordering::Relaxed);
         }
-        self.record_observation(relative, digest);
         Ok(digest)
     }
 
