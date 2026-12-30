@@ -308,6 +308,31 @@ impl SourceDigestCache {
             .is_none_or(|entry| !watched(relative, entry))
     }
 
+    /// Give the watcher something to vouch for in declared files no action
+    /// hashed, such as a license that a compiler reports it never read.
+    pub(super) fn cover_files<'a>(
+        &self,
+        workspace: &Path,
+        sources: impl IntoIterator<Item = &'a String>,
+    ) {
+        for relative in sources {
+            let known = self
+                .inner
+                .entries
+                .read()
+                .expect("source digest cache lock poisoned")
+                .contains_key(relative);
+            if !known
+                && !relative.starts_with(".struo/out/")
+                && struo_core::source_path(workspace, relative)
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file())
+            {
+                let _ = self.digest(workspace, relative);
+            }
+        }
+    }
+
     /// Paths this invocation hashed whose changes the watcher does not report.
     pub(super) fn observed_unwatched_paths(&self) -> Vec<String> {
         let entries = self
