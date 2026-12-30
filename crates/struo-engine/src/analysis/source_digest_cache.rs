@@ -495,6 +495,15 @@ impl SourceDigestCache {
             .remove(relative);
     }
 
+    /// Look at every source again, for a build that starts over.
+    pub(super) fn forget_source_stamps(&self) {
+        self.inner
+            .source_stamps
+            .write()
+            .expect("source stamp lock poisoned")
+            .clear();
+    }
+
     /// Whether the recorded description of `relative` still fits the disk and
     /// stands for `expected`, which saves reading the source.
     fn recorded_source_matches(&self, workspace: &Path, relative: &str, expected: Digest) -> bool {

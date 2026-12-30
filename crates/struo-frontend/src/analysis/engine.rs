@@ -827,6 +827,21 @@ impl AnalysisEngine {
         self.host_cache.cacheable_tool_commands()
     }
 
+    /// This engine for one target, whose analysis can outlive the build that
+    /// asked for it. It keeps today's answers about the disk after
+    /// [`Self::forget_disk`].
+    #[must_use]
+    pub fn pinned(mut self) -> Self {
+        self.host_cache = self.host_cache.pinned();
+        self
+    }
+
+    /// Forget what this engine and its clones learned about files and from
+    /// host commands, because the build is about to change the disk again.
+    pub fn forget_disk(&self) {
+        self.host_cache.forget_disk();
+    }
+
     pub fn transitive_sets(&self) -> super::TransitiveSets {
         self.host_cache.transitive_sets.clone()
     }
