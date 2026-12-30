@@ -362,22 +362,18 @@ pub(super) fn private_launcher(directory: &Path) -> std::io::Result<PathBuf> {
         return Ok(launcher);
     }
     let temp = launcher.with_extension(format!("tmp-{}", std::process::id()));
-    std::fs::copy(&exe, &temp)?;
-    let mut permissions = std::fs::metadata(&temp)?.permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&temp, permissions)?;
-    match std::fs::rename(&temp, &launcher) {
-        Ok(()) => Ok(launcher),
-        // Lost a race against another invocation that created the same copy.
-        Err(_) if launcher.exists() => {
-            let _ = std::fs::remove_file(&temp);
-            Ok(launcher)
-        }
-        Err(error) => {
-            let _ = std::fs::remove_file(&temp);
-            Err(error)
+    let created = std::fs::copy(&exe, &temp)
+        .and_then(|_| std::fs::set_permissions(&temp, PermissionsExt::from_mode(0o755)))
+        .and_then(|()| std::fs::rename(&temp, &launcher));
+    if let Err(error) = created {
+        // On a full disk, what was copied would keep it full.
+        let _ = std::fs::remove_file(&temp);
+        // Another invocation may have created the same copy first.
+        if !launcher.exists() {
+            return Err(error);
         }
     }
+    Ok(launcher)
 }
 
 fn launcher_fingerprint(exe: &Path) -> String {
