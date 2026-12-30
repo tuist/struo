@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn json_project_only_bypasses_scripts_with_a_dependency_file() {
+    let source = format!(
+        r#"{}
+def workspace_root():
+    return "/workspace"
+def script(depfile):
+    return {{"kind": "script", "script": "generate", "input-paths": ["input.txt"], "output-paths": ["Value.swift"], "dependency-file": depfile}}
+objects = _xcode_xcproj_to_pbxproj({{"targets": [{{"name": "App", "build-phases": [script(""), script("value.d"), script("${{DERIVED_FILE_DIR}}/value.d")]}}]}})["objects"]
+target = [obj for obj in objects.values() if obj["isa"] == "PBXNativeTarget"][0]
+phases = _xcode_shell_script_phases({{"label": {{"package": "", "id": "Seed"}}, "attr": {{"project": "App.xcodeproj"}}}}, objects, target, {{}}, "", "App")
+result = repr([json_decode(action)["cacheable"] for action in phases["actions"]])
+"#,
+        xcode_prelude_source()
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        "[True, False, False]"
+    );
+}
+
+#[test]
 fn preserves_outputless_phases_and_skips_install_only_phases() {
     let source = format!(
         r#"{}

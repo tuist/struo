@@ -22,7 +22,7 @@ Describe 'Xcode project interchange format parity'
       depfile)
         mv Value.custom Indirect.custom || return
         echo Indirect.custom > Value.custom
-        sed -i.bak 's|shellScript = .*|dependencyFile = "$(DERIVED_FILE_DIR)/Value.d"; shellScript = "set -e; input=$SRCROOT/$(cat $SCRIPT_INPUT_FILE_0); cp $input $SCRIPT_OUTPUT_FILE_0; echo $SCRIPT_OUTPUT_FILE_0: $input > $DERIVED_FILE_DIR/Value.d"; };|' "$project" ;;
+        sed -i.bak 's|shellScript = .*|dependencyFile = "$(DERIVED_FILE_DIR)/Value.d"; shellScript = "set -e; input=$SRCROOT/$(cat $SCRIPT_INPUT_FILE_0); cp $input $SCRIPT_OUTPUT_FILE_0; echo $SCRIPT_OUTPUT_FILE_0: $input > $DERIVED_FILE_DIR/Value.d; echo run >> $DERIVED_FILE_DIR/runs.txt"; };|' "$project" ;;
       arch)
         sed -i.bak 's/isEditable = 1;/isEditable = 1; runOncePerArchitecture = 1;/; s|/Value.swift|/Value-$(CURRENT_ARCH).swift|g' "$project" ;;
       sync)
@@ -172,7 +172,7 @@ SWIFT
 
   compare_project() (
     close_shellspec_fds
-    export STRUO_CHANGE_TRACKER=0
+    if [ "$1" != depfile ]; then export STRUO_CHANGE_TRACKER=0; fi
     cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
     cd "$WORKSPACE" || return
     prepare_project "$1" || return
@@ -195,22 +195,20 @@ SWIFT
     esac || return
     compare_build "$1" edited || return
     if [ "$1" = depfile ]; then
-      if cmp -s Indirect.custom .struo/out/Parity/Value.swift; then
-        echo 'Script dependency file now invalidates Value.swift. Assert full parity.' >&2
-        return 1
-      fi
-      cmp Indirect.custom.bak .struo/out/Parity/Value.swift
+      cmp Indirect.custom .struo/out/Parity/Value.swift || return
+      struo build Parity > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      [ "$(wc -l < .struo/out/Parity/runs.txt)" -eq 3 ]
     fi
   )
 
-  It 'isolates stale output after editing an input listed only in a script dependency file'
+  It 'regenerates Swift after editing an input listed only in a script dependency file'
     Skip if 'requires Xcode' xcode_unavailable
     When call compare_project depfile
     The status should be success
     The output should equal "helper generated
 helper generated
 helper edited
-helper generated"
+helper edited"
   End
 
   It 'matches Xcode dependencies, sources, resources, script I/O and executable output'

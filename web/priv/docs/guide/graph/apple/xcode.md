@@ -165,10 +165,14 @@ generation, resources, and packaging need them. It skips phases marked for
 installation only.
 
 Declare every input and output of a phase in Xcode, including file lists. Struo
-can then skip the script when nothing changed. It runs a script every time when a
-declaration is missing, when an input is outside the workspace, or when you turn
-off dependency analysis for the phase. A script that reads a file it doesn't
-declare can leave you with an old result.
+can then skip the script when nothing changed. It runs a script every time when
+a declaration is missing, an input is outside the workspace, or you turn off
+dependency analysis for the phase.
+
+If you set **Dependency File** on a Run Script phase, Struo runs that phase on
+every build. The script can discover more inputs as it runs and list them in
+the `.d` file. Reusing a result based only on the declared inputs could miss
+an edit to one of those files. Later steps can still reuse unchanged outputs.
 
 Scripts receive the usual Xcode variables, such as `SRCROOT`,
 `BUILT_PRODUCTS_DIR`, and the

@@ -698,6 +698,7 @@ def _xcode_xcproj_emit_target_phases(state, target, tree_info, objects):
                     "outputPaths": phase.get("output-paths") or [],
                     "inputFileListPaths": phase.get("input-file-list-paths") or [],
                     "outputFileListPaths": phase.get("output-file-list-paths") or [],
+                    "dependencyFile": phase.get("dependency-file") or "",
                     "showEnvVarsInLog": phase.get("log-environment-variables") or False,
                     "alwaysOutOfDate": phase.get("always-out-of-date") or False,
                     "name": phase.get("name") or "",
@@ -2965,7 +2966,14 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
             "unresolved_paths": unresolved_paths,
             "cwd": project_dir,
             "env": env,
-            "cacheable": bool(inputs) and bool(outputs) and len(inputs) == len(script_inputs) and not unresolved_paths and not external_file_list and not [path for path in outputs if path.startswith("/")] and phase.get("alwaysOutOfDate") != "1" and phase.get("basedOnDependencyAnalysis") != "0",
+            # A dependency file can name reads that aren't in the declared inputs.
+            "cacheable": (
+                not phase.get("dependencyFile") and
+                bool(inputs) and bool(outputs) and len(inputs) == len(script_inputs) and
+                not unresolved_paths and not external_file_list and
+                not [path for path in outputs if path.startswith("/")] and
+                phase.get("alwaysOutOfDate") != "1" and phase.get("basedOnDependencyAnalysis") != "0"
+            ),
         }
         if phase_tools:
             action["artifact_tools"] = phase_tools

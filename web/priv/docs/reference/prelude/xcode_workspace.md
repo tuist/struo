@@ -35,6 +35,10 @@ load the project but refuses to run that phase. This prevents a later path
 from taking the unresolved path's numbered `SCRIPT_INPUT_FILE_*` or
 `SCRIPT_OUTPUT_FILE_*` slot.
 
+Struo runs a script phase with a nonempty `dependencyFile` (`dependency-file`
+in JSON projects) on every build. It skips both local and shared cache lookup
+and does not publish the phase's result for reuse.
+
 `SWIFT_ACTIVE_COMPILATION_CONDITIONS` accepts strings and arrays whose entries
 can contain multiple conditions. Struo keeps quoted text together in Swift and
 Clang definitions. It evaluates matching definitions at each project, target,
