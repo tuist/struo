@@ -1,0 +1,27 @@
+{"round": 1, "binary": "base", "unchanged": 5503, "edits": [12588, 4808, 5214]}
+{"round": 1, "binary": "new", "unchanged": 5755, "edits": [10283, 1362, 1452]}
+{"round": 1, "binary": "hint", "unchanged": 5377, "edits": [9596, 1242, 1246]}
+{"round": 2, "binary": "new", "unchanged": 5935, "edits": [9191, 1278, 1291]}
+{"round": 2, "binary": "hint", "unchanged": 5376, "edits": [9382, 1224, 1215]}
+{"round": 2, "binary": "base", "unchanged": 5368, "edits": [12820, 4777, 4766]}
+{"round": 3, "binary": "hint", "unchanged": 5314, "edits": [9359, 1237, 1261]}
+{"round": 3, "binary": "base", "unchanged": 5327, "edits": [12591, 4695, 4793]}
+{"round": 3, "binary": "new", "unchanged": 5374, "edits": [9342, 1258, 1268]}
+{"round": 4, "binary": "base", "unchanged": 5410, "edits": []}
+{"round": 4, "binary": "new", "unchanged": 6638, "edits": []}
+{"round": 4, "binary": "hint", "unchanged": 5247, "edits": []}
+{"round": 5, "binary": "new", "unchanged": 5254, "edits": []}
+{"round": 5, "binary": "hint", "unchanged": 5387, "edits": []}
+{"round": 5, "binary": "base", "unchanged": 5299, "edits": []}
+{"round": 6, "binary": "hint", "unchanged": 5576, "edits": []}
+{"round": 6, "binary": "base", "unchanged": 5279, "edits": []}
+{"round": 6, "binary": "new", "unchanged": 5128, "edits": []}
+{"round": 7, "binary": "base", "unchanged": 5351, "edits": []}
+{"round": 7, "binary": "new", "unchanged": 5595, "edits": []}
+{"round": 7, "binary": "hint", "unchanged": 5226, "edits": []}
+{"round": 8, "binary": "new", "unchanged": 5192, "edits": []}
+{"round": 8, "binary": "hint", "unchanged": 5284, "edits": []}
+{"round": 8, "binary": "base", "unchanged": 5412, "edits": []}
+{"round": 9, "binary": "hint", "unchanged": 5325, "edits": []}
+{"round": 9, "binary": "base", "unchanged": 5255, "edits": []}
+{"round": 9, "binary": "new", "unchanged": 7114, "edits": []}
