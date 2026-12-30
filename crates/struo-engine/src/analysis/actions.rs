@@ -65,7 +65,7 @@ use self::lowering::{
     generated_input_children, materialize_declared_arg_files, missing_declared_inputs,
     prepare_declared_action_with_inputs, resolve_available_input, workspace_path,
 };
-pub(super) use self::recovery::{Producers, Repair};
+pub(super) use self::recovery::{can_recompute_output, Producers, Repair};
 pub(super) use self::runner::run_declared_actions_with;
 pub(super) use self::worker_lease::WorkerLease;
 
@@ -1712,9 +1712,31 @@ fn resolve_fetch_response_action<'a>(
                 ..
             }
         ) {
-            if let Some(result) =
-                struo_core::lookup_retained_observation(action, context.cache).await?
+            let recalled = if context
+                .pipeline
+                .is_some_and(|pipeline| pipeline.reuse_waiting_outputs)
             {
+                struo_core::recall_retained_observation(action, context.workspace, context.cache)
+                    .await
+            } else {
+                None
+            };
+            let result = if recalled.is_some() {
+                recalled
+            } else {
+                let found = struo_core::lookup_retained_observation(action, context.cache).await?;
+                if let Some(found) = &found {
+                    struo_core::remember_retained_observation(
+                        action,
+                        context.workspace,
+                        context.cache,
+                        found,
+                    )
+                    .await;
+                }
+                found
+            };
+            if let Some(result) = result {
                 context.claim_worker().await;
                 return Ok((
                     struo_core::Outcome {

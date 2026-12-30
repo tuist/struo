@@ -37,6 +37,8 @@ pub(super) struct BuildScheduler<'a> {
     resolving: Option<Vec<String>>,
     completed: HashMap<String, BuildOutcome>,
     graph_digest: Option<struo_cas::Digest>,
+    /// Targets already reported, in case this build starts over.
+    settled: HashSet<String>,
 }
 
 impl<'a> BuildScheduler<'a> {
@@ -66,6 +68,7 @@ impl<'a> BuildScheduler<'a> {
             resolving: None,
             completed: HashMap::new(),
             graph_digest: None,
+            settled: HashSet::new(),
         }
     }
 
@@ -96,9 +99,11 @@ impl<'a> BuildScheduler<'a> {
         }) {
             return Box::pin(self.run_deferred()).await;
         }
-        // Only graph expansion consumes replay observations. Other roots in
-        // this session may still be deferred, so clear just this build's copy.
-        self.context.replay = None;
+        // Dependencies that a restore left in the cache are rarely read again,
+        // and asking the cache about each one costs a request per edit. Only
+        // reading one shows that it is gone, and then its producer is unknown,
+        // so the build starts over and looks every dependency up.
+        self.context.reuse_waiting_outputs = self.completed.is_empty();
         if let Some(bus) = &self.context.event_bus {
             let suppressed = &self.context.suppressed_target_lifecycle;
             let count = self
@@ -115,6 +120,36 @@ impl<'a> BuildScheduler<'a> {
                 self.retained,
             );
         }
+        match self.run_settled().await {
+            Err(error)
+                if self.context.reuse_waiting_outputs
+                    && super::actions::can_recompute_output(&error) =>
+            {
+                tracing::debug!(
+                    error = %format!("{error:#}"),
+                    "a dependency left in the cache could not be read; looking every one up"
+                );
+                self.context.reuse_waiting_outputs = false;
+                self.graph_digest = None;
+                self.window = Arc::default();
+                // Subscribers count each target once.
+                Arc::make_mut(&mut self.context.suppressed_target_lifecycle)
+                    .extend(std::mem::take(&mut self.settled));
+                self.context
+                    .pending_outcomes
+                    .lock()
+                    .expect("pending outcomes lock")
+                    .clear();
+                self.run_settled().await
+            }
+            result => result,
+        }
+    }
+
+    async fn run_settled(&mut self) -> Result<HashMap<String, BuildOutcome>> {
+        // Only graph expansion consumes replay observations. Other roots in
+        // this session may still be deferred, so clear just this build's copy.
+        self.context.replay = None;
         if let Some(outcome) = self.try_run_from_snapshot().await? {
             return Ok(outcome);
         }
@@ -139,8 +174,11 @@ impl<'a> BuildScheduler<'a> {
             self.targets,
             eligible.iter().filter(|id| self.reachable.contains(*id)),
         );
-        let (pipeline, mut ready_outputs) =
-            super::pipeline::Pipeline::new(self.reachable.len(), completed_producers);
+        let (pipeline, mut ready_outputs) = super::pipeline::Pipeline::new(
+            self.reachable.len(),
+            completed_producers,
+            self.context.reuse_waiting_outputs,
+        );
         self.context.pipeline = Some(Arc::new(pipeline));
 
         self.spawn_ready(&mut state, &mut running)?;
@@ -176,6 +214,9 @@ impl<'a> BuildScheduler<'a> {
             );
             if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
                 self.uncached_work.store(true, Ordering::Relaxed);
+            }
+            if self.context.reuse_waiting_outputs {
+                self.settled.insert(target_id.clone());
             }
             state.record_settled(&target_id, outcome, self.retained.contains(&target_id))?;
             self.spawn_ready(&mut state, &mut running)?;
@@ -218,6 +259,12 @@ impl<'a> BuildScheduler<'a> {
         else {
             return Ok(None);
         };
+        self.settled.extend(
+            self.reachable
+                .iter()
+                .filter(|id| *id != self.root_id)
+                .cloned(),
+        );
         let mut running = JoinSet::new();
         self.spawn(
             &mut running,
@@ -347,9 +394,13 @@ async fn build_reporting_failure(
     let reported_elsewhere = context.suppressed_target_lifecycle.contains(id)
         || context.failure_reported_by_run.as_deref() == Some(id);
     let bus = context.event_bus.clone().filter(|_| !reported_elsewhere);
+    let starts_over = context.reuse_waiting_outputs;
     let started_at = std::time::Instant::now();
     let result = build_one(context, Arc::clone(&target), inputs).await;
-    if let (Err(_), Some(bus)) = (&result, bus) {
+    if let (Err(error), Some(bus)) = (&result, bus) {
+        if starts_over && super::actions::can_recompute_output(error) {
+            return result;
+        }
         let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
         struo_session::bus_events::target_completed(&bus, id, duration_ms, false, 1);
     }

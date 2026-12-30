@@ -45,7 +45,10 @@ pub use struo_foundation::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_
 #[cfg(target_os = "linux")]
 mod network;
 mod observation;
-pub use observation::{establish_retained_observation, lookup_retained_observation};
+pub use observation::{
+    establish_retained_observation, lookup_retained_observation, recall_retained_observation,
+    remember_retained_observation,
+};
 mod output_locks;
 pub use output_locks::{
     action_output_lock_paths, output_lock_paths, reserve_output_locks, reserve_validation_locks,
