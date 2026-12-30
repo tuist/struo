@@ -47,6 +47,204 @@ fn git(repository: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+fn installed_xcodes() -> Vec<std::path::PathBuf> {
+    let mut developers = std::fs::read_dir("/Applications")
+        .unwrap()
+        .flatten()
+        .filter_map(|entry| entry.path().join("Contents/Developer").canonicalize().ok())
+        .filter(|dir| {
+            dir.join("usr/bin/python3").is_file()
+                && dir
+                    .join("Toolchains/XcodeDefault.xctoolchain/usr/bin/swift")
+                    .is_file()
+        })
+        .collect::<Vec<_>>();
+    developers.sort();
+    developers.dedup();
+    developers
+}
+
+#[test]
+fn overlapping_builds_keep_their_own_xcode_for_dependency_manifests() {
+    let developers = installed_xcodes();
+    let [.., second, first] = developers.as_slice() else {
+        eprintln!("skipping overlapping builds: need two Xcode installations");
+        return;
+    };
+    let workspace = swift_package_home();
+    let root = workspace.path();
+    let home = swift_package_home();
+    let gate = std::fs::File::create(root.join("gate")).unwrap();
+    std::fs::write(root.join("Package.resolved"), r#"{"pins":[],"version":2}"#).unwrap();
+    std::fs::write(
+        root.join("Package.swift"),
+        format!(
+            r#"// swift-tools-version: 5.9
+import Foundation
+import PackageDescription
+if ProcessInfo.processInfo.environment["DEVELOPER_DIR"] == "{}" {{
+    let gate = FileHandle(forReadingAtPath: "gate")!
+    precondition(flock(gate.fileDescriptor, LOCK_SH) == 0)
+    let deadline = Date().addingTimeInterval(60)
+    while !FileManager.default.fileExists(atPath: "resume") {{
+        precondition(Date() < deadline)
+        Thread.sleep(forTimeInterval: 0.05)
+    }}
+    gate.closeFile()
+}}
+let package = Package(name: "Root", dependencies: [.package(path: "Local")])
+"#,
+            first.display()
+        ),
+    )
+    .unwrap();
+    std::fs::create_dir(root.join("Local")).unwrap();
+    std::fs::write(
+        root.join("Local/Package.swift"),
+        format!(
+            r#"// swift-tools-version: 5.9
+import Foundation
+import PackageDescription
+let env = ProcessInfo.processInfo.environment
+if let path = env["xcrun_db"] {{
+    let db = try Data(contentsOf: URL(fileURLWithPath: path))
+    let other = env["DEVELOPER_DIR"] == "{0}" ? "{1}" : "{0}"
+    precondition(db.range(of: Data(other.utf8)) == nil, "foreign Xcode lookup database")
+}}
+let package = Package(name: "Local")
+"#,
+            first.display(),
+            second.display()
+        ),
+    )
+    .unwrap();
+    let build = |developer: &Path| {
+        let mut command = struo_command(home.path());
+        command
+            .current_dir(root)
+            .env("DEVELOPER_DIR", developer)
+            .env_remove("SDKROOT")
+            .env_remove("TOOLCHAINS")
+            .args(["build", "swift_package"]);
+        command
+    };
+    // Let B publish its lookups between A's root and dependency evaluations.
+    let mut a = build(first).spawn().unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match gate.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => break,
+            Err(error) => panic!("{error}"),
+            Ok(()) => gate.unlock().unwrap(),
+        }
+        assert!(a.try_wait().unwrap().is_none() && std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let shared = walkdir::WalkDir::new(root.join(".struo/out"))
+        .into_iter()
+        .filter_map(Result::ok)
+        .find(|entry| entry.file_name() == "lookups");
+    let mut b = build(second).spawn().unwrap();
+    if let Some(shared) = shared {
+        while !String::from_utf8_lossy(&std::fs::read(shared.path()).unwrap_or_default())
+            .contains(second.to_str().unwrap())
+        {
+            assert!(b.try_wait().unwrap().is_none() && std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    std::fs::write(root.join("resume"), "").unwrap();
+    let a = a.wait().unwrap();
+    assert!(b.wait().unwrap().success());
+    assert!(a.success());
+}
+
+#[test]
+fn locked_manifests_follow_the_selected_xcode_and_isolate_tool_lookups() {
+    let developers = installed_xcodes();
+    let [.., second, first] = developers.as_slice() else {
+        eprintln!("skipping Xcode switch: need two Xcode installations");
+        return;
+    };
+    let home = swift_package_home();
+    let root = swift_package_home();
+    let root = root.path();
+    std::fs::write(root.join("Package.resolved"), r#"{"pins":[],"version":2}"#).unwrap();
+    std::fs::write(
+        root.join("Package.swift"),
+        r#"// swift-tools-version: 5.9
+import Foundation
+import PackageDescription
+let env = ProcessInfo.processInfo.environment
+if let path = env["xcrun_db"] {
+    let file = URL(fileURLWithPath: path)
+    precondition(try! Data(contentsOf: file) != Data("corrupt".utf8))
+    try Data("corrupt".utf8).write(to: file)
+}
+let package = Package(name: "Probe", targets: [.target(name: "Probe", swiftSettings: [
+    .unsafeFlags([env["SDKROOT"]!, env["DEVELOPER_DIR"]!, env["xcrun_db"] ?? ""])
+])])
+"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("Sources/Probe")).unwrap();
+    std::fs::write(
+        root.join("Sources/Probe/Probe.swift"),
+        "public struct Probe {}",
+    )
+    .unwrap();
+    let mut copies = std::collections::HashSet::new();
+    for (developer, override_env) in [
+        (first, None),
+        (second, None),
+        (first, None),
+        (
+            first,
+            Some((
+                "SDKROOT",
+                second.join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"),
+            )),
+        ),
+        (
+            first,
+            Some(("TOOLCHAINS", "com.apple.dt.toolchain.XcodeDefault".into())),
+        ),
+    ] {
+        let mut command = struo_command(home.path());
+        command
+            .current_dir(root)
+            .env("DEVELOPER_DIR", developer)
+            .env_remove("SDKROOT")
+            .env_remove("TOOLCHAINS");
+        if let Some((key, value)) = override_env {
+            command.env(key, value);
+        }
+        let output = command.args(["build", "swift_package"]).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let find = |file: &str| {
+            std::fs::read_dir(root.join(".struo/out"))
+                .unwrap()
+                .flatten()
+                .map(|entry| entry.path().join(file))
+                .find(|path| path.is_file())
+                .unwrap()
+        };
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(find("manifest.json")).unwrap()).unwrap();
+        let values = &manifest["targets"][0]["settings"][0]["kind"]["unsafeFlags"]["_0"];
+        assert!(Path::new(values[0].as_str().unwrap()).starts_with(developer));
+        assert_eq!(values[1], developer.to_str().unwrap());
+        if let Some(copy) = values[2].as_str().filter(|v| !v.is_empty()) {
+            assert!(copies.insert(copy.to_owned()));
+        }
+        assert!(!root.join("xcrun_db").exists());
+    }
+}
+
 #[test]
 fn registered_workspace_reconciles_a_stale_lock_without_native_resolution() {
     check_registered_workspace("remote");

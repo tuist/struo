@@ -921,6 +921,7 @@ fn promised(id: &str) -> GraphTarget {
                 key: "discover".to_string(),
                 after: Vec::new(),
                 after_any: false,
+                fallback: None,
                 implementation: "expand".to_string(),
                 promises: BTreeMap::from([(id.to_string(), "check".to_string())]),
                 build_deps: BTreeMap::new(),

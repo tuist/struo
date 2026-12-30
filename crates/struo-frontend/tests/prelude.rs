@@ -17879,6 +17879,50 @@ result = repr([
 }
 
 #[test]
+fn swift_package_batch_jobs_and_reservations_scale_together() {
+    let workspace = TempDir::new().unwrap();
+    let prelude = macos_prelude_source();
+    let source = format!(
+        r#"{prelude}
+def host_command(argv, env = None, merge_stderr = None):
+    if "--version" in argv:
+        return "Swift version 6.0\n"
+    fail("unexpected host_command: " + str(argv))
+
+def compile(name, count, options):
+    target = {{"settings": [{{"tool": "swift", "kind": {{"unsafeFlags": {{"_0": options}}}}}}]}}
+    flags = _xcode_swift_package_target_flags(target, "macos", "6", swift_source_count = count)
+    _apple_library_impl({{
+        "label": {{"package": "", "name": name, "id": name}},
+        "attr": {{"platform": "macos", "xcode_developer_dir": "/opt/Xcode/Developer",
+                 "defines": ["SWIFT_PACKAGE"], "swift_flags": flags["swift"]}},
+        "deps": [], "srcs": [str(i) + ".swift" for i in range(count)],
+        "build_dir": ".struo/out/" + name, "verb": "build",
+    }})
+
+compile("Small", 10, [])
+compile("Medium", 11, [])
+compile("Large", 91, [])
+compile("Explicit", 71, ["-j", "2"])
+result = repr(True)
+"#
+    );
+    let store = store_for(workspace.path(), "");
+    let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
+    result.unwrap();
+    for (module, jobs, mib) in [
+        ("Small", 1, 1024),
+        ("Medium", 2, 1536),
+        ("Large", 8, 4096),
+        ("Explicit", 2, 4096),
+    ] {
+        let action = action_by_identifier(&store, &format!("swift_module_compile_{module}"));
+        assert_eq!(action.resources.cpu_slots, jobs);
+        assert_eq!(action.resources.memory_bytes, mib * 1024 * 1024);
+    }
+}
+
+#[test]
 fn prelude_xcode_lowers_package_default_isolation_settings() {
     let prelude = xcode_prelude_source();
     let source = format!(

@@ -24,6 +24,20 @@ def _swift_package_workspace_resolver(ctx):
     path = _xcode_normalize_path(_xcode_workspace_input_path(absolute))
     prefix = "SwiftPackageGraph_" + content_sha256(ctx["label"]["id"])[:16]
     producer = prefix + "_Manifest"
+    lock = ctx["files"].get(_swiftpm_package_file(attrs, "Package.resolved"))
+    environment = native_context["environment"]
+    lookups = ""
+    suffix = "/" + _XCTOOLCHAIN_BIN_REL + "/swift"
+    if lock and host_os() == "macos" and not compiler.get("toolchain") and swift.endswith(suffix) and swift + "c" == compiler["swiftc_path"]:
+        developer = swift[:-len(suffix)]
+        python = developer + "/usr/bin/python3"
+        if developer.endswith(".app/Contents/Developer") and environment["SDKROOT"].startswith(developer + "/") and host_which_optional(python):
+            environment = dict(environment, DEVELOPER_DIR = developer)
+            lookups = host_command(
+                [python, "-I", "-S", "-c", _SWIFTPM_XCRUN_LOOKUPS],
+                env = dict(environment, xcrun_db = private_path("xcrun_db")),
+                read_only_workspace = True, check = False,
+            )
     state = {
         "attrs": attrs,
         "path": path,
@@ -34,14 +48,15 @@ def _swift_package_workspace_resolver(ctx):
         "swift": swift,
         "toolchain_identity": compiler["identity"],
         "current_tools_version": _swiftpm_compiler_tools_version(compiler),
-        "environment": native_context["environment"],
-        "previous_lock": ctx["files"].get(_swiftpm_package_file(attrs, "Package.resolved")),
+        "environment": environment,
+        "xcrun_lookups": lookups,
+        "previous_lock": lock,
         "registry_configuration": _swiftpm_registry_configuration_at(absolute, native_context),
     }
     return {
         "targets": [{"name": producer, "kind": "swift_package_metadata", "attrs": {
             "operation": "manifest", "source": absolute, "source_inputs": sorted([_package_relative(ctx, path) for path in ctx["files"]]),
-            "swift": swift, "toolchain_identity": compiler["identity"], "environment": native_context["environment"],
+            "swift": swift, "toolchain_identity": compiler["identity"], "environment": environment, "_xcrun_lookups": lookups,
         }}],
         "roots": ["./" + prefix],
         "owner_srcs": _swiftpm_versioned_manifests(ctx["files"]),

@@ -2536,6 +2536,7 @@ def expand_package(ctx):
 | `key` | | Name of the request. The callback runs once per key |
 | `after` | | References to the targets to build first |
 | `after_any` | `False` | Call back when one of `after` is done. `after` must not be empty |
+| `fallback` | `None` | Name of a callback to run with the original `args`, empty `after` and no inputs if a producer fails or the callback cannot evaluate the batch. Requires nonempty `after` and `after_any = False`. A failed producer still fails the build if another target needs it or the fallback requests it. |
 | `implementation` | | Name of a public function |
 | `promises` | | Local target names mapped to their kinds |
 | `args` | `None` | JSON data for the callback, copied when `defer_graph` is called |
@@ -2700,11 +2701,32 @@ These functions select Swift package versions and turn the result into targets:
 | `swift`, `toolchain_identity` | The compiler and its identity |
 | `previous_lock`, `origin_hash`, `mirrors` | Values to keep from the existing lockfile and settings |
 
+Struo can batch exact root requirements that match the locked Git version and
+revision. Swift package workspaces can also evaluate matching range pins in
+parallel. The solver still applies each dependency's constraints in order.
+If a batch fails, including when its combined inputs exceed the graph limits,
+Struo retries one pin at a time. `swift_package_metadata(speculative = True)` limits a
+manifest command in that batch to one minute. Serial retries have no such limit.
+
+On macOS, a `swift_package_workspace` with `Package.resolved` and Xcode's
+default Swift compiler can look up SDK and tool paths once during resolution.
+Struo runs `xcrun` under the selected developer directory using Xcode's bundled
+Python and passes the result to `swift_package_metadata` as `_xcrun_lookups`.
+Each manifest gets a private copy. Concurrent builds never exchange lookup
+files. If `xcrun` produces no database, SwiftPM performs its own lookups.
+
 `swift_package_lower_selected_graph` reads the finished `selection`, the package's
 `identity`, its `sources`, and optional `attrs` and `target_prefix`. The two built-in
 kinds that use these functions,
 [`swift_package_workspace`](/reference/prelude/swift_package_workspace) and
 [`xcode_workspace`](/reference/prelude/xcode_workspace), suit most projects.
+
+For Swift package targets in batch mode, Struo defaults to one compiler job per
+ten Swift source files, rounded up, with a maximum of eight. An explicit `-j`
+setting takes precedence. The default depends on the sources rather than the
+machine's core count, so it stays the same across cache clients. Struo reserves
+CPU slots for those jobs and estimates memory separately for each library, so
+independent libraries can compile together when the build budget allows.
 
 ### JavaScript workspace builds
 

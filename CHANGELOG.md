@@ -48,6 +48,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Swift package builds can compile independent libraries together and use
+  multiple compiler jobs for larger modules.
+- Swift package builds check locked Git dependencies in parallel. If a batch
+  fails, Struo checks which pins it actually needs.
 - Swift package and Xcode dependency discovery now passes compact package
   metadata and only the Swift files that may import test frameworks to the
   next graph step. Large source trees can fit within the existing 64 MiB limit.

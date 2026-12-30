@@ -19,6 +19,7 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] key: &str,
         #[starlark(require = named)] after: Value<'v>,
         #[starlark(require = named, default = false)] after_any: bool,
+        #[starlark(require = named)] fallback: Option<String>,
         #[starlark(require = named)] implementation: &str,
         #[starlark(require = named)] promises: Value<'v>,
         #[starlark(require = named)] args: Option<Value<'v>>,
@@ -47,6 +48,7 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
             key: key.to_string(),
             after: after_vec,
             after_any,
+            fallback,
             implementation: implementation.to_string(),
             promises: promises_map,
             build_deps: build_deps_map,
@@ -86,6 +88,9 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
             ("args", copied_args),
             ("read", alloc_string_list_map(heap, &request.read)),
         ];
+        if let Some(name) = &request.fallback {
+            fields.push(("fallback", heap.alloc_str(name).to_value()));
+        }
         if read_if_contains.is_some() {
             fields.push((
                 "read_if_contains",
