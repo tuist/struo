@@ -65,7 +65,7 @@ use self::lowering::{
     generated_input_children, materialize_declared_arg_files, missing_declared_inputs,
     prepare_declared_action_with_inputs, resolve_available_input, workspace_path,
 };
-pub(super) use self::recovery::{can_recompute_output, confirmed_missing_blob, Producers, Repair};
+pub(super) use self::recovery::{lookup_may_recover, Producers, Repair};
 pub(super) use self::runner::run_declared_actions_with;
 pub(super) use self::worker_lease::WorkerLease;
 
@@ -1712,10 +1712,7 @@ fn resolve_fetch_response_action<'a>(
                 ..
             }
         ) {
-            let recalled = if context
-                .pipeline
-                .is_some_and(|pipeline| pipeline.reuse_waiting_outputs)
-            {
+            let recalled = if context.producers.may_start_over() {
                 struo_core::recall_retained_observation(action, context.workspace, context.cache)
                     .await
             } else {
