@@ -68,8 +68,9 @@ def _swiftpm_solver_backtrack(selected, decisions):
 
 # Missing candidate lists and manifests suspend the solve. Callers acquire the
 # requested immutable metadata and replay, rather than treating guesses as pins.
-def _swiftpm_resolve_versions(roots, packages, pins = [], max_decisions = 100000):
+def _swiftpm_resolve_versions(roots, packages, pins = [], max_decisions = 100000, batch_locked = "exact"):
     locked = {pin["identity"].lower(): pin for pin in pins}
+    exact = {edge["identity"].lower(): edge["requirement"]["exact"] for edge in roots if edge["requirement"].get("exact")}
     selected = {}
     decisions = []
     for _ in range(max_decisions):
@@ -136,6 +137,19 @@ def _swiftpm_resolve_versions(roots, packages, pins = [], max_decisions = 100000
             current_count = 1 if _swiftpm_solver_locked(choices[identity][0], locked.get(identity)) else len(choices[identity])
             if other_count < current_count:
                 identity = other
+        # Even exact siblings can exceed the combined input budget. Retry a
+        # failed batch with only the solver's next choice.
+        for other in (pending if batch_locked else []):
+            pin = choices[other][0]
+            if "manifest" in pin or "dependencies" in pin or pin.get("kind") != "remoteSourceControl":
+                continue
+            if _swiftpm_solver_locked(pin, locked.get(other)) and pin.get("revision") and pin["revision"] == locked[other].get("revision"):
+                if other != identity and (other not in exact or exact[other] != pin.get("version")):
+                    if batch_locked != "all" or not pin.get("version"):
+                        continue
+                requests.append({"kind": "manifest", "identity": other, "pin": pin})
+        if len(requests) > 1 and requests[0]["identity"] == identity:
+            return {"status": "metadata", "requests": requests, "speculative": True}
         decisions.append({"identity": identity, "candidates": choices[identity], "index": 0})
         selected[identity] = choices[identity][0]
     return {"status": "limit", "decisions": max_decisions}

@@ -291,6 +291,8 @@ impl Serialize for RememberedRequests<'_, '_> {
             key: &'a str,
             after: &'static [String],
             after_any: bool,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            fallback: Option<&'a str>,
             implementation: &'a str,
             promises: &'a BTreeMap<String, String>,
             build_deps: &'a BTreeMap<String, Vec<String>>,
@@ -330,6 +332,7 @@ impl Serialize for RememberedRequests<'_, '_> {
                         key: &request.key,
                         after: &[],
                         after_any: request.after_any,
+                        fallback: request.fallback.as_deref(),
                         implementation: &request.implementation,
                         promises: &request.promises,
                         build_deps: &request.build_deps,
@@ -1110,6 +1113,7 @@ mod tests {
         let mut req_a = (*request("step-a", &serde_json::json!({"round": 2}))).clone();
         req_a.request.after.clone_from(&shared_producers);
         req_a.request.read.clone_from(&read);
+        req_a.request.fallback = Some("retry".into());
         req_a.request.follow_directory_links = true;
         req_a.request.read_if_contains =
             BTreeMap::from([("*.json".into(), vec!["version".into()])]);

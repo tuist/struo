@@ -452,6 +452,10 @@ impl ReplayState {
         }
     }
 
+    pub(super) fn invalidate(&self) {
+        *self.evidence.lock().expect("definition evidence lock") = None;
+    }
+
     pub(super) fn observe(
         &self,
         id: &str,
@@ -465,7 +469,7 @@ impl ReplayState {
                     Some(DeclaredActionOperation::ExpandActions { .. })
                 )
         }) {
-            *self.evidence.lock().expect("definition evidence lock") = None;
+            self.invalidate();
             return;
         }
         if self

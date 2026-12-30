@@ -3144,8 +3144,14 @@ def _apple_library_impl(ctx):
                 ctx["build_dir"] + "/underlying.modulemap",
             ] if generated_framework_module else []
 
+            memory_mib = 4096
+            if "SWIFT_PACKAGE" in defines and _apple_swift_needs_batch_map(swift_flags):
+                # Reserve driver headroom plus a frontend per job. Keep the full
+                # allowance for large modules even when the package requests -j1.
+                batches = max(_apple_swift_driver_jobs(swift_compile_argv), _apple_swift_package_jobs(len(swift_srcs)))
+                memory_mib = min(memory_mib, 512 * (1 + batches))
             swift_action_attrs = {
-                "resources": {"memory_bytes": 4 * 1024 * 1024 * 1024},
+                "resources": {"memory_bytes": memory_mib * 1024 * 1024},
                 "depends_on_prior_actions": False,
                 "env": swiftc["env"],
                 "toolchain_identity": swiftc["identity"],
@@ -6768,6 +6774,10 @@ def _apple_swift_link_has_response_file(flags, working_directory = "."):
         if _apple_swift_response_arg(flags, index, working_directory):
             return True
     return False
+
+def _apple_swift_package_jobs(source_count):
+    # Keep the driver command independent of host capacity for shared cache hits.
+    return max(1, min(8, (source_count + 9) // 10))
 
 def _apple_swift_needs_batch_map(flags):
     return _apple_swift_output_mode(flags) == "batch"

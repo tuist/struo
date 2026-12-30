@@ -154,6 +154,7 @@ impl CachedGraph {
                             key: value.request.key.clone(),
                             after: Vec::new(),
                             after_any: value.request.after_any,
+                            fallback: value.request.fallback.clone(),
                             implementation: value.request.implementation.clone(),
                             promises: value.request.promises.clone(),
                             build_deps: value.request.build_deps.clone(),

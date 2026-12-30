@@ -4291,7 +4291,7 @@ def _xcode_swift_package_name_flags(package):
         return []
     return ["-package-name", package["info"].get("name") or package["identity"]]
 
-def _xcode_swift_package_target_flags(target, platform, default_language_mode, enabled_traits = [], configuration = "debug"):
+def _xcode_swift_package_target_flags(target, platform, default_language_mode, enabled_traits = [], configuration = "debug", swift_source_count = 0):
     swift_flags = []
     clang_flags = []
     clang_options = {"c": [], "cxx": []}
@@ -4349,7 +4349,10 @@ def _xcode_swift_package_target_flags(target, platform, default_language_mode, e
             if framework:
                 link_flags.extend(["-framework", framework])
     if not any([flag in swift_flags for flag in ["-whole-module-optimization", "-wmo", "-Owholemodule"]]):
-        swift_flags = ["-j1", "-enable-batch-mode"] + swift_flags
+        swift_flags = ["-enable-batch-mode"] + swift_flags
+        if _apple_swift_driver_job_value(swift_flags, start = 0) == None:
+            jobs = _apple_swift_package_jobs(swift_source_count) if _apple_swift_needs_batch_map(swift_flags) else 1
+            swift_flags = ["-j" + str(jobs)] + swift_flags
     return {
         "swift": swift_flags,
         "clang": clang_flags + clang_options["c"] + clang_options["cxx"],
@@ -4766,8 +4769,9 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                 continue
             default_language_mode = _xcode_swift_package_language_mode(package)
             testing_imports = _xcode_detect_xctest_usage(sources, contents = contents)
+            swift_source_count = len(_filter_swift_sources(sources))
             if target_type == "macro":
-                flags = _xcode_swift_package_target_flags(target, "macos", default_language_mode, package_traits, package_configuration)
+                flags = _xcode_swift_package_target_flags(target, "macos", default_language_mode, package_traits, package_configuration, swift_source_count)
                 build_tools = []
                 if has_build_tools:
                     spec = _xcode_swift_package_build_tools_spec(ctx, package, package_infos, name, target_id, package_traits, "tools", "macos", package_host_minimum_os, "simulator", configuration, {}, _xcode_swift_package_plugin_plan(package, package_infos, target, target_ids, product_ids, "macos", resolved_traits, plugin_descriptions))
@@ -4830,7 +4834,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                 aliases = (host_module_aliases if variant["role"] == "tools" else module_aliases).get((identity.lower(), name)) or {}
                 module_name = aliases.get(name) or name
                 alias_flags = [flag for old, new in sorted(aliases.items()) for flag in ["-module-alias", old + "=" + new]]
-                flags = _xcode_swift_package_target_flags(target, variant_platform, default_language_mode, package_traits, package_configuration)
+                flags = _xcode_swift_package_target_flags(target, variant_platform, default_language_mode, package_traits, package_configuration, swift_source_count)
                 clang_standards = {"c": [], "cxx": []}
                 for language, key in [("c", "cLanguageStandard"), ("cxx", "cxxLanguageStandard")]:
                     standard = package["info"].get(key)
