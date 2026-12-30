@@ -8,27 +8,79 @@ Describe 'Xcode project interchange format parity'
     [ "$(uname -s)" != Darwin ] || ! xcodebuild -version >/dev/null 2>&1
   }
 
-  compare_project() (
-    close_shellspec_fds
-    export STRUO_CHANGE_TRACKER=0
-    cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
-    cd "$WORKSPACE" || return
-    if [ "$1" = script ]; then
+  prepare_project() {
+    local project=Parity.xcodeproj/project.pbxproj
+    if [ "$1" != rule ] && [ "$1" != arch ]; then
       # Feed the same Swift code through a supported generator instead of a build rule.
       sed -i.bak '
         s/(SOURCES, LINK/(GENERATE, SOURCES, LINK/
         s/buildRules = (RULE)/buildRules = ()/
         s|lastKnownFileType = text; path = Value.custom; sourceTree = "<group>"|lastKnownFileType = sourcecode.swift; path = "$(DERIVED_FILE_DIR)/Value.swift"; sourceTree = SOURCE_ROOT|
-      ' Parity.xcodeproj/project.pbxproj || return
+      ' "$project" || return
     fi
+    case "$1" in
+      depfile)
+        mv Value.custom Indirect.custom || return
+        echo Indirect.custom > Value.custom
+        sed -i.bak 's|shellScript = .*|dependencyFile = "$(DERIVED_FILE_DIR)/Value.d"; shellScript = "set -e; input=$SRCROOT/$(cat $SCRIPT_INPUT_FILE_0); cp $input $SCRIPT_OUTPUT_FILE_0; echo $SCRIPT_OUTPUT_FILE_0: $input > $DERIVED_FILE_DIR/Value.d"; };|' "$project" ;;
+      arch)
+        sed -i.bak 's/isEditable = 1;/isEditable = 1; runOncePerArchitecture = 1;/; s|/Value.swift|/Value-$(CURRENT_ARCH).swift|g' "$project" ;;
+      sync)
+        mkdir Synced && mv Main.swift Synced/ && echo '#error("excluded")' > Synced/Excluded.swift || return
+        sed -i.bak '
+          s/objectVersion = 56/objectVersion = 77/
+          s/(MAIN, VALUE/(SYNC, VALUE/
+          s/(MAIN_BUILD, VALUE_BUILD)/(VALUE_BUILD)/
+          s/name = Parity; productReference/fileSystemSynchronizedGroups = (SYNC); name = Parity; productReference/
+          s/MAIN = .*/SYNC = {isa = PBXFileSystemSynchronizedRootGroup; path = Synced; sourceTree = "<group>"; exceptions = (EXCLUDE); }; EXCLUDE = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; target = APP; membershipExceptions = (Excluded.swift); };/
+          /MAIN_BUILD = /d
+        ' "$project" ;;
+      package|package_script)
+        if [ "$1" = package ]; then
+          cp Value.custom Value.swift || return
+          sed -i.bak 's/GENERATE, SOURCES/SOURCES/;s|$(DERIVED_FILE_DIR)/Value.swift|Value.swift|g' "$project" || return
+        fi
+        mkdir -p Local/Sources/Local || return
+        cat > Local/Package.swift <<'SWIFT'
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "Local", products: [.library(name: "Local", targets: ["Local"])], targets: [.target(name: "Local")])
+SWIFT
+        echo 'public func local() -> String { "local" }' > Local/Sources/Local/Local.swift
+        sed -i.bak 's/import Helper/import Helper; import Local/; s/print(helper()/print(local(), helper()/' Main.swift || return
+        sed -i.bak '
+          s/targets = (APP, LIB)/packageReferences = (PKG); targets = (APP, LIB)/
+          s/name = Parity; productReference/packageProductDependencies = (PRODUCT); name = Parity; productReference/
+          s/(LIB_BUILD)/(LIB_BUILD, LOCAL_BUILD)/
+          s|LIB_BUILD = {|PKG = {isa = XCLocalSwiftPackageReference; relativePath = Local; }; PRODUCT = {isa = XCSwiftPackageProductDependency; package = PKG; productName = Local; }; LOCAL_BUILD = {isa = PBXBuildFile; productRef = PRODUCT; }; LIB_BUILD = {|
+        ' "$project" ;;
+    esac
+  }
 
+  build_native() {
+    xcodebuild -project Parity.xcodeproj -scheme "$1" -configuration Debug -destination platform=macOS \
+      -derivedDataPath "$SPEC_ROOT/dd" build > "$SPEC_ROOT/build.log" 2>&1 || {
+      cat "$SPEC_ROOT/build.log" >&2; return 1
+    }
+  }
+
+  build_scheme() {
+    STRUO_XCODEBUILD_PATH=/usr/bin/false struo xcodebuild -- -project Parity.xcodeproj -scheme "$1" -configuration Debug -quiet build \
+      > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+  }
+
+  compare_graph() {
     xcodebuild -project Parity.xcodeproj -dumpPIF "$SPEC_ROOT/pif.json" \
       -IDECustomDerivedDataLocation="$SPEC_ROOT/dd" > "$SPEC_ROOT/dump.log" 2>&1 || {
       cat "$SPEC_ROOT/dump.log" >&2; return 1
     }
-    jq -Se '
-      INDEX(.[] | select(.type == "project").contents.groupTree.children[]; .guid) as $files |
-      [.[] | select(.type == "target").contents |
+    jq -Se --arg root "$(pwd -P)/" '
+      INDEX(.[] | select(.type == "project").contents.groupTree.children[] |
+        if .children then .path as $dir | .children[] | .path = (($dir + "/" + .path) | ltrimstr($root)) else . end; .guid) as $files |
+      INDEX(.[] | select(.type == "target").contents; .guid) as $targets |
+      [$targets[] | select(.guid | startswith("PACKAGE-") | not)] as $project |
+      [$project[], ($project[].dependencies[] | $targets[.guid] | select(.type == "packageProduct") |
+        .dependencies[] | $targets[.guid]) |
         .name as $name |
         def path: sub("^\\$\\(DERIVED_FILE_DIR\\)/"; ".struo/out/" + $name + "/") | ltrimstr("$(SRCROOT)/");
         def members($phase): [.buildPhases[] | select(.type == "com.apple.buildphase." + $phase)
@@ -40,46 +92,126 @@ Describe 'Xcode project interchange format parity'
       ] | sort_by(.name)
     ' "$SPEC_ROOT/pif.json" > "$SPEC_ROOT/xcode.json" || return
 
-    struo --format json query 'MATCH (t:Target) RETURN t.id, t.kind, t.deps, t.srcs, t.attrs.resources, t.attrs.prebuild_actions' \
-      > "$SPEC_ROOT/query.json" || return
+    if [ "$1" = package_script ]; then
+      # Struo rejects this graph before it can return an inventory.
+      jq -e 'map(.name) == ["Helper", "Local", "Parity"] and
+        (last | .deps == ["Helper", "Local"] and (.sources | index(".struo/out/Parity/Value.swift") != null) and
+          .generators == [{inputs:["Value.custom"], outputs:[".struo/out/Parity/Value.swift"]}])' "$SPEC_ROOT/xcode.json" >/dev/null
+      return
+    elif [ "$1" = package ]; then
+      # Only a build resolves the package graph. Follow the app's selected library, not its macro host twin.
+      struo --format json build Parity --graph-inventory --graph-inventory-srcs --graph-inventory-attr module_name \
+        --graph-inventory-attr resources --graph-inventory-attr prebuild_actions > "$SPEC_ROOT/build.json" || return
+      jq -e 'INDEX(.graph_inventory.targets[]; .id) as $targets |
+        def deps: .deps[] | $targets[.] | select(.kind != "swift_package_metadata");
+        def name: .attrs.module_name // .id;
+        {rows: [$targets.Parity, ($targets.Parity | deps) |
+          [name, .kind, [deps | name], .srcs, .attrs.resources, .attrs.prebuild_actions]]}' "$SPEC_ROOT/build.json" > "$SPEC_ROOT/query.json" || return
+    else
+      struo --format json query 'MATCH (t:Target) RETURN t.id, t.kind, t.deps, t.srcs, t.attrs.resources, t.attrs.prebuild_actions' \
+        > "$SPEC_ROOT/query.json" || return
+    fi
     jq -Se '[.rows[] | select(.[1] != "xcode_workspace") |
       {name: .[0], deps: .[2] | sort, sources: .[3] | sort, resources: (.[4] // []) | sort,
        generators: [.[5][]? | fromjson | {inputs, outputs}]}] | sort_by(.name)
     ' "$SPEC_ROOT/query.json" > "$SPEC_ROOT/struo.json" || return
 
-    if [ "$1" = rule ]; then
+    if [ "$1" = rule ] || [ "$1" = arch ]; then
       # Only this rule and its input are missing. Keep every other difference visible.
-      jq -Se '(.[] | select(.name == "Parity")) |= (
-        if .generators == [{inputs: ["*.custom"], outputs: [".struo/out/Parity/Value.swift"]}] and (.sources | index("Value.custom"))
+      local output=Value.swift
+      if [ "$1" = arch ]; then
+        output='Value-$(CURRENT_ARCH).swift'
+        jq -e '[.[] | .contents.buildRules[]?.runOncePerArchitecture] == ["true"]' "$SPEC_ROOT/pif.json" >/dev/null || return
+      fi
+      jq -Se --arg out ".struo/out/Parity/$output" '(.[] | select(.name == "Parity")) |= (
+        if .generators == [{inputs: ["*.custom"], outputs: [$out]}] and (.sources | index("Value.custom"))
         then .generators = [] | .sources -= ["Value.custom"] else error("missing Xcode generator") end
       )' "$SPEC_ROOT/xcode.json" > "$SPEC_ROOT/known-gap.json" || return
       diff -u "$SPEC_ROOT/known-gap.json" "$SPEC_ROOT/struo.json" || return
     else
       diff -u "$SPEC_ROOT/xcode.json" "$SPEC_ROOT/struo.json" || return
     fi
+    if [ "$1" = depfile ]; then
+      jq -e '[.[] | .contents.buildPhases[]?.dependencyFilePaths[]?] == ["$(DERIVED_FILE_DIR)/Value.d"]' "$SPEC_ROOT/pif.json" >/dev/null || return
+    fi
+  }
 
-    xcodebuild -project Parity.xcodeproj -scheme Parity -configuration Debug -destination platform=macOS \
-      -derivedDataPath "$SPEC_ROOT/dd" build > "$SPEC_ROOT/build.log" 2>&1 || {
-      cat "$SPEC_ROOT/build.log" >&2; return 1
-    }
-    native="$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents"
+  compare_build() {
+    build_native Parity || return
     "$native/MacOS/Parity" || return
-    if struo build Parity > "$SPEC_ROOT/struo.log" 2>&1; then
-      if [ "$1" = rule ]; then
+    if [ "$1" = schemes ]; then
+      build_scheme Parity || return
+    elif [ "$1" = package_script ]; then
+      if struo --format json build Parity > "$SPEC_ROOT/struo.log" 2> "$SPEC_ROOT/error.json"; then
+        echo 'Generated sources now build with packages. Assert full parity.' >&2
+        return 1
+      fi
+      jq -e '[.error.diagnostics[] | [.code, .target, .attribute]] == [["missing_source", "Parity", "srcs"]] and
+        (.error.message | contains(".struo/out/Parity/Value.swift"))' "$SPEC_ROOT/error.json" >/dev/null || {
+        cat "$SPEC_ROOT/error.json" >&2; return 1
+      }
+      echo 'missing generated source'
+      return 0
+    elif [ "$1" = package ] && [ "$2" = initial ]; then
+      : # The inventory build already produced the first app.
+    elif struo build Parity > "$SPEC_ROOT/struo.log" 2>&1; then
+      if [ "$1" = rule ] || [ "$1" = arch ]; then
         echo 'PBXBuildRule now builds. Remove the known gap and assert full parity.' >&2
         return 1
       fi
-    elif [ "$1" = rule ] &&
+    elif { [ "$1" = rule ] || [ "$1" = arch ]; } &&
       [ "$(sed -n 's/.*error: //p' "$SPEC_ROOT/struo.log" | sort -u)" = "cannot find 'generated' in scope" ]; then
       echo 'missing custom rule'
       return 0
     else
       cat "$SPEC_ROOT/struo.log" >&2; return 1
     fi
-    built=".struo/out/Parity/Parity.app/Contents"
     cmp "$native/Resources/Message.txt" "$built/Resources/Message.txt" || return
     "$built/MacOS/Parity"
+  }
+
+  compare_project() (
+    close_shellspec_fds
+    export STRUO_CHANGE_TRACKER=0
+    cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    prepare_project "$1" || return
+    compare_graph "$1" || return
+    native="$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents"
+    built=".struo/out/Parity/Parity.app/Contents"
+    if [ "$1" = schemes ]; then
+      build_native Helper && build_scheme Helper || return
+      [ -f "$SPEC_ROOT/dd/Build/Products/Debug/libHelper.a" ] && [ ! -d "$native" ] || return 1
+      [ -f .struo/out/Helper/Helper.a ] && [ ! -d "$built" ] || return 1
+    fi
+    compare_build "$1" initial || return
+    case "$1" in
+      depfile) sed -i.bak 's/"generated"/"edited"/' Indirect.custom ;;
+      arch|package_script) sed -i.bak 's/"generated"/"edited"/' Value.custom ;;
+      schemes) sed -i.bak 's/"helper"/"edited"/' Helper.swift ;;
+      sync) sed -i.bak 's/print(helper()/print("edited"/' Synced/Main.swift ;;
+      package) sed -i.bak 's/"local"/"edited"/' Local/Sources/Local/Local.swift ;;
+      *) return 0 ;;
+    esac || return
+    compare_build "$1" edited || return
+    if [ "$1" = depfile ]; then
+      if cmp -s Indirect.custom .struo/out/Parity/Value.swift; then
+        echo 'Script dependency file now invalidates Value.swift. Assert full parity.' >&2
+        return 1
+      fi
+      cmp Indirect.custom.bak .struo/out/Parity/Value.swift
+    fi
   )
+
+  It 'isolates stale output after editing an input listed only in a script dependency file'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_project depfile
+    The status should be success
+    The output should equal "helper generated
+helper generated
+helper edited
+helper generated"
+  End
 
   It 'matches Xcode dependencies, sources, resources, script I/O and executable output'
     Skip if 'requires Xcode' xcode_unavailable
@@ -95,5 +227,55 @@ helper generated"
     The status should be success
     The output should equal "helper generated
 missing custom rule"
+  End
+
+  It 'isolates the missing per-architecture rule before and after editing its input'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_project arch
+    The status should be success
+    The output should equal "helper generated
+missing custom rule
+helper edited
+missing custom rule"
+  End
+
+  It 'relinks the app after editing a local Swift package'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_project package
+    The status should be success
+    The output should equal "local helper generated
+local helper generated
+edited helper generated
+edited helper generated"
+  End
+
+  It 'isolates a missing generated Swift source when the app also imports a local package'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_project package_script
+    The status should be success
+    The output should equal "local helper generated
+missing generated source
+local helper edited
+missing generated source"
+  End
+
+  It 'builds the library alone and relinks its consumer through the app scheme'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_project schemes
+    The status should be success
+    The output should equal "helper generated
+helper generated
+edited generated
+edited generated"
+  End
+
+  It 'rebuilds a synchronized source without compiling its excluded sibling'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_project sync
+    The status should be success
+    The output should equal "helper generated
+helper generated
+edited generated
+edited generated"
   End
 End
