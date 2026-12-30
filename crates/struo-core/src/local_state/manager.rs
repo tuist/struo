@@ -8,7 +8,7 @@ use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use struo_cas::Digest;
 
-use super::lease::{exclusive_gate, KernelLease};
+use super::lease::{exclusive_gate, lock_file, try_lock, KernelLease};
 use super::records::{self, Record};
 
 mod transaction;
@@ -542,6 +542,39 @@ impl LocalExecutionState {
         Ok(())
     }
 
+    /// Return once it is clear that the state at `path` is held by a command that
+    /// outlived its warm-up. That command writes nothing anyone reads, so a
+    /// caller that can do without the state need not wait for it. One that
+    /// outlived a build still writes the real outputs, and has to be waited for.
+    pub async fn held_by_leftover_warm_up(&self, path: &str) {
+        const POLL: std::time::Duration = std::time::Duration::from_millis(50);
+        /// A killed command takes a moment to let go.
+        const POLLS: u32 = 20;
+        let mut held = 0;
+        while held < POLLS {
+            tokio::time::sleep(POLL).await;
+            held = if self.warm_up_command_holds(path) {
+                held + 1
+            } else {
+                0
+            };
+        }
+    }
+
+    fn warm_up_command_holds(&self, path: &str) -> bool {
+        let Ok(family) = family(path) else {
+            return false;
+        };
+        !self.0.ledger.lock().unwrap().is_active(family)
+            && fs::read_link(self.0.root.join("links").join(family))
+                .is_ok_and(|target| target == super::warm_up::outputs(&self.0.workspace))
+            && lock_file(&self.lock_path(family))
+                .map(|file| try_lock(&file, true))
+                .is_ok_and(|locked| {
+                    locked.is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+                })
+    }
+
     /// Persist the dirty marker before returning a directory to its writer.
     /// Compatibility is opaque, bounded text, independent of source contents.
     /// When `portable` is true and this checkout has no ready compatible state,
@@ -657,6 +690,13 @@ impl LocalExecutionState {
             if let Some(reason) = reason {
                 tracing::info!(family, reason, "resetting local execution state");
                 records::remove_data(&path)?;
+            }
+            // It says where the previous holder's outputs went.
+            match fs::remove_file(self.0.root.join("links").join(&family)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.into());
+                }
+                _ => {}
             }
             records::directory(&path)
         });

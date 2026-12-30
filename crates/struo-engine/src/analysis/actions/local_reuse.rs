@@ -68,7 +68,17 @@ async fn begin_state(
         context.producers.optional_state()
     }
     .context("local state requires [local_execution_state] enabled = true in struo.star")?;
-    let transaction = begin_managed(context.workspace, manager, state).await?;
+    let begin = begin_managed(context.workspace, manager, state);
+    let transaction = if state.args.is_empty() {
+        begin.await?
+    } else {
+        tokio::select! {
+            transaction = begin => transaction?,
+            () = manager.held_by_leftover_warm_up(&state.path) => {
+                anyhow::bail!("a command left by a warm-up that was killed still uses the state")
+            }
+        }
+    };
     if let Some(directory) = &state.output_dir {
         transaction.link_outputs(&context.workspace.canonicalize()?.join(directory))?;
     }

@@ -55,6 +55,8 @@ pub use execution_path::{
 pub use executor_types::{
     static_executor_limits, tuist_limits, Executor, ExecutorLimits, Platform, ResourceDomain,
 };
+#[cfg(target_os = "linux")]
+pub use local::process_group::kill_actions_with_process;
 pub use local::process_group::prepare_embedding;
 #[doc(hidden)]
 pub use local::process_group::spawn_sandboxed_command;

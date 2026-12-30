@@ -40,6 +40,26 @@ pub(super) fn handle_child_exits_on_alternate_stack() -> io::Result<()> {
     }
 }
 
+/// Have Linux kill the command when the thread that spawns it exits.
+#[cfg(target_os = "linux")]
+pub(super) fn kill_with_parent(command: &mut tokio::process::Command) {
+    let parent = std::process::id();
+    // SAFETY: `prctl` with integer arguments and `getppid` are
+    // async-signal-safe, and building an error from a code does not allocate.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // Linux sends nothing for a parent that died before the request.
+            if u32::try_from(libc::getppid()) != Ok(parent) {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
 /// `sched_yield`, which is a plain system call and safe in a signal handler.
 pub(super) fn yield_now() {
     // SAFETY: no arguments, no memory access.
