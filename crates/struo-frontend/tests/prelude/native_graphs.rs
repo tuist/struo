@@ -2163,21 +2163,27 @@ def check_exact_retry():
     if names(single) != ["a"] or single.get("fallback"):
         fail("retry must not repeat an oversized batch")
 check_exact_retry()
-def solve(step, newer = False):
+def solve(step, newer = False, large = None):
     for _ in range(16):
         inputs = {}
         for response in step["args"]["responses"]:
             request = response["request"]
             name = request["identity"]
             producer = response["producer"][2:]
-            dep = {"sourceControl": [{"identity": "b", "location": {"remote": [candidate("b")["location"]]}, "requirement": {"exact": ["1.0.0"]}}]}
+            sibling = large or "b"
+            dep = {"sourceControl": [{"identity": sibling, "location": {"remote": [candidate(sibling)["location"]]}, "requirement": {"exact": ["1.0.0"]}}]}
             manifest = {"name": name, "toolsVersion": {"_version": "5.1.0"}, "dependencies": [dep] if name == "a" else [], "products": [], "targets": []}
+            if large and request["kind"] == "manifest" and name in [large, "b"]:
+                count = 90000 if name == large and request["pin"]["version"] == "2.0.0" else 50000
+                manifest["targets"] = [{"name": "B", "type": "regular", "exclude": [str(i) for i in range(count)]}]
             tools = "7.0.0" if newer and request["pin"]["revision"] == "b" * 40 else "5.1.0"
             inputs[producer] = [{"kind": "tree", "output": "out/" + producer, "files": {"tools-version.txt": tools, "manifest.json": _json_encode(manifest)}}]
         result = swift_package_resolution_round({"args": step["args"], "label": {"package": ""}, "after": sorted(inputs), "inputs": inputs})
         if not result.get("deferred"):
             return json_decode(result["targets"][0]["attrs"]["selection"])
         step = result["deferred"][0]
+        if large and names(step) == ["c"]:
+            return step["args"]
         for target in result["targets"]:
             attrs = target["attrs"]
             if attrs["operation"] == "manifest" and bool(attrs.get("speculative")) != bool(step.get("fallback")):
@@ -2194,10 +2200,25 @@ def resolve_lock(previous):
     return [[pin["identity"], pin["version"]] for pin in solve(step)["pins"]]
 partial = _json_encode({"version": 2, "pins": [{"identity": "c", "location": candidate("c")["location"], "kind": "remoteSourceControl", "state": {"revision": "e" * 40, "version": "1.5.0"}}]})
 result = repr([batch["fallback"], names(batch), names(retry), retry.get("fallback"), parallel == solve(retry) and parallel == solve(batch, True), parallel["pins"][1]["version"], resolve_lock(None), resolve_lock(partial)])
+result += "\n" + _json_encode(solve(batch, large = "b"))
+intervening = dict(state, roots = roots + [dict(roots[0], identity = "z")], pins = [pins[0], dict(candidate("z"), identity = "z")], packages = dict(packages, b = [candidate("b")], z = [candidate("z"), dict(candidate("z", "1.0.0"), revision = "d" * 40)]))
+step = swift_package_resolution_round({"args": intervening, "after": []})["deferred"][0]
+result += "\n" + repr(names(step))
+result += "\n" + _json_encode(solve(step, large = "z"))
 "#,
     );
+    let result = eval_prelude_source_to_repr(source).unwrap();
+    let (selection, args) = result.split_once('\n').unwrap();
+    let [direct, batch, intervening]: [&str; 3] =
+        args.lines().collect::<Vec<_>>().try_into().unwrap();
+    assert_eq!(batch, r#"["a", "z"]"#);
+    for round in [direct, intervening] {
+        let args: struo_frontend::deferred_graph::DeferredArgs =
+            serde_json::from_str(round).unwrap();
+        args.argument_bytes().unwrap();
+    }
     assert_eq!(
-        eval_prelude_source_to_repr(source).unwrap(),
+        selection,
         r#"["swift_package_resolution_fallback", ["a", "b"], ["a"], None, True, "1.0.0", [["a", "2.0.0"], ["b", "1.0.0"], ["c", "2.0.0"]], [["a", "2.0.0"], ["b", "1.0.0"], ["c", "1.5.0"]]]"#
     );
 }

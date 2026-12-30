@@ -68,7 +68,7 @@ def _swiftpm_solver_backtrack(selected, decisions):
 
 # Missing candidate lists and manifests suspend the solve. Callers acquire the
 # requested immutable metadata and replay, rather than treating guesses as pins.
-def _swiftpm_resolve_versions(roots, packages, pins = [], max_decisions = 100000, batch_locked = "exact"):
+def _swiftpm_resolve_versions(roots, packages, pins = [], max_decisions = 100000, batch_locked = "exact", unvisited = None):
     locked = {pin["identity"].lower(): pin for pin in pins}
     exact = {edge["identity"].lower(): edge["requirement"]["exact"] for edge in roots if edge["requirement"].get("exact")}
     selected = {}
@@ -152,4 +152,6 @@ def _swiftpm_resolve_versions(roots, packages, pins = [], max_decisions = 100000
             return {"status": "metadata", "requests": requests, "speculative": True}
         decisions.append({"identity": identity, "candidates": choices[identity], "index": 0})
         selected[identity] = choices[identity][0]
+        if unvisited and identity in unvisited and {k: v for k, v in selected[identity].items() if k != "manifest"} == unvisited[identity]:
+            unvisited.pop(identity)
     return {"status": "limit", "decisions": max_decisions}
