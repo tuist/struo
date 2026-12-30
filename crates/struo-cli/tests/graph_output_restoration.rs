@@ -161,8 +161,10 @@ group = target_kind(
 def _split_producer_impl(ctx):
     out = ctx["build_dir"]
     run_action(
-        argv = ["/bin/sh", "-c", "printf needed > " + out + "/needed; python3 -c 'import sys; sys.stdout.write(\"\".join(f\"{i:08x}\" for i in range(16384)))' > " + out + "/skipped; printf produce >> logs/runs.log"],
+        argv = ["/bin/sh", "-c", "printf needed > " + out + "/needed; python3 -c 'import sys; sys.stdout.write(\"\".join(f\"{i:08x}\" for i in range(16384)))' > " + out + "/skipped; printf 'needed: src/producer.txt\\n' > " + out + "/reads.d; printf produce >> logs/runs.log"],
+        inputs = ["src/producer.txt", "src/unread.txt"],
         outputs = [out + "/needed", out + "/skipped"],
+        input_discovery = {"depfile": out + "/reads.d", "record": out + "/reads.json", "candidates": ["src/producer.txt", "src/unread.txt"]},
         create_dirs = [out],
         identifier = "produce",
     )
@@ -722,6 +724,8 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
         std::fs::create_dir(root.path().join("logs")).unwrap();
         std::fs::write(modules.join("kinds.star"), MODULE).unwrap();
         std::fs::write(root.path().join("struo.star"), &manifest).unwrap();
+        std::fs::write(root.path().join("src/producer.txt"), "read").unwrap();
+        std::fs::write(root.path().join("src/unread.txt"), "not read").unwrap();
         std::fs::write(root.path().join("src/first.txt"), "one:").unwrap();
         std::fs::write(root.path().join("src/second.txt"), "two:").unwrap();
         (root, home)

@@ -2745,6 +2745,15 @@ async fn build_one(
             _ => discovered_complete = false,
         }
     }
+    // Hashing now is safe only for files no action read. A discovered file with
+    // no digest may have changed since the action read it.
+    if reuse_target_outcomes && !requires_action_replay && discovered_complete {
+        let read = discovered.iter().collect::<HashSet<_>>();
+        source_digest_cache.cover_files(
+            &workspace,
+            declared_inputs.iter().filter(|path| !read.contains(path)),
+        );
+    }
     if !discovered.is_empty() {
         declared_inputs =
             struo_frontend::analysis::DeclaredInputs::concat([declared_inputs, discovered.into()]);
