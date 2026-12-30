@@ -64,7 +64,7 @@ use self::lowering::{
     generated_input_children, materialize_declared_arg_files, missing_declared_inputs,
     prepare_declared_action_with_inputs, resolve_available_input, workspace_path,
 };
-pub(super) use self::recovery::{can_recompute_output, Producers, Repair};
+pub(super) use self::recovery::{can_recompute_output, confirmed_missing_blob, Producers, Repair};
 pub(super) use self::runner::run_declared_actions_with;
 pub(super) use self::worker_lease::WorkerLease;
 
