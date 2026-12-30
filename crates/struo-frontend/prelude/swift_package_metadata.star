@@ -303,6 +303,8 @@ def swift_package_resolution_round(ctx):
     pages = dict(state.get("registry_pages") or {})
     pending = []
     checked_tools = dict(state.get("checked_tools") or {})
+    unvisited = {}
+    manifest_producers = dict(state.get("manifest_producers") or {})
     producers = sorted({producer: True for producer in (state.get("producers") or []) + ctx["after"]})
     for response in state.get("responses") or []:
         request = response["request"]
@@ -368,9 +370,12 @@ def swift_package_resolution_round(ctx):
         packages = _swiftpm_resolution_accept(packages, request, content, state.get("current_tools_version") or state["tools_version"])
         if request["kind"] == "tools":
             checked_tools[_swiftpm_source_key(request["pin"])] = True
+        elif request["kind"] == "manifest" and len(state["responses"]) > 1:
+            unvisited[request["identity"]] = request["pin"]
     solution = {"status": "metadata", "requests": pending} if pending else _swiftpm_resolve_versions(
         state["roots"], packages, pins = state.get("pins") or [],
         batch_locked = None if state.get("serial") else ("all" if state.get("root_identity") else "exact"),
+        unvisited = unvisited,
     )
     if solution["status"] == "resolved":
         lock_pins = [dict(pin, package_name = pin["manifest"]["name"]) for pin in solution["pins"]] if state.get("static_declarations") else solution["pins"]
@@ -384,6 +389,18 @@ def swift_package_resolution_round(ctx):
         }]}
     if solution["status"] != "metadata":
         fail("Swift package resolution " + solution["status"] + ": " + _json_encode(solution))
+    # Carry only manifests a serial solve has visited. Unused probes can exhaust
+    # the argument budget before the solver reaches their replacement versions.
+    for response in state.get("responses") or []:
+        request = response["request"]
+        identity = request["identity"]
+        if identity in unvisited:
+            key = _swiftpm_source_key(request["pin"])
+            manifest_producers[key] = response["producer"]
+            packages[identity] = [
+                request["pin"] if "manifest" in candidate and _swiftpm_source_key(candidate) == key else candidate
+                for candidate in packages[identity]
+            ]
     targets = []
     responses = []
     read = {}
@@ -414,6 +431,11 @@ def swift_package_resolution_round(ctx):
         else:
             source_key = _swiftpm_source_key(request["pin"])
             source = sources.get(source_key)
+            if source_key in manifest_producers:
+                producer = manifest_producers.pop(source_key)
+                responses.append({"producer": producer, "request": request})
+                read[producer] = ["manifest.json"]
+                continue
             pin = request["pin"]
             if pin.get("kind") == "registry" and not pin.get("checksum"):
                 request = dict(request, kind = "registry_release")
@@ -459,6 +481,8 @@ def swift_package_resolution_round(ctx):
         targets.append({"name": name, "kind": "swift_package_metadata", "deps": deps, "attrs": attrs})
         responses.append({"producer": "./" + name, "request": request})
         read["./" + name] = filenames
+    if manifest_producers or "manifest_producers" in state:
+        state["manifest_producers"] = manifest_producers
     state.update({"packages": packages, "sources": sources, "archives": archives, "registry_pages": pages, "checked_tools": checked_tools, "responses": responses, "producers": producers, "round": state.get("round", 0) + 1})
     continuation = {
         "key": state["selection_name"] + "_round_" + str(state["round"]),
