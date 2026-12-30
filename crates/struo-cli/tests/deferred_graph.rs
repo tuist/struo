@@ -2778,7 +2778,12 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
     let value = |config: &[&str]| {
         let checkout = Workspace::new(module);
         write_remote_manifest(&checkout, store.path(), "");
-        let output = invoke_with_remote(&checkout, &[&["build", "first"], config].concat(), &[]);
+        let output = invoke_with_remote(
+            &checkout,
+            &[&["build", "first"], config].concat(),
+            &[("RUST_LOG", "struo=debug")],
+        );
+        let expanded = String::from_utf8_lossy(&output.stderr).contains("expanded deferred graph");
         succeeds(output);
         let resolved = checkout.root.path().join(".struo/out");
         let mut found = Vec::new();
@@ -2793,11 +2798,14 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
                 }
             }
         }
-        found
+        (found.concat(), expanded)
     };
-    assert_eq!(value(&[]), ["plain"]);
-    assert_eq!(value(&["--config", "token=plus"]), ["plus"]);
-    assert_eq!(value(&[]), ["plain"]);
+    assert_eq!(value(&[]), ("plain".to_string(), true));
+    assert_eq!(
+        value(&["--config", "token=plus"]),
+        ("plus".to_string(), true)
+    );
+    assert_eq!(value(&[]), ("plain".to_string(), false));
 }
 
 #[test]
