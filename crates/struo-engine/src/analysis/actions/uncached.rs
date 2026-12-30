@@ -26,8 +26,11 @@ pub(super) async fn execute_declared(
     requested: &BTreeMap<String, u32>,
     artifacts: &mut BTreeMap<String, Digest>,
 ) -> Result<ActionResult> {
+    let touched = super::touched_paths(declared);
+    context
+        .producers
+        .invalidate_verified_outputs(touched.iter().map(super::TouchedPath::path));
     if let Some(cache) = context.source_digest_cache {
-        let touched = super::touched_paths(declared);
         cache.forget_outputs(touched.iter().map(super::TouchedPath::path));
     }
     if let Some(machine) = &declared.machine {

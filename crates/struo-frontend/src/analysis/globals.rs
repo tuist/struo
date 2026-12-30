@@ -744,6 +744,18 @@ pub fn flush_host_tree_digest_caches() {
     }
 }
 
+/// Compare every tree with its description again before reusing its digest,
+/// instead of remembering that this process already did. A dropped cache saves
+/// what it learned.
+pub(super) fn forget_host_tree_digests() {
+    if let Some(caches) = HOST_TREE_DIGEST_CACHES.get() {
+        caches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+}
+
 /// The trees `materialize_host_tree` snapshots, such as unpacked dependency
 /// packages, live outside any one workspace and are shared by every checkout
 /// and worktree on the host. Their digests are remembered in the user cache so
