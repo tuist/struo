@@ -12,8 +12,8 @@ use struo_frontend::deferred_graph::DeferredExpansion;
 use super::super::graph_plan;
 use super::state::Waits;
 use super::{
-    build_reporting_failure, materialize_completed, Arc, BuildOutcome, BuildScheduler, BuildState,
-    Context, GraphTarget, JoinSet, Ordering, Result, Reverse,
+    build_reporting_failure, materialize_completed, replaces_local_outputs, Arc, BuildOutcome,
+    BuildScheduler, BuildState, Context, GraphTarget, JoinSet, Ordering, Result, Reverse,
 };
 
 mod partial_readiness;
@@ -155,6 +155,9 @@ struct DeferredState {
     acyclic_def_deps: FxHashSet<usize>,
     acyclic_def_keep_alive: Vec<Arc<Vec<Arc<String>>>>,
     scan_cache: Arc<super::deferred_inputs::RootScanCache>,
+    /// Producers an expansion has asked to have on disk, so expansions that
+    /// share one restore it once and all wait for it.
+    restored_producers: HashMap<String, Arc<tokio::sync::OnceCell<()>>>,
 }
 
 impl BuildScheduler<'_> {
@@ -216,6 +219,7 @@ impl BuildScheduler<'_> {
             acyclic_def_deps: FxHashSet::default(),
             acyclic_def_keep_alive: Vec::new(),
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         validate_keys(&state.targets)?;
         Ok((state, ready_outputs))
@@ -538,6 +542,7 @@ impl DeferredState {
             let inputs = self.builds.dependency_inputs(&target, &self.reachable)?;
             self.active.insert(target_id.clone());
             let context = scheduler.context.clone();
+            let retained = scheduler.retained.contains(&target_id);
             running
                 .builds
                 .spawn(scheduler.window.hold(struo_core::with_scheduling_priority(
@@ -548,11 +553,17 @@ impl DeferredState {
                                 Ok(built) => built,
                                 Err(error) => return Ok(Completion::Failed(target_id, error)),
                             };
-                        if let Err(error) = materialize_completed(&context, &id, &outcome).await {
-                            return Ok(Completion::Failed(id, error));
+                        let materialize = retained
+                            || outcome.provider.materialize_before_dependent_analysis()
+                            || replaces_local_outputs(&context, &outcome);
+                        if materialize {
+                            if let Err(error) = materialize_completed(&context, &id, &outcome).await
+                            {
+                                return Ok(Completion::Failed(id, error));
+                            }
                         }
                         if let Some(pipeline) = &context.pipeline {
-                            pipeline.complete(&id, &outcome, true)?;
+                            pipeline.complete(&id, &outcome, materialize)?;
                         }
                         Ok(Completion::Built(id, Box::new(outcome)))
                     },
@@ -613,6 +624,8 @@ impl DeferredState {
             })
             .collect::<BTreeMap<_, _>>();
         let mut completed = outputs.keys().cloned().collect::<Vec<_>>();
+        let restore = self.producers_to_restore(outputs.keys());
+        let context = scheduler.context.clone();
         let engine = scheduler.context.analyzer.clone();
         let memo = scheduler.context.analysis_memo.clone();
         let cache = scheduler.context.cache.clone();
@@ -622,6 +635,7 @@ impl DeferredState {
         let producers = scheduler.context.producers.clone();
         let scan_cache = Arc::clone(&self.scan_cache);
         running.expansions.spawn(async move {
+            let restored = restore_producers(&context, restore).await;
             producers.ensure_memory_admission(
                 &resources,
                 &struo_core::ResourceRequest::new(1, super::deferred_inputs::MEMORY_BYTES),
@@ -634,6 +648,7 @@ impl DeferredState {
                 .await?;
             let attempt = async {
                 anyhow::ensure!(!failed, "optional producer failed");
+                restored?;
                 let (inputs, fingerprint) = gather_expansion_inputs(
                     workspace.clone(), Arc::clone(&deferred_target), outputs, digests, scan_cache,
                 ).await?;
@@ -675,6 +690,22 @@ impl DeferredState {
             })
         });
         Ok(())
+    }
+
+    fn producers_to_restore<'a>(
+        &mut self,
+        producers: impl Iterator<Item = &'a String>,
+    ) -> Vec<ProducerToRestore> {
+        producers
+            .filter_map(|id| {
+                let restored = self.restored_producers.entry(id.clone()).or_default();
+                (!restored.initialized()).then(|| ProducerToRestore {
+                    id: id.clone(),
+                    outcome: self.builds.outcomes[id].clone(),
+                    restored: Arc::clone(restored),
+                })
+            })
+            .collect()
     }
 
     fn completed_producer_outputs(
@@ -1046,6 +1077,27 @@ impl DeferredState {
         }
         Ok(additions)
     }
+}
+
+struct ProducerToRestore {
+    id: String,
+    outcome: BuildOutcome,
+    restored: Arc<tokio::sync::OnceCell<()>>,
+}
+
+/// Put on disk what an expansion is about to read. An expansion reads its
+/// producers' files directly, while an action restores its own inputs.
+async fn restore_producers(
+    context: &super::BuildContext,
+    producers: Vec<ProducerToRestore>,
+) -> Result<()> {
+    futures::future::try_join_all(producers.iter().map(|producer| {
+        producer
+            .restored
+            .get_or_try_init(|| materialize_completed(context, &producer.id, &producer.outcome))
+    }))
+    .await?;
+    Ok(())
 }
 
 async fn gather_expansion_inputs(
@@ -1452,6 +1504,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let mut scheduler = BuildScheduler::new(
             "first",
@@ -1777,6 +1830,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let scheduler = BuildScheduler::new(
             "root",
@@ -1941,6 +1995,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let scheduler = BuildScheduler::new(
             "pkg_a:app",
@@ -1996,6 +2051,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         }
     }
 
@@ -2175,6 +2231,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let scheduler = BuildScheduler::new(
             "loop",
