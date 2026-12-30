@@ -644,6 +644,23 @@ impl CacheProvider {
         })
     }
 
+    /// Keep a hint in the local tier only. A crash may lose it, so nothing may
+    /// rely on finding it again.
+    pub fn put_local_hint<'a>(
+        &'a self,
+        action: &'a Digest,
+        result: &'a ActionResult,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let cas = match self {
+                Self::Local(cas) => cas,
+                Self::Tuist(cache) => cache.local(),
+                Self::Remote(cache) => cache.local(),
+            };
+            cas.mirror_action_result_atomic(action, result).await
+        })
+    }
+
     /// Read the configured authoritative tier without filtering missing blobs.
     /// Object and HTTP stores must support conditional creation.
     pub fn retained_action_result<'a>(
