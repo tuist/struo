@@ -327,7 +327,7 @@ impl TargetOutcomes {
             tracing::debug!(target = %target.label.id, "fingerprint-only dependency prevents target-outcome reuse");
             return None;
         }
-        let record = self.reusable(target, key, changes, source_digest_cache)?;
+        let record = self.reusable(target, key, changes, source_digest_cache, false)?;
         if !observations_hold(&record.observations) {
             tracing::debug!(target = %target.label.id, "host observations prevent target-outcome reuse");
             return None;
@@ -362,6 +362,7 @@ impl TargetOutcomes {
         producers: &super::actions::Producers,
         cache: &struo_cas::CacheProvider,
         source_digest_cache: Option<&super::SourceDigestCache>,
+        reuse_waiting_outputs: bool,
         populate_available_inputs: bool,
         observations_hold: impl FnOnce(&AnalysisObservations) -> bool,
     ) -> Option<BuildOutcome> {
@@ -373,7 +374,13 @@ impl TargetOutcomes {
             tracing::debug!(target = %target.label.id, "fingerprint-only dependency prevents target-outcome reuse");
             return None;
         }
-        let record = self.reusable(target, key, changes, source_digest_cache)?;
+        let record = self.reusable(
+            target,
+            key,
+            changes,
+            source_digest_cache,
+            reuse_waiting_outputs,
+        )?;
         if !observations_hold(&record.observations) {
             tracing::debug!(target = %target.label.id, "host observations prevent target-outcome reuse");
             return None;
@@ -429,7 +436,7 @@ impl TargetOutcomes {
         key: &str,
         changes: &KnownChanges,
     ) -> Option<BuildOutcome> {
-        self.reusable(target, key, changes, None)
+        self.reusable(target, key, changes, None, false)
             .and_then(|record| {
                 record.into_outcome(
                     &self.fingerprints,
@@ -445,6 +452,7 @@ impl TargetOutcomes {
         key: &str,
         changes: &KnownChanges,
         source_digest_cache: Option<&super::SourceDigestCache>,
+        reuse_waiting_outputs: bool,
     ) -> Option<Record> {
         if !self.enabled {
             return None;
@@ -459,7 +467,13 @@ impl TargetOutcomes {
             tracing::trace!(target = %target.label.id, "target or a dependency of it moved");
             return None;
         }
-        self.validate_record(target, record, changes, source_digest_cache)
+        self.validate_record(
+            target,
+            record,
+            changes,
+            source_digest_cache,
+            reuse_waiting_outputs,
+        )
     }
 
     fn validate_record(
@@ -468,6 +482,7 @@ impl TargetOutcomes {
         record: Record,
         changes: &KnownChanges,
         source_digest_cache: Option<&super::SourceDigestCache>,
+        reuse_waiting_outputs: bool,
     ) -> Option<Record> {
         let sources = changes.sources()?;
         let outputs = changes.outputs()?;
@@ -533,10 +548,14 @@ impl TargetOutcomes {
             .iter()
             .filter(|(output, _)| !record.intermediate_outputs.contains(*output))
             .any(|(output, expected)| {
-                source_digest_cache.map_or_else(
-                    || self.workspace.join(output).symlink_metadata().is_err(),
-                    |cache| !cache.verify_output(&self.workspace, output, *expected),
-                )
+                let in_place = source_digest_cache.map_or_else(
+                    || self.workspace.join(output).symlink_metadata().is_ok(),
+                    |cache| cache.verify_output(&self.workspace, output, *expected),
+                );
+                let usable = in_place
+                    || (reuse_waiting_outputs
+                        && record.waits_in_cache(&self.workspace, output, *expected));
+                !usable
             })
         {
             tracing::trace!(target = %target.label.id, "a recorded action output is missing or modified");
@@ -892,6 +911,18 @@ impl Record {
             cache_keys: self.cache_keys,
             input_layer,
         })
+    }
+
+    /// Whether a cache hit left `output` in the cache and nothing took its
+    /// place on disk since. Whoever reads it restores it.
+    fn waits_in_cache(&self, workspace: &Path, output: &str, expected: Digest) -> bool {
+        self.cached_results
+            .iter()
+            .any(|result| result.outputs.get(output) == Some(&expected))
+            && workspace
+                .join(output)
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
     }
 
     /// Whether any changed path is one this target read, or one an expansion it
