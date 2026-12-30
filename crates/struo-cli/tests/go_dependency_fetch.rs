@@ -463,14 +463,13 @@ async fn go_module_fetch_restores_from_remote_cache_in_another_checkout() {
     );
     // The edited build read no module sources, so they are restored only for
     // the target that asks for them.
+    let source = second
+        .path()
+        .join(".struo/out/go/gomodcache/example.com/alpha@v1.0.0/alpha.go");
+    assert!(!source.exists());
     success(&fetch(second.path(), "go_module_example.com_alpha-v1.0.0"));
     assert_eq!(
-        std::fs::read_to_string(
-            second
-                .path()
-                .join(".struo/out/go/gomodcache/example.com/alpha@v1.0.0/alpha.go")
-        )
-        .unwrap(),
+        std::fs::read_to_string(source).unwrap(),
         "package alpha\n\nfunc Value() string { return \"alpha\" }\n"
     );
     assert!(
