@@ -86,7 +86,7 @@ pub(in crate::analysis) fn confirmed_missing_blob(error: &anyhow::Error) -> Opti
     })
 }
 
-fn can_recompute_output(error: &anyhow::Error) -> bool {
+pub(in crate::analysis) fn can_recompute_output(error: &anyhow::Error) -> bool {
     confirmed_missing_blob(error).is_some()
         || error.chain().any(|cause| {
             if let Some(struo_core::Error::Cas(error)) = cause.downcast_ref::<struo_core::Error>() {
