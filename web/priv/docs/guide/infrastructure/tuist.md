@@ -96,6 +96,9 @@ Struo prints a link when a build or test starts. Open it to follow the run on
 Tuist, with its graph, its output, and what came from the cache. If Tuist can't
 receive the run, the build continues without the link.
 
+On CI, `struo run` reports the targets it builds first and the one it runs too. It
+prints no link, so what the command prints stays the same.
+
 ### Run actions on Tuist workers
 
 Tuist enables remote execution per account. Once yours has it, select Tuist for

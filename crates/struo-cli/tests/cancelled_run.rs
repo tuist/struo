@@ -18,7 +18,7 @@ use struo_events_client::proto::{
     run_event_service_server::{RunEventService, RunEventServiceServer},
     AckDisposition, ArgvHashKey, BatchAck, GetArgvHashKeyRequest, GetRunAckRequest,
     GetServerCapabilitiesRequest, RunCompleted, RunEventAck, RunEventBatch, RunFinalization,
-    RunResult, ServerCapabilities,
+    RunResult, ServerCapabilities, TargetResult,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -714,6 +714,80 @@ async fn hosted_cancellation_submits_one_failed_partition_and_preserves_the_sign
             std::fs::read_to_string(&ran).unwrap().lines().count(),
             1,
             "queued batches must not start after cancellation"
+        );
+    }
+}
+
+/// A CI job's `struo run` reports its steps, including the target it runs, while
+/// what it prints stays as it is elsewhere. An event isn't needed for that, as
+/// one would keep the results of earlier runs from being used.
+#[tokio::test]
+async fn a_run_on_ci_reports_its_targets_without_an_event() {
+    for (script, succeeds, results) in [
+        ("exit 0", true, [TargetResult::Succeeded; 2]),
+        (
+            "exit 3",
+            false,
+            [TargetResult::Succeeded, TargetResult::Failed],
+        ),
+    ] {
+        let collector = Collector::default();
+        let url = serve(collector.clone()).await;
+        let workspace = workspace(Some(&url));
+        let root = workspace.path();
+        let manifest = std::fs::read_to_string(root.join("struo.star")).unwrap();
+        std::fs::write(
+            root.join("deploy.star"),
+            "def _deploy(ctx):
+    run_action(argv = ['/bin/sh', 'deploy.sh'], inputs = ['deploy.sh'], cacheable = False)
+    return {'label_id': ctx['label']['id']}
+deploy = target_kind(docs = 'Deploys.', attrs = [], verbs = [verb('run', ['default'])], impl = _deploy)
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("struo.star"),
+            format!(
+                "load('deploy.star', 'deploy')
+{manifest}
+genrule(name = 'app', outs = ['app.txt'], cmd_bash = 'echo app > $@')
+deploy(name = 'production', deps = ['app'])
+"
+            ),
+        )
+        .unwrap();
+        std::fs::write(root.join("deploy.sh"), script).unwrap();
+
+        for ci in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            let mut command = Command::new("/usr/bin/env");
+            command.args([
+                if ci { "CI=true" } else { "CI=" },
+                env!("CARGO_BIN_EXE_struo"),
+            ]);
+            let child = spawn_with_args(root, home.path(), command, &["run", "production"]);
+            let (status, _, stderr) = wait_for_exit(child, Duration::from_secs(30)).await;
+            assert_eq!(status.success(), succeeds, "{stderr}");
+            assert_eq!(collector.started(), ci, "{stderr}");
+            assert!(!stderr.contains("app  "), "{stderr}");
+        }
+
+        let recorded = collector.recorded.lock().unwrap();
+        let completed = recorded
+            .payloads
+            .iter()
+            .filter_map(|payload| match payload {
+                Payload::TargetCompleted(target) => {
+                    Some((target.target_execution_id.as_str(), target.result))
+                }
+                _ => None,
+            });
+        assert_eq!(
+            completed.collect::<Vec<_>>(),
+            [
+                ("app", results[0] as i32),
+                ("production", results[1] as i32)
+            ]
         );
     }
 }

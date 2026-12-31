@@ -1299,17 +1299,24 @@ pub async fn run(
     )
     .await?
     .with_resource_limits(resource_limits);
-    if resolved.event.is_none() {
+    // Outside CI, a run without an event is a program in the foreground, which
+    // can stay open for hours.
+    if resolved.event.is_none() && !struo_events_client::environment::is_ci() {
         return Box::pin(run_in(
             session, workspace, cache, output, target_id, sandbox,
         ))
         .await;
     }
-    // A run for an event is automation, not a program in the foreground, so
-    // it shows its targets like a build does.
+    // A run for an event is automation, so it shows its targets like a build
+    // does. Other runs on CI only report them, as scripts read what they print.
+    let reported = Output {
+        quiet: output.quiet || resolved.event.is_none(),
+        ..output
+    };
+    let started_at = Instant::now();
     let bus = RunEventBus::new(EVENT_BUS_CAPACITY);
     let reporters =
-        BuildReporters::start(&bus, workspace, output, "run", target_id, resolved).await;
+        BuildReporters::start(&bus, workspace, reported, "run", target_id, resolved).await;
     let session = session
         .with_event_bus(bus.clone())
         .with_output_observer(BusOutputObserver::new(bus.clone(), target_id));
@@ -1317,7 +1324,12 @@ pub async fn run(
         session, workspace, cache, output, target_id, sandbox,
     ))
     .await;
-    bus_events::run_completed(&bus, i32::from(result.is_err()));
+    let exit_code = i32::from(result.is_err());
+    if resolved.event.is_none() {
+        let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+        bus_events::target_completed(&bus, target_id, duration_ms, false, exit_code);
+    }
+    bus_events::run_completed(&bus, exit_code);
     reporters.finish().await;
     result
 }
