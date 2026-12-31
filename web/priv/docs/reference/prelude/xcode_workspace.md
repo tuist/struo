@@ -234,8 +234,9 @@ or other binary files in those patterns.
 References to workspace products in `BUILT_PRODUCTS_DIR` create dependencies
 from both Frameworks and Copy Files phases, including install-only phases
 used by generated static package projects. An explicit target dependency is
-not required. For a static library in the same project, Struo follows the
-product reference even when the archive name differs from the target name.
+not required. In Link Binary With Libraries, Struo follows a same-project
+static library’s product reference even when its archive and target names
+differ. A Copy Files entry alone does not link that archive.
 
 Graph reproductions retain generated package projects and empty checkout
 source placeholders under `Tuist/.build`, while omitting unrelated package
