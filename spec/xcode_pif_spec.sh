@@ -669,6 +669,42 @@ local helper edited"
     The status should be success
   End
 
+  compare_source_root() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
+    echo 'workspace(projects = ["Client"])' > "$WORKSPACE/struo.star"
+    cd "$WORKSPACE/Client" || return
+    prepare_project script || return
+    local project=Parity.xcodeproj/project.pbxproj
+    sed -i.bak '
+      s@PRODUCT_NAME = Parity;@PRODUCT_NAME = Parity; CUSTOM_PATH = "$(SOURCE_ROOT)/Value.custom";@
+      s@inputPaths = ("$(SRCROOT)/Value.custom")@inputFileListPaths = ("$(SOURCE_ROOT)/inputs.xcfilelist")@
+      s@\$SCRIPT_INPUT_FILE_0@$CUSTOM_PATH@
+    ' "$project" || return
+    echo '${SOURCE_ROOT}/Value.custom' > inputs.xcfilelist
+    mkdir Alternate && cp inputs.xcfilelist Alternate/ || return
+    sed 's/"generated"/"alternate"/' Value.custom > Alternate/Value.custom || return
+    for mode in default override; do
+      if [ "$mode" = override ]; then
+        sed -i.bak 's@SDKROOT = macosx;@SDKROOT = macosx; SOURCE_ROOT = "$(PROJECT_DIR)/Alternate";@' "$project" || return
+      fi
+      build_native Parity || return
+      "$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents/MacOS/Parity" || return
+      struo build Client/Parity > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      ../.struo/out/Client/Parity/Parity.app/Contents/MacOS/Parity || return
+    done
+  )
+
+  It 'resolves script file lists and chained settings through the default and overridden SOURCE_ROOT'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_source_root
+    The status should be success
+    The output should equal "helper generated
+helper generated
+helper alternate
+helper alternate"
+  End
+
   implicit_archive() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return

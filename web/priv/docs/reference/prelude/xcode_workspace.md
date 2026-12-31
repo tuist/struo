@@ -38,6 +38,13 @@ In build setting references, `$(NAME:default=value)` and
 to an empty value. Both setting names and fallbacks can contain nested
 references. Expanded values do not introduce new `:default=` operators.
 
+In shell script phases, `$(SOURCE_ROOT)` defaults to the directory containing
+the `.xcodeproj`, like `$(SRCROOT)`. A project or target can override
+`SOURCE_ROOT`. Struo expands both settings when it
+tracks declared inputs and outputs, including file list paths and entries.
+Scripts that read `SCRIPT_INPUT_FILE_LIST_0` directly still see the original
+file contents, including any unexpanded settings.
+
 If a shell script phase has unresolved input or output paths, Struo can still
 load the project but refuses to run that phase. This prevents a later path
 from taking the unresolved path's numbered `SCRIPT_INPUT_FILE_*` or

@@ -99,8 +99,8 @@ def workspace_root():
 def host_file_exists(path):
     return path in ["/workspace/App/inputs.xcfilelist", "/workspace/App/outputs.xcfilelist"]
 def host_file_read(path):
-    return "Nested/../input.txt\n$(SRCROOT)/absolute.txt\n" if path.endswith("inputs.xcfilelist") else "$(TARGET_BUILD_DIR)/result.txt\n"
-phase = {{"isa": "PBXShellScriptBuildPhase", "shellScript": "generate", "inputPaths": ["Scripts/../script.sh"], "outputPaths": ["Vendor/Plugin.app"], "inputFileListPaths": ["inputs.xcfilelist"], "outputFileListPaths": ["$(SRCROOT)/outputs.xcfilelist"]}}
+    return "Nested/../input.txt\n${{SOURCE_ROOT}}/absolute.txt\n" if path.endswith("inputs.xcfilelist") else "$(TARGET_BUILD_DIR)/result.txt\n"
+phase = {{"isa": "PBXShellScriptBuildPhase", "shellScript": "generate", "inputPaths": ["$(SOURCE_ROOT)/Scripts/../script.sh"], "outputPaths": ["${{SOURCE_ROOT}}/Vendor/Plugin.app"], "inputFileListPaths": ["$(SOURCE_ROOT)/inputs.xcfilelist"], "outputFileListPaths": ["$(SRCROOT)/outputs.xcfilelist"]}}
 phases = _xcode_shell_script_phases({{"label": {{"package": "", "id": "Seed"}}, "attr": {{"project": "App.xcodeproj"}}}}, {{"phase": phase}}, {{"buildPhases": ["phase"]}}, {{}}, "App", "App")
 action = json_decode(phases["actions"][0])
 result = repr([action["inputs"], action["outputs"], action["env"]["SCRIPT_INPUT_FILE_COUNT"], action["env"]["SCRIPT_INPUT_FILE_LIST_COUNT"], action["env"]["SCRIPT_OUTPUT_FILE_COUNT"], action["env"]["SCRIPT_OUTPUT_FILE_LIST_0"], action["env"]["SCRIPT_OUTPUT_FILE_0"], action["cwd"], action["cacheable"]])

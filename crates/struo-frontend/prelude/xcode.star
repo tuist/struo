@@ -2831,6 +2831,9 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
                     script_subs["USER_LIBRARY_DIR"] = host_home + "/Library"
                 break
     script_subs["SRCROOT"] = source_root
+    if "SOURCE_ROOT" not in script_subs:
+        script_subs["SOURCE_ROOT"] = source_root
+        script_subs[None] = subs.get(None, []) + ["SOURCE_ROOT"]
     script_subs["PROJECT_DIR"] = source_root
     script_subs["DERIVED_FILE_DIR"] = derived_dir
     script_subs["TARGET_BUILD_DIR"] = derived_dir
@@ -2918,7 +2921,6 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
             "PRODUCT_NAME": script_subs.get("PRODUCT_NAME") or target_name,
             "PROJECT": project_name,
             "PROJECT_NAME": project_name,
-            "SOURCE_ROOT": script_subs["SRCROOT"],
             "CONFIGURATION": script_subs.get("CONFIGURATION") or "Debug",
             "ACTION": "build",
         })
