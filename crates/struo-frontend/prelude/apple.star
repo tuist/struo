@@ -6614,13 +6614,21 @@ def _apple_script_dependency_products(ctx):
         destinations[destination] = source
         copy_path(source, destination, kind = "tree", identifier = "script_product:" + destination, source_files = _action_source_files([source]))
 
+def _apple_rebase_build_paths(paths, old, new):
+    return [new + path[len(old):] if path == old or path.startswith(old + "/") else path for path in paths]
+
 def _apple_reconcile_build_action(ctx, action):
     declared_dir = action.get("build_dir")
     if not declared_dir or declared_dir == ctx["build_dir"]:
         return action
     mapped = dict(action)
     for key in ["inputs", "outputs"]:
-        mapped[key] = [ctx["build_dir"] + path[len(declared_dir):] if path == declared_dir or path.startswith(declared_dir + "/") else path for path in action.get(key) or []]
+        mapped[key] = _apple_rebase_build_paths(action.get(key) or [], declared_dir, ctx["build_dir"])
+    if action.get("resolved_file_lists"):
+        mapped["resolved_file_lists"] = {
+            key: _apple_rebase_build_paths(paths, declared_dir, ctx["build_dir"])
+            for key, paths in action["resolved_file_lists"].items()
+        }
     env = action.get("env") or {}
     for root in [workspace_root(), execution_path("")]:
         env = {key: _apple_rebase_build_value(value, root + "/" + declared_dir, root + "/" + ctx["build_dir"]) for key, value in env.items()}
@@ -6644,6 +6652,33 @@ def _apple_rebase_build_value(value, old_root, new_root):
         result += (new_root if boundary else old_root) + part
     return result
 
+# Keep checkout paths out of the cached input. Only the running script knows
+# its execution root, and the project may choose a non-POSIX interpreter.
+_APPLE_SCRIPT_FILE_LISTS = """
+root = ARGV.shift.b
+keys = ARGV.shift(ARGV.shift.to_i)
+tools = ARGV.shift(ARGV.shift.to_i)
+created = []
+begin
+  keys.each do |key|
+    template = ENV.fetch(key)
+    output = template + ".#{$$}.xcfilelist"
+    File.open(output, 'wbx', 0600) do |file|
+      created << output
+      File.foreach(template, mode: 'rb') do |line|
+        path = line.start_with?('@') ? tools.fetch(Integer(line[1..-1])) : line[1..-1].chomp
+        file.puts(path.start_with?('/') ? path : File.join(root, path))
+      end
+    end
+    ENV[key] = output
+  end
+  system(*ARGV)
+  exit($?.exitstatus || 128 + $?.termsig)
+ensure
+  created.each { |path| File.unlink(path) if File.exist?(path) }
+end
+"""
+
 def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [], product_root = ""):
     generated_sources = []
     for encoded in actions:
@@ -6663,7 +6698,6 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
             continue
         argv = action.get("argv") or []
         action_env = action.get("env") or {}
-        artifact_inputs = _artifact_tool_inputs(ctx, action.get("artifact_tools"), action_env)
         identity = None
         resolved_tool = None
         if not argv and action.get("tool") == "momc":
@@ -6693,13 +6727,38 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
                 shell = host_which(shell)
             argv = [shell, "-c", action.get("script") or ""]
             identity = "struo.apple.prebuild.shell.v1\0" + shell + "\0" + host_file_sha256(shell)
+        cacheable = action.get("cacheable") == True
+        outputs = action.get("outputs") or []
+        inputs = _unique((action.get("inputs") or []) + product_inputs)
+        lists = action.get("resolved_file_lists")
+        artifact_inputs = _artifact_tool_inputs(ctx, action.get("artifact_tools"), action_env, [argv[0]] if lists else [])
+        if lists:
+            prefix = ctx["build_dir"] + "/Intermediates/" + content_sha256(action["id"]) + "-"
+            # Only command arguments, not literal file contents, resolve SDK paths.
+            tools = {}
+            for key, entries in lists.items():
+                lines = []
+                for entry in entries:
+                    if _apple_is_toolchain_text(entry):
+                        if entry not in tools:
+                            tools[entry] = len(tools)
+                        lines.append("@" + str(tools[entry]) + "\n")
+                    else:
+                        lines.append("=" + entry + "\n")
+                path = prefix + key
+                write_path(path, "".join(lines))
+                inputs.append(path)
+                action_env[key] = execution_path(path)
+            facts = _apple_xcode_facts()
+            worker = _apple_execution_toolchain()
+            ruby = "/usr/bin/ruby" if facts or worker or host_os() == "macos" else host_which("ruby")
+            ruby_identity = facts["evidence"]["_installation"] if facts else (_apple_worker_identity() if worker else host_file_sha256(ruby))
+            identity += "\0" + ruby + "\0" + ruby_identity
+            argv = [ruby, "--disable=rubyopt,gems", "-e", _APPLE_SCRIPT_FILE_LISTS, "--", execution_path(""), str(len(lists))] + lists.keys() + [str(len(tools))] + tools.keys() + argv
         requires_toolchain = _apple_requires(resolved_tool) or _apple_requires_text(argv, action_env)
         if requires_toolchain:
             # The toolchain guard sets these from the instance.
             action_env = {name: value for name, value in action_env.items() if name not in ["DEVELOPER_DIR", "TOOLCHAINS"]}
-        cacheable = action.get("cacheable") == True
-        outputs = action.get("outputs") or []
-        inputs = _unique((action.get("inputs") or []) + product_inputs)
         inputs = _unique(inputs + [destination for _, destination in _apple_script_host_tool_runtime(ctx, inputs)])
         inputs = _unique(inputs + artifact_inputs)
         # Untracked scripts may edit a product in place. Publish its new bytes

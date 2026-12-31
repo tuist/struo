@@ -103,13 +103,13 @@ def host_file_read(path):
 phase = {{"isa": "PBXShellScriptBuildPhase", "shellScript": "generate", "inputPaths": ["$(SOURCE_ROOT)/Scripts/../script.sh"], "outputPaths": ["${{SOURCE_ROOT}}/Vendor/Plugin.app"], "inputFileListPaths": ["$(SOURCE_ROOT)/inputs.xcfilelist"], "outputFileListPaths": ["$(SRCROOT)/outputs.xcfilelist"]}}
 phases = _xcode_shell_script_phases({{"label": {{"package": "", "id": "Seed"}}, "attr": {{"project": "App.xcodeproj"}}}}, {{"phase": phase}}, {{"buildPhases": ["phase"]}}, {{}}, "App", "App")
 action = json_decode(phases["actions"][0])
-result = repr([action["inputs"], action["outputs"], action["env"]["SCRIPT_INPUT_FILE_COUNT"], action["env"]["SCRIPT_INPUT_FILE_LIST_COUNT"], action["env"]["SCRIPT_OUTPUT_FILE_COUNT"], action["env"]["SCRIPT_OUTPUT_FILE_LIST_0"], action["env"]["SCRIPT_OUTPUT_FILE_0"], action["cwd"], action["cacheable"]])
+result = repr([action["inputs"], action["outputs"], action["env"]["SCRIPT_INPUT_FILE_COUNT"], action["env"]["SCRIPT_INPUT_FILE_LIST_COUNT"], action["env"]["SCRIPT_OUTPUT_FILE_COUNT"], action["resolved_file_lists"]["SCRIPT_OUTPUT_FILE_LIST_0"], action["env"]["SCRIPT_OUTPUT_FILE_0"], action["cwd"], action["cacheable"]])
 "#,
         xcode_prelude_source()
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"[["App/script.sh", "App/input.txt", "App/absolute.txt", "App/inputs.xcfilelist", "App/outputs.xcfilelist"], ["App/Vendor/Plugin.app", ".struo/out/App/result.txt"], "1", "1", "1", "{{struo.execution_root}}/App/outputs.xcfilelist", "{{struo.execution_root}}/App/Vendor/Plugin.app", "App", True]"#
+        r#"[["App/script.sh", "App/input.txt", "App/absolute.txt", "App/inputs.xcfilelist", "App/outputs.xcfilelist"], ["App/Vendor/Plugin.app", ".struo/out/App/result.txt"], "1", "1", "1", [".struo/out/App/result.txt"], "{{struo.execution_root}}/App/Vendor/Plugin.app", "App", True]"#
     );
 }
 

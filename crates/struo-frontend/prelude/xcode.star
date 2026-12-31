@@ -2612,7 +2612,7 @@ def _xcode_script_path(value, subs):
         return ""
     # Xcode resolves relative script input and output paths against `SRCROOT`.
     source_root = str(subs.get("SRCROOT") or "")
-    if not path.startswith("/") and source_root.startswith("/"):
+    if not path.startswith("/") and not _apple_is_toolchain_text(path) and source_root.startswith("/"):
         path = source_root + "/" + path
     return _xcode_workspace_relative(_xcode_normalize_path(path))
 
@@ -2622,7 +2622,7 @@ def _xcode_is_dsym_bundle_path(path, subs):
     bundle = _xcode_script_path("$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)", subs)
     return bool(bundle) and (path == bundle or path.startswith(bundle + "/"))
 
-def _xcode_shell_phase_paths(phase, paths_key, file_lists_key, subs, unresolved = None, missing_lists = None):
+def _xcode_shell_phase_paths(phase, paths_key, file_lists_key, subs, unresolved = None, missing_lists = None, list_entries = None):
     paths = []
     for value in phase.get(paths_key) or []:
         path = _xcode_script_path(value, subs)
@@ -2640,15 +2640,19 @@ def _xcode_shell_phase_paths(phase, paths_key, file_lists_key, subs, unresolved 
                 fail("Xcode script file list does not exist: " + (file_list or value))
             missing_lists.append(file_list or value)
             continue
+        entries = []
         for line in host_file_read(_xcode_abs(file_list)).split("\n"):
             entry = line.strip()
             if not entry or entry.startswith("#"):
                 continue
             path = _xcode_script_path(entry, subs)
             if path:
-                paths.append(path)
+                entries.append(path)
             elif unresolved != None:
                 unresolved.append(entry)
+        paths.extend(entries)
+        if list_entries != None:
+            list_entries[file_list] = entries
     return _unique(paths)
 
 def _xcode_xml_attribute(text, name):
@@ -2891,10 +2895,11 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
             continue
         unresolved_paths = []
         missing_lists = []
-        outputs = _xcode_shell_phase_paths(phase, "outputPaths", "outputFileListPaths", script_subs, unresolved_paths, missing_lists)
+        list_entries = {}
+        outputs = _xcode_shell_phase_paths(phase, "outputPaths", "outputFileListPaths", script_subs, unresolved_paths, missing_lists, list_entries)
         source_outputs = [path for path in outputs if _xcode_is_source(path)]
         link_outputs = [path for path in outputs if path.endswith(".a") or path.endswith(".dylib") or path.endswith(".o")]
-        script_inputs = _xcode_shell_phase_paths(phase, "inputPaths", "inputFileListPaths", script_subs, unresolved_paths, missing_lists)
+        script_inputs = _xcode_shell_phase_paths(phase, "inputPaths", "inputFileListPaths", script_subs, unresolved_paths, missing_lists, list_entries)
         resource_folder = script_subs.get("UNLOCALIZED_RESOURCES_FOLDER_PATH") or ""
         resource_prefix = target_build_dir + "/" + resource_folder if resource_folder else ""
         if resource_prefix and ("cp " in script or "ditto " in script):
@@ -2907,7 +2912,7 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
                             # file packaged that way lands inside a folder of its name.
                             if not host_file_exists(_xcode_abs(input)):
                                 structured_resource_inputs.append(input)
-        inputs = [path for path in script_inputs if not path.startswith("/") and not _xcode_is_dsym_bundle_path(path, script_subs)]
+        inputs = [path for path in script_inputs if not path.startswith("/") and not _apple_is_toolchain_text(path) and not _xcode_is_dsym_bundle_path(path, script_subs)]
         env = {}
         for key in script_subs:
             if key == None:
@@ -2936,9 +2941,10 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
         direct_inputs = _xcode_shell_phase_paths(phase, "inputPaths", "", script_subs)
         direct_outputs = _xcode_shell_phase_paths(phase, "outputPaths", "", script_subs)
         for index, path in enumerate(direct_inputs):
-            env["SCRIPT_INPUT_FILE_" + str(index)] = path if path.startswith("/") else workspace_root_path + path
+            env["SCRIPT_INPUT_FILE_" + str(index)] = path if path.startswith("/") or _apple_is_toolchain_text(path) else workspace_root_path + path
         env["SCRIPT_INPUT_FILE_COUNT"] = str(len(direct_inputs))
         file_lists = []
+        resolved_lists = {}
         unresolved_file_lists = []
         external_file_list = False
         for direction, key in [("INPUT", "inputFileListPaths"), ("OUTPUT", "outputFileListPaths")]:
@@ -2950,7 +2956,8 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
             lists = [_xcode_script_path(value, script_subs) for value in (phase.get(key) or [])]
             env["SCRIPT_" + direction + "_FILE_LIST_COUNT"] = str(len(lists))
             for index, path in enumerate(lists):
-                env["SCRIPT_" + direction + "_FILE_LIST_" + str(index)] = path if path.startswith("/") else workspace_root_path + path
+                if path in list_entries:
+                    resolved_lists["SCRIPT_" + direction + "_FILE_LIST_" + str(index)] = list_entries[path]
                 if path and not path.startswith("/") and path not in missing_lists:
                     file_lists.append(path)
                 else:
@@ -2989,6 +2996,8 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
         }
         if missing_lists:
             action["missing_file_lists"] = missing_lists
+        if resolved_lists:
+            action["resolved_file_lists"] = resolved_lists
         if phase_tools:
             action["artifact_tools"] = phase_tools
         encoded = _json_encode(action)

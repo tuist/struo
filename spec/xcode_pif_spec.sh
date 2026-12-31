@@ -724,6 +724,88 @@ helper alternate"
     The status should be success
   End
 
+  compare_runtime_lists() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
+    echo 'workspace(projects = ["Client"])' > "$WORKSPACE/struo.star"
+    cd "$WORKSPACE/Client" || return
+    prepare_project script || return
+    sed -i.bak '
+      s@inputPaths = ("$(SRCROOT)/Value.custom")@inputPaths = ("read.sh"); inputFileListPaths = ("$(SRCROOT)/inputs.xcfilelist", "$(SRCROOT)/empty.xcfilelist")@
+      s@outputPaths = ("$(DERIVED_FILE_DIR)/Value.swift")@outputFileListPaths = ("$(SRCROOT)/outputs.xcfilelist")@
+      s@shellScript = "cp .*@shellScript = "bash read.sh"; };@
+    ' Parity.xcodeproj/project.pbxproj || return
+    cat > read.sh <<'SCRIPT'
+set -eu
+[ "$SCRIPT_INPUT_FILE_COUNT:$SCRIPT_INPUT_FILE_LIST_COUNT:$SCRIPT_OUTPUT_FILE_COUNT:$SCRIPT_OUTPUT_FILE_LIST_COUNT" = 1:2:0:1 ]
+[ -f "$SCRIPT_INPUT_FILE_LIST_1" ] && [ ! -s "$SCRIPT_INPUT_FILE_LIST_1" ] || exit 1
+paths=()
+while IFS= read -r line; do paths+=("$line"); done < "$SCRIPT_INPUT_FILE_LIST_0"
+[ "${#paths[@]}" = 3 ]
+[ "${paths[0]}" = "$PROJECT_DIR/Value.custom" ]
+[ "${paths[1]}" = "${paths[0]}" ]
+read -r output < "$SCRIPT_OUTPUT_FILE_LIST_0"
+[ "$output" = "$DERIVED_FILE_DIR/Value.swift" ]
+cp "${paths[2]}" "$output"
+SCRIPT
+    printf '%s\n' '# probes' '' 'Value.custom' '${SRCROOT}/Value.custom' '$(PROJECT_DIR)/Other value.custom' > inputs.xcfilelist
+    echo '# empty' > empty.xcfilelist
+    echo '$(DERIVED_FILE_DIR)/Value.swift' > outputs.xcfilelist
+    cp inputs.xcfilelist "$SPEC_ROOT/original" || return
+    for value in initial edited; do
+      sed "s/generated\"/$value\"/" Value.custom > 'Other value.custom' || return
+      build_native Parity || return
+      "$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents/MacOS/Parity" || return
+      RUBYOPT=-rmissing_project_bundle_setup struo build Client/Parity > "$SPEC_ROOT/app.log" 2>&1 || { cat "$SPEC_ROOT/app.log" >&2; return 1; }
+      ../.struo/out/Client/Parity/Parity.app/Contents/MacOS/Parity || return
+      cmp inputs.xcfilelist "$SPEC_ROOT/original" || return
+    done
+  )
+
+  It 'passes expanded input and output lists to scripts without changing the original lists'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_runtime_lists
+    The status should be success
+    The output should equal "helper initial
+helper initial
+helper edited
+helper edited"
+  End
+
+  bound_script_list() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    prepare_project script || return
+    sed -i.bak '
+      s@inputPaths = ("$(SRCROOT)/Value.custom")@inputFileListPaths = ("$(SRCROOT)/inputs.xcfilelist")@
+      s@shellPath = /bin/sh@shellPath = /bin/zsh@
+      s@shellScript = "cp .*@shellScript = "set -e; test -s $PAYLOAD; read -r src < $SCRIPT_INPUT_FILE_LIST_0; read -r line < $src; echo $line > $SCRIPT_OUTPUT_FILE_0"; };@
+    ' Parity.xcodeproj/project.pbxproj || return
+    echo '$(SRCROOT)/Value.custom' > inputs.xcfilelist
+    cat > tool.star <<'EOF'
+def _payload(ctx):
+    out = declare_output("payload")
+    write_path(out, "bound")
+    return {"label_id": ctx["label"]["id"], "artifact_root": out, "default_output": out}
+payload = target_kind(providers = ["artifact"], verbs = [verb("build", ["default"])], impl = _payload)
+EOF
+    cat > struo.star <<'EOF'
+load("tool.star", "payload")
+payload(name = "tool")
+xcode_workspace(name = "Project", srcs = ["Parity.xcodeproj/project.pbxproj"], project = "Parity.xcodeproj", bind = {"Parity": {"Generate": {"PAYLOAD": "tool"}}})
+EOF
+    struo build Parity > "$SPEC_ROOT/app.log" 2>&1 || { cat "$SPEC_ROOT/app.log" >&2; return 1; }
+    .struo/out/Parity/Parity.app/Contents/MacOS/Parity
+  )
+
+  It 'runs a bound file-list phase with its declared interpreter inside the sandbox'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call bound_script_list
+    The status should be success
+    The output should equal 'helper generated'
+  End
+
   implicit_archive() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return

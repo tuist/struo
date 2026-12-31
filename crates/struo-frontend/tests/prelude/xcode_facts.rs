@@ -117,6 +117,27 @@ fn xcode_settings_come_from_toolchain_facts_without_probing_the_host() {
 }
 
 #[test]
+fn script_lists_resolve_sdk_paths_on_the_execution_host() {
+    let workspace = workspace();
+    let result = run(
+        workspace.path(),
+        r#"
+def host_file_exists(path):
+    return path.endswith("inputs.xcfilelist")
+def host_file_read(path):
+    return "$(SDKROOT)/usr/include/stdio.h\n"
+ctx = {"attr": {"project": "App.xcodeproj"}, "label": {"package": "", "id": "App"}, "build_dir": ".struo/out/App"}
+subs = {"SDKROOT": _apple_facts_sdk_path(_apple_xcode_facts(), "iphonesimulator")}
+phase = {"isa": "PBXShellScriptBuildPhase", "shellPath": "/bin/sh", "shellScript": "cat $SCRIPT_INPUT_FILE_LIST_0", "inputFileListPaths": ["inputs.xcfilelist"]}
+actions = _xcode_shell_script_phases(ctx, {"phase": phase}, {"buildPhases": ["phase"]}, subs, "", "App")["actions"]
+_apple_run_build_actions(ctx, actions, "prebuild_action")
+result = json_decode(actions[0])["inputs"]
+"#,
+    );
+    assert_eq!(result.unwrap(), r#"["inputs.xcfilelist"]"#);
+}
+
+#[test]
 fn apple_tools_from_toolchain_facts_require_the_instance_without_probing_the_host() {
     let workspace = workspace();
     let result = run(

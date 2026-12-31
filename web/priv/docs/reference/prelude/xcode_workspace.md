@@ -42,8 +42,12 @@ In shell script phases, `$(SOURCE_ROOT)` defaults to the directory containing
 the `.xcodeproj`, like `$(SRCROOT)`. A project or target can override
 `SOURCE_ROOT`. Struo expands both settings when it
 tracks declared inputs and outputs, including file list paths and entries.
-Scripts that read `SCRIPT_INPUT_FILE_LIST_0` directly still see the original
-file contents, including any unexpanded settings.
+During the phase, `SCRIPT_INPUT_FILE_LIST_0`, `SCRIPT_OUTPUT_FILE_LIST_0`
+and subsequent numbered variables point to temporary lists of absolute paths.
+Struo uses Ruby to write these lists where the script runs. macOS includes
+Ruby. Remote workers need `/usr/bin/ruby`.
+Struo skips blank lines and comments, preserves order and duplicates, and leaves
+the original files unchanged.
 
 If a shell script phase has a missing file list or unresolved input or output
 paths, Struo can still load the project and build unrelated targets, but
