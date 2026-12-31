@@ -1096,11 +1096,14 @@ def _apple_project_quote_map(ctx, attrs, swift_only = False):
 
 def _apple_header_search_flags(directories, hmaps, swift = False, quote_map = ""):
     # Clang resolves relative hmap values through subsequent search directories.
-    # Defer an existing root entry too, since Clang deduplicates include paths.
-    paths = [directory for directory in directories if not hmaps or directory not in [".", "./"]]
-    paths.extend(hmaps)
+    # Put maps before the first root without reordering authored directories.
+    paths = directories
     if hmaps:
-        paths.append(".")
+        paths = ["." if directory == "./" else directory for directory in directories]
+        if "." not in paths:
+            paths.append(".")
+        root = paths.index(".")
+        paths = paths[:root] + hmaps + paths[root:]
     flags = ["-iquote", quote_map, "-iquote", _parent_dir(quote_map)] if quote_map else []
     for path in paths:
         flags.extend(["-I", path])
@@ -1251,7 +1254,7 @@ def _apple_header_inputs(ctx, header_dirs):
             materialize_host_tree(absolute_header_dir, snapshot, display_name = "Snapshot " + _basename(header_dir))
             inputs.append(snapshot)
             continue
-        for candidate in walk_workspace_files(header_dir, excluded_paths = [".struo"]):
+        for candidate in walk_workspace_files(header_dir, excluded_names = [".struo", ".git"]):
             is_header = False
             for extension in extensions:
                 if candidate.endswith("." + extension):
@@ -1272,7 +1275,8 @@ def _apple_private_header_inputs(ctx, attrs, header_dirs):
     input_dirs = attrs.get("_xcode_header_input_dirs")
     if input_dirs:
         header_dirs = _unique(header_dirs + [_package_relative(ctx, path) for path in input_dirs])
-    return _unique([_apple_external_input(ctx, header) for header in attrs.get("private_headers") or []] + _apple_header_inputs(ctx, header_dirs))
+    explicit = [_apple_external_input(ctx, header) for header in attrs.get("private_headers") or []]
+    return _unique(explicit + _apple_header_inputs(ctx, header_dirs)), explicit
 
 def _apple_external_headers(ctx, header_dir, extensions):
     # Snapshot only the headers under a search directory outside the
@@ -2696,7 +2700,8 @@ def _apple_library_impl(ctx):
         resolved_header_dir = _package_relative(ctx, header_dir)
         if resolved_header_dir and resolved_header_dir not in own_private_header_dirs:
             own_private_header_dirs.append(resolved_header_dir)
-    own_private_header_files = _unique(_apple_private_header_inputs(ctx, attrs, own_private_header_dirs) + _filter_by_extensions(generated_srcs, [".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tpp", ".def"]))
+    private_inputs, explicit_headers = _apple_private_header_inputs(ctx, attrs, own_private_header_dirs)
+    own_private_header_files = _unique(private_inputs + _filter_by_extensions(generated_srcs, [".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tpp", ".def"]))
     own_private_header_dirs = [_apple_compile_header_dir(ctx, header_dir) for header_dir in own_private_header_dirs]
 
     staged_headers = []
@@ -2882,7 +2887,16 @@ def _apple_library_impl(ctx):
             base = _basename(header)
             hmap_entries[base] = header
             hmap_entries[module_name + "/" + base] = header
-        for header in own_private_header_files:
+        # A recursive root scan tracks inputs, not membership in the target.
+        mapped_headers = own_private_header_files
+        if explicit_headers and ("." in own_private_header_dirs or ctx["label"]["package"] in own_private_header_dirs):
+            members = {path: True for path in explicit_headers + generated_srcs}
+            mapped_headers = [
+                header
+                for header in own_private_header_files
+                if header in members or _parent_dir(header) in own_private_header_dirs
+            ]
+        for header in mapped_headers:
             base = _basename(header)
             if base not in hmap_entries:
                 hmap_entries[base] = header
@@ -5408,7 +5422,8 @@ def _apple_mixed_framework_impl(ctx):
     metal_sources = [src for src in all_srcs if src.endswith(".metal")]
     if metal_sources:
         metal_header_dirs = [_package_relative(ctx, header_dir) for header_dir in (attrs.get("exported_header_dirs") or []) + (attrs.get("private_header_dirs") or [])]
-        metal_header_inputs = _apple_private_header_inputs(ctx, attrs, metal_header_dirs) + [_apple_external_input(ctx, header) for header in attrs.get("project_quote_headers") or []]
+        metal_header_inputs, _ = _apple_private_header_inputs(ctx, attrs, metal_header_dirs)
+        metal_header_inputs.extend([_apple_external_input(ctx, header) for header in attrs.get("project_quote_headers") or []])
         framework_files.extend(_apple_compile_metal_library(ctx, attrs, metal_sources, platform, sdk_variant, minimum_os, xcode_developer_dir, framework_dir, metal_header_inputs, "apple_framework_metal_" + module_name))
 
     if asset_catalogs:
@@ -5764,7 +5779,7 @@ def _apple_framework_impl(ctx):
         absolute_header_dir = resolved_header_dir if resolved_header_dir.startswith("/") else workspace_root() + "/" + resolved_header_dir
         if resolved_header_dir and host_path_exists(absolute_header_dir) and resolved_header_dir not in private_header_dirs:
             private_header_dirs.append(resolved_header_dir)
-    private_header_files = _apple_private_header_inputs(ctx, attrs, private_header_dirs)
+    private_header_files, _ = _apple_private_header_inputs(ctx, attrs, private_header_dirs)
     project_quote_map, project_header_inputs = _apple_project_quote_map(ctx, attrs, swift_only = True)
     private_header_files = _unique(private_header_files + project_header_inputs)
     private_header_dirs = [_apple_compile_header_dir(ctx, header_dir) for header_dir in private_header_dirs]
@@ -6983,7 +6998,7 @@ def _apple_application_impl(ctx):
         absolute_header_dir = resolved_header_dir if resolved_header_dir.startswith("/") else workspace_root() + "/" + resolved_header_dir
         if resolved_header_dir and host_path_exists(absolute_header_dir) and resolved_header_dir not in private_header_dirs:
             private_header_dirs.append(resolved_header_dir)
-    private_header_files = _apple_private_header_inputs(ctx, attrs, private_header_dirs)
+    private_header_files, _ = _apple_private_header_inputs(ctx, attrs, private_header_dirs)
     project_quote_map, project_header_inputs = _apple_project_quote_map(ctx, attrs)
     swift_quote_map = "" if attrs.get("project_quote_headers_clang_only") else project_quote_map
     private_header_dirs = [_apple_compile_header_dir(ctx, header_dir) for header_dir in private_header_dirs]
@@ -8290,7 +8305,7 @@ def _apple_test_bundle_impl(ctx):
         absolute_header_dir = resolved_header_dir if resolved_header_dir.startswith("/") else workspace_root() + "/" + resolved_header_dir
         if resolved_header_dir and host_path_exists(absolute_header_dir) and resolved_header_dir not in private_header_dirs:
             private_header_dirs.append(resolved_header_dir)
-    private_header_files = _apple_private_header_inputs(ctx, attrs, private_header_dirs)
+    private_header_files, _ = _apple_private_header_inputs(ctx, attrs, private_header_dirs)
     project_quote_map, project_header_inputs = _apple_project_quote_map(ctx, attrs)
     swift_quote_map = "" if attrs.get("project_quote_headers_clang_only") else project_quote_map
     private_header_dirs = [_apple_compile_header_dir(ctx, header_dir) for header_dir in private_header_dirs]
@@ -10130,7 +10145,7 @@ def _apple_executable_impl(ctx):
         absolute_header_dir = resolved_header_dir if resolved_header_dir.startswith("/") else workspace_root() + "/" + resolved_header_dir
         if resolved_header_dir and host_path_exists(absolute_header_dir) and resolved_header_dir not in own_header_dirs:
             own_header_dirs.append(resolved_header_dir)
-    own_header_files = _apple_private_header_inputs(ctx, attrs, own_header_dirs)
+    own_header_files, _ = _apple_private_header_inputs(ctx, attrs, own_header_dirs)
     project_quote_map, project_header_inputs = _apple_project_quote_map(ctx, attrs)
     swift_quote_map = "" if attrs.get("project_quote_headers_clang_only") else project_quote_map
     own_header_dirs = [_apple_compile_header_dir(ctx, header_dir) for header_dir in own_header_dirs]

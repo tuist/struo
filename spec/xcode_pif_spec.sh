@@ -204,6 +204,41 @@ SWIFT
     ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client
   }
 
+  compare_bridge() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return
+    cd "$WORKSPACE/Client" || return
+    mkdir Sources Vendor Overrides || return
+    mv Main.swift Sources/ || return
+    sed -i.bak '
+      s|path = Main.swift|path = Sources/Main.swift|
+      s|PRODUCT_NAME = Client;|PRODUCT_NAME = Client; SWIFT_OBJC_BRIDGING_HEADER = Sources/Bridge.h; HEADER_SEARCH_PATHS = ("$(SRCROOT)/Overrides", "$(SRCROOT)");|
+    ' Client.xcodeproj/project.pbxproj || return
+    sed -i.bak 's/print(message())/print(BRIDGE_VALUE)/' Sources/Main.swift || return
+    echo '#include "Vendor/Value.h"' > Sources/Bridge.h
+    echo '#define BRIDGE_VALUE 17' > Vendor/Value.h
+    compare_client || return
+    echo '#define BRIDGE_VALUE 23' > Vendor/Value.h
+    compare_client || return
+    mkdir Overrides/Vendor || return
+    echo '#define BRIDGE_VALUE 31' > Overrides/Vendor/Value.h
+    # Use a fresh Xcode build as the oracle when a new header shadows the old one.
+    mv "$SPEC_ROOT/dd" "$SPEC_ROOT/previous" || return
+    compare_client
+  )
+
+  It 'searches the project root for bridging headers and notices edits and earlier matches'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_bridge
+    The status should be success
+    The output should equal "17
+17
+23
+23
+31
+31"
+  End
+
   check_bundles() {
     local client="$1/ClientTests.xctest" storage="$2/StorageTests.xctest"
     otool -L "$client/Contents/MacOS/ClientTests" > "$SPEC_ROOT/linked" || return
