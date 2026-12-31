@@ -60,7 +60,7 @@ pub(super) async fn execute_declared(
             action,
             context.workspace,
             context.cache,
-            None,
+            context.output_observer,
             lease.clone(),
             &declared.clean_paths,
             &declared.create_dirs,
@@ -93,7 +93,7 @@ pub(super) async fn execute_declared(
             action,
             context.workspace,
             context.cache,
-            None,
+            context.output_observer,
             lease.clone(),
             &declared.clean_paths,
             &declared.create_dirs,
@@ -129,6 +129,7 @@ pub(super) async fn execute_declared(
                 action,
                 context.workspace,
                 context.cache,
+                context.output_observer,
                 declared.inherit_parent_env,
                 declared.intermediate,
                 Some(lease.clone()),
@@ -291,6 +292,7 @@ pub(super) async fn run_uncached_action(
         action,
         workspace,
         cache,
+        None,
         inherit_parent_env,
         false,
         None,
@@ -306,6 +308,7 @@ async fn run_uncached_action_admitted(
     action: &Action,
     workspace: &Path,
     cache: &CacheProvider,
+    observer: Option<&dyn ActionOutputObserver>,
     inherit_parent_env: bool,
     intermediate: bool,
     lease: Option<struo_core::ExecutionPermit>,
@@ -344,10 +347,12 @@ async fn run_uncached_action_admitted(
                 if intermediate
                     && struo_core::resolve_executor(action)? == struo_core::Executor::Local
                 {
-                    return run_sandboxed(action, outputs, workspace, cache, lease, producers)
-                        .await;
+                    return run_sandboxed(
+                        action, outputs, workspace, cache, observer, lease, producers,
+                    )
+                    .await;
                 }
-                return run_core_admitted(action, workspace, cache, lease).await;
+                return run_core_admitted(action, workspace, cache, observer, lease).await;
             }
             let argv = resolve_execution_argv(argv, workspace);
             let env = resolve_execution_env(env, workspace);
@@ -394,10 +399,11 @@ async fn run_uncached_action_admitted(
                     *timeout_ms,
                     workspace,
                     cache,
+                    observer,
                 )
                 .await?
             } else {
-                run_uncached_discarding_stdout(command, *timeout_ms, cache).await?
+                run_uncached_unredirected(command, *timeout_ms, cache, observer).await?
             };
             if let Err(error) = action.normalize_result(&mut result) {
                 return Err(render_execution_error(error, cache).await);
@@ -436,7 +442,9 @@ async fn run_uncached_action_admitted(
         | Action::GitAcquire { .. }
         | Action::FetchResponse { .. }
         | Action::Download { .. }
-        | Action::DownloadFile { .. } => run_core_admitted(action, workspace, cache, lease).await,
+        | Action::DownloadFile { .. } => {
+            run_core_admitted(action, workspace, cache, observer, lease).await
+        }
     }
 }
 
@@ -447,6 +455,7 @@ async fn run_sandboxed(
     outputs: &[WorkspacePath],
     workspace: &Path,
     cache: &CacheProvider,
+    observer: Option<&dyn ActionOutputObserver>,
     lease: Option<struo_core::ExecutionPermit>,
     producers: Option<(&Producers, &str)>,
 ) -> Result<ActionResult> {
@@ -454,7 +463,7 @@ async fn run_sandboxed(
         action,
         workspace,
         cache,
-        None,
+        observer,
         lease.clone(),
     )
     .await
@@ -474,11 +483,13 @@ async fn run_core_admitted(
     action: &Action,
     workspace: &Path,
     cache: &CacheProvider,
+    observer: Option<&dyn ActionOutputObserver>,
     lease: Option<struo_core::ExecutionPermit>,
 ) -> Result<ActionResult> {
     let result = match lease {
         Some(lease) => {
-            struo_core::run_uncached_admitted(action, workspace, cache, false, None, lease).await
+            struo_core::run_uncached_admitted(action, workspace, cache, false, observer, lease)
+                .await
         }
         None => struo_core::run_uncached(action, workspace, cache, false).await,
     };
@@ -488,22 +499,24 @@ async fn run_core_admitted(
     }
 }
 
-/// Run an uncacheable command that writes no stream to a file. Stdout is
-/// discarded rather than buffered; only stderr is retained for failure
-/// diagnostics.
-async fn run_uncached_discarding_stdout(
+/// Run an uncacheable command that writes no stream to a file. Stdout goes to
+/// the observer as it is printed and is never kept; only stderr is retained,
+/// for failure diagnostics.
+async fn run_uncached_unredirected(
     mut command: Command,
     timeout_ms: Option<u64>,
     cache: &CacheProvider,
+    observer: Option<&dyn ActionOutputObserver>,
 ) -> Result<ActionResult> {
-    command.stdout(Stdio::null());
+    command.stdout(observer.map_or_else(Stdio::null, |_| Stdio::piped()));
     command.stderr(Stdio::piped());
     let mut group =
         uncached_process::ProcessGroup::spawn(&mut command, "spawning declared action")?;
+    let stdout_pipe = group.take_stdout();
     let stderr_pipe = group
         .take_stderr()
         .context("capturing declared action stderr")?;
-    let wait = group.wait(Some(stderr_pipe), cache);
+    let wait = group.wait(stdout_pipe, Some(stderr_pipe), cache, observer);
     let (status, stderr) = match timeout_ms {
         Some(ms) => tokio::time::timeout(Duration::from_millis(ms), wait)
             .await
@@ -529,6 +542,7 @@ async fn run_uncached_redirected(
     timeout_ms: Option<u64>,
     workspace: &Path,
     cache: &CacheProvider,
+    observer: Option<&dyn ActionOutputObserver>,
 ) -> Result<ActionResult> {
     let stdout_file = match stdout_path {
         Some(path) => Some(open_redirect_file(path, workspace)?),
@@ -546,15 +560,19 @@ async fn run_uncached_redirected(
         }),
         None => None,
     };
-    // A redirected stdout goes to its file; otherwise it is discarded.
-    command.stdout(stdout_file.map_or_else(Stdio::null, Stdio::from));
+    // A redirected stdout goes to its file, otherwise to the observer.
+    command.stdout(match stdout_file {
+        Some(file) => Stdio::from(file),
+        None => observer.map_or_else(Stdio::null, |_| Stdio::piped()),
+    });
     let capture_stderr = stderr_file.is_none();
     command.stderr(stderr_file.map_or_else(Stdio::piped, Stdio::from));
 
     let mut group =
         uncached_process::ProcessGroup::spawn(&mut command, "spawning redirected declared action")?;
+    let stdout_pipe = group.take_stdout();
     let stderr_pipe = group.take_stderr();
-    let wait = group.wait(stderr_pipe, cache);
+    let wait = group.wait(stdout_pipe, stderr_pipe, cache, observer);
     let (status, stderr_blob) = match timeout_ms {
         Some(ms) => tokio::time::timeout(Duration::from_millis(ms), wait)
             .await
