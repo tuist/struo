@@ -8,6 +8,7 @@
 
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::SystemTime;
 
 use struo_foundation::{AccessKind, TrackedAccess};
 
@@ -23,10 +24,13 @@ use crate::analysis::store::{AnalysisObservations, Observation};
 ///
 /// `None` when a path cannot be described this way, such as a device, a
 /// directory that cannot be fully listed, or a path that is not UTF-8, because
-/// a command's answer that depends on it could not be checked later.
+/// a command's answer that depends on it could not be checked later. Also
+/// `None` when a file changed after the command `started`, because the command
+/// may have seen other content than the file has now.
 pub fn tracked_read_observations(
     accesses: &[TrackedAccess],
     untracked: &[String],
+    started: SystemTime,
     skip: impl Fn(&Path) -> bool,
 ) -> Option<AnalysisObservations> {
     let mut observations = AnalysisObservations::default();
@@ -34,14 +38,41 @@ pub fn tracked_read_observations(
         if skip(&access.path) {
             continue;
         }
-        for observation in describe(access, untracked)? {
+        for observation in describe(access, untracked, started)? {
             observations.record(observation);
         }
     }
     Some(observations)
 }
 
-fn describe(access: &TrackedAccess, untracked: &[String]) -> Option<Vec<Observation>> {
+/// Whether a file with `metadata` changed after `started`. File times come
+/// from a clock that can run a few milliseconds behind.
+#[cfg(unix)]
+fn changed_after(metadata: &std::fs::Metadata, started: SystemTime) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    use std::time::Duration;
+
+    const CLOCK_LAG: Duration = Duration::from_millis(20);
+    let (Ok(seconds), Ok(nanos)) = (
+        u64::try_from(metadata.ctime()),
+        u32::try_from(metadata.ctime_nsec()),
+    ) else {
+        return false;
+    };
+    SystemTime::UNIX_EPOCH + Duration::new(seconds, nanos) + CLOCK_LAG > started
+}
+
+/// Reads are tracked only on Linux.
+#[cfg(not(unix))]
+fn changed_after(_: &std::fs::Metadata, _: SystemTime) -> bool {
+    true
+}
+
+fn describe(
+    access: &TrackedAccess,
+    untracked: &[String],
+    started: SystemTime,
+) -> Option<Vec<Observation>> {
     let path = access.path.as_path();
     let text = path.to_str()?.to_owned();
     let mut observations = Vec::new();
@@ -76,6 +107,9 @@ fn describe(access: &TrackedAccess, untracked: &[String]) -> Option<Vec<Observat
         Ok(metadata) if metadata.is_file() || metadata.is_dir() => metadata,
         Err(_) | Ok(_) => return None,
     };
+    if metadata.is_file() && changed_after(&metadata, started) {
+        return None;
+    }
     observations.push(Observation::PathMode {
         path: text.clone(),
         mode: struo_host_tree::host_file_mode(&metadata),
@@ -114,6 +148,8 @@ fn describe(access: &TrackedAccess, untracked: &[String]) -> Option<Vec<Observat
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn access(kind: AccessKind, path: &Path) -> TrackedAccess {
@@ -135,6 +171,26 @@ mod tests {
             )
     }
 
+    /// A start after everything the test wrote.
+    fn later() -> SystemTime {
+        SystemTime::now() + Duration::from_mins(1)
+    }
+
+    #[test]
+    fn a_file_that_changed_since_the_command_started_leaves_no_record() {
+        let root = tempfile::tempdir().unwrap();
+        let read = root.path().join("VERSION");
+        std::fs::write(&read, "1.0.0").unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let started = SystemTime::now();
+        let accesses = [access(AccessKind::Read, &read)];
+        let record = || tracked_read_observations(&accesses, &[], started, |_| false);
+        assert!(record().is_some());
+        std::fs::write(&read, "2.0.0").unwrap();
+        std::fs::write(&read, "1.0.0").unwrap();
+        assert_eq!(record(), None);
+    }
+
     #[test]
     fn a_change_to_anything_the_command_saw_breaks_the_record() {
         let root = tempfile::tempdir().unwrap();
@@ -149,7 +205,7 @@ mod tests {
             access(AccessKind::Probe, &probed),
             access(AccessKind::List, &listed),
         ];
-        let record = || tracked_read_observations(&accesses, &[], |_| false).unwrap();
+        let record = || tracked_read_observations(&accesses, &[], later(), |_| false).unwrap();
         let recorded = record();
         assert!(holds(&recorded, root.path()));
 
@@ -172,7 +228,8 @@ mod tests {
         std::fs::write(listed.join("mix.exs"), "").unwrap();
         let accesses = [access(AccessKind::List, &listed)];
         let recorded =
-            tracked_read_observations(&accesses, &["_build".to_owned()], |_| false).unwrap();
+            tracked_read_observations(&accesses, &["_build".to_owned()], later(), |_| false)
+                .unwrap();
         std::fs::create_dir(listed.join("_build")).unwrap();
         assert!(
             holds(&recorded, root.path()),
@@ -187,13 +244,18 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let skipped = root.path().join("skipped");
         std::fs::write(&skipped, "x").unwrap();
-        let recorded =
-            tracked_read_observations(&[access(AccessKind::Read, &skipped)], &[], |path| {
-                path == skipped
-            })
-            .unwrap();
+        let recorded = tracked_read_observations(
+            &[access(AccessKind::Read, &skipped)],
+            &[],
+            later(),
+            |path| path == skipped,
+        )
+        .unwrap();
         assert!(recorded.entries().is_empty());
         let device = access(AccessKind::Read, Path::new("/dev/null"));
-        assert_eq!(tracked_read_observations(&[device], &[], |_| false), None);
+        assert_eq!(
+            tracked_read_observations(&[device], &[], later(), |_| false),
+            None
+        );
     }
 }

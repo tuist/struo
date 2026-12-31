@@ -68,6 +68,7 @@ pub(super) fn extract_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             machine: None,
             untracked_entries: Vec::new(),
+            rewritten_inputs: Vec::new(),
             toolchain_identity: None,
             toolchain: None,
             identifier: Some(

@@ -59,6 +59,7 @@ pub struct Runner {
     opts: RunOpts,
     pub(crate) resources: ExecutorResources,
     transfer_slot: Option<Arc<crate::TransferSlot>>,
+    keyed_sources: Arc<[(String, Digest)]>,
 }
 
 impl Runner {
@@ -199,6 +200,7 @@ impl Runner {
             opts,
             resources: ExecutorResources::new(Arc::new(ResourcePool::new(DEFAULT_LIMITS.clone()))),
             transfer_slot: None,
+            keyed_sources: Arc::new([]),
         }
     }
 
@@ -236,6 +238,15 @@ impl Runner {
     #[must_use]
     pub fn with_transfer_slot(mut self, slot: crate::TransferSlot) -> Self {
         self.transfer_slot = Some(Arc::new(slot));
+        self
+    }
+
+    /// Name the source files in the keys of the actions to run, each with the
+    /// digest the key was computed from. A result is stored only when they all
+    /// kept those contents while the action ran.
+    #[must_use]
+    pub fn with_keyed_sources(mut self, sources: crate::KeyedSources) -> Self {
+        self.keyed_sources = sources.into();
         self
     }
 
@@ -360,6 +371,7 @@ impl Runner {
         {
             return Ok(hit);
         }
+        let check = self.check_sources(action, &permit).await;
         let result = Box::pin(execute::run_admitted(
             action,
             &self.workspace_root,
@@ -389,8 +401,64 @@ impl Runner {
                 cache: CacheState::Miss,
             });
         }
+        if sources_changed(check, &permit).await {
+            return Ok(Outcome {
+                action: key,
+                result,
+                cache: CacheState::Miss,
+            });
+        }
         store_result(action, &self.cache, self.opts, key, result).await
     }
+
+    async fn check_sources(
+        &self,
+        action: &Action,
+        permit: &crate::ExecutionPermit,
+    ) -> Option<std::result::Result<crate::SourceCheck, tokio::task::JoinError>> {
+        let Action::RunCommand { outputs, .. } = action else {
+            return None;
+        };
+        if self.keyed_sources.is_empty() {
+            return None;
+        }
+        let workspace = self.workspace_root.clone();
+        let sources = Arc::clone(&self.keyed_sources);
+        let written = outputs
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect::<Vec<_>>();
+        let check = permit
+            .run_blocking(move || {
+                crate::SourceCheck::begin(&workspace, sources.iter().cloned(), &written)
+            })
+            .await;
+        Some(check)
+    }
+}
+
+/// Whether a source changed since `check` began, so the result may not belong
+/// to the action's key. A check that could not run proves nothing.
+async fn sources_changed(
+    check: Option<std::result::Result<crate::SourceCheck, tokio::task::JoinError>>,
+    permit: &crate::ExecutionPermit,
+) -> bool {
+    let Some(check) = check else {
+        return false;
+    };
+    let Ok(check) = check else {
+        return true;
+    };
+    let Ok(changed) = permit
+        .run_blocking(move || check.changed().map(str::to_owned))
+        .await
+    else {
+        return true;
+    };
+    if let Some(path) = &changed {
+        tracing::info!(%path, "source changed while the command ran; not caching its result");
+    }
+    changed.is_some()
 }
 
 /// Convenience: run a single action without constructing a [`Runner`].

@@ -2798,6 +2798,9 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
             _elixir_from_package(ctx, source_stage),
         ],
         inputs = config_inputs,
+        # The script can generate files in the dependency's own directory.
+        # The files it has are inputs of their own.
+        rewritten_inputs = [] if immutable else [source_tree],
         outputs = [config_file, source_stage],
         clean_paths = [config_home],
         create_dirs = [config_home],

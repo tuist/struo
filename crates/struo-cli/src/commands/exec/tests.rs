@@ -117,7 +117,7 @@ async fn autodetects_annotated_scripts_without_script_flag() {
     )
     .await
     .unwrap();
-    let (action, _) = plan
+    let (action, _, _) = plan
         .prepare(&cache, RunOpts::default(), None)
         .await
         .unwrap();

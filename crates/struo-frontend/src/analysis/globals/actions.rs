@@ -133,6 +133,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     track_reads: false,
                     machine: None,
                     untracked_entries: Vec::new(),
+                    rewritten_inputs: Vec::new(),
                     toolchain_identity: None,
                     toolchain: None,
                     identifier: Some(format!("expand_actions:{implementation}")),
@@ -232,6 +233,9 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
     /// `untracked_entries`: optional entry names, with `track_reads`, that the
     /// command's answer does not depend on; directory listings in its record
     /// leave them out.
+    /// `rewritten_inputs`: optional list of entries of `inputs` that the
+    /// command itself changes, so a change to them while it runs does not keep
+    /// the result out of the cache.
     /// `machine`: optional dict that runs an uncacheable command on a virtual
     /// machine later commands share: `name`, `image` to start it, `disk_mib`,
     /// `user`, and `stop` to remove it after the command.
@@ -272,6 +276,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] local_args: Option<Value<'v>>,
         #[starlark(require = named)] track_reads: Option<bool>,
         #[starlark(require = named)] untracked_entries: Option<Value<'v>>,
+        #[starlark(require = named)] rewritten_inputs: Option<Value<'v>>,
         #[starlark(require = named)] requires_toolchain: Option<Value<'v>>,
         #[starlark(require = named)] relocatable: Option<bool>,
         #[starlark(require = named)] normalize_roots: Option<Value<'v>>,
@@ -489,6 +494,16 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                 .all(|name| !name.is_empty() && name != "." && name != ".." && !name.contains('/')),
             "untracked_entries must be plain directory entry names"
         );
+        let rewritten_inputs = rewritten_inputs
+            .map(|value| unpack_string_list(value, "rewritten_inputs"))
+            .transpose()?
+            .unwrap_or_default();
+        if !rewritten_inputs.is_empty() {
+            let known = inputs.iter().collect::<std::collections::HashSet<_>>();
+            if let Some(path) = rewritten_inputs.iter().find(|path| !known.contains(path)) {
+                return Err(anyhow!("rewritten_inputs entry `{path}` is not in inputs"));
+            }
+        }
         if inherit_parent_env && sandbox.as_deref().is_some_and(|mode| mode != "off") {
             return Err(anyhow!(
                 "run_action inherit_parent_env requires sandbox = \"off\""
@@ -615,6 +630,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             read_only_outputs: read_only_outputs.unwrap_or(false),
             track_reads,
             untracked_entries,
+            rewritten_inputs,
             toolchain_identity,
             toolchain,
             identifier,

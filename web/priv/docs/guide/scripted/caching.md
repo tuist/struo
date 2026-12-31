@@ -44,6 +44,13 @@ has no effect on the result, such as a log file, the script runs again for nothi
 each time it changes.
 :::
 
+If an input changes while the script runs, Struo keeps the result but doesn't cache it,
+so the next run executes the script again. The same happens when the script writes to its
+own inputs, even if the contents stay the same.
+
+Struo doesn't notice a file that is added to an input directory or pattern while the
+script runs.
+
 ## Connect dependent scripts
 
 Use `needs` when another script must run first:

@@ -43,7 +43,7 @@ use struo_session::commands::change_tracker::ChangePosition;
 mod snapshot;
 
 // Earlier workspace outcomes could be recorded under a stale source key.
-const SCHEMA: &str = "struo.target-outcomes.v14";
+const SCHEMA: &str = "struo.target-outcomes.v15";
 const INDEX: &str = "index.json";
 const RECORDS: &str = "records";
 

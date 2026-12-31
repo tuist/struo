@@ -2310,6 +2310,61 @@ fn tracked_read_only_metadata_supplies_replay_evidence() {
     }
 }
 
+/// The reads are described after the command ends, when an undone edit no
+/// longer shows.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_graph_planned_from_an_edit_that_was_undone_never_settles() {
+    let build = |record: &str| {
+        Workspace::new(&CONVERGENCE.replace("copy_path(ctx[\"attr\"][\"source\"], out)", record))
+    };
+    if confinement_unavailable(&build(TRACKED_RECORD).invoke(&["build", "app"])) {
+        return;
+    }
+    // Opening a pipe to write waits until the command opens it to read, which
+    // tells the test how far a command that can't write anywhere has come.
+    let workspace = build(
+        &TRACKED_RECORD.replace(
+            r#"["/bin/cat", workspace_root() + "/" + ctx["attr"]["source"]]"#,
+            r#"["/bin/sh", "-c", 'test "$2" = right.json || cat "$1/.struo/read"; cat "$1/$2"; test "$2" = right.json || cat "$1/.struo/end"', "sh", workspace_root(), ctx["attr"]["source"]]"#,
+        ),
+    );
+    let root = workspace.root.path();
+    let pipes = ["read", "end"].map(|name| root.join(".struo").join(name));
+    std::fs::create_dir(root.join(".struo")).unwrap();
+    succeeds(Command::new("mkfifo").args(&pipes).output().unwrap());
+    let original = workspace.text("left.json");
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| {
+            for (pipe, text) in pipes.iter().zip(["[\"changed\"]", &original]) {
+                let _pipe = std::fs::OpenOptions::new().write(true).open(pipe).unwrap();
+                std::fs::write(root.join("left.json"), text).unwrap();
+            }
+        });
+        succeeds(workspace.invoke(&["build", "app"]));
+        running.join().unwrap();
+    });
+    assert_eq!(
+        workspace.text(".struo/out/app/result.txt"),
+        "alpha,beta,changed"
+    );
+    let output = workspace.invoke(&["query", "target", "shared"]);
+    assert!(
+        !output.status.success(),
+        "a graph of the undone edit replayed"
+    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
+    for pipe in &pipes {
+        std::fs::remove_file(pipe).unwrap();
+        std::fs::write(pipe, "").unwrap();
+    }
+    succeeds(workspace.invoke(&["build", "app"]));
+    assert_eq!(
+        workspace.text(".struo/out/app/result.txt"),
+        "alpha,beta,gamma"
+    );
+}
+
 #[test]
 fn builds_that_each_settle_part_of_a_graph_replay_together() {
     let module = format!(

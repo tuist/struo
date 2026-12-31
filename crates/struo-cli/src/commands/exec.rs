@@ -24,7 +24,7 @@ use serde::Serialize;
 use struo_cas::{ActionResult, CacheProvider, Digest};
 use struo_core::{
     tool_env, workspace_tool_command, workspace_tool_env, Action, CacheState, EvidenceCacheState,
-    EvidenceSubject, Executor, InputDigestBuilder, NetworkPolicy, OutputSymlinkMode,
+    EvidenceSubject, Executor, InputDigestBuilder, KeyedSources, NetworkPolicy, OutputSymlinkMode,
     RemoteExecution, ResourceLimits, ResourceRequest, RunEventBus, RunOpts, SandboxMode,
     WorkspacePath, Xdg,
 };
@@ -120,9 +120,9 @@ impl ExecPlan<'_> {
         cache: &CacheProvider,
         opts: RunOpts,
         bus: Option<&RunEventBus>,
-    ) -> Result<(Action, bool)> {
+    ) -> Result<(Action, bool, KeyedSources)> {
         match self {
-            Self::Command(action) => Ok((action, false)),
+            Self::Command(action) => Ok((action, false, Vec::new())),
             Self::Script(invocation, options) => {
                 script_action_with_dependency_graph(cache, opts, *invocation, options, bus).await
             }
@@ -187,7 +187,7 @@ pub async fn exec(
     // Perform the body of the exec, capturing its exit code so we can
     // emit `run_completed` and drain the reporter on success or failure.
     let body_result = async {
-        let (action, uncached) = plan.prepare(cache, opts, Some(&bus)).await?;
+        let (action, uncached, sources) = plan.prepare(cache, opts, Some(&bus)).await?;
         exec_body(
             &bus,
             cache,
@@ -196,6 +196,7 @@ pub async fn exec(
             resource_limits,
             &action,
             uncached,
+            sources,
             output,
         )
         .await
@@ -268,6 +269,7 @@ async fn exec_body(
     resource_limits: ResourceLimits,
     action: &Action,
     uncached: bool,
+    sources: KeyedSources,
     output: Output,
 ) -> Result<ExecOutcome> {
     let streams_live = action_remote(action).is_some() && output.format == Format::Human;
@@ -281,6 +283,7 @@ async fn exec_body(
         action,
         streams_live,
         uncached,
+        sources,
     )
     .await?;
     let action_duration_ms = u64::try_from(action_started_at.elapsed().as_millis()).unwrap_or(0);
@@ -432,6 +435,7 @@ async fn plan_exec_action<'a>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_exec_action(
     cache: &CacheProvider,
     workspace: &Path,
@@ -440,9 +444,11 @@ async fn run_exec_action(
     action: &Action,
     streams_live: bool,
     uncached: bool,
+    sources: KeyedSources,
 ) -> Result<struo_core::Outcome> {
     let runner = struo_core::Runner::with_cache(cache.clone(), workspace, opts)
-        .with_resource_limits(resource_limits);
+        .with_resource_limits(resource_limits)
+        .with_keyed_sources(sources);
     let outcome = if uncached {
         fresh_outcome(&runner, action, streams_live).await?
     } else if streams_live {
@@ -542,13 +548,9 @@ async fn script_action(
         argv,
     )
     .await?;
-    let input_digest = Some(script_input_digest(
-        &invocation.workspace,
-        &invocation.inputs,
-        &[],
-        &[],
-    )?);
-    let action = action_from_script_invocation(&invocation, input_digest, &[]).await?;
+    let (input_digest, _) =
+        script_input_digest(&invocation.workspace, &invocation.inputs, &[], &[])?;
+    let action = action_from_script_invocation(&invocation, Some(input_digest), &[]).await?;
     Ok((invocation.workspace.clone(), action))
 }
 
@@ -674,7 +676,7 @@ async fn script_action_with_dependency_graph(
     invocation: ScriptInvocation,
     graph_options: ScriptGraphOptions<'_>,
     bus: Option<&RunEventBus>,
-) -> Result<(Action, bool)> {
+) -> Result<(Action, bool, KeyedSources)> {
     let root_id = invocation.script_path.as_str().to_string();
     let mut graph = collect_script_graph(invocation, &graph_options).await?;
     provision_script_tools(cache, &graph_options, &mut graph, bus).await?;
@@ -690,15 +692,15 @@ async fn script_action_with_dependency_graph(
     )
     .await?;
     let fingerprints = run_fingerprint_commands(root).await?;
-    let input_digest = Some(script_input_digest(
+    let (input_digest, sources) = script_input_digest(
         &root.workspace,
         &root.inputs,
         &dependency_fingerprints,
         &fingerprints,
-    )?);
+    )?;
     let action =
-        action_from_script_invocation(root, input_digest, &dependency_fingerprints).await?;
-    Ok((action, root.uncached))
+        action_from_script_invocation(root, Some(input_digest), &dependency_fingerprints).await?;
+    Ok((action, root.uncached, sources))
 }
 
 fn script_tool_groups(
@@ -979,14 +981,26 @@ async fn run_dependency_script(
     invocation: ScriptInvocation,
     dependency_fingerprints: Vec<DependencyFingerprint>,
 ) -> Result<DependencyFingerprint> {
-    let input_digest = Some(script_input_digest(
+    let (input_digest, sources) = script_input_digest(
         &invocation.workspace,
         &invocation.inputs,
         &dependency_fingerprints,
         &run_fingerprint_commands(&invocation).await?,
-    )?);
+    )?;
+    // A script without outputs stands in the keys of the scripts that need it
+    // by its own key, which only holds while its sources stay the same.
+    let check = if invocation.outputs.is_empty() {
+        let workspace = invocation.workspace.clone();
+        let sources = sources.clone();
+        let begin = move || struo_core::SourceCheck::begin(&workspace, sources, &[]);
+        Some(tokio::task::spawn_blocking(begin).await?)
+    } else {
+        None
+    };
+    let runner = runner.with_keyed_sources(sources);
     let action =
-        action_from_script_invocation(&invocation, input_digest, &dependency_fingerprints).await?;
+        action_from_script_invocation(&invocation, Some(input_digest), &dependency_fingerprints)
+            .await?;
     let outcome = if invocation.uncached {
         fresh_outcome(&runner, &action, false).await
     } else {
@@ -999,9 +1013,14 @@ async fn run_dependency_script(
         anyhow::bail!("{message}");
     }
 
+    let mut digest = dependency_output_digest(&outcome);
+    if let Some(check) = check.filter(|_| outcome.cache == CacheState::Miss) {
+        digest = tokio::task::spawn_blocking(move || check.key_for_later_steps(digest)).await?;
+    }
+
     Ok(DependencyFingerprint {
         script_path: invocation.script_path.as_str().to_string(),
-        digest: dependency_output_digest(&outcome),
+        digest,
         outputs: invocation.outputs,
     })
 }
@@ -1643,13 +1662,14 @@ fn script_input_digest(
     inputs: &[WorkspacePath],
     dependencies: &[DependencyFingerprint],
     fingerprints: &[FingerprintResult],
-) -> Result<Digest> {
+) -> Result<(Digest, KeyedSources)> {
     let domain = if dependencies.is_empty() && fingerprints.is_empty() {
         b"struo.exec.script.input.v1\0".as_slice()
     } else {
         b"struo.exec.script.input.v2\0".as_slice()
     };
     let mut builder = InputDigestBuilder::new(domain);
+    let mut sources = Vec::with_capacity(inputs.len());
     for input in inputs {
         // Scripts in `needs` have run by now, so whatever they generate exists.
         let path = input.resolve(workspace);
@@ -1659,9 +1679,10 @@ fn script_input_digest(
              Paths are relative to the script's own directory",
             path.display()
         );
-        builder
-            .push_source(workspace, input.as_str())
+        let digest = struo_core::digest_source_path(workspace, input.as_str())
             .with_context(|| format!("hashing script input `{input}`"))?;
+        builder.push_keyed(input.as_str().as_bytes(), &digest);
+        sources.push((input.as_str().to_owned(), digest));
     }
     for dependency in dependencies {
         let label = format!("dep:{}", dependency.script_path);
@@ -1671,7 +1692,7 @@ fn script_input_digest(
         let label = format!("fingerprint:{}", fingerprint.command);
         builder.push_keyed(label.as_bytes(), &fingerprint.digest);
     }
-    Ok(builder.finish())
+    Ok((builder.finish(), sources))
 }
 
 fn merge_runtime_args(parsed: &[String], explicit: &[String]) -> Vec<String> {

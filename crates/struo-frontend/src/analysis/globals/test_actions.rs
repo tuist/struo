@@ -60,6 +60,7 @@ pub(super) fn test_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             machine: None,
             untracked_entries: Vec::new(),
+            rewritten_inputs: Vec::new(),
             toolchain_identity: None,
             toolchain: None,
             identifier: Some(format!("merge_test_coverage:{target}")),

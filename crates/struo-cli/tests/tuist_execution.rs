@@ -1037,3 +1037,92 @@ async fn graph_actions_run_in_a_simulated_linux_tuist_worker() {
     );
     assert_eq!(server.service.state.lock().await.executed.len(), 2);
 }
+
+const WAITS_FOR_A_WORKER: &str = r#"
+def _piece(ctx):
+    out = declare_output("result.txt")
+    run_action(
+        argv = ["/bin/sh", "-c", "cat input.txt > \"$1\"; echo $2 >> \"$1\"; until test -e \"$3\"; do sleep 0.02; done", "sh", out, ctx["attr"]["stem"], ctx["attr"]["go"]],
+        inputs = ["input.txt"],
+        outputs = [out],
+    )
+    return {"path": out}
+
+def _impl(ctx):
+    out = declare_output("all.txt")
+    pieces = [dep["path"] for dep in ctx["deps"]]
+    run_action(argv = ["/bin/sh", "-c", "cat \"$2\" \"$3\" > \"$1\"", "sh", out] + pieces, inputs = pieces, outputs = [out])
+    return {}
+
+piece = target_kind(
+    attrs = [attr("stem", "string"), attr("go", "string")],
+    providers = ["piece"],
+    verbs = [verb("build", ["default"])],
+    impl = _piece,
+)
+
+distributed = target_kind(
+    deps = [dep("deps", ["piece"])],
+    verbs = [verb("build", ["default"])],
+    impl = _impl,
+)
+"#;
+
+/// An action waits for a free worker with its key already computed, and sends
+/// its sources only when one is free.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_saved_while_an_action_waits_for_a_worker_stays_out_of_the_cache() {
+    let server = tuist_execution::start_with(None, 1, false, true).await;
+    let signals = tempfile::tempdir().unwrap();
+    let go = signals.path().join("go");
+    let checkout = || {
+        let targets = ["a", "b"]
+            .map(|stem| format!("piece(name = {stem:?}, stem = {stem:?}, go = {go:?})\n"))
+            .concat();
+        let root = workspace(
+            &server.url,
+            WAITS_FOR_A_WORKER,
+            &format!(
+                "load(\"modules/distributed.star\", \"piece\")\ndistributed(name = \"app\", deps = [\"./a\", \"./b\"])\n{targets}"
+            ),
+        );
+        std::fs::write(root.path().join("input.txt"), "before\n").unwrap();
+        root
+    };
+    let built = |root: &Path, output: &Output| {
+        assert!(output.status.success(), "{}", stderr(output));
+        let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let path = record["outputs"][0].as_str().unwrap();
+        std::fs::read_to_string(root.join(path)).unwrap()
+    };
+
+    let first = checkout();
+    let home = tempfile::tempdir().unwrap();
+    let edit = async {
+        while server
+            .service
+            .state
+            .lock()
+            .await
+            .execution_policies
+            .is_empty()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // Long enough for the other action to compute its key and wait.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        std::fs::write(first.path().join("input.txt"), "after\n").unwrap();
+        std::fs::write(&go, "").unwrap();
+    };
+    let (output, ()) = tokio::join!(build(first.path(), home.path()), edit);
+    let mixed = built(first.path(), &output);
+    assert!(
+        mixed.contains("before") && mixed.contains("after"),
+        "the edit reached only the action that waited: {mixed}"
+    );
+
+    let second = checkout();
+    let home = tempfile::tempdir().unwrap();
+    let output = build(second.path(), home.path()).await;
+    assert_eq!(built(second.path(), &output), "before\na\nbefore\nb\n");
+}

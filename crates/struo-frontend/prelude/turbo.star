@@ -909,6 +909,21 @@ def _turbo_glob_exclusions(patterns):
 def _turbo_source_exclusions(outputs):
     return _turbo_glob_exclusions(outputs) + ["**/" + name + "/**/*" for name in _TURBO_IGNORED_DIRS] + [name + "/**/*" for name in _TURBO_IGNORED_DIRS]
 
+# The inputs a task regenerates, such as a package manifest listed as an output.
+def _turbo_rewritten_inputs(inputs, outputs):
+    patterns = _turbo_glob_exclusions([output for output in outputs if not output.startswith("!")])
+    if not patterns:
+        return []
+    negated = _turbo_glob_exclusions([output[1:] for output in outputs if output.startswith("!")])
+    bases = tuple([_turbo_static_base(pattern) for pattern in patterns])
+    return [
+        path
+        for path in inputs
+        if path.startswith(bases) and
+           any([glob_matches(pattern, path) for pattern in patterns]) and
+           not any([glob_matches(pattern, path) for pattern in negated])
+    ]
+
 def _turbo_glob_literal(path):
     return "".join([("[" + character + "]") if character in "[]*?" else character for character in path.elems()])
 
@@ -1116,6 +1131,7 @@ def _turbo_task_impl(ctx, is_test = False):
         source_files = _action_source_files(inputs),
         argv = [node, "-e", _TURBO_RUN, _json_encode(spec)],
         inputs = inputs,
+        rewritten_inputs = _turbo_rewritten_inputs(inputs, outputs) if cacheable else [],
         outputs = action_outputs,
         env = env,
         cwd = ".",

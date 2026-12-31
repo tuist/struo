@@ -13,5 +13,7 @@ mod settled;
 pub use digest::{
     copy_escaping_symlink_targets, host_file_mode, host_tree_sha256_hex, runtime_tree_sha256_hex,
 };
-pub use digest_cache::{tree_stat_fingerprint, tree_stat_fingerprint_without, TreeDigestCache};
+pub use digest_cache::{
+    tree_stat, tree_stat_fingerprint, tree_stat_fingerprint_without, TreeDigestCache, TreeStat,
+};
 pub use settled::{unsettled_stamp, SETTLE_WINDOW};

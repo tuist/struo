@@ -13,7 +13,7 @@ use crate::{ResourceRequest, WorkspacePath};
 /// that should invalidate the cache. Older action result JSON still
 /// deserializes through serde defaults; the domain only partitions new
 /// action lookups.
-pub(crate) const ACTION_DIGEST_DOMAIN: &[u8] = b"struo.action.v12\0";
+pub(crate) const ACTION_DIGEST_DOMAIN: &[u8] = b"struo.action.v13\0";
 
 static DEFAULT_RESOURCE_REQUEST: LazyLock<ResourceRequest> =
     LazyLock::new(ResourceRequest::default);
@@ -607,23 +607,25 @@ impl Action {
         }
         let domain = match self {
             Action::GitAcquire { .. } => b"struo.action.git_acquire.v2\0".as_slice(),
-            Action::CopyPath { .. } => b"struo.action.copy_path.v2\0".as_slice(),
+            // Pinned by its own digest, so it needs no key that names sources.
+            Action::DownloadFile { .. } => b"struo.action.v12\0".as_slice(),
+            Action::CopyPath { .. } => b"struo.action.copy_path.v3\0".as_slice(),
             // Zip entries below 4 GiB no longer carry ZIP64 extras.
             Action::WriteArchive {
                 format: ArchiveFormat::Zip,
                 ..
-            } => b"struo.action.write_archive.zip.v2\0".as_slice(),
+            } => b"struo.action.write_archive.zip.v3\0".as_slice(),
             Action::RunCommand {
                 remote: Some(remote),
                 ..
             } if remote.provider == "tuist" => {
-                b"struo.action.run_command.tuist_snapshots.v2\0".as_slice()
+                b"struo.action.run_command.tuist_snapshots.v3\0".as_slice()
             }
             // Old normalized results cannot distinguish accepted exits from rejected zero.
             Action::RunCommand {
                 success_exit_codes, ..
             } if !success_exit_codes.contains(&0) => {
-                b"struo.action.run_command.exit_policy.v2\0".as_slice()
+                b"struo.action.run_command.exit_policy.v3\0".as_slice()
             }
             _ => ACTION_DIGEST_DOMAIN,
         };
