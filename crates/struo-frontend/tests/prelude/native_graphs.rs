@@ -1553,7 +1553,7 @@ def requests_for(discover):
     mode["discover"] = discover
     native = {"targets": [{"name": "App", "kind": "apple_application"}], "roots": ["App"], "attrs": {}, "package_edges": [{"name": "App", "products": [{"name": "Local"}]}]}
     ctx = {"label": {"id": "App/workspace", "name": "workspace", "package": "App"}, "attr": {}}
-    seed = _xcode_package_workspace_seed(ctx, "Project.xcodeproj", [{"objects": {}, "root_project": {}, "project_dir": ""}], native)
+    seed = _xcode_package_workspace_seed(ctx, "Project.xcodeproj", [{"objects": {}, "root_project": {}, "project_dir": "", "file_paths": {}}], native)
     requests = seed["deferred"]
     state = requests[-1]["args"]
     requests += _xcode_package_workspace_requests(state)

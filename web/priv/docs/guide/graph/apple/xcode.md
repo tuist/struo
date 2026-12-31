@@ -155,6 +155,12 @@ Struo builds the local and remote Swift packages your project uses. Commit
 `Package.resolved` so that everyone gets the same versions. Struo reads the file
 and never changes it, so add and update packages in Xcode.
 
+If you drag a local package folder into Xcode, Struo follows that reference
+even when the folder sits beside the app. Put `struo.star` in their common
+parent. For example, if `Client/Client.xcodeproj` references `../BrowserKit`,
+declare `workspace(projects = ["Client"])` in the parent and run
+`struo build Client/Client` there. You don't have to list `BrowserKit` separately.
+
 [Swift Packages](/guide/graph/swift-packages#remote-packages) says which package
 sources Struo can download.
 

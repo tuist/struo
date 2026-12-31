@@ -201,6 +201,43 @@ SWIFT
     fi
   )
 
+  compare_sibling() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return
+    cd "$WORKSPACE/Client" || return
+    for state in initial edited restored; do
+      if [ "$state" = edited ]; then
+        sed -i.bak 's/"sibling"/"edited"/' ../BrowserKit/Sources/SiteImageView/View.swift || return
+      elif [ "$state" = restored ]; then
+        mv ../BrowserKit "$SPEC_ROOT/BrowserKit" || return
+        if struo build Client/Client > "$SPEC_ROOT/struo.log" 2>&1; then return 1; fi
+        grep -q 'SiteImageView' "$SPEC_ROOT/struo.log" || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+        ln -s "$SPEC_ROOT/BrowserKit" ../BrowserKit || return
+        if struo build Client/Client > "$SPEC_ROOT/struo.log" 2>&1; then return 1; fi
+        grep -q 'outside the workspace root' "$SPEC_ROOT/struo.log" || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+        unlink ../BrowserKit || return
+        mv "$SPEC_ROOT/BrowserKit" ../BrowserKit || return
+      fi
+      xcodebuild -project Client.xcodeproj -scheme Client -configuration Debug -destination platform=macOS \
+        -derivedDataPath "$SPEC_ROOT/dd" build > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log" >&2; return 1; }
+      "$SPEC_ROOT/dd/Build/Products/Debug/Client.app/Contents/MacOS/Client" || return
+      struo build Client/Client > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client || return
+    done
+  )
+
+  It 'follows a sibling package referenced by an Xcode group through edits, removal and restoration'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_sibling
+    The status should be success
+    The output should equal "sibling
+sibling
+edited
+edited
+edited
+edited"
+  End
+
   It 'regenerates Swift after editing an input listed only in a script dependency file'
     Skip if 'requires Xcode' xcode_unavailable
     When call compare_project depfile

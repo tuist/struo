@@ -1,0 +1,24 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; productRefGroup = PRODUCTS; buildConfigurationList = CONFIGS; compatibilityVersion = "Xcode 14.0"; targets = (APP); };
+  CONFIGS = {isa = XCConfigurationList; buildConfigurations = (DEBUG); defaultConfigurationName = Debug; };
+  DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; ONLY_ACTIVE_ARCH = YES; }; };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (MAIN, PKG, PRODUCTS); };
+  PRODUCTS = {isa = PBXGroup; sourceTree = "<group>"; name = Products; children = (BUNDLE); };
+  MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+  BUNDLE = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Client.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  APP = {isa = PBXNativeTarget; name = Client; productReference = BUNDLE; productType = "com.apple.product-type.application"; buildConfigurationList = APP_CONFIGS; buildPhases = (SOURCES, LINK); packageProductDependencies = (PRODUCT); dependencies = (); };
+  APP_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (APP_DEBUG); defaultConfigurationName = Debug; };
+  APP_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Client; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.parity; GENERATE_INFOPLIST_FILE = YES; ENABLE_DEBUG_DYLIB = NO; }; };
+  SOURCES = {isa = PBXSourcesBuildPhase; files = (MAIN_BUILD); };
+  MAIN_BUILD = {isa = PBXBuildFile; fileRef = MAIN; };
+  LINK = {isa = PBXFrameworksBuildPhase; files = (LIB_BUILD); };
+  LIB_BUILD = {isa = PBXBuildFile; productRef = PRODUCT; };
+  PKG = {isa = PBXFileReference; lastKnownFileType = wrapper; name = BrowserKit; path = ../BrowserKit; sourceTree = "<group>"; };
+  PRODUCT = {isa = XCSwiftPackageProductDependency; productName = SiteImageView; };
+ };
+ rootObject = ROOT;
+}

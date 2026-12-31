@@ -29,7 +29,7 @@ def _xcode_package_workspace_seed(ctx, entry_path, projects, native):
         root = project["root_project"]
         for edge in swift_package_xcode_roots(objects, root, project["project_dir"]):
             if "unversioned" in edge["requirement"]:
-                edge["requirement"]["unversioned"] = _xcode_abs(edge["requirement"]["unversioned"])
+                edge["requirement"]["unversioned"] = _swiftpm_local_package_path(_xcode_abs(edge["requirement"]["unversioned"]))
             roots.append(edge)
     wanted = sorted({product["name"]: True for edge in native["package_edges"] for product in edge["products"] if not product.get("package_identity")})
     if not roots and not wanted:
@@ -65,10 +65,38 @@ def _xcode_package_workspace_seed(ctx, entry_path, projects, native):
     state["build_deps"] = {catalog: ["./" + name for name in native["roots"]]}
     discoveries = []
     targets = list(early)
+    wrappers = {}
+    for project in projects if wanted else []:
+        for ref, path in project["file_paths"].items():
+            node = project["objects"][ref]
+            if (node.get("explicitFileType") or node.get("lastKnownFileType")) != "wrapper":
+                continue
+            absolute = _xcode_normalize_path(_xcode_abs(path))
+            if host_file_exists(absolute + "/Package.swift"):
+                wrappers[absolute] = True
+    candidates = {}
+    if wrappers:
+        # Xcode makes package folders visible to all projects in the workspace.
+        for scope in native["package_scopes"].values():
+            scope["local_paths"] = sorted({_swiftpm_local_package_path(path): True for path in scope["local_paths"] + wrappers.keys()})
+            for path in scope["local_paths"]:
+                if host_file_exists(path + "/Package.swift"):
+                    candidates[path] = True
+        root = host_path_canonicalize(workspace_root()).rstrip("/")
+        for path in candidates:
+            for source in [path, path + "/Package.swift"]:
+                resolved = host_path_canonicalize(source)
+                if resolved != root and not resolved.startswith(root + "/"):
+                    _diagnostic_fail(
+                        "swift_package_path_outside_workspace", "srcs",
+                        "Xcode package path `" + resolved + "` is outside the workspace root `" + root + "`",
+                        _xcode_common_parent_repair(root, resolved if source == path else _parent_dir(resolved)),
+                    )
     for manifest in glob(["**/Package.swift"]) if wanted else []:
         if _xcode_is_excluded_source_path(manifest) or _xcode_is_dependency_tree_path(manifest):
             continue
-        absolute = _xcode_abs(_parent_dir(manifest))
+        candidates[_xcode_abs(_parent_dir(manifest))] = True
+    for absolute in sorted(candidates):
         path = _xcode_workspace_input_path(absolute)
         name = catalog + "_Discover_" + content_sha256(path)[:16]
         discoveries.append({"producer": "./" + name, "absolute": absolute, "path": path, "identity": _basename(absolute).lower()})
