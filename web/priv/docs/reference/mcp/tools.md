@@ -107,6 +107,65 @@ Requires `struo mcp --allow-run` and authorization to publish to the selected in
 {"schema":"struo.artifact_publication.v1","provider":"local","target":"site","url":"file:///work/project/.struo/artifacts/<digest>/"}
 ```
 
+## `struo_search_docs`
+
+Search the offline documentation for this version of Struo.
+
+Enter a question or keywords (up to 256 characters) to find features, commands, flags and MCP tools. Returns up to ten matches with excerpts, ranked by title, heading and text. Pass a match's id to `struo_read_docs`. Matches `struo query docs "remote cache"`.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    }
+  },
+  "required": [
+    "query"
+  ]
+}
+```
+
+**Example return**
+
+```json
+{"matches":[{"id":"reference/cli/build","title":"struo build","excerpt":"Build a target."}]}
+```
+
+## `struo_read_docs`
+
+Read a bundled Struo documentation page or section as Markdown.
+
+Pass an id from `struo_search_docs`, including its #heading for a single section. Omit the suffix for the full page. Matches `struo query docs --page reference/cli/build`.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "page": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "page"
+  ]
+}
+```
+
+**Example return**
+
+```json
+{"id":"reference/cli/build#synopsis","markdown":"## Synopsis\n\n```text\nstruo build [OPTIONS] [TARGET]\n```\n\n"}
+```
+
 ## `struo_query_workspace`
 
 Return the configured workspace root, root manifest state, graph loading state, and next calls.

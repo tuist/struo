@@ -1149,6 +1149,11 @@ async fn run_query_command(
     resource_limits: ResourceLimits,
 ) -> Result<ExitCode> {
     match command {
+        Some(cli::QueryCmd::Docs { query, page }) => {
+            commands::query::docs::run(output, query.as_deref(), page.as_deref())
+                .await
+                .map(|()| ExitCode::SUCCESS)
+        }
         Some(cli::QueryCmd::Workspace) => commands::query::workspace(workspace, output)
             .await
             .map(|()| ExitCode::SUCCESS),

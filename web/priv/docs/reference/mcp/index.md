@@ -13,6 +13,15 @@ session, and Claude Desktop configuration. The
 [Tools](/reference/mcp/tools) page documents each tool's input schema and
 return shape.
 
+## Search the docs
+
+Ask your agent to find the instructions for the version of Struo you have installed. Both tools work offline with read-only access, even when Struo can't load the project.
+
+1. Call `struo_search_docs` with `{"query":"remote cache"}`. Enter a question or keywords, up to 256 characters. Search tolerates small typos and returns up to ten matches with IDs and excerpts.
+2. Pass an ID to `struo_read_docs`, for example `{"page":"guide/infrastructure#share-results-across-machines"}`. Leave out the `#` and heading to get the full page as Markdown.
+
+You can run the same [search from the terminal](/reference/cli/query/docs).
+
 ## Transport
 
 The server exchanges newline-delimited JSON over standard input and output.

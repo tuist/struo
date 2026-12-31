@@ -95,10 +95,17 @@ If a large library in another language takes too long, you can turn it on for
 Splitting a large library into smaller ones also helps, because each edit then
 affects less code.
 
-## If a build reuses too much or too little
+## Diagnose slow builds
 
-When something runs again and you don't know why,
-[compare the two runs](/guide/memory/evidence) to see which input changed.
+Build the same target twice without editing anything. If the second build reuses
+the results but still takes too long, check the time spent restoring them. A
+small step can take longer to download than to run locally.
+
+To see why Struo had to rebuild a target, [compare the two runs](/guide/memory/evidence). A change
+to an input can make the old result unusable for this build. This is called
+**cache invalidation**. The old result can still serve a build with the old inputs.
+
+## If a build reuses too much or too little
 
 If you suspect that a build uses something outdated, make Struo redo one kind of
 work. Start with `STRUO_TARGET_OUTCOMES`:

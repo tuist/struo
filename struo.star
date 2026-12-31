@@ -217,10 +217,13 @@ def crates_struo_cas():
 directory("crates/struo-cas", crates_struo_cas)
 
 def crates_struo_cli():
+    docs = ["../../web/priv/docs/guide/**/*.md", "../../web/priv/docs/reference/**/*.md"]
     # Tests
     rust_library(
         name = "struo_cli",
-        srcs = ["src/**/*.rs"],
+        srcs = ["src/**/*.rs", "build.rs"],
+        build_script = "build.rs",
+        build_script_data = docs,
         deps = [
             "crates/struo-cas/struo_cas",
             "crates/struo-host-tree/struo_host_tree",
@@ -260,7 +263,9 @@ def crates_struo_cli():
 
     rust_test(
         name = "struo_unit_tests",
-        srcs = ["src/**/*.rs"],
+        srcs = ["src/**/*.rs", "build.rs"],
+        build_script = "build.rs",
+        build_script_data = docs,
         deps = [
             "crates/struo-cas/struo_cas",
             "crates/struo-host-tree/struo_host_tree",

@@ -1,7 +1,13 @@
 # Reference
 
-Look up the exact name, option, or field you need. To learn how to do something,
-start with the [guide](/guide/).
+Look up a command or setting here, or search the docs that came with your installed version of Struo. Both commands work offline, even outside a project:
+
+```sh
+struo query docs "remote cache"
+struo query docs --page guide/infrastructure
+```
+
+Use a result's ID with `--page`. Keep the `#heading` to read one section, or leave it out to read the whole page. [Connect your agent](/guide/harness) to let it [search the same docs](/reference/mcp/#search-the-docs) or browse the [Markdown index](https://struo.run/llms.txt).
 
 | Page | What it lists |
 | --- | --- |

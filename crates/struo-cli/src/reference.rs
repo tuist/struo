@@ -11,7 +11,6 @@
 use std::fmt::Write;
 use std::fs;
 use std::path::Path;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
@@ -40,17 +39,14 @@ pub fn generate(out: &Path) -> Result<ExitCode> {
     fs::create_dir_all(out)
         .with_context(|| format!("creating reference output dir `{}`", out.display()))?;
 
-    let cli_dir = out.join("cli");
-    fs::create_dir_all(&cli_dir)
-        .with_context(|| format!("creating reference cli dir `{}`", cli_dir.display()))?;
-
-    let mut entries: Vec<CommandEntry> = Vec::new();
-    let spec = Cli::spec();
-    walk(spec.root, &mut Vec::new(), &mut entries, true);
-
-    let bin_name = spec.bin.unwrap_or(spec.name).to_string();
-    write_command_files(&cli_dir, &bin_name, &entries)?;
-    write_index(&cli_dir, &bin_name, &entries)?;
+    for (id, body) in cli_pages() {
+        let path = out.join(id).with_extension("md");
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, body)
+            .with_context(|| format!("writing reference page `{}`", path.display()))?;
+    }
 
     let mcp_dir = out.join("mcp");
     fs::create_dir_all(&mcp_dir)
@@ -294,18 +290,20 @@ fn render_subcommands(body: &mut String, bin: &str, path: &[String], children: &
     body.push('\n');
 }
 
-fn write_command_files(out: &Path, bin: &str, entries: &[CommandEntry]) -> Result<()> {
+pub(crate) fn cli_pages() -> Vec<(String, String)> {
+    let spec = Cli::spec();
+    let bin = spec.bin.unwrap_or(spec.name);
+    let mut entries = Vec::new();
+    walk(spec.root, &mut Vec::new(), &mut entries, true);
+    let mut pages = vec![("cli/index".to_owned(), render_index(bin, &entries))];
     for entry in entries {
-        let body = render_command_page(bin, entry);
-        let path = file_path_for(out, &entry.path);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating reference subdir `{}`", parent.display()))?;
-        }
-        fs::write(&path, trim_trailing_blank_lines(body))
-            .with_context(|| format!("writing reference page `{}`", path.display()))?;
+        let body = render_command_page(bin, &entry);
+        pages.push((
+            format!("cli/{}", entry.path.join("/")),
+            trim_trailing_blank_lines(body),
+        ));
     }
-    Ok(())
+    pages
 }
 
 fn trim_trailing_blank_lines(mut body: String) -> String {
@@ -347,21 +345,6 @@ fn trim_leading_about<'a>(long: &'a str, about: Option<&str>) -> Option<&'a str>
     }
 }
 
-fn file_path_for(out: &Path, path: &[String]) -> PathBuf {
-    // Top-level commands live as `<name>.md`; nested commands live
-    // under `<parent>/<child>.md` so the URL maps cleanly to
-    // `/reference/cli/<parent>/<child>`.
-    let mut buf = out.to_path_buf();
-    for (i, segment) in path.iter().enumerate() {
-        if i + 1 == path.len() {
-            buf.push(format!("{segment}.md"));
-        } else {
-            buf.push(segment);
-        }
-    }
-    buf
-}
-
 /// Render `mcp/tools.md` from the shared catalog so the reference
 /// page can't drift from the tools the server advertises in
 /// `tools/list`. Stable prose (transport, handshake, Claude Desktop
@@ -374,7 +357,7 @@ fn write_mcp_tools_page(out: &Path) -> Result<()> {
     Ok(())
 }
 
-fn render_mcp_tools_page() -> String {
+pub(crate) fn render_mcp_tools_page() -> String {
     let mut body = String::new();
     writeln!(&mut body, "# Model Context Protocol Tools\n").ok();
     writeln!(
@@ -398,7 +381,7 @@ fn render_mcp_tools_page() -> String {
     format!("{}\n", body.trim_end())
 }
 
-fn write_index(out: &Path, bin: &str, entries: &[CommandEntry]) -> Result<()> {
+fn render_index(bin: &str, entries: &[CommandEntry]) -> String {
     let mut body = String::new();
     writeln!(&mut body, "# Command-line Reference\n").ok();
     writeln!(
@@ -418,16 +401,12 @@ fn write_index(out: &Path, bin: &str, entries: &[CommandEntry]) -> Result<()> {
         )
         .ok();
     }
-    let path = out.join("index.md");
-    fs::write(&path, body)
-        .with_context(|| format!("writing reference index `{}`", path.display()))?;
-    Ok(())
+    body
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use tempfile::TempDir;
 
     // ---------- trim_leading_about ----------
@@ -483,32 +462,6 @@ mod tests {
         assert_eq!(trim_leading_about("   \n  ", None), None);
     }
 
-    // ---------- file_path_for ----------
-
-    #[test]
-    fn file_path_for_lays_top_level_commands_at_the_root() {
-        let out = Path::new("docs/reference/cli");
-        let got = file_path_for(out, &["build".to_string()]);
-        assert_eq!(got, PathBuf::from("docs/reference/cli/build.md"));
-    }
-
-    #[test]
-    fn file_path_for_nests_subcommands_under_their_parents() {
-        let out = Path::new("docs/reference/cli");
-        let got = file_path_for(out, &["cache".to_string(), "stats".to_string()]);
-        assert_eq!(got, PathBuf::from("docs/reference/cli/cache/stats.md"));
-    }
-
-    #[test]
-    fn file_path_for_handles_three_levels_of_nesting() {
-        let out = Path::new("docs/reference/cli");
-        let got = file_path_for(
-            out,
-            &["cache".to_string(), "action".to_string(), "get".to_string()],
-        );
-        assert_eq!(got, PathBuf::from("docs/reference/cli/cache/action/get.md"));
-    }
-
     fn entries() -> Vec<CommandEntry> {
         let mut entries = Vec::new();
         walk(Cli::spec().root, &mut Vec::new(), &mut entries, true);
@@ -547,31 +500,30 @@ mod tests {
 
     #[test]
     fn write_command_files_renders_synopsis_options_arguments_and_subcommands() {
-        let entries = entries();
         let tmp = TempDir::new().unwrap();
-        write_command_files(tmp.path(), "struo", &entries).unwrap();
+        assert_eq!(generate(tmp.path()).unwrap(), ExitCode::SUCCESS);
+        let cli = tmp.path().join("cli");
 
-        let build = std::fs::read_to_string(tmp.path().join("build.md")).unwrap();
+        let build = std::fs::read_to_string(cli.join("build.md")).unwrap();
         assert!(build.contains("# `struo build`"));
         assert!(build.contains("## Synopsis"));
         assert!(build.contains("## Description"));
 
-        let cache = std::fs::read_to_string(tmp.path().join("cache.md")).unwrap();
+        let cache = std::fs::read_to_string(cli.join("cache.md")).unwrap();
         assert!(cache.contains("## Subcommands"));
         // Each child gets its own labelled link, and the format-string
         // cleanup keeps this in lockstep with the iteration variable.
         assert!(cache.contains("- [`struo cache stats`](/reference/cli/cache/stats)"));
 
-        let stats = std::fs::read_to_string(tmp.path().join("cache/stats.md")).unwrap();
+        let stats = std::fs::read_to_string(cli.join("cache/stats.md")).unwrap();
         assert!(stats.contains("# `struo cache stats`"));
+        assert!(cli.join("cache/action/get.md").is_file());
     }
 
     #[test]
     fn write_index_lists_top_level_commands_in_sorted_order() {
         let entries = entries();
-        let tmp = TempDir::new().unwrap();
-        write_index(tmp.path(), "struo", &entries).unwrap();
-        let index = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+        let index = render_index("struo", &entries);
         // No "Generated from … crates/struo-cli/src/cli.rs" leak: the
         // index page is user-facing copy, not a developer note.
         assert!(!index.contains("crates/struo-cli"));

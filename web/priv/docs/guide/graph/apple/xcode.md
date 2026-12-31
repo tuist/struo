@@ -67,6 +67,16 @@ it again without changing anything and Struo reports cache hits.
 `struo test` runs the project's own tests. Add `--all` to include the tests of
 your dependencies.
 
+### What Struo caches for Xcode compilation
+
+When you run `struo build` twice, Struo can reuse compiled targets whose inputs
+haven't changed. Struo runs the compiler itself, so a build in Xcode doesn't
+populate Struo's cache. To reuse results from another Mac,
+[share a cache](/guide/infrastructure#share-results-across-machines).
+
+If you edit one file and want to skip recompiling the rest of its library,
+see [Reuse Swift objects between edits](#reuse-swift-objects-between-edits).
+
 ### Build, run, or test one target
 
 Use the name Xcode shows. Struo builds that target and what it depends on:

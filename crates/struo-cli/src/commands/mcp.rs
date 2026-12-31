@@ -55,7 +55,8 @@ use views::{TargetKindSummary, TargetView, VerbView};
 const PROTOCOL_VERSION: &str = "2025-11-25";
 const SERVER_INSTRUCTIONS: &str = concat!(
     "Struo is a self-describing build graph and cacheable automation server. ",
-    "Call struo_query_workspace first to confirm the exact configured root and current graph state. ",
+    "For questions about this version of Struo, use struo_search_docs and pass a matching id to struo_read_docs. ",
+    "Before inspecting a project, call struo_query_workspace to confirm the exact configured root and current graph state. ",
     "For a new typed graph with no named upstream rule, continue with struo_list_target_kinds. ",
     "Pass its optional query when the request names ecosystems, target-kind families, or intent; ",
     "include every named native test runner in one query when adopting a mixed test repository, ",
@@ -256,6 +257,12 @@ impl Server {
         // Each tool call is its own invocation, as a CLI process is.
         struo_core::start_invocation();
         let result = match call.name.as_str() {
+            "struo_search_docs" => required_string_arg(&call.arguments, "query")
+                .and_then(crate::commands::query::docs::search)
+                .and_then(|hits| Ok(serde_json::to_value(hits)?)),
+            "struo_read_docs" => required_string_arg(&call.arguments, "page")
+                .and_then(crate::commands::query::docs::read)
+                .and_then(|page| Ok(serde_json::to_value(page)?)),
             "struo_query_workspace" => crate::commands::query::workspace_value(&self.workspace),
             "struo_query_workflows" => self.tool_query_workflows(&call.arguments),
             "struo_list_triggers" => self.tool_list_triggers(&call.arguments),

@@ -196,6 +196,8 @@ fn tools_list_advertises_the_full_tool_surface() {
         names,
         vec![
             "struo_query_artifacts".to_string(),
+            "struo_search_docs".to_string(),
+            "struo_read_docs".to_string(),
             "struo_query_workspace".to_string(),
             "struo_query_workflows".to_string(),
             "struo_list_triggers".to_string(),
@@ -719,6 +721,32 @@ fn analysis_tool_errors_include_structured_diagnostics() {
         result["structuredContent"]["error"]["diagnostics"][0]["attribute"],
         "mode"
     );
+}
+
+#[test]
+fn read_only_docs_search_returns_a_readable_section() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("struo.star"), "invalid !!!").unwrap();
+    let server = server(tmp.path().to_path_buf());
+    let call = |name: &str, arguments: Value| {
+        server
+            .dispatch(request(
+                "tools/call",
+                json!({"name":name, "arguments":arguments}),
+            ))
+            .result
+            .unwrap()["structuredContent"]["result"]
+            .clone()
+    };
+    let hits = call(
+        "struo_search_docs",
+        json!({"query":"struo_query_workspace"}),
+    );
+    let page = call("struo_read_docs", json!({"page":hits["matches"][0]["id"]}));
+    let text = page["markdown"].as_str().unwrap();
+    assert!(text.starts_with("## `struo_query_workspace`"));
+    assert!(text.contains("Input schema"));
+    assert!(!text.contains("## `struo_query_workflows`"));
 }
 
 #[test]

@@ -4,6 +4,19 @@ use usage_rs::Subcommands;
 
 #[derive(Subcommands)]
 pub enum QueryCmd {
+    /// Search the documentation bundled with this version of Struo.
+    ///
+    /// Search offline with `struo query docs "remote cache"`. Pass a result's
+    /// ID to `struo query docs --page <id>` to read that section, or omit
+    /// the #heading suffix to read the whole page. No project is required.
+    Docs {
+        /// Words to find in titles, headings and text. Quote multiple words.
+        query: Option<String>,
+        /// Read a page or section instead of searching.
+        #[usage(long, value_name = "ID")]
+        page: Option<String>,
+    },
+
     /// Describe the configured workspace and graph loading state.
     ///
     /// Reports the exact workspace root, root manifest state, normalized
@@ -360,6 +373,7 @@ pub enum QueryCmd {
 impl QueryCmd {
     pub fn surface_path(&self) -> Vec<&'static str> {
         match self {
+            Self::Docs { .. } => vec!["docs"],
             Self::Workspace => vec!["workspace"],
             Self::Workflows { .. } => vec!["workflows"],
             Self::Triggers => vec!["triggers"],

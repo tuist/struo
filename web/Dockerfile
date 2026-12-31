@@ -27,6 +27,7 @@ RUN apt-get update -y && apt-get install -y libcap-ng-dev libasound2-dev pkg-con
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY web/priv/docs web/priv/docs
 COPY third_party/libsqlite3-sys third_party/libsqlite3-sys
 # The binary only prints the CLI reference, so skip optimizing it.
 RUN CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p struo-cli

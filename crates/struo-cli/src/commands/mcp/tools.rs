@@ -60,7 +60,9 @@ fn tool_annotations(name: &str) -> Value {
     let read_only = name.starts_with("struo_query_")
         || matches!(
             name,
-            "struo_list_target_kinds"
+            "struo_search_docs"
+                | "struo_read_docs"
+                | "struo_list_target_kinds"
                 | "struo_get_target"
                 | "struo_fetch_external_source"
                 | "struo_validate_module"
@@ -139,6 +141,20 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
             long_description: "Requires `struo mcp --allow-run` and authorization to publish to the selected infrastructure. Matches `struo artifact publish <target>`. Defaults to `use_infrastructure(artifacts = ...)`; provider overrides its name. local retains arbitrary artifact types. Check the selected provider's supported formats and retry guarantees before publishing or retrying. A cache hit never skips publication. Publishing does not run the published content. config accepts KEY=VALUE overrides; track is publication context, not content identity.",
             input_schema: json!({"type": "object", "properties": {"target": {"type": "string"}, "provider": {"type": "string"}, "track": {"type": "string"}, "config": {"type": "array", "items": {"type": "string"}}}, "required": ["target"]}),
             example_return: r#"{"schema":"struo.artifact_publication.v1","provider":"local","target":"site","url":"file:///work/project/.struo/artifacts/<digest>/"}"#,
+        },
+        ToolDefinition {
+            name: "struo_search_docs",
+            description: "Search the offline documentation for this version of Struo.",
+            long_description: "Enter a question or keywords (up to 256 characters) to find features, commands, flags and MCP tools. Returns up to ten matches with excerpts, ranked by title, heading and text. Pass a match's id to `struo_read_docs`. Matches `struo query docs \"remote cache\"`.",
+            input_schema: json!({"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":256}},"required":["query"]}),
+            example_return: r#"{"matches":[{"id":"reference/cli/build","title":"struo build","excerpt":"Build a target."}]}"#,
+        },
+        ToolDefinition {
+            name: "struo_read_docs",
+            description: "Read a bundled Struo documentation page or section as Markdown.",
+            long_description: "Pass an id from `struo_search_docs`, including its #heading for a single section. Omit the suffix for the full page. Matches `struo query docs --page reference/cli/build`.",
+            input_schema: json!({"type":"object","properties":{"page":{"type":"string","minLength":1}},"required":["page"]}),
+            example_return: r###"{"id":"reference/cli/build#synopsis","markdown":"## Synopsis\n\n```text\nstruo build [OPTIONS] [TARGET]\n```\n\n"}"###,
         },
         ToolDefinition {
             name: "struo_query_workspace",

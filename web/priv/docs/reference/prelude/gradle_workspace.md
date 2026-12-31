@@ -38,6 +38,13 @@ External requirements require native verification metadata. Empty configurations
 
 A project with a `module-info.java`, or with sources that resolve outside the project directory, fails to load. Source files do not need to be UTF-8, but Gradle scripts and configuration files do. A dependency that selects an Android archive fails, because `javac` cannot read the classes inside it. Use a JAR variant, or an [`android_library`](/reference/prelude/android_library) target.
 
+## Can Struo use a Gradle remote build cache?
+
+Struo doesn't read or write Gradle task results. For supported Java projects,
+`struo build compileJava` runs `javac` directly and caches the result in Struo.
+To reuse those classes across machines, [share a Struo cache](/guide/infrastructure#share-results-across-machines).
+For tasks you still run with Gradle, configure [Gradle's build cache](https://docs.gradle.org/current/userguide/build_cache.html) separately.
+
 ## Supported declarations
 
 ### Plugins and repositories

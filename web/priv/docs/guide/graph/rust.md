@@ -74,9 +74,15 @@ Build again without changing anything:
 struo build
 ```
 
-Every line now says `cached`. Change a file and only its crate, and the crates
-that depend on it, compile again. A test that passed is also reused until
-something it was built from changes.
+Look for `cached` beside each crate. Change a source file and Struo can still
+reuse crates that don't depend on it.
+
+### Share a Rust build cache with CI
+
+To reuse a crate that CI compiled, [share a cache](/guide/infrastructure#share-results-across-machines)
+and run `struo build` on both machines with the same inputs and platform.
+Struo can reuse a passing test result too. You don't need to copy Cargo's
+`target` directory between machines.
 
 Copies of the repository in other directories share these results. One case needs
 care: if a procedural macro or a build script puts the absolute path of your

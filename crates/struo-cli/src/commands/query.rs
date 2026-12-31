@@ -1,5 +1,6 @@
 //! `struo query` - inspect the typed build graph.
 
+pub(crate) mod docs;
 mod expression;
 mod external_source;
 mod graph_repro;
