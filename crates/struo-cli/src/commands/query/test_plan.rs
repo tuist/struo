@@ -310,6 +310,7 @@ mod tests {
             srcs: Vec::new(),
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
+            exec_properties: BTreeMap::new(),
             attrs: BTreeMap::new(),
             verbs: Vec::new(),
             providers: Vec::new(),

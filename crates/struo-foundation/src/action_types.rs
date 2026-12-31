@@ -276,6 +276,49 @@ impl RemoteExecution {
             properties: BTreeMap::new(),
         }
     }
+
+    /// This binding for a target that declares `exec_properties`: they
+    /// replace the `platform` properties of the same name, so the service
+    /// places that target's commands on a machine that has them all. The
+    /// provider's `Arch` describes its own system, so another `OSFamily`
+    /// drops it.
+    #[must_use]
+    pub fn with_exec_properties(&self, exec_properties: &BTreeMap<String, String>) -> Self {
+        let mut binding = self.clone();
+        if exec_properties.is_empty() {
+            return binding;
+        }
+        let mut platform = match binding.properties.remove("platform") {
+            Some(serde_json::Value::Object(platform)) => platform,
+            _ => serde_json::Map::new(),
+        };
+        for (name, value) in exec_properties {
+            platform.retain(|known, _| !known.eq_ignore_ascii_case(name));
+            platform.insert(name.clone(), value.clone().into());
+        }
+        let declares = |property: &str| {
+            exec_properties
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case(property))
+        };
+        binding
+            .properties
+            .insert("platform".into(), platform.into());
+        let unknown = crate::Platform::new("", "");
+        if !declares("Arch")
+            && crate::requested_platform(&binding, &unknown).os
+                != crate::requested_platform(self, &unknown).os
+        {
+            if let Some(platform) = binding
+                .properties
+                .get_mut("platform")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                platform.retain(|known, _| !known.eq_ignore_ascii_case("Arch"));
+            }
+        }
+        binding
+    }
 }
 
 /// How a command uses a machine that outlives it.

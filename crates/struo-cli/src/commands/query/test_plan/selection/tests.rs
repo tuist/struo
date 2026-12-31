@@ -1126,6 +1126,7 @@ fn target(id: &str, kind: &str, srcs: &[&str], deps: &[&str], test: bool) -> Gra
         srcs: srcs.iter().map(ToString::to_string).collect(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         attrs: BTreeMap::new(),
         verbs: test
             .then(|| Verb {

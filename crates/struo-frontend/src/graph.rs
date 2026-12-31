@@ -64,6 +64,10 @@ pub struct GraphTarget {
     /// dependencies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmet_compatibility: Vec<String>,
+    /// What the machine that runs this target's commands must provide, as
+    /// the platform properties of the Remote Execution API.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub exec_properties: BTreeMap<String, String>,
     /// Typed target attributes parsed from the manifest.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: BTreeMap<String, AttrValue>,
@@ -117,6 +121,7 @@ impl GraphTarget {
             srcs,
             visibility,
             unmet_compatibility,
+            exec_properties,
             attrs,
             verbs,
             providers,
@@ -132,6 +137,7 @@ impl GraphTarget {
             && *srcs == other.srcs
             && *visibility == other.visibility
             && *unmet_compatibility == other.unmet_compatibility
+            && *exec_properties == other.exec_properties
             && *attrs == other.attrs
             && *verbs == other.verbs
             && *providers == other.providers
@@ -1096,6 +1102,7 @@ pub(crate) fn graph_target_from_schema(
         srcs: target.srcs.clone(),
         visibility: target.visibility.clone(),
         unmet_compatibility: target.unmet_compatibility.clone(),
+        exec_properties: target.exec_properties.clone(),
         attrs,
         verbs,
         providers,
@@ -1118,6 +1125,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         srcs,
         visibility,
         unmet_compatibility,
+        exec_properties,
         attrs,
         typed_attrs,
     } = target;
@@ -1175,6 +1183,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         srcs,
         visibility,
         unmet_compatibility,
+        exec_properties,
         attrs,
         verbs,
         providers,

@@ -8,7 +8,9 @@
 use struo_cas::CacheProvider;
 
 use crate::{Executor, RemoteExecution, Result};
-pub use struo_foundation::{static_executor_limits, tuist_limits, ExecutorLimits, Platform};
+pub use struo_foundation::{
+    requested_platform, static_executor_limits, tuist_limits, ExecutorLimits, Platform,
+};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 

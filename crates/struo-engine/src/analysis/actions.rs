@@ -1157,7 +1157,7 @@ async fn run_planned_action(
     if declared.private_artifact_outputs {
         let mut action = lowering::lower_command(&declared, None, sandbox)?;
         if let Action::RunCommand { remote, .. } = &mut action {
-            *remote = producers.execution().cloned().map(Box::new);
+            *remote = producers.execution_for(target_id).map(Box::new);
         }
         let paths = |paths: &[String]| {
             paths
@@ -1236,9 +1236,16 @@ async fn run_planned_action(
     let prepare_ms = i64::try_from(prepare_started.elapsed().as_millis()).unwrap_or(i64::MAX);
     if let Action::RunCommand { remote, inputs, .. } = &mut action {
         // A command that names a machine runs there, wherever others run.
-        if let Some(execution) = producers.execution().filter(|_| declared.machine.is_none()) {
+        anyhow::ensure!(
+            declared.machine.is_none() || !producers.is_placed(target_id),
+            "a command of `{target_id}` names a `machine`, so its exec_properties can't choose another"
+        );
+        if let Some(execution) = producers
+            .execution_for(target_id)
+            .filter(|_| declared.machine.is_none())
+        {
             *remote = Some(Box::new(execution.clone()));
-            if struo_core::Executor::from_binding(execution)? != struo_core::Executor::Local {
+            if struo_core::Executor::from_binding(&execution)? != struo_core::Executor::Local {
                 anyhow::ensure!(
                     !declared.inherit_parent_env,
                     "provider execution requires an explicitly declared environment"

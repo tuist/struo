@@ -53,6 +53,57 @@ When a remote action fails, or the provider has a problem, the build fails. Stru
 doesn't run the action on your computer instead. Run the command without
 `--remote` to do that.
 
+## Choose a machine for each target
+
+One build can use several operating systems. Say what a target needs with
+`exec_properties`, and a [Tuist](/guide/infrastructure/tuist) or
+[REAPI](/guide/infrastructure/reapi) provider runs its commands on a machine that
+has it. Other providers have one kind of machine, so a target that sets
+`exec_properties` fails there.
+This Mac target reads a file that Linux wrote, and Linux reads what it builds:
+
+```starlark
+genrule(
+    name = "source",
+    outs = ["main.swift"],
+    cmd = "echo 'print(\"Hello\")' > $@",
+)
+
+genrule(
+    name = "app",
+    srcs = ["source"],
+    outs = ["hello"],
+    cmd = "xcrun swiftc $< -o $@",
+    exec_properties = {"OSFamily": "Darwin", "Arch": "arm64"},
+)
+
+genrule(
+    name = "checksum",
+    srcs = ["app"],
+    outs = ["hello.sha256"],
+    cmd = "sha256sum $< > $@",
+)
+```
+
+```sh
+struo build --remote checksum
+```
+
+The names and values are the platform properties of the Remote Execution API, such
+as `Darwin` for macOS. Values are plain strings: `select` doesn't work here. They
+replace the provider's own `platform` entries of the same name, and another
+`OSFamily` also drops the provider's `Arch`. Targets that a target generates run on
+the same kind of machine.
+
+Only the target's own commands move. Struo still reads the build files on your
+computer, and a target listed in `tools` is built for the machine it asks for
+itself. A Mac target can't run a tool that was built on Linux.
+
+`exec_properties` says where a command runs.
+[`--config os=`](/guide/graph/configuration) says what a target is built for, and
+doesn't move it to another machine. Without `--remote`, a target that asks for
+another system fails instead of running on your computer.
+
 ## Run commands and scripts remotely
 
 Run one command on a worker:

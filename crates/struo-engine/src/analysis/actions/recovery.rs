@@ -201,6 +201,8 @@ struct ProducersInner {
     executors: OnceLock<struo_core::ExecutorResources>,
     discovery_admission: Mutex<Option<struo_session::discovery_handoff::DiscoveryAdmission>>,
     execution: OnceLock<struo_core::RemoteExecution>,
+    /// The bindings of targets that declare `exec_properties`, by target.
+    placed: Mutex<HashMap<String, struo_core::RemoteExecution>>,
     remote_concurrency: OnceLock<usize>,
     /// Uncached producers that succeeded in this invocation, by action
     /// digest. Targets that declare the same action share one execution, as
@@ -301,6 +303,7 @@ impl Producers {
                 secrets: OnceLock::new(),
                 machines: struo_core::Machines::default(),
                 execution: OnceLock::new(),
+                placed: Mutex::new(HashMap::new()),
                 remote_concurrency: OnceLock::new(),
                 uncached: Mutex::new(HashMap::new()),
             }),
@@ -484,6 +487,57 @@ impl Producers {
 
     pub(in crate::analysis) fn execution(&self) -> Option<&struo_core::RemoteExecution> {
         self.inner.execution.get()
+    }
+
+    /// Keep where `target` runs, before its actions do. Without a provider
+    /// that places work, this machine has to be the one the target asks for.
+    pub(in crate::analysis) fn place(&self, target: &struo_frontend::GraphTarget) -> Result<()> {
+        if target.exec_properties.is_empty() {
+            return Ok(());
+        }
+        let local = || struo_core::RemoteExecution::provider("local");
+        let binding = self
+            .execution()
+            .cloned()
+            .unwrap_or_else(local)
+            .with_exec_properties(&target.exec_properties);
+        match struo_core::Executor::from_binding(&binding)? {
+            struo_core::Executor::Local => {
+                let host = struo_core::Platform::host();
+                let platform = struo_core::requested_platform(&binding, &host);
+                anyhow::ensure!(
+                    platform == host,
+                    "target `{}` runs on {platform}, but this machine is {host}; add `--remote` to run it on a provider that has {platform}",
+                    target.label.id
+                );
+            }
+            struo_core::Executor::Tuist | struo_core::Executor::Reapi => {
+                lock(&self.inner.placed).insert(target.label.id.clone(), binding);
+            }
+            // The others run every command on the one kind of machine their
+            // image or template provides, and would ignore the request.
+            executor => {
+                return Err(anyhow::Error::from(executor.unsupported("exec_properties"))
+                    .context(format!("placing target `{}`", target.label.id)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `target` chose its machine with `exec_properties`.
+    pub(in crate::analysis) fn is_placed(&self, target: &str) -> bool {
+        lock(&self.inner.placed).contains_key(target)
+    }
+
+    /// The binding `target`'s commands run with.
+    pub(in crate::analysis) fn execution_for(
+        &self,
+        target: &str,
+    ) -> Option<struo_core::RemoteExecution> {
+        lock(&self.inner.placed)
+            .get(target)
+            .or_else(|| self.execution())
+            .cloned()
     }
 
     /// Whether an action in this invocation read a secret. A result found

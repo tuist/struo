@@ -18,12 +18,13 @@ use starlark::values::{Value, ValueLike};
 use super::select::Select;
 
 /// Target fields that a declared document keeps outside `attrs`.
-pub(super) const TARGET_FIELDS: [&str; 5] = [
+pub(super) const TARGET_FIELDS: [&str; 6] = [
     "srcs",
     "deps",
     "dependencies",
     "visibility",
     "target_compatible_with",
+    "exec_properties",
 ];
 
 /// Root settings, as `function name -> (table, keyed by name)`. Each one

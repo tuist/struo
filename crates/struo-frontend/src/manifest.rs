@@ -762,6 +762,7 @@ struct TargetToml {
     srcs: Option<toml::Value>,
     visibility: Vec<String>,
     target_compatible_with: Option<toml::Value>,
+    exec_properties: BTreeMap<String, String>,
     attrs: BTreeMap<String, toml::Value>,
 }
 
@@ -1023,6 +1024,7 @@ impl TargetToml {
             srcs,
             visibility: self.visibility,
             unmet_compatibility,
+            exec_properties: self.exec_properties,
             attrs,
             typed_attrs,
             // A target written in a manifest has no native project behind it.

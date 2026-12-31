@@ -44,7 +44,8 @@ impl AnalysisEngine {
             build_dir.clone(),
             self.host_cache.clone(),
         );
-        store.execution.clone_from(&self.options.execution);
+        let execution = self.options.execution_for(target);
+        store.execution.clone_from(&execution);
         store.local_execution_state = self.options.local_execution_state;
         let (mut store, result) = with_active_store(store, || {
             Module::with_temp_heap(|module| {
@@ -61,7 +62,7 @@ impl AnalysisEngine {
                     "outputs": action.outputs,
                     "build_dir": build_dir,
                     "label": {"id": target.label.id, "package": target.label.package},
-                    "execution": self.options.execution,
+                    "execution": execution,
                 });
                 if !artifacts.is_empty() {
                     context["artifacts"] = artifact_context(artifacts);

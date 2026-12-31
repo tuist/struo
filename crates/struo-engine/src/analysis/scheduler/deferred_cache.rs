@@ -527,6 +527,7 @@ fn blank_graph_target() -> GraphTarget {
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         attrs: BTreeMap::new(),
         verbs: Vec::new(),
         providers: Vec::new(),
@@ -549,7 +550,9 @@ fn remote_step(
     }
     let expansion = target.deferred.as_ref()?;
     let spellings = Spellings::of(workspace)?;
-    let blank = blank_graph_target();
+    let mut blank = blank_graph_target();
+    // Generated targets inherit these, and the callback plans for them.
+    blank.exec_properties.clone_from(&target.exec_properties);
     let remote_identity = format!(
         "struo-remote:{}:{}",
         std::env::consts::OS,
@@ -594,6 +597,9 @@ fn local_key(
     let expansion = target.deferred.as_ref()?;
     let mut canonical = blank_graph_target();
     canonical.deferred = Some(Arc::clone(expansion));
+    canonical
+        .exec_properties
+        .clone_from(&target.exec_properties);
     memo.is_enabled()
         .then_some(())
         .and_then(|()| memo.executable_identity())
@@ -1064,6 +1070,8 @@ mod tests {
         second.deferred = Some(Arc::clone(&shared));
         let mut third = target("a");
         third.deferred = Some(Arc::clone(&other));
+        let mut moved = first.clone();
+        moved.exec_properties = [("OSFamily".to_string(), "Darwin".to_string())].into();
         let inputs = serde_json::json!({"inputs": {}});
 
         let r1 = remote_step(&engine, &memo, workspace.path(), &first, &inputs).unwrap();
@@ -1071,12 +1079,16 @@ mod tests {
         let r3 = remote_step(&engine, &memo, workspace.path(), &third, &inputs).unwrap();
         assert_eq!(r1.key, r2.key);
         assert_ne!(r1.key, r3.key);
+        let elsewhere = remote_step(&engine, &memo, workspace.path(), &moved, &inputs).unwrap();
+        assert_ne!(r1.key, elsewhere.key);
 
         let l1 = local_key(&engine, &memo, workspace.path(), &first, &inputs).unwrap();
         let l2 = local_key(&engine, &memo, workspace.path(), &second, &inputs).unwrap();
         let l3 = local_key(&engine, &memo, workspace.path(), &third, &inputs).unwrap();
         assert_eq!(l1, l2);
         assert_ne!(l1, l3);
+        let elsewhere = local_key(&engine, &memo, workspace.path(), &moved, &inputs).unwrap();
+        assert_ne!(l1, elsewhere);
 
         // Streaming BLAKE3 hash must match Digest::of_bytes(&serde_json::to_vec(&(base, inputs))).
         let mut canonical: GraphTarget = serde_json::from_value(serde_json::json!({

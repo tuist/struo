@@ -191,6 +191,7 @@ mod tests {
             srcs: Vec::new(),
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
+            exec_properties: BTreeMap::new(),
             attrs: BTreeMap::new(),
             verbs: vec![Verb {
                 name: "build".to_string(),

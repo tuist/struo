@@ -109,13 +109,28 @@ use_infrastructure(execution = {"provider": "tuist"})
 struo build --remote app
 ```
 
-Workers are `linux/amd64`, and each one runs a single action. An action can run
-twice if a worker restarts, so send only work that is safe to repeat. Actions that
+Actions run on `linux/amd64` unless they
+[ask for a Mac](#mix-linux-and-macos-in-one-build). An action can run twice if a worker restarts, so send only work that is safe to repeat. Actions that
 deny network access or need more than ten minutes don't run there.
 
 [Remote Execution](/guide/infrastructure/remote-execution) explains how to prepare
 your actions, and the [settings reference](/reference/manifest#tuist-settings) has
 the exact limits and how to pin the worker image.
+
+### Mix Linux and macOS in one build
+
+A target can ask for a Mac with
+[`exec_properties`](/guide/infrastructure/remote-execution#choose-a-machine-for-each-target).
+Tuist enables macOS workers per account.
+
+| Property | Value |
+| --- | --- |
+| `OSFamily` | `Linux`, the default, or `Darwin` |
+| `Arch` | `amd64` on Linux, `arm64` on macOS. You can leave it out. |
+| `tuist-memory-gb` | `4`, `8` or `16`. An action that asks for `16` on macOS is refused. |
+| `tuist-xcode-version` | An Xcode for a macOS action, such as `27.2` |
+
+macOS actions can't use the network or keep anything outside their outputs.
 
 ### Run actions on macOS sandboxes
 

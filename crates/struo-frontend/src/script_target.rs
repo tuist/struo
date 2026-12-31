@@ -31,6 +31,7 @@ pub fn script_environment_target(id: &str, uses: &[String]) -> Target {
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
         generated_by: None,
     }
@@ -158,6 +159,7 @@ fn target_from_annotations(
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         attrs: BTreeMap::new(),
         typed_attrs: attrs,
         resolver_input_exclude: Vec::new(),

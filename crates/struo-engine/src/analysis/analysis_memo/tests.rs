@@ -99,6 +99,7 @@ custom = {"_struo_target_kind": True, "kind": "custom", "impl": _impl}
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),

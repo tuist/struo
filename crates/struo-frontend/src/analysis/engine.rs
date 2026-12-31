@@ -74,6 +74,15 @@ pub struct AnalysisOptions {
     pub requested_targets: Vec<String>,
 }
 
+impl AnalysisOptions {
+    /// The binding `target`'s commands run with.
+    fn execution_for(&self, target: &GraphTarget) -> Option<struo_foundation::RemoteExecution> {
+        self.execution
+            .as_ref()
+            .map(|execution| execution.with_exec_properties(&target.exec_properties))
+    }
+}
+
 /// Returns a sorted, deduplicated list of requested target IDs.
 #[must_use]
 pub fn canonical_requested_targets(targets: &[String]) -> Vec<String> {
@@ -1230,7 +1239,7 @@ fn analyze_target_with_host_cache<P: ProviderValue>(
         build_dir.clone(),
         host_cache,
     );
-    store.execution.clone_from(&analysis.options.execution);
+    store.execution = analysis.options.execution_for(analysis.target);
     store.local_execution_state = analysis.options.local_execution_state;
 
     let (store, result) = with_active_store(store, || {
@@ -1497,7 +1506,7 @@ fn resolve_targets_in_starlark<T>(
                 host_cache.clone(),
             );
             store.resolving_graph = true;
-            store.execution.clone_from(&options.execution);
+            store.execution = options.execution_for(target);
             store.event.clone_from(&options.event);
             // Graph resolution cannot read local_execution_state so settled
             // graphs share one replay key across local, CI, and query runs.
@@ -2188,6 +2197,55 @@ mod tests {
             )
             .unwrap();
         });
+    }
+
+    #[test]
+    fn a_resolver_sees_the_machine_its_target_asks_for() {
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(
+            workspace.path().join("struo.star"),
+            "modules(paths = [\"local.star\"])\n",
+        )
+        .unwrap();
+        std::fs::write(
+            workspace.path().join("local.star"),
+            "def _resolve(ctx):\n    return execution_platform()\ndef _impl(ctx):\n    return {}\nlocal = target_kind(impl = _impl, resolver = _resolve)\n",
+        )
+        .unwrap();
+        let mut execution = struo_foundation::RemoteExecution::provider("workers");
+        execution.executor = Some("reapi".into());
+        execution.properties.insert(
+            "platform".into(),
+            serde_json::json!({"OSFamily": "Linux", "Arch": "amd64"}),
+        );
+        let mut linux = super::super::tests::target("local");
+        let mut mac = linux.clone();
+        linux.exec_properties.clear();
+        mac.exec_properties = BTreeMap::from([
+            ("OSFamily".to_string(), "Darwin".to_string()),
+            ("Arch".to_string(), "arm64".to_string()),
+        ]);
+        let seen = AnalysisEngine::resolve_workspace_targets(
+            workspace.path(),
+            &BTreeSet::from(["local".into()]),
+            &AnalysisOptions {
+                execution: Some(execution),
+                ..Default::default()
+            },
+            &crate::BuildConfiguration::default(),
+            None,
+            &mut AnalysisObservations::default(),
+            None,
+            |resolve| {
+                Ok([
+                    resolve(&linux, &BTreeMap::new())?.unwrap(),
+                    resolve(&mac, &BTreeMap::new())?.unwrap(),
+                ])
+            },
+        )
+        .unwrap();
+        assert_eq!(seen[0]["os"], "linux");
+        assert_eq!(seen[1]["os"], "macos");
     }
 
     #[test]

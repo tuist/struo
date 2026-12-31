@@ -24,6 +24,10 @@ pub struct Target {
     /// loaded in leaves inactive. Empty when the target is compatible.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmet_compatibility: Vec<String>,
+    /// What the machine that runs this target's commands must provide, as
+    /// the platform properties of the Remote Execution API.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub exec_properties: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -104,6 +108,7 @@ mod tests {
             srcs: vec![],
             visibility: vec![],
             unmet_compatibility: Vec::new(),
+            exec_properties: BTreeMap::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),

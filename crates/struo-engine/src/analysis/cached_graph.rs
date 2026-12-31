@@ -201,6 +201,7 @@ impl CachedGraph {
                     srcs: target.srcs.clone(),
                     visibility: target.visibility.clone(),
                     unmet_compatibility: target.unmet_compatibility.clone(),
+                    exec_properties: target.exec_properties.clone(),
                     attrs: target.attrs.clone(),
                     verbs: target.verbs.clone(),
                     providers: target.providers.clone(),

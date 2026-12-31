@@ -205,6 +205,7 @@ mod tests {
             srcs: vec![],
             visibility: vec![],
             unmet_compatibility: Vec::new(),
+            exec_properties: BTreeMap::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: vec![],

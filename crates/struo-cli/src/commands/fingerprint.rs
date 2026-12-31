@@ -279,6 +279,7 @@ mod tests {
             srcs: srcs.iter().map(std::string::ToString::to_string).collect(),
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
+            exec_properties: BTreeMap::new(),
             attrs: BTreeMap::new(),
             verbs: vec![Verb {
                 name: "build".to_string(),

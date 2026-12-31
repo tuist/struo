@@ -495,6 +495,7 @@ Every target accepts these common fields:
 | `dependencies` | no | Named dependency roles declared by the target kind. Each role contains target identifiers and validates its own provider contract. |
 | `visibility` | no | Consumers allowed to depend on this target. An empty list is public. |
 | `target_compatible_with` | no | Configuration tokens that must all be active for the target to build, or a `select` of such lists. The token `incompatible` is never active. A target that is incompatible, or depends on one that is, is skipped when Struo picks targets and fails when named directly. See [Limit where targets build](/guide/graph/configuration#limit-where-targets-build). |
+| `exec_properties` | no | What the machine that runs the target's commands must have, as strings. `OSFamily` and `Arch` name its system; your provider documents the others. Changing them runs the target again. Without `--remote`, the target fails unless this computer is that system. See [Choose a machine for each target](/guide/infrastructure/remote-execution#choose-a-machine-for-each-target). |
 
 Every other argument is a setting of the target kind, validated against its schema. When a
 setting has the name of one of these fields, pass it as `attrs = {"name": ...}`. Unknown

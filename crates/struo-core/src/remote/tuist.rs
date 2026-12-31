@@ -304,11 +304,16 @@ async fn prepare(
 ) -> Result<(reapi::Digest, tree::InputTree, Option<Duration>)> {
     let generic = Executor::from_binding(remote)? == Executor::Reapi;
     let image = remote.environment.as_deref().unwrap_or_default();
+    // The root Tuist advertises is its Linux workers'. A macOS VM gives each
+    // action a directory of its own.
+    let fixed_root = execution
+        .execution_root()
+        .filter(|_| generic || struo_foundation::tuist_platform(remote).os == "linux");
     // Without a fixed root, workers start each command in its input root, so
     // paths resolve relative to it. A command that changes directory first
     // cannot name the root that way.
-    let root = Path::new(execution.execution_root().unwrap_or("."));
-    if execution.execution_root().is_none()
+    let root = Path::new(fixed_root.unwrap_or("."));
+    if fixed_root.is_none()
         && command.cwd.is_some()
         && command
             .argv
@@ -316,7 +321,7 @@ async fn prepare(
             .chain(command.env.values())
             .any(|value| value.contains(crate::EXECUTION_ROOT_MARKER))
     {
-        return Err(Executor::Reapi.unsupported(
+        return Err(Executor::from_binding(remote)?.unsupported(
             "execution-root paths with a working directory unless the infrastructure sets execution_root",
         ).into());
     }
@@ -365,7 +370,7 @@ async fn prepare(
     let known = known.clone();
     let platform = generic.then(|| configured_platform(remote)).transpose()?;
     let worker_os = platform.as_ref().map_or_else(
-        || Some("Linux".to_string()),
+        || Some(struo_foundation::tuist_platform(remote).os),
         |properties| {
             properties
                 .iter()
@@ -410,18 +415,11 @@ async fn prepare(
             properties: if let Some(platform) = platform {
                 platform
             } else {
-                [
-                    ("Arch", "amd64"),
-                    ("OSFamily", "Linux"),
-                    ("tuist-image", image),
-                ]
-                .into_iter()
-                .map(|(name, value)| (name.to_string(), value.to_string()))
-                .chain(
-                    vm_memory_gb(command.resources, execution.max_concurrency())
-                        .map(|gb| (MEMORY_PROPERTY.to_string(), gb.to_string())),
-                )
-                .collect()
+                tuist_platform(
+                    remote,
+                    image,
+                    vm_memory_gb(command.resources, execution.max_concurrency()),
+                )?
             }
             .into_iter()
             .map(|(name, value)| reapi::platform::Property { name, value })
@@ -440,6 +438,45 @@ async fn prepare(
             .insert(tree::key(&digest), (digest, tree::Blob::Bytes(bytes)));
     }
     Ok((action_digest, input_tree, timeout))
+}
+
+/// Platform properties of a Tuist action: a Linux VM of the project's image,
+/// unless the target asks for macOS, and whatever else the target asks for.
+/// macOS VMs have no image property.
+fn tuist_platform(
+    remote: &RemoteExecution,
+    image: &str,
+    mut memory_gb: Option<u64>,
+) -> Result<Vec<(String, String)>> {
+    let linux = crate::Platform::new("linux", "x86_64");
+    let macos = crate::Platform::new("macos", "aarch64");
+    let declared = configured_platform(remote)?
+        .into_iter()
+        .filter(|(name, _)| {
+            !name.eq_ignore_ascii_case("OSFamily") && !name.eq_ignore_ascii_case("Arch")
+        });
+    let platform = struo_foundation::tuist_platform(remote);
+    let mut properties = std::collections::BTreeMap::new();
+    if platform == linux {
+        properties.insert("Arch".to_string(), "amd64".to_string());
+        properties.insert("OSFamily".to_string(), "Linux".to_string());
+        properties.insert("tuist-image".to_string(), image.to_string());
+    } else if platform == macos {
+        properties.insert("Arch".to_string(), "arm64".to_string());
+        properties.insert("OSFamily".to_string(), "Darwin".to_string());
+        // The largest action a macOS VM takes.
+        memory_gb = memory_gb.map(|gb| gb.min(8));
+    } else {
+        return Err(Error::RemoteProviderConfig {
+            provider: remote.provider.clone(),
+            message: format!("Tuist runs {linux} and {macos}, not {platform}"),
+        });
+    }
+    if let Some(gb) = memory_gb {
+        properties.insert(MEMORY_PROPERTY.to_string(), gb.to_string());
+    }
+    properties.extend(declared);
+    Ok(properties.into_iter().collect())
 }
 
 /// Platform properties a generic REAPI infrastructure requests, carried in

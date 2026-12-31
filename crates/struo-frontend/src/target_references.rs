@@ -922,6 +922,7 @@ cmd = "echo > $@"
             srcs: Vec::new(),
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
+            exec_properties: std::collections::BTreeMap::new(),
             attrs: std::collections::BTreeMap::new(),
             typed_attrs: std::collections::BTreeMap::new(),
             resolver_input_exclude: Vec::new(),

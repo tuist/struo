@@ -132,6 +132,7 @@ custom = target_kind(resolver = resolve, impl = impl)
             srcs: Vec::new(),
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
+            exec_properties: std::collections::BTreeMap::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),

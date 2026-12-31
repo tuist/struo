@@ -150,6 +150,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
 ) -> Pin<Box<dyn Future<Output = Result<BuildOutcome>> + Send + 'a>> {
     Box::pin(async move {
         producers.report_to(event_bus, workers);
+        producers.place(target)?;
         // Decides only when outputs are released to dependents. Each step decides
         // on its own whether its result is private.
         let workspace_local = analysis.actions.iter().any(|action| {

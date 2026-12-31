@@ -3159,7 +3159,7 @@ fn walk_files_preserves_symlinks_without_resolving_their_targets() {
     );
 }
 
-fn target(kind: &str) -> GraphTarget {
+pub(super) fn target(kind: &str) -> GraphTarget {
     use crate::graph::{TargetLabel, Verb};
     GraphTarget {
         deferred: None,
@@ -3176,6 +3176,7 @@ fn target(kind: &str) -> GraphTarget {
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         attrs: BTreeMap::new(),
         verbs: vec![Verb {
             name: "build".to_string(),
@@ -3853,6 +3854,39 @@ custom = {"_struo_target_kind": True, "kind": "custom", "impl": impl}
             Some(platform) => assert_eq!(provider["platform"], platform),
             None => assert_eq!(provider["is_host"], true),
         }
+    }
+}
+
+#[test]
+fn a_genrule_for_another_system_uses_that_systems_shell() {
+    let workspace = TempDir::new().unwrap();
+    let mut worker = struo_foundation::RemoteExecution::provider("workers");
+    worker.executor = Some("reapi".into());
+    let engine = AnalysisEngine::for_workspace_with_options(
+        workspace.path(),
+        AnalysisOptions {
+            execution: Some(worker),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    // No architecture, so `execution_platform()` knows nothing.
+    for (shell, expected) in [
+        (None, "/bin/bash"),
+        (Some("sh"), "/bin/sh"),
+        (Some("/opt/only-there/zsh"), "/opt/only-there/zsh"),
+    ] {
+        let mut target = target("genrule");
+        target.exec_properties = BTreeMap::from([("OSFamily".into(), "Plan9".into())]);
+        let mut attrs = serde_json::json!({"outs": ["out"], "cmd": "echo hi > $@"});
+        if let Some(shell) = shell {
+            attrs["shell"] = shell.into();
+        }
+        target.attrs = serde_json::from_value(attrs).unwrap();
+        let result = engine
+            .analyze_target(&target, workspace.path(), &[])
+            .unwrap();
+        assert_eq!(result.actions[0].argv[0], expected);
     }
 }
 

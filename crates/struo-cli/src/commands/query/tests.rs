@@ -21,6 +21,7 @@ fn target(id: &str, kind: &str, verbs: &[&str]) -> GraphTarget {
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         attrs: BTreeMap::new(),
         verbs: verbs
             .iter()

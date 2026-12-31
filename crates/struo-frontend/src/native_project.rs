@@ -256,6 +256,7 @@ fn seed_target(schema: &NativeProjectSchema, package: &str, markers: &[String]) 
         srcs: markers.to_vec(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: BTreeMap::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::from([(
             "resolver_inputs".to_string(),

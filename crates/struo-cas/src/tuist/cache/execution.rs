@@ -720,7 +720,7 @@ fn action_failure(error: &bazel_remote_apis::google::rpc::Status) -> Error {
         ),
         Code::FailedPrecondition => (
             ErrorKind::Misconfigured,
-            "the worker rejected the execution platform; the configured image must match the image the project's execution service runs",
+            "no worker offers what the action asks for; check the target's `exec_properties`, such as its operating system or Xcode version, and that a configured image matches the one the project's execution service runs",
         ),
         Code::InvalidArgument => (
             ErrorKind::Misconfigured,

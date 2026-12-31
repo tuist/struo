@@ -67,10 +67,25 @@ filegroup = target_kind(
 def _genrule_shell(ctx):
     requested = _configured_attr(ctx, "shell", "")
     if requested:
+        if _genrule_foreign_shell(requested):
+            return requested if requested.startswith("/") else _genrule_foreign_shell(requested)
         return _resolve_host_executable(requested) or fail(ctx["label"]["id"] + ": genrule shell `" + requested + "` was not found")
     if host_os() == "windows":
         fail(ctx["label"]["id"] + ": genrule needs a POSIX shell; set `shell` to the path of `bash` or `sh`")
-    return host_which_optional("bash") or host_which("sh")
+    return _genrule_foreign_shell("bash") or host_which_optional("bash") or host_which("sh")
+
+# Where another system keeps the shell. This machine's own path, such as
+# Linux's /usr/bin/bash, need not exist there.
+def _genrule_foreign_shell(name):
+    machine = execution_platform()
+    system = machine["os"] if machine else ""
+    if not machine:
+        # A provider can be asked for a system without naming its architecture.
+        platform = ((execution_context() or {}).get("properties") or {}).get("platform") or {}
+        for key, value in platform.items():
+            if key.lower() == "osfamily":
+                system = {"darwin": "macos", "osx": "macos"}.get(value.lower(), value.lower())
+    return "/bin/" + name if system and system != host_os() else None
 
 def _genrule_single(ctx, name, values):
     if len(values) != 1:
@@ -176,7 +191,7 @@ def _genrule_impl(ctx):
     command = bash or _configured_attr(ctx, "cmd", "")
     if not command:
         _diagnostic_fail("genrule_missing_command", "cmd", "A genrule needs a command", "Set `cmd` or `cmd_bash` to a command that writes `outs`")
-    shell = host_which("bash") if bash else _genrule_shell(ctx)
+    shell = (_genrule_foreign_shell("bash") or host_which("bash")) if bash else _genrule_shell(ctx)
     path = ":".join(_unique([_parent_dir(shell), "/usr/local/bin", "/usr/bin", "/bin"]))
     env = {"PATH": path}
     env.update(_configured_attr(ctx, "env", {}))

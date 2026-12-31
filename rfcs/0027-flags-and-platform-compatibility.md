@@ -134,9 +134,11 @@ schema, `struo edit` operations accept it, and no target kind participates.
 
 ## What stays out
 
-Transitions, aspects, toolchain resolution through constraints, and execution
-platforms remain out of scope. Trigger invocations still carry an explicit
-`os`, `arch`, and token list and do not apply the workspace's flag defaults or
+Transitions, aspects, and toolchain resolution through constraints remain out
+of scope. So do registered execution platforms: a target names the machine its
+commands need with `exec_properties`, which Tuist and REAPI providers match and
+others refuse, and its configuration does not follow. Trigger invocations still
+carry an explicit `os`, `arch`, and token list and do not apply the workspace's flag defaults or
 config settings. `struo query targets` reports compatibility for the workspace
 configuration only; it takes no `--config`. Tools that genrules and other kinds run still
 build in the target configuration.

@@ -143,7 +143,8 @@ impl AnalysisEngine {
             String::new(),
             self.host_cache.clone(),
         );
-        store.execution.clone_from(&self.options.execution);
+        let execution = self.options.execution_for(target);
+        store.execution.clone_from(&execution);
         store.graph_expansion = true;
         let (store, result) = with_active_store(store, || {
             Module::with_temp_heap(|module| {
@@ -172,7 +173,7 @@ impl AnalysisEngine {
                     ),
                     (
                         "execution",
-                        json_to_value(heap, &serde_json::to_value(&self.options.execution)?),
+                        json_to_value(heap, &serde_json::to_value(&execution)?),
                     ),
                     (
                         "configuration",
@@ -206,6 +207,7 @@ impl AnalysisEngine {
         let (raw, arguments) = result?;
         let targets = crate::resolution::deferred_output(
             expansion,
+            &target.exec_properties,
             raw,
             arguments,
             &self.compiled()?.target_kind_schemas,

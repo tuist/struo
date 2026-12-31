@@ -1501,6 +1501,7 @@ impl BuildSession {
                 "provider execution requires declared actions; target `{}` has no implementation",
                 target.label.id,
             );
+                self.producers.place(&target)?;
                 tracing::debug!(
                     target = %target.label.id,
                     kind = %target.kind,

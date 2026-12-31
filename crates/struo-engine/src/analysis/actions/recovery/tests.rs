@@ -250,11 +250,39 @@ fn target() -> GraphTarget {
         srcs: Vec::new(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: std::collections::BTreeMap::new(),
         attrs: BTreeMap::new(),
         verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
+    }
+}
+
+#[test]
+fn a_target_is_placed_only_where_its_exec_properties_choose_the_machine() {
+    let mut target = target();
+    let place = |target: &GraphTarget, executor: &str| {
+        let producers = Producers::default();
+        let mut execution = struo_core::RemoteExecution::provider(executor);
+        execution.environment = Some("image".into());
+        producers.set_execution(execution);
+        producers
+            .place(target)
+            .map_err(|error| format!("{error:#}"))
+    };
+    place(&target, "e2b").unwrap();
+    target.exec_properties = [("OSFamily".to_string(), "Darwin".to_string())].into();
+    for executor in ["tuist", "reapi"] {
+        place(&target, executor).unwrap();
+    }
+    for executor in ["e2b", "daytona", "tuist-sandbox"] {
+        let error = place(&target, executor).unwrap_err();
+        assert!(
+            error.contains("tools/recovering")
+                && error.contains("does not support exec_properties"),
+            "{error}"
+        );
     }
 }
 

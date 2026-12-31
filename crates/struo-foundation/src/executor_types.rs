@@ -389,7 +389,7 @@ pub fn static_executor_limits(remote: &RemoteExecution) -> Result<ExecutorLimits
         },
         Executor::Tuist => ExecutorLimits {
             max_timeout_ms: Some(tuist_limits::MAX_TIMEOUT_MS),
-            platforms: Some(vec![Platform::new("linux", "x86_64")]),
+            platforms: Some(vec![tuist_platform(remote)]),
             ..ExecutorLimits::default()
         },
         // Other adapters run whatever their image or service provides, so only
@@ -404,14 +404,41 @@ pub fn static_executor_limits(remote: &RemoteExecution) -> Result<ExecutorLimits
 /// The platform the binding's `platform` property names, with the `OSFamily`
 /// and `Arch` keys that REAPI defines for this.
 fn declared_platform(remote: &RemoteExecution) -> Option<Platform> {
-    let properties = remote.properties.get("platform")?.as_object()?;
-    let lookup = |name: &str| {
-        properties
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .and_then(|(_, value)| value.as_str())
-    };
-    Some(Platform::new(lookup("OSFamily")?, lookup("Arch")?))
+    Some(Platform::new(
+        platform_property(remote, "OSFamily")?,
+        platform_property(remote, "Arch")?,
+    ))
+}
+
+fn platform_property<'a>(remote: &'a RemoteExecution, name: &str) -> Option<&'a str> {
+    remote
+        .properties
+        .get("platform")?
+        .as_object()?
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .and_then(|(_, value)| value.as_str())
+}
+
+/// The platform the binding asks for, with what it leaves out taken from
+/// `default`.
+pub fn requested_platform(remote: &RemoteExecution, default: &Platform) -> Platform {
+    Platform::new(
+        platform_property(remote, "OSFamily").unwrap_or(&default.os),
+        platform_property(remote, "Arch").unwrap_or(&default.arch),
+    )
+}
+
+/// The platform a Tuist action runs on: Linux unless the binding asks for
+/// macOS, each with the one architecture Tuist has for it.
+pub fn tuist_platform(remote: &RemoteExecution) -> Platform {
+    let linux = Platform::new("linux", "x86_64");
+    let requested = requested_platform(remote, &linux);
+    if requested.os == "macos" && platform_property(remote, "Arch").is_none() {
+        Platform::new("macos", "aarch64")
+    } else {
+        requested
+    }
 }
 
 /// Tuist worker limits, shared with its adapter.
@@ -607,6 +634,38 @@ mod tests {
             unknown.rejection(&request(512, u64::MAX), None, None, true),
             None
         );
+    }
+
+    #[test]
+    fn exec_properties_replace_the_providers_platform() {
+        let mut remote = RemoteExecution::provider("fleet");
+        remote.properties.insert(
+            "platform".into(),
+            serde_json::json!({"OSFamily": "linux", "Arch": "x86_64", "pool": "default"}),
+        );
+        for (declared, expected) in [
+            (
+                vec![("OSFamily", "Darwin")],
+                serde_json::json!({"OSFamily": "Darwin", "pool": "default"}),
+            ),
+            (
+                vec![("osfamily", "Darwin"), ("Arch", "arm64")],
+                serde_json::json!({"osfamily": "Darwin", "Arch": "arm64", "pool": "default"}),
+            ),
+            (
+                vec![("OSFamily", "Linux"), ("pool", "large")],
+                serde_json::json!({"OSFamily": "Linux", "Arch": "x86_64", "pool": "large"}),
+            ),
+        ] {
+            let declared = declared
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect();
+            assert_eq!(
+                remote.with_exec_properties(&declared).properties["platform"],
+                expected
+            );
+        }
     }
 
     #[test]

@@ -1126,3 +1126,82 @@ async fn a_source_saved_while_an_action_waits_for_a_worker_stays_out_of_the_cach
     let output = build(second.path(), home.path()).await;
     assert_eq!(built(second.path(), &output), "before\na\nbefore\nb\n");
 }
+
+/// One graph whose middle step needs macOS and whose last step reads what
+/// both systems wrote.
+const PLATFORMS: &str = r#"
+genrule(name = "source", srcs = ["input.txt"], outs = ["source.txt"], cmd = "cat $< > $@; echo linux >> $@")
+
+genrule(
+    name = "mac",
+    srcs = ["source"],
+    outs = ["mac.txt"],
+    cmd = "cat $(location source) > $@; echo mac >> $@",
+    exec_properties = {"OSFamily": "Darwin", "tuist-xcode-version": "27.2"},
+)
+
+genrule(name = "app", srcs = ["source", "mac"], outs = ["report.txt"], cmd = "cat $(location source) $(location mac) > $@")
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_target_runs_on_the_platform_its_exec_properties_ask_for() {
+    let server = tuist_execution::start().await;
+    let root = workspace(&server.url, MODULE, PLATFORMS);
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("input.txt"), b"input\n").unwrap();
+
+    let output = build(root.path(), home.path()).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report = record["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .find(|path| path.ends_with("/report.txt"))
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(report)).unwrap(),
+        "input\nlinux\ninput\nlinux\nmac\n"
+    );
+    let property = |name: &str, value: &str| (name.to_string(), value.to_string());
+    let linux = vec![
+        property("Arch", "amd64"),
+        property("OSFamily", "Linux"),
+        property("tuist-image", tuist_execution::IMAGE),
+    ];
+    let macos = vec![
+        property("Arch", "arm64"),
+        property("OSFamily", "Darwin"),
+        property("tuist-xcode-version", "27.2"),
+    ];
+    let state = server.service.state.lock().await;
+    assert_eq!(state.platforms, [linux.clone(), macos, linux]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_target_for_another_platform_never_runs_on_this_machine() {
+    let root = workspace(
+        "http://127.0.0.1:1",
+        MODULE,
+        r#"genrule(name = "app", outs = ["out"], cmd = "echo ran > $@", exec_properties = {"OSFamily": "plan9"})"#,
+    );
+    let home = tempfile::tempdir().unwrap();
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_struo"))
+        .current_dir(root.path())
+        .args(["build", "app"])
+        .env("HOME", home.path())
+        .env("XDG_CACHE_HOME", home.path().join("cache"))
+        .env("XDG_CONFIG_HOME", home.path().join("config"))
+        .env("XDG_STATE_HOME", home.path().join("state"))
+        .env("STRUO_CHANGE_TRACKER", "0")
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("target `app` runs on plan9/"),
+        "{}",
+        stderr(&output)
+    );
+}

@@ -36,7 +36,7 @@ pub enum EditOperation {
 
 /// How edit operations take target attributes, for parse errors.
 pub const EDIT_ATTRS_HINT: &str = "a target's fields are `name`, `kind`, `deps`, \
-`dependencies`, `srcs`, `visibility`, and `target_compatible_with`; set its attributes under `attrs`, which an \
+`dependencies`, `srcs`, `visibility`, `target_compatible_with`, and `exec_properties`; set its attributes under `attrs`, which an \
 update replaces as a whole";
 
 /// Full description of a target as the editor will write it. Attributes
@@ -57,6 +57,9 @@ pub struct TargetSpec {
     /// Configuration tokens that must all be active for the target to build.
     #[serde(default)]
     pub target_compatible_with: Vec<String>,
+    /// What the machine that runs the target's commands must have.
+    #[serde(default)]
+    pub exec_properties: BTreeMap<String, String>,
     #[serde(default)]
     pub attrs: JsonMap<String, JsonValue>,
 }
@@ -75,6 +78,7 @@ pub struct TargetUpdate {
     pub srcs: Option<Vec<String>>,
     pub visibility: Option<Vec<String>>,
     pub target_compatible_with: Option<Vec<String>>,
+    pub exec_properties: Option<BTreeMap<String, String>>,
     pub attrs: Option<JsonMap<String, JsonValue>>,
 }
 
@@ -356,6 +360,10 @@ fn apply_update(
             );
         }
     }
+    if let Some(properties) = &set.exec_properties {
+        table.remove("exec_properties");
+        insert_exec_properties(table, properties);
+    }
     if let Some(attrs) = &set.attrs {
         let attrs_table = build_attrs_table(attrs, original_name)?;
         table.insert("attrs", Item::Table(attrs_table));
@@ -392,6 +400,7 @@ fn build_target_table(spec: &TargetSpec) -> Result<Table, Vec<Diagnostic>> {
             Item::Value(Value::Array(string_array(&spec.target_compatible_with))),
         );
     }
+    insert_exec_properties(&mut table, &spec.exec_properties);
     if !spec.attrs.is_empty() {
         let attrs_table = build_attrs_table(&spec.attrs, &spec.name)?;
         table.insert("attrs", Item::Table(attrs_table));
@@ -416,8 +425,26 @@ fn target_spec_from_table(table: &Table) -> TargetSpec {
         srcs: string_vec_from_item(table.get("srcs")),
         visibility: string_vec_from_item(table.get("visibility")),
         target_compatible_with: string_vec_from_item(table.get("target_compatible_with")),
+        exec_properties: table
+            .get("exec_properties")
+            .and_then(Item::as_table_like)
+            .into_iter()
+            .flat_map(|properties| properties.iter())
+            .filter_map(|(name, value)| Some((name.to_string(), value.as_str()?.to_string())))
+            .collect(),
         attrs: attrs_from_item(table.get("attrs")),
     }
+}
+
+fn insert_exec_properties(table: &mut Table, properties: &BTreeMap<String, String>) {
+    if properties.is_empty() {
+        return;
+    }
+    let mut inline = toml_edit::InlineTable::new();
+    for (name, value) in properties {
+        inline.insert(name, Value::from(value.as_str()));
+    }
+    table.insert("exec_properties", Item::Value(Value::InlineTable(inline)));
 }
 
 fn build_dependencies_table(dependencies: &BTreeMap<String, Vec<String>>) -> Table {
@@ -895,6 +922,57 @@ device_model = "iPhone17,1"
 
         assert_eq!(diagnostics[0].code, "dependency_count_mismatch");
         assert_eq!(diagnostics[0].attribute.as_deref(), Some("deps"));
+    }
+
+    #[test]
+    fn exec_properties_are_created_kept_replaced_and_cleared() {
+        let properties =
+            |value: &str| BTreeMap::from([("OSFamily".to_string(), value.to_string())]);
+        let update = |src: &str, set: TargetUpdate| {
+            apply_operations(
+                src,
+                &[EditOperation::Update {
+                    target_name: "app".to_string(),
+                    set,
+                }],
+            )
+            .unwrap()
+        };
+        let created = apply_operations(
+            "",
+            &[EditOperation::Create {
+                target: TargetSpec {
+                    name: "app".to_string(),
+                    kind: "filegroup".to_string(),
+                    exec_properties: properties("Darwin"),
+                    ..Default::default()
+                },
+            }],
+        )
+        .unwrap();
+        assert!(
+            created.contains("exec_properties = { OSFamily = \"Darwin\" }"),
+            "{created}"
+        );
+        let kept = update(
+            &created,
+            TargetUpdate {
+                srcs: Some(vec!["a.txt".to_string()]),
+                ..Default::default()
+            },
+        );
+        assert!(kept.contains("OSFamily = \"Darwin\""), "{kept}");
+        let set = |properties| TargetUpdate {
+            exec_properties: Some(properties),
+            ..Default::default()
+        };
+        let replaced = update(&kept, set(properties("Linux")));
+        assert!(
+            replaced.contains("OSFamily = \"Linux\"") && !replaced.contains("Darwin"),
+            "{replaced}"
+        );
+        let cleared = update(&replaced, set(BTreeMap::new()));
+        assert!(!cleared.contains("exec_properties"), "{cleared}");
     }
 
     #[test]

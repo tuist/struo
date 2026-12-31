@@ -291,6 +291,7 @@ fn target_with_verbs(
         srcs: srcs.iter().map(|src| (*src).to_string()).collect(),
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
+        exec_properties: std::collections::BTreeMap::new(),
         attrs: attrs.into_iter().collect(),
         verbs: verbs
             .iter()

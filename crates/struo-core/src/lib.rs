@@ -72,8 +72,9 @@ pub use remote::toolchain::{
     exclude_toolchain_placement, start_invocation, toolchain_placements, GuardSession,
 };
 pub use remote::{
-    bind_execution_image, executor_limits, static_executor_limits, with_operation_supervision,
-    with_state_root, ExecutorLimits, Platform, TuistOrchestrator, TuistOrchestratorSpec,
+    bind_execution_image, executor_limits, requested_platform, static_executor_limits,
+    with_operation_supervision, with_state_root, ExecutorLimits, Platform, TuistOrchestrator,
+    TuistOrchestratorSpec,
 };
 mod repository_state;
 mod reproducibility;

@@ -120,10 +120,10 @@ fn candidates(
     batch: &[DeclaredAction],
     pending: &VecDeque<DeclaredAction>,
 ) -> Result<Vec<Candidate>> {
-    let Some(execution) = upcoming.producers.execution() else {
+    let Some(execution) = upcoming.producers.execution_for(upcoming.target_id) else {
         return Ok(Vec::new());
     };
-    if !remote_lookup::is_remote_execution_api(struo_core::Executor::from_binding(execution)?)
+    if !remote_lookup::is_remote_execution_api(struo_core::Executor::from_binding(&execution)?)
         || upcoming.producers.workspace_target(upcoming.target_id)
         || !batch.iter().all(eligible)
     {

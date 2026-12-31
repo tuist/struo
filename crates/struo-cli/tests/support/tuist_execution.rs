@@ -412,7 +412,11 @@ impl Service {
             .map(|property| (property.name, property.value))
             .collect::<Vec<_>>();
         self.state.lock().await.platforms.push(platform.clone());
-        if !platform.contains(&("tuist-image".into(), self.image.into())) {
+        let macos = platform.starts_with(&[
+            ("Arch".into(), "arm64".into()),
+            ("OSFamily".into(), "Darwin".into()),
+        ]) && !platform.iter().any(|(name, _)| name == "tuist-image");
+        if !macos && !platform.contains(&("tuist-image".into(), self.image.into())) {
             return Err(Status::failed_precondition(
                 "unsupported execution platform",
             ));

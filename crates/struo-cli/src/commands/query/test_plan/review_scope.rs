@@ -224,6 +224,7 @@ mod tests {
             srcs: srcs.iter().map(ToString::to_string).collect(),
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
+            exec_properties: BTreeMap::new(),
             attrs: BTreeMap::new(),
             verbs: Vec::new(),
             providers: Vec::new(),

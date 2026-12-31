@@ -13,7 +13,9 @@ pub(crate) mod orchestrator;
 pub(crate) use infrastructure::scoped_state_root;
 pub use infrastructure::{with_operation_supervision, with_state_root};
 mod limits;
-pub use limits::{executor_limits, static_executor_limits, ExecutorLimits, Platform};
+pub use limits::{
+    executor_limits, requested_platform, static_executor_limits, ExecutorLimits, Platform,
+};
 mod machines;
 pub use machines::{Guest, MachineUse, Machines};
 pub mod output_install;
