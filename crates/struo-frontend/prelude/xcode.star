@@ -2777,15 +2777,18 @@ def _xcode_intent_sources(ctx, definitions, target_name):
         if stem.endswith(".intentdefinition"):
             stem = stem[:len(stem) - len(".intentdefinition")]
         out_dir = target_dir + "/" + _xcode_sanitized_target_name(stem)
-        absolute_output = _xcode_abs(out_dir)
-        args = ["generate", "-input", _xcode_abs(definition), "-output", absolute_output, "-language", "Swift"]
         outputs = []
-        planned = [line.strip() for line in host_command([intentbuilderc] + args + ["-dryRun"]).split("\n")] if intentbuilderc else _xcode_intent_generated_files(_xcode_abs(definition))
+        if intentbuilderc:
+            dry_run = [intentbuilderc, "generate", "-input", _xcode_abs(definition), "-output", _xcode_abs(out_dir), "-language", "Swift", "-dryRun"]
+            planned = [line.strip() for line in host_command(dry_run).split("\n")]
+        else:
+            planned = _xcode_intent_generated_files(_xcode_abs(definition))
         for output in planned:
             if output and output.endswith(".swift"):
                 outputs.append(out_dir + "/" + _basename(output))
         if not outputs:
             fail(ctx["label"]["id"] + ": intentbuilderc did not declare generated Swift outputs for " + definition)
+        args = ["generate", "-input", execution_path(definition), "-output", execution_path(out_dir), "-language", "Swift"]
         actions.append(_json_encode({"name": "Generate Intent classes", "tool": "intentbuilderc", "args": args, "inputs": [definition], "outputs": outputs, "cacheable": True}))
         sources.extend(outputs)
     return {"actions": actions, "sources": _unique(sources)}

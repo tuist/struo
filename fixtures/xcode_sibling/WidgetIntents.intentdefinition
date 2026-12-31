@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>INIntentDefinitionModelVersion</key><string>1.2</string>
+<key>INIntentDefinitionNamespace</key><string>Demo01</string>
+<key>INIntentDefinitionToolsVersion</key><string>12.4</string>
+<key>INIntents</key><array><dict>
+<key>INIntentName</key><string>QuickAction</string>
+<key>INIntentTitle</key><string>Quick Action</string>
+<key>INIntentCategory</key><string>information</string>
+<key>INIntentType</key><string>Custom</string>
+<key>INIntentVerb</key><string>View</string>
+<key>INIntentEligibleForWidgets</key><true/>
+<key>INIntentParameters</key><array><dict>
+<key>INIntentParameterName</key><string>originalName</string>
+<key>INIntentParameterType</key><string>String</string>
+<key>INIntentParameterDisplayName</key><string>Name</string>
+</dict></array>
+</dict></array>
+</dict></plist>

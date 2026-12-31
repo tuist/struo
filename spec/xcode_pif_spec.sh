@@ -196,6 +196,47 @@ SWIFT
       (.error.message | contains(".struo/out/Parity/Missing.swift"))' "$SPEC_ROOT/error.json" >/dev/null
   )
 
+  compare_client() {
+    xcodebuild -project Client.xcodeproj -scheme Client -configuration Debug -destination platform=macOS \
+      -derivedDataPath "$SPEC_ROOT/dd" build > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log" >&2; return 1; }
+    "$SPEC_ROOT/dd/Build/Products/Debug/Client.app/Contents/MacOS/Client" || return
+    struo build Client/Client > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client
+  }
+
+  compare_intent() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return
+    cd "$WORKSPACE/Client" || return
+    mv ../WidgetIntents.intentdefinition . || return
+    sed -i.bak '
+      s/(MAIN, PKG/(MAIN, INTENT, PKG/
+      s/(MAIN_BUILD)/(MAIN_BUILD, INTENT_BUILD)/
+      s/MAIN_BUILD = {/INTENT = {isa = PBXFileReference; lastKnownFileType = file.intentdefinition; path = WidgetIntents.intentdefinition; sourceTree = "<group>"; }; INTENT_BUILD = {isa = PBXBuildFile; fileRef = INTENT; }; MAIN_BUILD = {/
+    ' Client.xcodeproj/project.pbxproj || return
+    cat > Main.swift <<'SWIFT'
+import Intents
+@main struct Main {
+    static func main() {
+        print(class_getProperty(QuickActionIntent.self, "editedName") != nil)
+    }
+}
+SWIFT
+    compare_client || return
+    sed -i.bak 's/originalName/editedName/' WidgetIntents.intentdefinition || return
+    compare_client
+  )
+
+  It 'recompiles the app when an intent parameter changes without renaming the generated file'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_intent
+    The status should be success
+    The output should equal "false
+false
+true
+true"
+  End
+
   compare_sibling() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return
@@ -213,11 +254,7 @@ SWIFT
         unlink ../BrowserKit || return
         mv "$SPEC_ROOT/BrowserKit" ../BrowserKit || return
       fi
-      xcodebuild -project Client.xcodeproj -scheme Client -configuration Debug -destination platform=macOS \
-        -derivedDataPath "$SPEC_ROOT/dd" build > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log" >&2; return 1; }
-      "$SPEC_ROOT/dd/Build/Products/Debug/Client.app/Contents/MacOS/Client" || return
-      struo build Client/Client > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
-      ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client || return
+      compare_client || return
     done
   )
 
