@@ -18,11 +18,12 @@ impl Producers {
         &self,
         action: &Action,
         digest: Digest,
+        sources: &[(&str, Digest)],
     ) -> Result<StoredAction> {
         let mut context = lock(&self.inner.snapshot_compressor)
             .take()
             .unwrap_or_default();
-        let stored = StoredAction::new(action, digest, &mut context);
+        let stored = StoredAction::new(action, digest, sources, &mut context);
         // Keep one idle context per invocation, without serializing concurrent
         // snapshots or retaining a context for every worker's lifetime.
         let mut idle = lock(&self.inner.snapshot_compressor);
@@ -37,11 +38,12 @@ impl StoredAction {
     fn new(
         action: &Action,
         digest: Digest,
+        sources: &[(&str, Digest)],
         context: &mut zstd::zstd_safe::CCtx<'static>,
     ) -> Result<Self> {
         let mut encoder = zstd::stream::write::Encoder::with_context(Vec::new(), context);
         encoder.set_parameter(zstd::zstd_safe::CParameter::CompressionLevel(1))?;
-        serde_json::to_writer(&mut encoder, action)?;
+        serde_json::to_writer(&mut encoder, &(action, sources))?;
         let log_paths = match action {
             Action::RunCommand {
                 stdout_path,
@@ -70,8 +72,9 @@ impl StoredAction {
         })
     }
 
-    pub(super) fn load(&self) -> Result<Action> {
-        let action: Action =
+    /// The action, and the sources its key names.
+    pub(in crate::analysis::actions) fn load(&self) -> Result<(Action, struo_core::KeyedSources)> {
+        let (action, sources): (Action, struo_core::KeyedSources) =
             serde_json::from_reader(zstd::stream::read::Decoder::new(&*self.json)?)
                 .with_context(|| format!("reading back action {}", self.digest))?;
         anyhow::ensure!(
@@ -79,7 +82,7 @@ impl StoredAction {
             "action {} read back with a different digest",
             self.digest
         );
-        Ok(action)
+        Ok((action, sources))
     }
 }
 
@@ -101,10 +104,11 @@ mod tests {
             digests.push(digest);
             assert_eq!(
                 producers
-                    .store_action(&action, digest)
+                    .store_action(&action, digest, &[])
                     .unwrap()
                     .load()
-                    .unwrap(),
+                    .unwrap()
+                    .0,
                 action
             );
         }
@@ -118,12 +122,14 @@ mod tests {
             bytes: (0_u8..251).cycle().take(length).collect::<Vec<_>>().into(),
             input_digest: None,
         });
-        let snapshots = actions
-            .each_ref()
-            .map(|action| producers.store_action(action, action.digest()).unwrap());
+        let snapshots = actions.each_ref().map(|action| {
+            producers
+                .store_action(action, action.digest(), &[])
+                .unwrap()
+        });
         drop(producers);
         for (action, snapshot) in actions.iter().zip(&snapshots).rev() {
-            assert_eq!(snapshot.load().unwrap(), *action);
+            assert_eq!(snapshot.load().unwrap().0, *action);
         }
         let producers = Producers::default();
         std::thread::scope(|scope| {
@@ -131,8 +137,10 @@ mod tests {
                 let producers = &producers;
                 scope.spawn(move || {
                     for _ in 0..8 {
-                        let snapshot = producers.store_action(action, action.digest()).unwrap();
-                        assert_eq!(snapshot.load().unwrap(), *action);
+                        let snapshot = producers
+                            .store_action(action, action.digest(), &[])
+                            .unwrap();
+                        assert_eq!(snapshot.load().unwrap().0, *action);
                     }
                 });
             }

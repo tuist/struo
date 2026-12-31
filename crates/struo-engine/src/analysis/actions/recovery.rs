@@ -135,6 +135,7 @@ pub(in crate::analysis) struct CommandSetup {
     /// The discovery the run honored. Its record is written by Struo after
     /// the command, so a repair has to write it again too.
     pub(super) input_discovery: Option<struo_frontend::analysis::DeclaredInputDiscovery>,
+    pub(super) rewritten_inputs: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -183,6 +184,10 @@ struct ProducersInner {
     /// by cached and uncached actions alike, so a repair never puts back
     /// bytes a later action replaced.
     written: Mutex<HashMap<String, Digest>>,
+    /// Actions whose sources changed while they ran, so their results were
+    /// not stored and may not belong to their keys. Each has the digest that
+    /// stands for it in the keys of later actions.
+    unkeyed: Mutex<HashMap<Digest, Digest>>,
     verified_outputs: Mutex<BTreeMap<String, Digest>>,
     fingerprints: Mutex<HashMap<(String, Digest), FingerprintEvidence>>,
     /// One repair per producer action, kept after it finishes so its answer
@@ -283,6 +288,7 @@ impl Producers {
                 state_owners: Mutex::new(HashMap::new()),
                 by_output: Mutex::new(HashMap::new()),
                 written: Mutex::new(HashMap::new()),
+                unkeyed: Mutex::new(HashMap::new()),
                 verified_outputs: Mutex::new(BTreeMap::new()),
                 fingerprints: Mutex::new(HashMap::new()),
                 repairs: Mutex::new(HashMap::new()),
@@ -638,6 +644,23 @@ impl Producers {
         for (path, digest) in outputs {
             written.insert(path.clone(), *digest);
         }
+    }
+
+    pub(super) fn note_unkeyed(&self, action: Digest, later_key: Digest) {
+        lock(&self.inner.unkeyed)
+            .entry(action)
+            .and_modify(|known| {
+                // Two runs of the action found different changes, and a later
+                // action can follow either.
+                if *known != later_key {
+                    *known = struo_core::unrepeatable_digest();
+                }
+            })
+            .or_insert(later_key);
+    }
+
+    pub(super) fn later_key(&self, action: Digest) -> Option<Digest> {
+        lock(&self.inner.unkeyed).get(&action).copied()
     }
 
     /// A path the producer would write again, as an input it restores or an
@@ -1179,7 +1202,8 @@ impl Repair<'_> {
     #[allow(clippy::too_many_lines)]
     async fn rerun(&self, producer: &Producer, depth: usize) -> Result<()> {
         let digest = producer.action.digest;
-        let action = &producer.action.load()?;
+        let (action, sources) = producer.action.load()?;
+        let action = &action;
         anyhow::ensure!(
             !matches!(action, struo_core::Action::FetchResponse { .. }),
             "retained observation is missing output content; recover the original cache blobs or change refresh_identity to acquire a new observation"
@@ -1238,6 +1262,15 @@ impl Repair<'_> {
                 let outcome = async {
                     let setup = producer.setup.as_ref();
                     let discovery = setup.and_then(|setup| setup.input_discovery.as_ref());
+                    let digests = self.source_digest_cache;
+                    let check = super::source_check::begin_again(
+                        self.workspace,
+                        digests,
+                        producer,
+                        sources,
+                        &lease,
+                    )
+                    .await?;
                     self.prepare_rerun(producer, action, &lease).await?;
                     let reading = discovery
                         .map(|discovery| {
@@ -1253,7 +1286,7 @@ impl Repair<'_> {
                         self.workspace,
                         self.cache,
                         None,
-                        lease,
+                        lease.clone(),
                         setup.map_or(&[], |setup| setup.clean_paths.as_slice()),
                         setup.map_or(&[], |setup| setup.create_dirs.as_slice()),
                         setup.map_or(&[], |setup| setup.arg_files.as_slice()),
@@ -1277,7 +1310,13 @@ impl Repair<'_> {
                         .await
                         .context("recording the producer's discovered inputs")?;
                     }
+                    let identity = (producer.target_id.as_str(), producer.identifier.as_str());
                     if result.exit_code == 0
+                        && super::source_check::key_for_later_actions(
+                            digests, check, digest, identity, &lease,
+                        )
+                        .await?
+                            == digest
                         && super::discovered_inputs::cacheable(discovery, &result)
                     {
                         self.cache.put_action_result(&digest, &result).await?;

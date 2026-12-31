@@ -35,7 +35,7 @@ use super::{
 use crate::analysis::RecordedDigests;
 use crate::verb::VerbRunRecord;
 
-const SCHEMA: &str = "struo.shared-build-receipt.v1";
+const SCHEMA: &str = "struo.shared-build-receipt.v2";
 const MODE_ENV: &str = "STRUO_SHARED_BUILD_RECEIPTS";
 /// Stands for the checkout in the directories commands ran in.
 const WORKSPACE: &str = "{workspace}";

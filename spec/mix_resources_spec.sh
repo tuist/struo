@@ -322,6 +322,11 @@ ERL
     printf -- '-module(locked_greeting).\n-export([checkout/0, feature/0]).\ncheckout() -> ?checkout.\nfeature() -> ?feature.\n' > "$package/src/locked_greeting.erl"
     struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-first.json" || return
     check_rebar_script_location || return
+    # The generated source is an input from now on, and each run writes it.
+    STRUO_CHANGE_TRACKER=0 struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-generated.json" || return
+    rm -rf "$WORKSPACE/.struo" "$(struo_log_dir)"
+    STRUO_CHANGE_TRACKER=0 struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-settled.json" || return
+    check_rebar_config_cache hit || return
     copy_rebar_checkout || return
     rm "$WORKSPACE/deps/locked_greeting/src/generated_config.erl" || return
     struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-second.json" || return

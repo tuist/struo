@@ -378,6 +378,11 @@ pub struct DeclaredAction {
     /// directory listing its record keeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untracked_entries: Vec<String>,
+    /// Sources in `inputs` that the command itself changes. A change to one
+    /// while the command runs is taken for the command's own, so it does not
+    /// keep the result out of the cache.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rewritten_inputs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolchain_identity: Option<String>,
     /// Toolchain installations the command runs against, which only the

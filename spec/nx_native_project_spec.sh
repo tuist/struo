@@ -298,6 +298,39 @@ STAR
     The contents of file "$WORKSPACE/packages/app/result.txt" should equal 'package'
   End
 
+  build_three_times() {
+    for _ in 1 2 3; do
+      printf '%s ' "$(STRUO_CHANGE_TRACKER=0 struo --format json build "$1" | jq -r .cache)" || return
+    done
+  }
+
+  It 'settles when a task writes the same root manifest and Prisma client on every run'
+    Skip if 'node is required' missing_command node
+    printf '{"name":"root"}' > "$WORKSPACE/package.json"
+    cat > "$WORKSPACE/build.js" <<'JS'
+const fs = require('node:fs');
+fs.writeFileSync('package.json', fs.readFileSync('package.json'));
+fs.mkdirSync('node_modules/.prisma/client', { recursive: true });
+fs.writeFileSync('node_modules/.prisma/client/index.js', 'client');
+JS
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+nx_task(
+    name = "probe",
+    project = "root",
+    project_root = ".",
+    task = "build",
+    runnable = True,
+    executor = "nx:run-commands",
+    commands = ["node build.js"],
+    outputs = ["package.json"],
+)
+STAR
+
+    When call build_three_times probe
+    The status should be success
+    The stdout should equal 'miss miss hit '
+  End
+
   It 'keeps a generated package under node_modules out of action inputs'
     Skip if 'node is required' missing_command node
     cat > "$WORKSPACE/struo.star" <<'STAR'

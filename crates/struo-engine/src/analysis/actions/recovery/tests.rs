@@ -117,7 +117,7 @@ async fn missing_observation_content_never_reobserves_or_replaces_retained_ident
         index: 0,
         identifier: "observe".into(),
         report: ProducerReport::default(),
-        action: producers.store_action(&action, digest).unwrap(),
+        action: producers.store_action(&action, digest, &[]).unwrap(),
         setup: None,
         inputs: BTreeMap::new(),
         outputs: retained.outputs.clone(),
@@ -877,6 +877,12 @@ async fn a_producer_that_writes_different_bytes_fails_closed() {
         format!("{error:#}").contains("different bytes than its cached result"),
         "{error:#}"
     );
+
+    // The new result replaced the one whose bytes are gone, so another build
+    // can use it instead of failing the same way.
+    workspace.build(analysis(&drifting)).await.unwrap();
+    assert_eq!(workspace.read(".struo/out/consumed.txt"), "second");
+    assert_eq!(workspace.runs(), 2);
 }
 
 #[cfg(unix)]
@@ -1095,7 +1101,9 @@ async fn producers_that_need_each_other_fail_instead_of_waiting_forever() {
                     SandboxMode::Off,
                 )
                 .unwrap();
-                producers.store_action(&action, action.digest()).unwrap()
+                producers
+                    .store_action(&action, action.digest(), &[])
+                    .unwrap()
             },
             setup: None,
             inputs: BTreeMap::from([(input.0.to_string(), input.1)]),
@@ -1173,7 +1181,7 @@ async fn ordered_pending_inputs_reassert_current_bytes_after_producer_repair() {
             identifier: "produce-a".into(),
             report: ProducerReport::default(),
             action: producers
-                .store_action(&producer_action, producer_action.digest())
+                .store_action(&producer_action, producer_action.digest(), &[])
                 .unwrap(),
             setup: None,
             inputs: BTreeMap::from([("z.txt".into(), old)]),

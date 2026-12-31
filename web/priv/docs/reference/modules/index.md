@@ -527,6 +527,22 @@ that runs it, so an arm64 computer never reuses a command's result from an x86-6
 For remote execution, the provider's settings are in the key instead. Downloads and file
 actions, such as `write_path` and `copy_path`, are shared between all computers.
 
+If a source changes while a command runs, the build uses the result but doesn't cache it.
+The next build runs the command again. On macOS and Linux this also covers a change that
+is undone before the command ends. The same happens when the command itself writes to a source input or creates a hard
+link to it. To keep such a command cached, copy the file first and work on the copy.
+If the command has to change the input in place, name it in `rewritten_inputs`.
+
+Struo can't tell the command's own change to a rewritten input from an edit you save
+at the same moment, so list only what the command changes. A directory in the list
+doesn't cover the files below it that `inputs` also names. A cache hit doesn't repeat
+the change unless the file is restored in another way. The option can't be combined with
+`local_state`.
+
+Struo can't notice a file that appears while a command runs if the inputs come from
+`glob()`. When a command reads everything in a directory, declare the directory as the
+input.
+
 ### Outputs and paths
 
 Declare only outputs the command will write. For example,
@@ -602,6 +618,7 @@ Options that control caching and scheduling:
 | `ready_outputs` | `None` | See [Release an output early](#release-an-output-early) |
 | `local_state` | `None` | See [Local execution state](#local-execution-state) |
 | `local_args` | `[]` | Arguments that make the command use `local_state`. See [Share results before using state](#share-results-before-using-state) |
+| `rewritten_inputs` | `[]` | Entries of `inputs` that the command itself changes. See [Actions](#actions) |
 | `track_reads`, `untracked_entries` | `False`, `[]` | See [Read-only commands](#read-only-commands) |
 | `private_artifact_outputs` | `False` | See [Deferred Action Planning](#deferred-action-planning) |
 | `requires_toolchain`, `relocatable`, `normalize_roots` | `None`, `False`, `[]` | See [Toolchains with committed facts](#toolchains-with-committed-facts) |
@@ -730,6 +747,8 @@ instead of running the command, so the result can be used by read-only queries.
 This works on Linux (x86-64 and arm64). Elsewhere the action runs as usual, and
 its result cannot be used that way. `untracked_entries` lists plain entry names,
 such as `["_build"]`, to leave out of recorded directory listings.
+If a file changes while a command reads it, read-only queries can't use that result, and
+the next build runs the command again.
 
 ### Share a machine between commands
 

@@ -109,6 +109,25 @@ JS
 1.2.3'
   End
 
+  build_three_times() {
+    for _ in 1 2 3; do
+      printf '%s ' "$(STRUO_CHANGE_TRACKER=0 struo --format json build "$1" | jq -r .cache)" || return
+    done
+  }
+
+  It 'settles when a task writes the same Prisma client again on every run'
+    Skip if 'node is required' node_unavailable
+    copy_starter
+    cat >> "$WORKSPACE/apps/hello/build.js" <<'JS'
+fs.mkdirSync('node_modules/.prisma/client', { recursive: true });
+fs.writeFileSync('node_modules/.prisma/client/index.js', 'client');
+JS
+
+    When call build_three_times hello__build
+    The status should be success
+    The stdout should equal 'miss miss hit '
+  End
+
   root_manifest_input() {
     result=$(struo --format json build root__build) || return
     printf '%s\n' "$result" | jq -e '.cache == "miss"' >/dev/null || return

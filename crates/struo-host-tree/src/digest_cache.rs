@@ -31,7 +31,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-#[cfg(unix)]
 use sha2::Digest as _;
 
 #[cfg(unix)]
@@ -262,38 +261,7 @@ pub fn tree_stat_fingerprint_without(
 ) -> std::io::Result<String> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt as _;
-
-        let mut hasher = sha2::Sha256::new();
-        let mut unsettled = None;
-        let metadata = std::fs::metadata(root)?;
-        if metadata.is_file() {
-            hasher.update(b"struo.tree_stat.v3\0file\0");
-            hasher.update(host_file_mode(&metadata).to_le_bytes());
-            hasher.update(metadata.len().to_le_bytes());
-            hasher.update(stat_change_marker(&EntryStat::from(&metadata)));
-            unsettled = crate::unsettled_stamp(&metadata);
-        } else {
-            hasher.update(b"struo.tree_stat.v4\0");
-            let started_at = std::time::SystemTime::now();
-            let walk = StatWalk {
-                root,
-                root_canonical: std::cell::OnceCell::new(),
-                started_at,
-                excluded: excluded
-                    .and_then(|path| std::fs::symlink_metadata(path).ok())
-                    .filter(std::fs::Metadata::is_dir)
-                    .map(|metadata| (metadata.dev(), metadata.ino())),
-            };
-            hash_stat_directory(
-                root,
-                &walk,
-                &mut String::new(),
-                &mut hasher,
-                0,
-                &mut unsettled,
-            )?;
-        }
+        let (mut hasher, unsettled) = hash_stat_tree(root, excluded, &[])?;
         if let Some(stamp) = unsettled {
             hasher.update(stamp.to_le_bytes());
         }
@@ -304,6 +272,153 @@ pub fn tree_stat_fingerprint_without(
         let _ = excluded;
         content_fingerprint(root)
     }
+}
+
+/// A description of a tree that a caller can compare with a later one, even
+/// when the tree changed a moment before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeStat {
+    pub description: String,
+    /// Whether the tree had been left alone long enough for an equal later
+    /// description to prove that nothing changed in between. Otherwise a write
+    /// within one tick of the file system clock can go unnoticed, and only the
+    /// contents can tell.
+    pub settled: bool,
+}
+
+/// Describe the tree at `root` by its metadata, without the paths in
+/// `written`, which are relative to `root` and which the caller expects to
+/// change. The directories that lead to them are left out as well, because
+/// writing below a directory moves its timestamps.
+#[cfg(unix)]
+pub fn tree_stat(root: &Path, written: &[&str]) -> std::io::Result<TreeStat> {
+    let mut written = written.to_vec();
+    written.sort_unstable();
+    let (hasher, unsettled) = hash_stat_tree(root, None, &written)?;
+    Ok(TreeStat {
+        description: hex_lower(&hasher.finalize()),
+        settled: unsettled.is_none(),
+    })
+}
+
+/// Describe the tree at `root` by its contents, without the paths in
+/// `written`, which are relative to `root`. No metadata here proves that a
+/// file kept its contents.
+#[cfg(not(unix))]
+pub fn tree_stat(root: &Path, written: &[&str]) -> std::io::Result<TreeStat> {
+    Ok(TreeStat {
+        description: tree_contents(root, written)?,
+        settled: false,
+    })
+}
+
+#[cfg(any(not(unix), test))]
+fn tree_contents(root: &Path, written: &[&str]) -> std::io::Result<String> {
+    fn walk(
+        directory: &Path,
+        parent: &str,
+        written: &[&str],
+        hasher: &mut sha2::Sha256,
+    ) -> std::io::Result<()> {
+        let mut entries = std::fs::read_dir(directory)?.collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for entry in entries {
+            let relative = format!("{parent}{}", entry.file_name().to_string_lossy());
+            let kind = entry.file_type()?;
+            match written_below(written, &relative) {
+                Some(false) => continue,
+                Some(true) => {}
+                None => {
+                    hasher.update(relative.as_bytes());
+                    hasher.update([0, u8::from(kind.is_dir()), u8::from(kind.is_symlink())]);
+                }
+            }
+            if kind.is_dir() {
+                walk(&entry.path(), &format!("{relative}/"), written, hasher)?;
+            } else if kind.is_symlink() {
+                let target = std::fs::read_link(entry.path())?;
+                hasher.update(target.to_string_lossy().as_bytes());
+                hasher.update([0]);
+            } else if kind.is_file() {
+                hasher.update(entry.metadata()?.len().to_le_bytes());
+                let mut file = std::fs::File::open(entry.path())?;
+                let mut buffer = vec![0; 64 * 1024];
+                loop {
+                    let read = std::io::Read::read(&mut file, &mut buffer)?;
+                    if read == 0 {
+                        break;
+                    }
+                    hasher.update(&buffer[..read]);
+                }
+            }
+        }
+        Ok(())
+    }
+    let mut written = written.to_vec();
+    written.sort_unstable();
+    let mut hasher = sha2::Sha256::new();
+    walk(root, "", &written, &mut hasher)?;
+    Ok(crate::digest::hex_lower(&hasher.finalize()))
+}
+
+/// Whether the sorted paths in `written` hold something below `relative`
+/// rather than `relative` itself, or `None` when they hold neither.
+fn written_below(written: &[&str], relative: &str) -> Option<bool> {
+    if written.is_empty() {
+        return None;
+    }
+    if written.binary_search(&relative).is_ok() {
+        return Some(false);
+    }
+    let below = format!("{relative}/");
+    let next = written.partition_point(|path| *path < below.as_str());
+    written
+        .get(next)
+        .is_some_and(|path| path.starts_with(&below))
+        .then_some(true)
+}
+
+/// Hash the metadata of everything at `root`. Also returns a stamp when an
+/// entry changed too recently for its metadata to describe it.
+#[cfg(unix)]
+fn hash_stat_tree(
+    root: &Path,
+    excluded: Option<&Path>,
+    written: &[&str],
+) -> std::io::Result<(sha2::Sha256, Option<u128>)> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let mut hasher = sha2::Sha256::new();
+    let mut unsettled = None;
+    let metadata = std::fs::metadata(root)?;
+    if metadata.is_file() {
+        hasher.update(b"struo.tree_stat.v3\0file\0");
+        hasher.update(host_file_mode(&metadata).to_le_bytes());
+        hasher.update(metadata.len().to_le_bytes());
+        hasher.update(stat_change_marker(&EntryStat::from(&metadata)));
+        unsettled = crate::unsettled_stamp(&metadata);
+    } else {
+        hasher.update(b"struo.tree_stat.v4\0");
+        let walk = StatWalk {
+            root,
+            root_canonical: std::cell::OnceCell::new(),
+            started_at: std::time::SystemTime::now(),
+            excluded: excluded
+                .and_then(|path| std::fs::symlink_metadata(path).ok())
+                .filter(std::fs::Metadata::is_dir)
+                .map(|metadata| (metadata.dev(), metadata.ino())),
+            written,
+        };
+        hash_stat_directory(
+            root,
+            &walk,
+            &mut String::new(),
+            &mut hasher,
+            0,
+            &mut unsettled,
+        )?;
+    }
+    Ok((hasher, unsettled))
 }
 
 #[cfg(any(not(unix), test))]
@@ -326,6 +441,8 @@ struct StatWalk<'a> {
     started_at: std::time::SystemTime,
     /// Device and inode of a directory the walk leaves out.
     excluded: Option<(u64, u64)>,
+    /// Paths below the root that the walk leaves out, sorted.
+    written: &'a [&'a str],
 }
 
 #[cfg(unix)]
@@ -361,6 +478,13 @@ fn hash_stat_directory(
             relative.push('/');
         }
         relative.push_str(utf8_path(Path::new(&name))?);
+        if let Some(below) = written_below(walk.written, relative) {
+            if below && metadata.is_dir() {
+                hash_stat_directory(&path, walk, relative, hasher, depth + 1, unsettled)?;
+            }
+            relative.truncate(prefix_len);
+            continue;
+        }
         if unsettled.is_none() {
             *unsettled =
                 crate::settled::unsettled_stamp_since(metadata.newest_change(), started_at);
@@ -472,6 +596,38 @@ fn stat_change_marker(metadata: &EntryStat) -> [u8; STAT_MARKER_LEN] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_description_by_contents_leaves_out_only_what_is_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = tmp.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("a/kept.txt", "0");
+        write("a-b.txt", "0");
+        let describe = || tree_contents(tmp.path(), &["a/made", "a/out.txt"]).unwrap();
+        let before = describe();
+        write("a/made/x.txt", "1");
+        write("a/out.txt", "1");
+        assert_eq!(describe(), before);
+        for path in ["a/kept.txt", "a-b.txt", "a/made.txt"] {
+            write(path, "1");
+            assert_ne!(describe(), before, "{path}");
+            write(path, "0");
+        }
+    }
+
+    #[test]
+    fn written_paths_are_found_beside_names_that_sort_between_them() {
+        let written = ["a", "a-b", "a/c", "d/e"];
+        assert_eq!(written_below(&written, "a"), Some(false));
+        assert_eq!(written_below(&["a-b", "a/c"], "a"), Some(true));
+        assert_eq!(written_below(&written, "d"), Some(true));
+        assert_eq!(written_below(&written, "a.txt"), None);
+        assert_eq!(written_below(&written, "d/e/f"), None);
+    }
 
     #[cfg(unix)]
     #[test]

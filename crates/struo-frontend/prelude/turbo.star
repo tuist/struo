@@ -909,6 +909,14 @@ def _turbo_glob_exclusions(patterns):
 def _turbo_source_exclusions(outputs):
     return _turbo_glob_exclusions(outputs) + ["**/" + name + "/**/*" for name in _TURBO_IGNORED_DIRS] + [name + "/**/*" for name in _TURBO_IGNORED_DIRS]
 
+def _turbo_rewritten_inputs(inputs, outputs):
+    expanded = [part for output in outputs for part in _turbo_expand_braces(output)]
+    return _rewritten_task_inputs(
+        inputs,
+        _turbo_glob_exclusions([output for output in expanded if not output.startswith("!")]),
+        _turbo_glob_exclusions([output[1:] for output in expanded if output.startswith("!")]),
+    )
+
 def _turbo_glob_literal(path):
     return "".join([("[" + character + "]") if character in "[]*?" else character for character in path.elems()])
 
@@ -1116,6 +1124,7 @@ def _turbo_task_impl(ctx, is_test = False):
         source_files = _action_source_files(inputs),
         argv = [node, "-e", _TURBO_RUN, _json_encode(spec)],
         inputs = inputs,
+        rewritten_inputs = _turbo_rewritten_inputs(inputs, outputs) if cacheable else [],
         outputs = action_outputs,
         env = env,
         cwd = ".",

@@ -4,10 +4,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use struo_cas::Digest;
-use struo_core::{Action, InputDigestBuilder, WorkspacePath};
+use struo_core::{Action, InputDigestBuilder, KeyedSources, WorkspacePath};
 
 pub(super) struct ActionPlan {
     pub(super) action: Action,
+    /// The files the action's cache key names, with the digests in the key.
+    pub(super) sources: KeyedSources,
     pub(super) output: String,
     pub(super) output_dir: Option<PathBuf>,
 }
@@ -62,19 +64,24 @@ fn source_path(target: &struo_frontend::Target, src: &str) -> Result<WorkspacePa
         .with_context(|| format!("invalid source path `{src}` in {}", target.id()))
 }
 
-fn input_digest(workspace: &Path, target: &struo_frontend::Target) -> Result<Option<Digest>> {
+fn input_digest(
+    workspace: &Path,
+    target: &struo_frontend::Target,
+) -> Result<(Option<Digest>, KeyedSources)> {
     let paths = input_paths(target)?;
+    let mut sources = Vec::with_capacity(paths.len());
     if paths.is_empty() {
-        return Ok(None);
+        return Ok((None, sources));
     }
 
     let mut builder = InputDigestBuilder::new(b"");
     for path in &paths {
-        builder
-            .push_source(workspace, path.as_str())
+        let digest = struo_core::digest_source_path(workspace, path.as_str())
             .with_context(|| format!("hashing source input `{path}`"))?;
+        builder.push_keyed(path.as_str().as_bytes(), &digest);
+        sources.push((path.as_str().to_owned(), digest));
     }
-    Ok(Some(builder.finish()))
+    Ok((Some(builder.finish()), sources))
 }
 
 fn input_paths(target: &struo_frontend::Target) -> Result<Vec<WorkspacePath>> {

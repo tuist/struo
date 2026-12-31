@@ -688,6 +688,17 @@ def _nx_source_glob(path):
         parts.append(component)
     return "/".join(parts)
 
+def _nx_rewritten_inputs(inputs, outputs):
+    def patterns(paths):
+        globs = [_nx_source_glob(path) for path in paths]
+        return globs + [path + "/**/*" for path in globs]
+
+    return _rewritten_task_inputs(
+        inputs,
+        patterns([output for output in outputs if not output.startswith("!")]),
+        patterns([output[1:] for output in outputs if output.startswith("!")]),
+    )
+
 def _nx_install_output_excludes(outputs, installs):
     roots = [pattern.removeprefix("./").removesuffix("/**/*") for pattern in installs]
     if any([_nx_output_has_pattern(root) for root in roots]):
@@ -913,6 +924,7 @@ def _nx_task_impl(ctx, is_test = False):
         source_files = _action_source_files(inputs),
         argv = argv,
         inputs = inputs,
+        rewritten_inputs = _nx_rewritten_inputs(inputs, outputs),
         outputs = action_outputs,
         clean_paths = ([snapshot] if snapshot else []) + ([results, log] if test_dir else []),
         create_dirs = [test_dir] if test_dir else [],

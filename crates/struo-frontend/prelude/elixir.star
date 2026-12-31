@@ -2781,9 +2781,13 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
     config_identity = toolchain["identity"] + "\x00mix-rebar-config.v1\x00" + identity
     if not immutable:
         config_identity += "\x00" + host_tree_sha256(_elixir_abs_workspace_path(source_tree))
-    # Mix evaluates a config script from the dependency's own directory.
+    rewritten_inputs = []
+    # Mix evaluates a config script from the dependency's own directory, where
+    # the script can generate sources that the next build then finds.
     if host_file_exists(_mix_workspace_path(ctx, source_root + "/rebar.config.script")):
         config_identity += "\x00" + content_sha256(_mix_workspace_path(ctx, source_root))
+        if not immutable:
+            rewritten_inputs = _unique(package_inputs + [source_tree])
     write_path(config_script, _mix_rebar_config_source())
     run_action(
         display_name = "Configure Rebar dependency · " + ctx["label"]["name"],
@@ -2798,6 +2802,7 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
             _elixir_from_package(ctx, source_stage),
         ],
         inputs = config_inputs,
+        rewritten_inputs = rewritten_inputs,
         outputs = [config_file, source_stage],
         clean_paths = [config_home],
         create_dirs = [config_home],

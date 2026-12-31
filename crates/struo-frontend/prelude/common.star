@@ -267,6 +267,19 @@ def _file_globs(patterns, exclude = [], ignore_symlinks = False):
             expanded.append(pattern + "/*")
     return glob(expanded, exclude = exclude, ignore_symlinks = ignore_symlinks) if ignore_symlinks else glob(expanded, exclude = exclude)
 
+# The inputs a JavaScript task changes in place: files its own outputs name,
+# such as a package manifest, and the client `prisma generate` writes again on
+# each run. Install trees are never captured as outputs.
+def _rewritten_task_inputs(inputs, outputs, negated):
+    rewritten = []
+    for path in inputs:
+        if "/node_modules/" in "/" + path:
+            if "/node_modules/.prisma/" in "/" + path:
+                rewritten.append(path)
+        elif any([glob_matches(pattern, path) for pattern in outputs]) and not any([glob_matches(pattern, path) for pattern in negated]):
+            rewritten.append(path)
+    return rewritten
+
 def _javascript_stable_inputs(paths):
     out = []
     for path in paths:

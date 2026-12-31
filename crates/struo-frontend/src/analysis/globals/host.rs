@@ -519,6 +519,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             anyhow::ensure!(Path::new(program).is_absolute(), "confined host_command requires an absolute executable path; resolve it with host_which");
             let workspace = with_store(|store| store.unwrap().workspace_root.clone());
             let cwd = cwd.map_or_else(|| workspace.clone(), PathBuf::from);
+            let started = std::time::SystemTime::now();
             let output = std::thread::scope(|scope| {
                 scope
                     .spawn(|| -> Result<(std::process::Output, Option<Vec<struo_foundation::TrackedAccess>>)> {
@@ -547,7 +548,9 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             // the host has it now, and a later check asks about each again.
             let state = workspace.join(".struo");
             match reads.and_then(|reads| {
-                super::tracked_read_observations(&reads, &[], |path| path.starts_with(&state))
+                super::tracked_read_observations(&reads, &[], started, |path| {
+                    path.starts_with(&state)
+                })
             }) {
                 Some(observations) => {
                     for observation in observations.entries() {
