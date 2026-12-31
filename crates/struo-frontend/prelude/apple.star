@@ -6662,7 +6662,7 @@ created = []
 begin
   keys.each do |key|
     template = ENV.fetch(key)
-    output = template + ".#{$$}.xcfilelist"
+    output = template + ".#{$$}.#{rand(2**64)}.xcfilelist"
     File.open(output, 'wbx', 0600) do |file|
       created << output
       File.foreach(template, mode: 'rb') do |line|
