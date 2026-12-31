@@ -236,7 +236,10 @@ from both Frameworks and Copy Files phases, including install-only phases
 used by generated static package projects. An explicit target dependency is
 not required. In Link Binary With Libraries, Struo follows a same-project
 static library’s product reference even when its archive and target names
-differ. A Copy Files entry alone does not link that archive.
+differ. Separate references to the same built archive also work when only
+one target produces that path. A Copy Files entry alone does not link that
+archive. A test bundle can link a library directly without also linking
+the private static libraries of its frameworks.
 
 Graph reproductions retain generated package projects and empty checkout
 source placeholders under `Tuist/.build`, while omitting unrelated package

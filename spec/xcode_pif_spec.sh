@@ -648,6 +648,27 @@ local helper edited
 local helper edited"
   End
 
+  compare_test_archive() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_test_archive/." "$WORKSPACE/" || return
+    cd "$WORKSPACE/Client" || return
+    build_native Probe || return
+    struo build Client/ClientTests > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    local native="$SPEC_ROOT/dd/Build/Products/Debug" out=../.struo/out/Client
+    for bundle in "$native/ClientTests.xctest" "$out/ClientTests/ClientTests.xctest"; do
+      local frameworks="$native"
+      if [ "$bundle" != "$native/ClientTests.xctest" ]; then frameworks="$out/Parity"; fi
+      DYLD_FRAMEWORK_PATH="$frameworks" xcrun xctest "$bundle" > "$SPEC_ROOT/test.log" 2>&1 || { cat "$SPEC_ROOT/test.log" >&2; return 1; }
+      grep -q 'Check testFrameworkMarker.*passed' "$SPEC_ROOT/test.log" || return 1
+    done
+  )
+
+  It 'calls the framework symbol instead of linking its static wrapper’s archive into the test bundle'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_test_archive
+    The status should be success
+  End
+
   implicit_archive() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return

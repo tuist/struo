@@ -5069,11 +5069,16 @@ def _xcode_framework_product_dependencies(objects, target, name_to_id, native_by
     # target edge so compiler modules and archives flow to the native consumer.
     available = {}
     archives = {}
+    archive_paths = {}
     for name in name_to_id.keys():
         available[_xcode_product_dependency_key(name)] = name
         producer = native_by_name.get(name)
         if producer and producer.get("productType") == "com.apple.product-type.library.static" and producer.get("productReference"):
             archives[producer["productReference"]] = name
+            product = objects.get(producer["productReference"]) or {}
+            path = _xcode_normalize_path(product.get("path"))
+            if path and product.get("sourceTree") == "BUILT_PRODUCTS_DIR":
+                archive_paths[path] = name if path not in archive_paths else None
     names = []
     for phase_id in target.get("buildPhases") or []:
         phase = objects.get(phase_id) or {}
@@ -5087,10 +5092,12 @@ def _xcode_framework_product_dependencies(objects, target, name_to_id, native_by
             file_ref = objects.get(ref) or {}
             if file_ref.get("sourceTree") != "BUILT_PRODUCTS_DIR":
                 continue
-            if ref in archives and (not link_archives or phase.get("isa") != "PBXFrameworksBuildPhase"):
+            # Separate file references can name the same built archive.
+            archive = archives.get(ref) or archive_paths.get(_xcode_normalize_path(file_ref.get("path")))
+            if archive and (not link_archives or phase.get("isa") != "PBXFrameworksBuildPhase"):
                 continue
             name = file_ref.get("name") or file_ref.get("path") or ""
-            dependency = archives.get(ref) or available.get(_xcode_product_dependency_key(name)) or ""
+            dependency = archive or available.get(_xcode_product_dependency_key(name)) or ""
             if dependency and dependency not in names:
                 names.append(dependency)
     return names
@@ -8046,25 +8053,27 @@ def _xcode_register_absolute_xcframework_refs(objects, xcframework_specs, xcfram
         if resolved not in xcframework_names:
             xcframework_names[resolved] = name
 
-def _xcode_transitive_deps(objects, direct_deps, name_to_id, native_by_name, platform, seen = None):
+def _xcode_transitive_deps(objects, direct_deps, name_to_id, native_by_name, platform, seen = None, behind_framework = False):
     seen = seen or {}
     out = []
     for name in direct_deps:
         dep_id = name_to_id.get(name) or _xcode_sanitized_target_name(name)
-        if not dep_id or dep_id in seen:
+        if not dep_id or (dep_id, behind_framework) in seen:
             continue
-        seen[dep_id] = True
-        out.append(dep_id)
-        dep_target = native_by_name.get(name)
-        if dep_target == None:
-            continue
-        # A prerequisite test bundle owns its own host and link closure.
+        seen[(dep_id, behind_framework)] = True
+        dep_target = native_by_name.get(name) or {}
         product = dep_target.get("productType") or ""
-        if product == "com.apple.product-type.tool.host-build" or _xcode_product_kind(product) == "test":
+        # A framework owns its static wrappers. Keep walking for visible frameworks,
+        # and allow an independent test link to the same archive in either order.
+        if dep_id not in out and (not behind_framework or product != "com.apple.product-type.library.static"):
+            out.append(dep_id)
+        # A prerequisite test bundle owns its own host and link closure.
+        kind = _xcode_product_kind(product)
+        if not dep_target or product == "com.apple.product-type.tool.host-build" or kind == "test":
             continue
         # Let each producer propagate its own archives up to the dynamic link boundary.
         children = _xcode_target_dependencies(objects, dep_target, platform) + _xcode_framework_product_dependencies(objects, dep_target, name_to_id, native_by_name, platform, link_archives = False)
-        for transitive in _xcode_transitive_deps(objects, children, name_to_id, native_by_name, platform, seen):
+        for transitive in _xcode_transitive_deps(objects, children, name_to_id, native_by_name, platform, seen, behind_framework or kind == "framework"):
             if transitive not in out:
                 out.append(transitive)
     return out
