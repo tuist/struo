@@ -648,6 +648,55 @@ local helper edited
 local helper edited"
   End
 
+  compare_generated_library() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    prepare_project package || return
+    mv Helper.swift Helper.custom || return
+    sed -i.bak '
+      s/(LIB_SOURCES)/(GENERATE, LIB_SOURCES)/
+      /^  GENERATE = /s/Value.custom/Helper.custom/
+      /^  GENERATE = /s|outputPaths = ("Value.swift")|outputPaths = ("$(SRCROOT)/Helper.swift")|
+    ' Parity.xcodeproj/project.pbxproj || return
+    struo build Parity > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    .struo/out/Parity/Parity.app/Contents/MacOS/Parity || return
+    rm -f Helper.swift || return
+    build_native Parity || return
+    "$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents/MacOS/Parity"
+  )
+
+  It 'builds a library from a script output before Xcode has generated it'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_generated_library
+    The status should be success
+    The output should equal "local helper generated
+local helper generated"
+  End
+
+  run_generated_test() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_test_archive/Client/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    printf '%s\n' 'import Testing' '@Test func generatedProbe() { #expect(2 + 3 == 5) }' > ClientTests.in
+    cp ClientTests.in ClientTests.swift || return
+    sed -i.bak '
+      s/(TEST_SOURCES, TEST_LINK); dependencies = (DEP)/(GENERATE, TEST_SOURCES); dependencies = ()/
+      /^ objects = {/a\
+  GENERATE = {isa = PBXShellScriptBuildPhase; shellPath = /bin/sh; inputPaths = ("$(SRCROOT)/ClientTests.in"); outputPaths = ("$(SRCROOT)/ClientTests.swift"); shellScript = "cp $SCRIPT_INPUT_FILE_0 $SCRIPT_OUTPUT_FILE_0"; };
+    ' Parity.xcodeproj/project.pbxproj || return
+    struo test ClientTests > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    jq -e '.runner.type == "swift_testing" and (.cases | length == 1) and
+      (.cases[0].name | contains("generatedProbe")) and .cases[0].status == "passed"' \
+      .struo/out/ClientTests/test/test_results.json >/dev/null
+  )
+
+  It 'runs the Swift Testing case in an existing generated test source'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call run_generated_test
+    The status should be success
+  End
+
   compare_test_archive() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_test_archive/." "$WORKSPACE/" || return
