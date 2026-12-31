@@ -20135,19 +20135,23 @@ fn prelude_xcode_recovers_built_framework_target_dependencies() {
     let objects = serde_json::json!({
         "FRAMEWORK": {"isa": "PBXFileReference", "name": "Pods_Sample_Mac.framework", "sourceTree": "BUILT_PRODUCTS_DIR"},
         "BUILD": {"isa": "PBXBuildFile", "fileRef": "FRAMEWORK"},
-        "PHASE": {"isa": "PBXFrameworksBuildPhase", "files": ["BUILD"]},
+        "ARCHIVE": {"isa": "PBXFileReference", "path": "libCustom.a", "sourceTree": "BUILT_PRODUCTS_DIR"},
+        "LINK": {"isa": "PBXBuildFile", "fileRef": "ARCHIVE"},
+        "LIB": {"isa": "PBXNativeTarget", "productType": "com.apple.product-type.library.static", "productReference": "ARCHIVE"},
+        "PHASE": {"isa": "PBXFrameworksBuildPhase", "files": ["BUILD", "LINK"]},
         "APP": {"isa": "PBXNativeTarget", "buildPhases": ["PHASE"]},
     })
     .to_string();
     let source = format!(
         r#"{prelude}
 objects = json_decode({objects:?})
-result = repr(_xcode_framework_product_dependencies(objects, objects["APP"], {{"Pods-Sample Mac": "Pods-Sample_Mac"}}, "macos"))
+names = {{"Pods-Sample Mac": "Pods-Sample_Mac", "libCustom": "libCustom", "Storage": "Storage"}}
+result = repr(_xcode_framework_product_dependencies(objects, objects["APP"], names, {{"Storage": objects["LIB"]}}, "macos"))
 "#
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["Pods-Sample Mac"]"#
+        r#"["Pods-Sample Mac", "Storage"]"#
     );
 }
 
