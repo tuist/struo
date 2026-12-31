@@ -164,7 +164,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         items: [
           %Item{label: "Inputs and Outputs", slug: "/docs/guide/scripted/caching"},
           %Item{label: "Dependencies", slug: "/docs/guide/scripted/dependencies"},
-          %Item{label: "Cache CLI", slug: "/docs/guide/scripted/runtime"}
+          %Item{label: "Connecting Scripts", slug: "/docs/guide/scripted/connecting"},
+          %Item{label: "Verification", slug: "/docs/guide/scripted/verification"}
         ]
       },
       %Group{
@@ -429,6 +430,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ]
           },
           %Item{label: "Memory", slug: "/docs/reference/memory"},
+          %Item{label: "Cache CLI", slug: "/docs/reference/cache-cli"},
           %Item{label: "Checks", slug: "/docs/reference/checks"},
           %Item{label: "Progress File", slug: "/docs/reference/progress"},
           %Item{label: "SDKs", slug: "/docs/reference/sdk"}

@@ -155,7 +155,7 @@ by pnpm.
 
 - [Run Tests](/guide/graph/testing): read results, run one test, and repeat a
   failure.
-- [Script Inputs and Outputs](/guide/scripted/caching): connect a build script to
+- [Connecting Scripts](/guide/scripted/connecting): connect a build script to
   a code generation script.
 - [Use Struo in CI](/guide/ci): share these results with your team.
 - [React Native](/guide/graph/react-native): build a mobile app.

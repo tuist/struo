@@ -2,7 +2,7 @@
 
 Commands that find what a script or build forgot to declare. They suit a coding
 agent, which can run them and fix what they find.
-[Let an agent check the script](/guide/scripted/caching#let-an-agent-check-the-script)
+[Script verification](/guide/scripted/verification)
 has a prompt to copy.
 
 ## Find an input you forgot

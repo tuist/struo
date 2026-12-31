@@ -53,64 +53,13 @@ script runs.
 
 ## Connect dependent scripts
 
-Use `needs` when another script must run first:
-
-```sh
-#!/usr/bin/env -S struo exec -- bash
-# struo needs "./generate-assets.sh"
-# struo input "../src/**/*.ts"
-# struo output "../dist/"
-# struo cwd ".."
-
-npm run build
-```
-
-The two scripts are now a [graph](/guide/concepts#graph) with two targets. Each has one
-action, which runs its script, and `build.sh` depends on `generate-assets.sh`:
-
-```sh
-struo query targets scripts/build.sh
-```
-
-```text
-targets:
-  scripts/build.sh (script_file) [build, affected-inputs]
-    inputs: scripts/build.sh, src/**/*.ts
-    outputs: dist
-    needs: scripts/generate-assets.sh
-    tool bash: bash
-  scripts/generate-assets.sh (script_file) [build, affected-inputs]
-    inputs: scripts/generate-assets.sh, assets/**/*
-    outputs: src/assets.ts
-    tool bash: bash
-```
-
-Struo runs `generate-assets.sh` first, or restores it from the cache, and treats its
-outputs as inputs of `build.sh`, so you don't list them again. If the first script runs
-but writes the same files as before, the second is still a cache hit. Scripts that don't
-depend on each other run at the same time.
+If another script produces an input, [connect the scripts](/guide/scripted/connecting)
+with `needs`. Struo includes that script's outputs as inputs automatically.
 
 ## Let an agent check the script
 
-A forgotten input is easy to miss, because the script still works. It only shows later,
-when Struo restores an old result. Finding one means running the script in a few
-different ways and correcting its lines, which a coding agent can do for you:
-
-::: cards
-- checkup_list [Check a script](/reference/checks): Find inputs the script forgot, and output that changes from run to run.
-
-  Check that a script in this project declares everything its result depends on, and correct its `# struo` lines.
-
-  First ask me which script. These checks run it several times, so if it deploys, sends, or changes something outside this project, stop and tell me instead.
-
-  Read https://struo.run/docs-markdown/guide/scripted/caching for the lines and https://struo.run/docs-markdown/reference/checks for the commands.
-
-  Run the script with `struo exec --sandbox inputs -- <interpreter> <script>`, and declare any project file it can't find. Then read the script for what that check can't see: environment variables, tool versions, files outside the project, and downloads. Declare those that can change the result.
-
-  Run `struo exec --verify-reproducible --script -- <interpreter> <script>` to compare two fresh runs. If the outputs differ, tell me why. Ask before you change what the script does.
-
-  Finish by running the script normally twice, and show me that the second run is a cache hit. List the lines you changed and why, and anything you couldn't check.
-:::
+Use the prompt in [Verification](/guide/scripted/verification) to find missing
+inputs and check whether the same inputs produce the same outputs.
 
 ## Share results between computers
 
@@ -131,9 +80,10 @@ On Windows, a script you run directly always compares `HOME` when it is set.
 
 [Use Struo in CI](/guide/ci) shows how to set up the shared cache itself.
 
-## Use another script runtime
+## Run scripts in other languages
 
-Put the interpreter after `struo exec --` in the first line:
+The interpreter reads and runs your script. For example, `python3` runs a
+Python script. Put the interpreter after `struo exec --` in the first line:
 
 ::: code-group
 ```python [Python]
@@ -185,8 +135,9 @@ to a server. Scripts it `needs` are still cached.
 
 ## Choose how symbolic links are stored
 
-Some output directories, such as `node_modules/`, contain links to files
-elsewhere on your computer. Struo saves a copy of those files, so the directory
+A symbolic link points to another file or directory. Some output directories,
+such as `node_modules/`, contain links to files outside them.
+Struo saves a copy of those files, so the directory
 works wherever it is restored. To save the links themselves, add:
 
 ```sh
@@ -206,9 +157,9 @@ restores them.
 | `cwd` | The directory the script runs in. |
 | `env` | An environment variable to pass in and compare. Not for [secrets](/guide/security/secrets). |
 | `fingerprint` | A command whose output is compared, such as a version check. |
-| `needs` | Another script to run first. Its outputs become inputs. |
-| `use` | A [program to run by name](/guide/scripted/dependencies#run-an-npm-command). |
-| `tool` | A [target whose directory the script uses](/guide/scripted/dependencies#declare-a-program). |
+| `needs` | [Another script to run first](/guide/scripted/connecting). Its outputs become inputs. |
+| `use` | [Node.js or an npm command](/guide/scripted/dependencies#run-an-npm-command) to run by name. |
+| `tool` | A [target whose directory the script uses](/guide/scripted/dependencies#use-a-github-release). |
 | `uncached` | Run the script every time. Takes no value. |
 | `remote` | The [infrastructure provider](/guide/infrastructure/remote-execution) to run the script on. |
 | `output-symlinks` | `materialize-external` (the default) copies linked files. `preserve` keeps the links. |
@@ -218,6 +169,6 @@ once.
 
 ## Next steps
 
-- [Dependencies](/guide/scripted/dependencies): use programs that Struo downloads.
+- [Dependencies](/guide/scripted/dependencies): use tools that Struo downloads.
 - [Remote Execution](/guide/infrastructure/remote-execution): run a script on
   another computer.

@@ -51,6 +51,9 @@ defmodule StruoSiteWeb.PageController do
                    "/docs/guide/local-execution/unchanged-builds" =>
                      "/docs/guide/local-execution/incremental-builds",
                    "/docs/guide/scripted/tools" => "/docs/guide/scripted/dependencies",
+                   "/docs/guide/scripted/runtime" => "/docs/reference/cache-cli",
+                   "/docs-markdown/guide/scripted/runtime" =>
+                     "/docs-markdown/reference/cache-cli",
                    "/docs/guide/scripted/checks" => "/docs/reference/checks",
                    "/docs/guide/infrastructure/sprites" =>
                      "/docs/guide/infrastructure#available-providers"

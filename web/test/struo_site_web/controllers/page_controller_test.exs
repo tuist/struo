@@ -127,6 +127,13 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert redirected_to(conn, 301) == "/docs/reference/checks"
   end
 
+  test "Cache CLI redirects to the reference in both formats", %{conn: conn} do
+    for prefix <- ["/docs", "/docs-markdown"] do
+      response = get(conn, "#{prefix}/guide/scripted/runtime")
+      assert redirected_to(response, 301) == "#{prefix}/reference/cache-cli"
+    end
+  end
+
   test "removed linter references redirect to the commands that replace them", %{conn: conn} do
     conn = get(conn, "/docs/reference/prelude/ruff_lint")
     assert redirected_to(conn, 301) == "/docs/guide/graph/linting#use-another-linter"

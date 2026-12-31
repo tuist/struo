@@ -3,10 +3,9 @@
 If your project already has scripts, they are the first piece of it you can optimize.
 You don't have to rewrite them or describe the rest of your project to Struo.
 
-Add a few comment lines that say what a script reads and writes. They turn the script
-into the smallest [graph](/guide/concepts#graph) there is: one
-[target](/guide/concepts#target) whose only [action](/guide/concepts#action) runs the
-script. You can then bring in one improvement at a time:
+Add a few comment lines that say what a script reads and writes. Struo can then
+save the result and reuse it the next time you run the script. You can bring in
+one improvement at a time:
 
 - **Caching** skips the script when nothing it reads has changed.
 - **Remote caching** shares its result, so a teammate or a CI job can download it
@@ -14,8 +13,9 @@ script. You can then bring in one improvement at a time:
 - **Remote execution** runs it on another computer, which helps when it is too heavy for
   yours.
 
-Caching works on your computer right away, with any language and without a
-`struo.star`. The remote parts need an infrastructure provider, and you can
+Caching works on your computer right away, in any language. You don't need
+Struo's project file, `struo.star`. An infrastructure provider supplies the
+shared cache or the computers that run your scripts. You can
 [add them](#add-remote-caching-and-execution) once the script is cached.
 
 Good scripts to start with are slow ones that turn files into other files, such as
@@ -26,7 +26,8 @@ next run.
 ## Cache a script you already have
 
 Say you have a `scripts/build.sh` that builds your project's frontend with npm.
-Change its first line so that Struo runs it, and add the `# struo` lines below:
+Change its first line so that Struo runs it. Add the `# struo` comments below.
+These comments at the top of a script are called **headers**.
 
 ```sh
 #!/usr/bin/env -S struo exec -- bash
@@ -72,7 +73,12 @@ Everything else about the script stays the same. You can still call it from a
 
 ## See the script as a graph
 
-Ask Struo for the script's graph. This reads the lines without running the script:
+Struo represents work and its dependencies as a [graph](/guide/concepts#graph).
+One script makes the smallest possible graph. The script is the
+[target](/guide/concepts#target) you ask Struo to build, and running it is the
+only [action](/guide/concepts#action) Struo needs to perform.
+
+Inspect the graph without running the script:
 
 ```sh
 struo query targets scripts/build.sh
@@ -86,8 +92,8 @@ targets:
     tool bash: bash
 ```
 
-The script is a target, and its name is its path. If it
-[needs other scripts](/guide/scripted/caching#connect-dependent-scripts), they are in the
+The target's name is the script's path. If it
+[needs other scripts](/guide/scripted/connecting), they are in the
 list too, each as its own target.
 
 Compare the inputs and outputs with what the script really uses. A misspelled name
@@ -125,44 +131,12 @@ has a full example.
 
 ## Connect the script to other targets
 
-Because the script is a target, `struo build` can run it by its path, with no other file:
-
-```sh
-struo build scripts/build.sh
-```
-
-To use its result in the rest of your project, give it a name in your `struo.star`.
-Other targets can then depend on it:
-
-```starlark
-script(
-    name = "frontend",
-    path = "scripts/build.sh",
-)
-
-genrule(
-    name = "archive",
-    srcs = ["./frontend"],
-    outs = ["frontend.tar.gz"],
-    cmd = "tar -czf $@ $(SRCS)",
-)
-```
-
-`struo build archive` runs the script first, then packs the `dist/` it wrote. When
-nothing changed, it does neither. You don't repeat the inputs and outputs here, because
-Struo reads them from the script.
-
-You can still run `./scripts/build.sh` yourself. It keeps its saved results apart from
-those of `struo build`, so each of them runs the script once before it can skip it. In
-the graph, a script with a `remote` line needs `struo build --remote`.
-
-If Struo already [understands your project](/guide/graph/ecosystems), it finds the
-targets for your builds, and you only name the scripts around them.
+When another script or target uses what your script writes, you can
+[connect them in a graph](/guide/scripted/connecting). Struo works out which
+scripts need to run and in what order.
 
 ## Next steps
 
-- [Inputs and Outputs](/guide/scripted/caching): environment variables, scripts
-  that depend on other scripts, and sharing between computers.
-- [Let an agent check the script](/guide/scripted/caching#let-an-agent-check-the-script):
-  find an input you forgot.
-- [Use Struo in CI](/guide/ci): set up a shared cache and reuse script results.
+- [Inputs and Outputs](/guide/scripted/caching): decide when to run the script again and what to restore.
+- [Dependencies](/guide/scripted/dependencies): declare the command-line tools the script calls.
+- [Verification](/guide/scripted/verification): check that the script produces results you can reuse.
