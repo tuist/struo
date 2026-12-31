@@ -1,17 +1,30 @@
-# Query Action Evidence
+# Explain a Build Cache Miss
 
-Find out what Struo ran, whether it came from the cache, and what changed between two
-runs. Struo keeps a record, called evidence, each time you run something.
+If a build step ran when you expected Struo to reuse a result, compare its last two runs. Struo records whether each step used the cache and what went into the decision.
+
+For builds and tests, you can often see which input changed. For scripts, you may only see that the inputs differ.
+
+::: cards
+- checkup_list [Explain a cache miss](/reference/cli/query/evidence): Look for changes that explain why a step ran again.
+
+  Investigate one action's cache behavior in this project. Read https://struo.run/docs-markdown/guide/memory/evidence for exact steps and evidence fields.
+
+  Ask which action to inspect, then compare its latest records and show status, cache, action_digest, and input_digest. Compare input_fingerprint entries when present; report when evidence cannot identify an input. If another run is needed, inspect the command and its dependencies first and run it only if it has local, repeatable effects. Make any input-change experiment in a disposable copy, not over my source files. Report exact commands and observed digests.
+
+  Keep changes local. Do not deploy, publish, access remote execution, delete records, or commit.
+:::
+
+<!-- reference -->
 
 ## Run and query an action
 
-This walkthrough uses `scripts/package-site.sh` from the
-[scripts guide](/guide/scripted/) and [`jq`](https://jqlang.org/) to read JSON. Give
+This walkthrough uses `sort.sh` from the
+[Scripts page](/guide/scripted/) and [`jq`](https://jqlang.org/) to read JSON. Give
 the script a new input, so it has work to do:
 
 ```sh
-printf '<p>evidence %s</p>\n' "$(date +%s)" > site/index.html
-./scripts/package-site.sh
+printf 'Sam\nAlex %s\n' "$(date +%s)" > names.txt
+struo exec -- sh sort.sh
 ```
 
 Look at the newest record:
@@ -37,7 +50,7 @@ anything that affects the result does.
 Run the script again without changing anything, then repeat the query:
 
 ```sh
-./scripts/package-site.sh
+struo exec -- sh sort.sh
 struo --format json query evidence \
   | jq '.[-1] | {status, cache, action_digest, input_digest}'
 ```
@@ -48,8 +61,8 @@ result.
 Now change the input, run the script, and compare the last two records:
 
 ```sh
-printf '<p>evidence changed %s</p>\n' "$(date +%s)" > site/index.html
-./scripts/package-site.sh
+printf 'Jo\n' >> names.txt
+struo exec -- sh sort.sh
 struo --format json query evidence \
   | jq '.[-2:] | map({status, cache, action_digest, input_digest})'
 ```

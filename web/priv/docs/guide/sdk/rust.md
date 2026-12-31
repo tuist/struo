@@ -1,7 +1,20 @@
 # Rust SDK
 
-Use the `struo` crate to store files and results in a Struo cache, build graphs, and run commands on an
-execution provider from Rust. Methods are `async`.
+Save and restore a large build log from async Rust without holding the whole file in memory. Use `put_file` to cache the log and `get_blob_to_file` to restore it to a different path.
+
+::: cards
+- checkup_list [Restore a file from Rust](/reference/sdk#transfer-budgets): Check that the restored log matches the original byte for byte.
+
+  Add a focused async Rust test for file-based Struo cache access. Read https://struo.run/docs-markdown/guide/sdk/rust for exact steps and requirements.
+
+  Use Cache::local with a new temporary root. Write a disposable log, store it with put_file, restore it to a different temporary path with get_blob_to_file, and assert byte-for-byte equality and the returned byte count. Use file APIs rather than buffering the payload in the integration. Run the focused test and report the command and results, or the toolchain or dependency blocker.
+
+  Keep changes local. Do not configure remote services, delete existing cache data, or commit.
+:::
+
+<!-- reference -->
+
+The `struo` crate also caches results, builds graphs, and runs commands on an execution provider. Use file or stream methods for large payloads; `get_blob` reads the complete blob into memory.
 
 ## Installation
 
@@ -42,7 +55,7 @@ for every operation. Choose a constructor by which cache you want to use:
 | --- | --- |
 | `Cache::new()` | Opens the [default local cache](/reference/sdk#choose-a-cache). |
 | `Cache::local(root)` | Opens an isolated local cache at a caller-owned root. |
-| `Cache::from_workspace(root)` | Resolves the same effective provider as the command line for this workspace, including Tuist, object storage, and HTTP cache providers. Returns a `Result`. When the machine has no credential for the provider, it returns a cache that uses only the local tier, as the command line does; `cache.provider().missing_credential()` returns the reason. |
+| `Cache::from_workspace(root)` | Resolves the same effective provider as the command line for this workspace, including object storage and HTTP cache providers. Returns a `Result`. When the machine has no credential for the provider, it returns a cache that uses only the local tier, as the command line does; `cache.provider().missing_credential()` returns the reason. |
 | `CacheOptions::new()` | Combines `root(path)` or `workspace(path)` with [infrastructure your program describes](#set-infrastructure-at-run-time). `open()` returns the cache. |
 | `Cache::with_provider(cache)` | Wraps an existing `CacheProvider`. |
 

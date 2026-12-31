@@ -1,8 +1,20 @@
 # Build Swift Packages
 
-Build and test a Swift package with Struo, and skip the modules and tests that
-haven't changed. Struo reads your `Package.swift`, so you don't need a
-`struo.star`. Support for Swift packages is experimental.
+When you edit a Swift test, you can reuse the unchanged modules it needs. Struo reads those dependencies from `Package.swift` on a Mac with Xcode.
+
+SwiftPM can be faster on a clean build or after a local edit. Compare both on your project, including a fresh checkout that can reuse results from CI.
+
+::: cards
+- checkup_list [Try a Swift package](/reference/prelude/swift_package_workspace): Run the package's tests and compare the build with your usual Swift workflow.
+
+  Help me try Struo on a Swift package. Read https://struo.run/docs-markdown/guide/graph/swift-packages for the exact steps and experimental limits. Check Xcode and swift-tools-version compatibility first.
+
+  Build and run the package's own tests. Use the documented graph inventory to get target names rather than assuming query targets works for Swift packages. Repeat the build and report cache reuse, test totals, and executable bundle paths if present. Compare with the existing Swift workflow where safe.
+
+  Keep changes local and preserve Package.swift and dependency pins. Do not update packages, publish, deploy, push, or change shared infrastructure without approval. Show any diff and verification gaps.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
@@ -169,22 +181,12 @@ See [Explicit modules and dependency checks](/guide/graph/apple#explicit-modules
 
 ## Keep swift commands
 
-You can keep typing `swift build` and `swift test` and let Struo answer them. This
-uses a [mise](https://mise.jdx.dev/) command wrapper. Add it to the package's
-`mise.toml`, then run `mise reshim`:
-
-```toml
-[wrappers.swift]
-command = "struo"
-args = ["swift", "--"]
-```
+Pass Swift arguments through `struo swift --` to use Struo for supported builds and tests.
 
 Struo handles debug builds and full test runs of the package in the current
 directory. It also accepts `-q`, `-c debug`, and `--package-path .`. Everything
 else goes to the real `swift`, including release builds, test filters, and
 `swift package`.
-
-Without mise, call it directly:
 
 ```sh
 struo swift -- test

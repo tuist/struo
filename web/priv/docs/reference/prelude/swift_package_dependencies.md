@@ -73,7 +73,7 @@ swift_package_dependencies(
 
 Query the snapshot with `struo query targets`. Do not attach this legacy
 target to an Apple consumer or build it. Continue with the
-[Swift Packages guide](/guide/graph/swift-packages) to migrate to the
+[Swift Packages page](/guide/graph/swift-packages) to migrate to the
 graph-owned workspace workflow.
 
 ## Upstream contracts

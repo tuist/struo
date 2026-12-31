@@ -103,7 +103,7 @@ If you also support `struo connect`, implement session detection, project
 listing and creation, and useful permission and conflict errors. The current
 provisioner and login dispatch support Tuist only; another provider needs its
 own integration, not a copy of Tuist's HTTP routes. See how the
-[Tuist guide](/guide/infrastructure/tuist#create-and-connect-a-project)
+[Tuist page](/guide/infrastructure/tuist#create-and-connect-a-project)
 documents it.
 
 ## Validate a cache without a local false positive
@@ -144,4 +144,4 @@ Before customers use the integration, publish:
 - [Execution provider contract](/reference/infrastructure/execution), if your
   service also runs actions.
 - [Infrastructure providers](/guide/infrastructure/#available-providers), to see
-  how existing provider guides document setup for customers.
+  how existing provider pages document setup for customers.

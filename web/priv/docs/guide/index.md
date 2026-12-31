@@ -1,21 +1,20 @@
-# Introduction to Struo, an Automation Language
+# Your project
 
-Struo is an open-source automation language. You describe your builds, tests,
-scripts, and workflows once, and people, CI, and coding agents all run them the
-same way. Struo reads the projects you already have, so you write only what they
-don't say.
+Start with one task your team repeats. If a script packages a folder, Struo can reuse the archive when the files haven't changed. The rest of your build can stay as it is.
 
-Remote caching, remote execution, and observability come from the
-[infrastructure providers](/guide/infrastructure/) you choose. You can change
-providers without rewriting your automation, or use none and run everything on
-your own computer.
+[Connect your agent](/guide/harness) to find out what Struo can read from your existing project files and what you'd need to describe yourself.
 
-Struo also remembers what each piece of work produced, and gives you that result
-back until something it depends on changes.
+::: cards
+- folders [Explore my project](/reference/cli/query): Ask your agent what Struo recognizes and where you could reuse work.
+
+  Inspect this project without changing files or running builds. Read https://struo.run/docs-markdown/guide/graph/ecosystems and the entry for this project type. Use `struo_query_workspace` through MCP if connected, or `struo query workspace --format json` if the CLI is available. Check the workspace path before comparing what Struo found with the project's own configuration. Show me one task worth caching and the smallest next step. Report any loading errors and distinguish what you verified from what you inferred.
+:::
+
+<!-- reference -->
 
 ## What that looks like
 
-Say packaging your site takes a minute. You tell Struo which files the script
+To reuse an archive, tell Struo which files the script
 reads and which file it writes:
 
 ```sh
@@ -57,6 +56,4 @@ Coding agents use the same commands and the same saved results as you do. See
 ## Next steps
 
 - [Why Struo](/guide/why): the problem it solves, and when you don't need it.
-- [Getting Started](/guide/getting-started): install Struo and pick what you want
-  to do.
-- [Key Concepts](/guide/concepts): the seven words the rest of the guide uses.
+- [Connect your agent](/guide/harness): check what Struo recognizes in your project.

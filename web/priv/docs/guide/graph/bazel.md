@@ -1,15 +1,22 @@
 # Bazel Workspaces
 
-Build, test, and run an existing Bazel workspace with Struo, without installing
-Bazel. Struo reads your `MODULE.bazel`, `WORKSPACE`, `BUILD`, `.bzl`, and
-`.bazelrc` files as they are.
+Try one build without rewriting your `BUILD` files or installing Bazel. Struo uses your local compilers. Support is experimental, so compare the result with a Bazel build before you rely on it.
 
-This support is experimental. Try it beside Bazel and compare the results before
-you depend on it.
+::: cards
+- checkup_list [Compare one Bazel target](/reference/prelude/bazel_workspace): Check which settings work and run a local build and test.
+
+  Assess one Bazel build and test target with Struo. Read https://struo.run/docs-markdown/guide/graph/bazel for the exact steps and compatibility limits. Inspect MODULE.bazel or WORKSPACE, BUILD files, .bzl files, and .bazelrc without translating them.
+
+  Choose safe local targets, check the compilers, and record the build and test results. Compare the produced output with Bazel if it is installed; otherwise state that comparison is unverified. Repeat the Struo build and report cache reuse or failures.
+
+  Keep changes local and preserve the Bazel workflow. Do not push, publish, deploy, or change shared infrastructure. Report unsupported settings rather than removing them to make the trial pass.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
-Install Struo with the [Getting Started guide](/guide/getting-started#installation),
+[Install Struo](/guide/getting-started#installation),
 and Python 3, which Struo uses to run Bazel tests and to prepare external
 repositories.
 
@@ -134,28 +141,17 @@ settings.
 
 ## Compatibility wrapper
 
-With [mise](https://mise.jdx.dev/), you can keep typing `bazel`. Add this to
-`mise.toml` and run `mise reshim`:
-
-```toml
-[wrappers.bazel]
-command = "struo"
-args = ["bazel", "--"]
-```
-
-`bazel build` and `bazel test` go through Struo when you give them one full label
-and no flags:
+Pass Bazel arguments through `struo bazel --`. Struo handles `build` and `test` when you give them one full label and no flags:
 
 ```sh
-bazel build //cc:h
+struo bazel -- build //cc:h
 ```
 
 Everything else, such as `bazel build //...`, `bazel query`, or a command with a
 flag, runs the Bazel you have installed, with its own cache. If Bazel isn't
 installed, those commands fail. Set `STRUO_BAZEL_PATH` to choose which Bazel runs.
 
-Without mise, put `struo bazel --` in front of the arguments. See
-[`struo bazel`](/reference/cli/bazel).
+See [`struo bazel`](/reference/cli/bazel).
 
 ## Report a workspace that doesn't load
 

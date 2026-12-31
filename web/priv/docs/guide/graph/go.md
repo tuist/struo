@@ -1,12 +1,22 @@
 # Go Builds and Tests
 
-Build, test, and run a Go module with Struo, and skip the packages and tests that
-haven't changed. Struo reads your `go.mod`, so you can start without adding any
-files.
+After you change one Go command, you can reuse results for unrelated packages. Start with `struo build` so Struo can find the packages in your `go.mod` or `go.work` project.
+
+::: cards
+- checkup_list [Try a Go module](/reference/prelude/go_workspace): Run one package's tests and check what a second build skips.
+
+  Help me try Struo on an existing Go module. Read https://struo.run/docs-markdown/guide/graph/go for the exact steps. Check the Go version and inspect go.mod or go.work and any build-time scripts.
+
+  Build before querying targets, then choose a safe package test target from the discovered names. Run its tests and repeat the build to show cache reuse. Report the program's output path, test totals, and commands that failed. Don't run an application with external side effects.
+
+  Keep changes local and preserve the Go workflow. Do not update dependencies, push, publish, deploy, or change shared infrastructure without approval.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
-Install Struo with the [Getting Started guide](/guide/getting-started#installation),
+[Install Struo](/guide/getting-started#installation),
 and the Go version your project uses:
 
 ```sh

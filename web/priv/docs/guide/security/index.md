@@ -1,9 +1,16 @@
 # Security
 
-Most build steps need no credentials, but some do. Publishing a package needs a
-registry token, a release needs a signing key, and a private dependency needs a
-login. Struo can hand these credentials to a build step without keeping them in
-your repository, its cache, or its logs.
+Give a build step access to a private registry without putting a token in your project files. Declare the token as a secret. An ordinary script environment variable doesn't get the same protection.
+
+::: cards
+- checkup_list [Review build credential handling](/reference/modules/#secrets): Find ordinary variables that should use the secret contract.
+
+  Read https://struo.run/docs-markdown/guide/security for the exact steps. Inspect this project's build declarations for credential handling without reading secret values, credential stores, or environment dumps. Draft local, reversible changes using secret names and placeholder source references only. Use no real secrets, remote writes, provisioning, publishing, or remote execution. Verify each proposed secret reaches only its intended local action, uses a documented caching policy, and is not passed through script headers or command arguments. Report the changed declarations, checks performed, and any behavior that needs a dummy-only local test later.
+:::
+
+<!-- reference -->
+
+Most build steps need no credentials. Publishing a package needs a registry token, a release needs a signing key, and a private dependency needs a login. Struo can hand these credentials to a build step without keeping them in your repository, its cache, or its logs.
 
 ## How Struo keeps credentials safe
 
@@ -17,8 +24,6 @@ your repository, its cache, or its logs.
   messages.
 - Struo records which step used which secret, so you can trace a leaked credential.
 
-This protection applies to secrets you declare and give to a target. A value you
-pass to a script with `# struo env` doesn't get it.
 [Secrets](/guide/security/secrets#give-a-secret-to-a-script) shows the difference
 and what to do.
 

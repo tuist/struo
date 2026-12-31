@@ -1,11 +1,18 @@
 # Configurations
 
-Build the same target for another platform, or in a release mode, without
-declaring it twice. You choose a configuration on the command line, and the
-target's settings change with it.
+Keep development and release builds side by side without copying your build settings. In `struo.star`, describe what changes between them, such as compiler options. Choose a configuration for one build without changing the project defaults.
 
-Results of different configurations are kept apart, so switching back and forth
-doesn't rebuild anything.
+::: cards
+- checkup_list [Add one build variant](/reference/manifest): Try a different setting and check what Struo reuses when you switch back.
+
+  Help me add one useful configuration variant to an existing target. Read https://struo.run/docs-markdown/guide/graph/configuration for the exact steps. Check the target kind's supported settings and ask which variant I need if the project doesn't make that clear.
+
+  Prefer a per-invocation override for the trial. Show the resolved configuration, build the default and chosen variant on a compatible host, then switch back and report cache reuse. Do not run a cross-compiled result on the wrong platform. Show any manifest diff and commands you couldn't verify.
+
+  Keep changes local and preserve existing defaults unless I approve changing them. Do not install toolchains, publish, deploy, push, or change shared infrastructure without approval.
+:::
+
+<!-- reference -->
 
 Everything on this page goes in `struo.star`. Defaults, flags, config settings, and
 platforms are calls of their own, and the rest are arguments of a target.
@@ -96,7 +103,7 @@ first, then the platform tokens (most specific first, such as `linux-x86_64`
 before `linux`), then one token per flag, then extra tokens. A select takes the
 first branch whose key comes earliest in that order, and `default` is the
 fallback. `struo query schema <kind>` shows which attributes are configurable
-and any extra tokens the ecosystem understands. Each ecosystem guide, such as
+and any extra tokens the ecosystem understands. Each ecosystem's page, such as
 [Apple](/guide/graph/apple), describes its tokens and restrictions in a
 "Choose values by configuration" section.
 

@@ -1,10 +1,18 @@
 # Object Storage Cache
 
-Share results between computers and CI through a storage bucket you own, such as
-Amazon S3 or Azure Blob Storage. There is no server to run.
+Share build results through storage you own without running a cache server. Try a local directory first: save a result from one cache and check that a second, empty cache can retrieve it from the directory.
 
-Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo checks the
-bucket before doing the work, and uploads what it finishes.
+Before you rely on a cloud storage bucket, repeat the check there. We've tested shared directories and simulated storage services, not live cloud services.
+
+::: cards
+- checkup_list [Try a shared directory](/guide/infrastructure/object-storage#usage): Verify reuse without a cloud account.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/object-storage for the exact steps. Help me try an object-storage cache using only a disposable local file:// directory. Inspect a small build for side effects before running it, isolate its configuration and local cache from my normal setup, and keep changes local and reversible. Use no real secrets, remote writes, or provisioning, and do not alter shared storage. Verify a second isolated local cache restores the same result from the directory-backed cache. Show the cache-hit evidence and explain why a repeat in the original local cache alone would not prove sharing. Report any check you could not run.
+:::
+
+<!-- reference -->
+
+Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo checks the bucket before doing the work, and uploads what it finishes.
 
 ## Capabilities
 
@@ -139,7 +147,14 @@ Run your scripts and builds as usual. To check that sharing works, run the same
 work on a second computer that has never built it. It should report a cache hit.
 A hit on the first computer can come from its own local cache.
 
-[Use Struo in CI](/guide/ci) shows a complete workflow with a bucket.
+To check on one computer, make two fresh copies of the same project without
+`.struo/` or previous outputs. Point both at the same empty `file://` directory
+outside the copies. Give each a separate home directory and separate
+`XDG_CACHE_HOME` and `XDG_CONFIG_HOME` directories so they can't share a local cache.
+Build in the first copy, then run `STRUO_CACHE_READ_ONLY=1 struo build` in the
+second. Check for a cache hit and compare the output files from both builds.
+
+[Use Struo in CI](/guide/ci) covers workflow commands and cache access policy. For a bucket, use the authentication settings above.
 
 Restoring a result takes several requests, at least one for each file. If your
 service charges per request, include that in the cost.

@@ -144,7 +144,7 @@ differs from the committed file; a verified refresh commits it.
 Actions that use a toolchain run under the toolchain guard, which checks the
 installation against the facts where the action runs. Only executors whose
 commands Struo supervises can run them: the local host, and providers that say
-so in their guide. Other executors reject them with
+so in their documentation. Other executors reject them with
 `toolchain_guard_unavailable`.
 
 Most actions depend on where the toolchain is installed, so their cache keys
@@ -334,7 +334,7 @@ inspect the exact configuration seen by target kinds.
 
 `struo build`, `struo lint`, `struo run`, and `struo test` accept `--config`
 overrides that layer on top of these workspace defaults for a single
-invocation. See the [configurations guide](/guide/graph/configuration) for
+invocation. See the [configurations page](/guide/graph/configuration) for
 the override model, precedence, and how outputs stay separated.
 
 ### Flags, config settings, and platforms
@@ -411,7 +411,7 @@ See [Bazel Remote APIs](/guide/infrastructure/reapi) for every field.
 The provider name is a workspace policy label. Script headers and command-line
 options select it by name without coupling the script to a provider. See
 [Remote Execution](/guide/infrastructure/remote-execution) and the
-[Tuist guide](/guide/infrastructure/tuist).
+[Tuist page](/guide/infrastructure/tuist).
 
 ## Tuist settings
 
@@ -613,7 +613,10 @@ Ecosystem target kinds can add their own tokens and restrictions.
 
 ## Inspect
 
-Use the graph before running work:
+These queries read the graph without running a build. Some projects only
+reveal their targets during the first build. If Struo says the targets aren't
+known yet, run `struo build` and retry the query. If you only have read access,
+report that discovery is incomplete rather than treating the project as empty.
 
 ```sh
 struo query targets

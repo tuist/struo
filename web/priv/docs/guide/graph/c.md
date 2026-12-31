@@ -1,16 +1,22 @@
 # C and C++ Static Libraries
 
-Build C and C++ libraries with Struo, reuse them until a source file changes, and
-link them into Rust, Zig, Go, Apple, or Android code.
+If two programs use the same C or C++ code, you can compile it once for both. Put the compiled code in a static library, a file you link into each program. The programs can use another language, such as Rust or Zig.
 
-If your project has a `CMakeLists.txt`, Struo can read it, so start with
-[CMake](/guide/graph/cmake). Struo doesn't read Makefiles, so for those projects
-you list the source files in `struo.star`, as this page shows. Your Makefile
-keeps working beside it.
+::: cards
+- checkup_list [Cache a native library](/reference/prelude/c_library): Check whether a second build can reuse the library without recompiling it.
+
+  Help me declare one C or C++ static library with Struo. Read https://struo.run/docs-markdown/guide/graph/c for the exact steps. If CMakeLists.txt already describes it, explain that option first; preserve any Makefile workflow.
+
+  Check the compiler and archiver, declare sources and headers, and build the library twice. Show the archive path and the second build's cache result. If a local consuming target exists, verify that it links and runs its existing tests.
+
+  Keep changes local. Do not install tools, alter public library behavior, push, publish, deploy, or change shared infrastructure without approval. Report the diff and any verification gaps.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
-Install Struo with the [Getting Started guide](/guide/getting-started#installation).
+[Install Struo](/guide/getting-started#installation).
 You also need a C compiler and `ar`, and `c++` for C++ files:
 
 ```sh

@@ -1,7 +1,20 @@
 # Swift SDK
 
-Use the Struo Swift SDK to store files and results in a Struo cache, build graphs, and run commands on
-an execution provider from apps and tools on Apple platforms. Methods are `async`.
+Reuse data your Swift app or tool took time to generate. Try the async cache methods with `Data("hello".utf8)`. Saving it gives you a digest, an identifier based on the bytes. Read the data back with that digest and compare it with the original.
+
+::: cards
+- checkup_list [Add a Swift cache check](/reference/sdk#choose-a-cache): Test saving and reading data in a temporary directory.
+
+  Add a focused Swift test that stores and retrieves Data("hello".utf8) with StruoCache. Read https://struo.run/docs-markdown/guide/sdk/swift for exact steps, release matching, and platform limits.
+
+  Use a new temporary localCacheRoot file URL and assert the retrieved bytes match. Check that the XCFramework and Swift wrapper match the same release. Run the test with the project's existing tooling and report the command, assertion result, and any missing release assets or platform blocker.
+
+  Keep changes local. Do not start remote work, change signing or credentials, delete existing cache data, or commit.
+:::
+
+<!-- reference -->
+
+You can also build graphs and run commands on an execution provider. Local graph builds require macOS because iOS apps cannot start other programs.
 
 ## Installation
 

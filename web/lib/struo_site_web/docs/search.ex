@@ -36,8 +36,8 @@ defmodule StruoSiteWeb.Docs.Search do
   @limits %{page: 5, section: 6, content: 6}
   @snippet_lead 48
   @snippet_length 170
-  @skipped_tags ~w(svg button script style template)
-  @skipped_parts ~w(bar hash tabs)
+  @skipped_tags ~w(svg button script style template summary)
+  @skipped_parts ~w(bar hash tabs prompt-preview)
   @heading_tags ~w(h2 h3 h4)
   @inline_tags ~w(a abbr b code del em i kbd mark s span strong sub sup)
 
@@ -72,7 +72,7 @@ defmodule StruoSiteWeb.Docs.Search do
     [group | _] = Sidebar.guide_tree()
 
     for item <- Sidebar.pages(group) do
-      %Result{kind: :page, url: item.slug, title: [{item.label, false}], trail: "Guide"}
+      %Result{kind: :page, url: item.slug, title: [{item.label, false}], trail: "Explore"}
     end
   end
 
@@ -339,10 +339,13 @@ defmodule StruoSiteWeb.Docs.Search do
     end)
   end
 
-  # Each sidebar page with where it sits, such as "Guide › Toolchains", in
+  # Each sidebar page with where it sits, such as "Explore › Project Types", in
   # reading order.
   defp sidebar_pages do
-    for {tab, tree} <- [{"Guide", Sidebar.guide_tree()}, {"Reference", Sidebar.reference_tree()}],
+    for {tab, tree} <- [
+          {"Explore", Sidebar.guide_tree()},
+          {"Reference", Sidebar.reference_tree()}
+        ],
         group <- tree,
         {url, parents} <- group_pages(group) do
       {url, Enum.join([tab | parents], " › ")}
@@ -364,7 +367,7 @@ defmodule StruoSiteWeb.Docs.Search do
   defp tab_label(url) do
     case Sidebar.tab_for_slug(url) do
       :reference -> "Reference"
-      _ -> "Guide"
+      _ -> "Explore"
     end
   end
 end

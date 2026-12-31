@@ -22,5 +22,5 @@ Struo also discovers an embedded Jest suite with the default test scope when
 the package's `test` script is `jest`. Install the package's development
 dependencies with its package manager before running `struo test jest`.
 
-See the [React Native guide](/docs/guide/graph/react-native) for native
+See the [React Native page](/docs/guide/graph/react-native) for native
 application builds and layouts that require explicit targets.

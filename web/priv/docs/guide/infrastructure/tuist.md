@@ -1,9 +1,16 @@
 # Tuist
 
-[Tuist](https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=docs-tuist-provider)
-is a hosted service for development teams. Connect Struo to it to share results
-between computers, run [actions](/guide/concepts#action) on Tuist's machines, and
-follow builds in the browser.
+If CI has built a result you need, download it to your laptop instead of rebuilding it. Choose the same [Tuist](https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=docs-tuist-provider) project as the cache on both machines. You can also follow runs in your browser.
+
+To run build steps on Tuist workers, request remote execution for your account. Workers may run a step more than once, so send only work that's safe to repeat.
+
+::: cards
+- checkup_list [Prepare a Tuist configuration](/reference/manifest#tuist-settings): Review the capabilities and permissions your project needs.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/tuist for the exact steps. Draft a local configuration for an existing Tuist project using placeholder account and project names. Keep changes local and reversible; use no real secrets, remote writes, provisioning, sign-ins, struo connect, publication, or remote execution. Verify the cache selection refers to the declared infrastructure and review any proposed workers against the documented platform, duration, network, and repeatability limits. Leave publish-on-build disabled. Report the diff and separate checks completed locally from the cache-sharing and live-run checks that require an authorized connection later.
+:::
+
+<!-- reference -->
 
 ## Capabilities
 

@@ -1,13 +1,23 @@
 # Apple Apps and Libraries
 
-Build, run, and test an iOS or macOS app with Struo, and skip the parts that
-haven't changed. This guide describes the app in `struo.star`, so you don't
-need an Xcode project.
+You can build a small SwiftUI app without creating an Xcode project. Describe the app in `struo.star` and reuse unchanged parts on later builds. You'll need a Mac with Xcode to run or test the app.
+
+::: cards
+- checkup_list [Build a small Apple app](/reference/prelude/apple_application): Check whether Struo can use your existing project before adding a build description.
+
+  Help me declare and build a small Apple app with Struo. Read https://struo.run/docs-markdown/guide/graph/apple for the exact steps. If this project already has an Xcode project or Swift package, explain the existing-project option before adding declarations.
+
+  Use a local sample or existing sources and check the host prerequisites. Build one app target twice, show its bundle path and cache results, and run its tests only on a supported host. Report anything you couldn't verify.
+
+  Keep edits local and preserve the existing build. Do not change signing credentials, install runtimes, publish, deploy, push, or change shared infrastructure without my approval. Show the diff.
+:::
+
+<!-- reference -->
 
 ## Start from an existing project
 
 If you already have a project, Struo can read it as it is. Use one of these
-guides instead:
+pages instead:
 
 - [Xcode Projects](/guide/graph/apple/xcode) for an `.xcodeproj` or
   `.xcworkspace`.

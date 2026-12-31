@@ -1,3 +1,19 @@
+[data-part="technical-reference"] {
+  margin-top: var(--noora-spacing-7);
+  border-top: 1px solid var(--noora-surface-border-primary);
+
+  & > summary {
+    cursor: pointer;
+    padding: var(--noora-spacing-6) 0;
+    font: var(--noora-font-weight-semibold) 1rem/1.5rem var(--noora-font-heading);
+    color: var(--noora-surface-label-primary);
+  }
+
+  & > summary::marker {
+    color: var(--struo-primary);
+  }
+}
+
 .tuist-docs .noora-alert :is(ul, ol) {
   padding-left: var(--noora-spacing-5);
 }
@@ -44,6 +60,23 @@
     margin: 0 var(--noora-spacing-6) var(--noora-spacing-6);
   }
 
+  & [data-part="prompt-preview"] {
+    margin: 0 var(--noora-spacing-6) var(--noora-spacing-5);
+    font: var(--noora-font-body-medium);
+    color: var(--noora-surface-label-secondary);
+
+    & summary {
+      cursor: pointer;
+      color: var(--noora-surface-label-primary);
+    }
+
+    & [data-part="prompt-text"] {
+      margin-top: var(--noora-spacing-4);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+
   & [data-part="image"] {
     display: flex;
     position: relative;
@@ -84,6 +117,27 @@
     padding: var(--noora-spacing-6);
     font: var(--noora-font-body-medium);
     line-height: 1.6;
+  }
+}
+
+[data-part="feature-card"]:only-child {
+  grid-column: 1 / -1;
+  background: var(--struo-card-gradient);
+
+  & [data-part="image"] {
+    justify-content: flex-start;
+    padding: var(--noora-spacing-6) var(--noora-spacing-6) 0;
+    height: auto;
+    text-align: left;
+    background: none;
+  }
+
+  & [data-part="icon"] {
+    display: none;
+  }
+
+  & [data-part="body"] {
+    padding-top: var(--noora-spacing-3);
   }
 }
 

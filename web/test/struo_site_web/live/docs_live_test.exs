@@ -31,7 +31,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
     {:ok, view, html} = live(conn, ~p"/docs/guide/why")
 
     assert html =~ ~s(id="docs-search-trigger")
-    assert has_element?(view, ~s(#docs-search-dialog [role="option"]), "Getting Started")
+    assert has_element?(view, ~s(#docs-search-dialog [role="option"]), "Connect your agent")
 
     results =
       view
@@ -145,7 +145,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/docs/guide/getting-started")
 
     assert has_element?(view, "nav[aria-label='Adjacent documentation pages']")
-    assert has_element?(view, "a[data-part='previous-page'][href='/docs/guide/why']")
+    assert has_element?(view, "a[data-part='previous-page'][href='/docs/reference']")
     assert has_element?(view, "a[data-part='next-page'][href='/docs/guide/concepts']")
   end
 
@@ -180,7 +180,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
   end
 
   test "a page's structured data places it in the docs hierarchy", %{conn: conn} do
-    html = conn |> get(~p"/docs/guide/memory/evidence") |> html_response(200)
+    html = conn |> get(~p"/docs/guide/memory/reviews") |> html_response(200)
 
     [json] =
       Regex.run(~r{<script type="application/ld\+json">(.*?)</script>}s, html,
@@ -190,14 +190,14 @@ defmodule StruoSiteWeb.DocsLiveTest do
     graph = Jason.decode!(json)["@graph"]
     site = StruoSiteWeb.Endpoint.url()
 
-    assert %{"headline" => "Query Action Evidence"} =
+    assert %{"headline" => "Know Whether a Review Still Applies"} =
              Enum.find(graph, &(&1["@type"] == "TechArticle"))
 
     assert Enum.find(graph, &(&1["@type"] == "BreadcrumbList"))["itemListElement"]
            |> Enum.map(&{&1["position"], &1["name"], &1["item"]}) == [
              {1, "Documentation", site <> "/docs"},
              {2, "Memory", site <> "/docs/guide/memory"},
-             {3, "Evidence", site <> "/docs/guide/memory/evidence"}
+             {3, "Reviews", site <> "/docs/guide/memory/reviews"}
            ]
   end
 

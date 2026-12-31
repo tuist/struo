@@ -26,7 +26,7 @@ examples are covered by their dedicated toolchain setup and action tests.
 [`lock_proposal`](/reference/prelude/lock_proposal) holds the pins `struo lock` writes.
 The other target kinds cover dependency resolution entry points and intermediate
 stages you may see when inspecting a resolved graph. Use the workspace or
-dependency guide for your ecosystem to choose which target to declare.
+dependency page for your ecosystem to choose which target to declare.
 
 - Bazel: [module metadata](/reference/prelude/bazel_module_metadata),
   [module resolution](/reference/prelude/bazel_module_resolution),
@@ -297,7 +297,7 @@ you already have.
 ## Blood target kinds
 
 A `workspace.blood` or `package.blood` needs no declaration. See the
-[Blood guide](/guide/graph/blood).
+[Blood page](/guide/graph/blood).
 
 - [`blood_workspace`](/reference/prelude/blood_workspace): finds the packages of a
   workspace and creates the targets below
@@ -344,7 +344,7 @@ cache because LLVM debug metadata may differ. Enable stripping explicitly to
 permit LLVM caching; debug information is never removed automatically.
 Compilation and C header translation with `@response` arguments bypass the
 cache because response files can name additional options and inputs. See the
-[Zig guide](/guide/graph/zig).
+[Zig page](/guide/graph/zig).
 
 - [`zig_dependencies`](/reference/prelude/zig_dependencies): locked Zig
   package graph imported from `build.zig.zon`

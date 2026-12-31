@@ -18,9 +18,9 @@ genrule(
 ```
 
 Run `struo lock` after you add one, and commit the `struo.lock` directory. The
-[System Dependencies guide](/guide/graph/system-dependencies#programs-from-github-releases)
+[System Dependencies page](/guide/graph/system-dependencies#programs-from-github-releases)
 shows how to use the program in a command and a script, and the
-[Linting guide](/guide/graph/linting) in a rule of your own.
+[Linting page](/guide/graph/linting) in a rule of your own.
 
 ## Attributes
 

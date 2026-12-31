@@ -1,12 +1,16 @@
 # Language
 
-Struo has one language for describing your project: what it's made of, how to build
-and test it, and the workflows around it. You describe each part once, and people,
-CI, and coding agents all use it.
+Before you copy your project's build rules into `struo.star`, check what Struo can read from your [existing project files](/guide/graph/ecosystems). You may only need to describe what happens after the build.
 
-You may not need to write any of it. Struo reads
-[projects it understands](/guide/graph/ecosystems), such as a Cargo workspace or an
-Xcode project, and you add only what they don't say.
+For example, a test depends on a library. That relationship belongs in the [graph](/guide/graph/), the map of what depends on what. A decision to ask for approval after the test passes belongs in a [loop](/guide/loops). You can write both in [Starlark](/guide/syntax), a language that resembles Python.
+
+::: cards
+- file_text [Find what your manifest needs](/reference/manifest): Check what Struo already knows before you add rules.
+
+  Compare `struo query targets` with the project files and any root `struo.star`. Using https://struo.run/docs-markdown/reference/manifest and https://struo.run/docs-markdown/reference/prelude/loop, show me which dependencies Struo already knows about and which decisions in our workflow belong in a loop. Cite the files or command output behind each recommendation. Don't edit files or run targets. If discovery fails, report why.
+:::
+
+<!-- reference -->
 
 ## The graph: what exists
 

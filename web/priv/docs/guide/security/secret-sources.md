@@ -1,10 +1,18 @@
 # Secret Sources
 
-Tell Struo where to find a secret: a password manager, an environment variable, a
-command, or a file. You declare the secret once, and laptops, CI, and coding agents
-can each find it in their own way.
+You keep a token in your laptop's keychain, but CI reads it from a password manager. Give the token one name in the build and list the places to look for it in order.
 
-This page assumes you have [declared a secret](/guide/security/secrets).
+Struo skips unavailable sources. If it finds the password manager but the vault is locked, it stops with an error instead of trying another credential.
+
+::: cards
+- checkup_list [Check secret source ordering](/reference/manifest#secret-providers): Make fallback rules explicit before using real credentials.
+
+  Read https://struo.run/docs-markdown/guide/security/secret-sources for the exact steps. Review the sources of an already declared secret without reading real values or invoking password managers. Draft local, reversible changes using placeholder references. Use no real secrets, remote writes, provisioning, sign-ins, or production credential commands. In an isolated local fixture with dummy values only, verify an unavailable first source selects the next one and an available but failing command stops resolution rather than falling back. Keep the fixture off shared cache and reporting infrastructure. Show the declared source order, commands, and sanitized outcomes; report checks you could not run.
+:::
+
+<!-- reference -->
+
+This page assumes you have [declared a secret](/guide/security/secrets). You can read its value from a password manager, environment variable, command, or file.
 
 ## Recommended setup
 
@@ -29,7 +37,7 @@ registry = secret(
 ```
 
 Laptops sign in through the manager's app. CI signs in with a machine login, such as
-a 1Password service account token. You replace a credential in one place, and
+a service account token. You replace a credential in one place, and
 nothing in the repository changes.
 
 Add another source only for machines that can't reach the manager.
@@ -64,7 +72,7 @@ and signed in.
 | AWS Secrets Manager | `aws_secrets_manager` | Name or ARN |
 | Google Secret Manager | `gcp_secret_manager` | `name@version` |
 
-Put a manager's options, such as an AWS region or a Vault address, inside
+Put a manager's options, such as its region or server address, inside
 `settings`:
 
 ```starlark
@@ -84,8 +92,7 @@ kind.
 secret_from_env("CI_REGISTRY_TOKEN")
 ```
 
-Use this for CI services that provide their secrets as variables, such as GitHub
-Actions or Buildkite.
+Use this for CI services that provide their secrets as variables.
 
 ### Commands
 

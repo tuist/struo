@@ -1,6 +1,22 @@
 # Find Your Project Type
 
-See what Struo can do with the project you have, and open the guide for it.
+Before you write a build file, check what Struo can build and test from the files you have. For example, you can build a Rust package from its `Cargo.toml`.
+
+See [which projects Struo reads](#projects-struo-reads-without-new-files) and
+[which ones you describe yourself](#projects-you-describe-in-struostar).
+You can always start with [one script](/guide/scripted/).
+
+::: cards
+- checkup_list [Find a starting point](/reference/cli/query/targets): List what you can build now and what you need to set up first.
+
+  Find the smallest safe way to try Struo in this repository. Read https://struo.run/docs-markdown/guide/graph/ecosystems for the exact steps and supported project files. Inspect the root and any explicitly declared project directories without adding configuration yet.
+
+  Identify the project type and prerequisites. Review build scripts before running a local build, then list the targets Struo discovers. Report their names and supported commands, or the exact reason discovery failed. If declarations are needed, propose one small target before editing.
+
+  Keep changes local and preserve the native build. Ask before installations, downloads, or running scripts with external side effects. Do not push, publish, deploy, or change shared infrastructure.
+:::
+
+<!-- reference -->
 
 ## Try your project first
 
@@ -12,12 +28,12 @@ struo query targets
 ```
 
 If Struo builds something and then lists targets, it can read your project as it
-is. Continue with `struo test`, and use the guide below when you need more. If it
+is. Continue with `struo test`, and use the page below when you need more. If it
 says that it found no project, look for your language in the second table.
 
 ## Projects Struo reads without new files
 
-| Your project has | Guide |
+| Your project has | Explore |
 | --- | --- |
 | `Cargo.toml` | [Rust](/guide/graph/rust) |
 | `go.mod` or `go.work` | [Go](/guide/graph/go) |
@@ -56,7 +72,7 @@ different. Compare the result with your current build before you replace it.
 
 ## Projects you describe in `struo.star`
 
-| Language | Guide |
+| Language | Explore |
 | --- | --- |
 | JavaScript and TypeScript with npm, Yarn, or Bun | [JavaScript and TypeScript](/guide/graph/javascript) |
 | Python tests | [`pytest_test`](/reference/prelude/pytest_test) |
@@ -92,7 +108,7 @@ itself, so a package it already has isn't downloaded twice. Your build never
 changes the lockfile.
 
 When you add or upgrade a dependency, do it the way you do today, for example
-with `cargo add` or `go get`. The guide for your project type says what Struo
+with `cargo add` or `go get`. The page for your project type says what Struo
 needs.
 
 ## Share code across mobile platforms

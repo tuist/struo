@@ -1,8 +1,20 @@
 # Container Images
 
-Build container images with Struo from a Dockerfile you already have, or from
-programs Struo builds, without Docker. Then load the image on your computer or
-publish it.
+If you have a `Dockerfile` at the root of your project, run `struo build image` to build it with Docker and Buildx. You don't need a separate Struo file.
+
+If you just need to package a program you've built, you can create an image without Docker or a `Dockerfile`.
+
+::: cards
+- checkup_list [Build an image locally](/reference/prelude/dockerfile_image): Find the image file and check its details without publishing it.
+
+  Help me build one container image locally with Struo. Read https://struo.run/docs-markdown/guide/graph/containers for the exact steps. Inspect the existing Dockerfile or native-image targets and check the tools required for that path.
+
+  Review build commands for side effects before running them. Build the image, report the artifact path and available image metadata, and repeat the build to check what was reused. Do not load or run the image unless I approve it; report those checks as unverified if omitted.
+
+  Keep changes local. Ask before downloading base images or tools. Do not publish an image, use registry credentials, deploy, push, or change shared infrastructure. Show the diff and build evidence.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 

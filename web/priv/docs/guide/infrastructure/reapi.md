@@ -1,14 +1,20 @@
 # Bazel Remote Execution API
 
-Use this page if you already run or rent a cache or build server made for Bazel,
-such as bazel-remote, NativeLink, Kura, BuildBuddy, EngFlow, Buildbarn, or
-Buildfarm. Struo can keep its shared results there and, when the server supports
-it, run [actions](/guide/concepts#action) there. You don't need to use Bazel in your project.
+You can use a Bazel remote cache without moving your project to Bazel. If your service supports the Bazel Remote Execution API (REAPI), Struo can store and retrieve its own build results there.
 
-These servers share a protocol called the
-[Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which
-is why the settings below say `reapi`. If you don't have such a server, pick from
-the [available providers](/guide/infrastructure/#available-providers) instead.
+Caching reuses finished work. [Remote execution](/guide/infrastructure/remote-execution) sends new work to other machines and needs a service with workers. An HTTP-only cache can't run build steps.
+
+::: cards
+- checkup_list [Review a REAPI connection](/reference/infrastructure/cache#existing-reapi-transport): Check your settings without contacting the service.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/reapi for the exact steps. Review or draft local REAPI configuration with placeholder endpoints and credential variable names. Keep changes local and reversible; use no real secrets, remote writes, provisioning, authentication exchanges, or remote execution. Verify transport and TLS requirements, ensure cache and execution select the same server, and check worker platform settings and read-only policy. Confirm custom workload audiences and token exchanges stay in user configuration rather than the repository. Report exact local findings and the small cache-sharing and execution checks an authorized operator must run later.
+:::
+
+<!-- reference -->
+
+Struo doesn't support client certificates or a custom certificate authority.
+
+These servers share the [Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which is why the settings below say `reapi`. If you don't have such a server, pick from the [available providers](/guide/infrastructure/#available-providers) instead.
 
 ## Capabilities
 
@@ -20,9 +26,12 @@ the [available providers](/guide/infrastructure/#available-providers) instead.
 | Project setup | Manual [configuration](#configuration) |
 | Authentication | [Bearer, basic, OpenID Connect, or headers from environment variables](#authentication) |
 
-Struo's cache is tested with bazel-remote, NativeLink, and Kura, and remote
-execution with NativeLink. Try other services, including BuildBuddy and EngFlow,
-on a small project before you rely on them.
+| Server directory | Struo verification |
+| --- | --- |
+| bazel-remote | Shared cache |
+| NativeLink | Shared cache and remote execution |
+| Kura | Shared cache |
+| BuildBuddy, EngFlow, Buildbarn, Buildfarm | Compatible protocol candidates; verify on a small project before relying on them |
 
 ## Prerequisites
 
@@ -172,10 +181,11 @@ infrastructure(
 
 Struo finds the token in this order:
 
-- `STRUO_OIDC_TOKEN`, a JWT the job minted itself, such as a GitLab CI
-  `id_tokens` entry whose `aud` claim matches the expected audience.
-- GitHub Actions, when the workflow grants `permissions: id-token: write`.
-- `amp orb id-token` inside an Amp orb.
+| Token source, in order | Requirement |
+| --- | --- |
+| `STRUO_OIDC_TOKEN` | A JWT the job minted itself, such as a GitLab CI `id_tokens` entry whose `aud` claim matches the expected audience |
+| GitHub Actions | Workflow grants `permissions: id-token: write` |
+| Amp orb | `amp orb id-token` is available |
 
 Services that issue their own access tokens run an OAuth authorization server.
 Configure the exchange in `~/.config/struo/config.toml` by naming its issuer,
@@ -219,13 +229,15 @@ them by name in `struo.star`.
 
 `kind = "oidc"` requires a `grpcs://` or `https://` URL (or loopback for local
 testing) and cannot be combined with an `authorization` entry in `headers_env`.
-Some services also need a fixed header to treat the token as workload
-identity, such as EngFlow's `x-engflow-auth-method: oidc`; set it through
-`headers_env`.
+Some services also need a fixed header to treat the token as workload identity; set it through `headers_env`:
+
+| Service | Required header |
+| --- | --- |
+| EngFlow | `x-engflow-auth-method: oidc` |
 
 ### Bazel HTTP caches
 
-Some Bazel cache servers, such as bazel-remote's HTTP port, use plain HTTP. Give
+Some Bazel cache servers expose an HTTP interface instead of gRPC. Give
 an `https://` URL to use one:
 
 ```starlark
@@ -277,9 +289,13 @@ other's results.
 ## Cleanup
 
 Struo never deletes anything from the server, so set up retention there. Choose a
-service that reports a miss once it has deleted part of a result, as bazel-remote
-and BuildBuddy do. If content disappears later, Struo runs the action again when a
+service that reports a miss once it has deleted part of a result. If content disappears later, Struo runs the action again when a
 build needs it.
+
+| Service | Reports a miss for a partially deleted result |
+| --- | --- |
+| bazel-remote | Yes |
+| BuildBuddy | Yes |
 
 A build publishes results while later actions run and waits for the rest before
 it exits. If you kill a build, its last results may not reach the server, and

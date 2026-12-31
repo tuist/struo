@@ -120,5 +120,5 @@ cmake_project(
 )
 ```
 
-See the [CMake guide](/guide/graph/cmake) for the snapshot refresh and query
+See the [CMake page](/guide/graph/cmake) for the snapshot refresh and query
 workflow.

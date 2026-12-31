@@ -1,11 +1,16 @@
 # Build Artifacts
 
-Package something you built, such as an app, a command-line tool, or a static
-site, and publish it so other people can get it. An artifact never changes after
-Struo creates it, so everyone who receives it gets the same files.
+Give teammates the files you tested without asking them to rebuild the project. An artifact is a package of those files. For a website, you can package `public/` and inspect the archive on your computer before you publish it.
 
-Struo builds, packages, and uploads. The provider you publish to decides how
-people download, install, or open the result.
+::: cards
+- file_text [Package a site locally](/reference/cli/artifact): Inspect the exported files before sharing a build.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/artifacts for the exact steps. Help me package a local static site as an artifact and export it to a project-local directory. Ask which source directory to use, inspect the build steps for side effects, and keep changes local and reversible. Use no real secrets, remote writes, provisioning, or publication, including publish-on-build. Verify the exported archive contains the expected index file and that two exports of unchanged files have the same content identity. Report the commands, output paths, and any checks you could not run.
+:::
+
+<!-- reference -->
+
+An artifact never changes after Struo creates it, so everyone who receives it gets the same files. Struo builds, packages, and uploads; the publication provider decides how people download, install, or open the result.
 
 ## Declare an artifact
 
@@ -71,7 +76,7 @@ supports artifact publication in `struo.star`:
 use_infrastructure(artifacts = {"provider": "team"})
 ```
 
-`team` is the name of an `infrastructure(...)` you declare. The provider's guide
+`team` is the name of an `infrastructure(...)` you declare. The provider's page
 shows what goes in it, how to sign in, and how long it keeps artifacts. You choose
 this provider separately from the ones for the cache and remote execution.
 

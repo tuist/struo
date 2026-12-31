@@ -1,12 +1,20 @@
 # Linting and Static Analysis
 
-Run linters such as Ruff, ESLint, and SwiftLint through Struo. Unchanged code
-isn't checked twice, every linter reports problems in the same format, and one
-option decides which problems fail the build.
+Skip repeat checks for problems such as unused imports. Tell Struo which files and settings your code checker, or linter, reads. You can reuse results when those inputs match and read findings from different tools in one format.
 
-Struo comes with no linters. You describe how to run yours in a short rule that you
-keep in your repository, so you decide its version, its options, and the files it
-reads. The linter keeps its own configuration file.
+::: cards
+- checkup_list [Add a lint check](/reference/cli/lint): Check that one known problem appears at the right file and line.
+
+  Help me run one existing linter through Struo. Read https://struo.run/docs-markdown/guide/graph/linting for the exact rule and report contract. Keep the linter's configuration and version policy, and declare the files and configuration it reads.
+
+  Use a safe local sample to verify one expected finding and its file location, then a clean sample to verify success. Run the unchanged lint target twice and report cache behavior, saved report paths, and exit statuses. Don't weaken lint rules to get a passing result.
+
+  Keep changes local and do not auto-fix application code without approval. Do not push, publish, deploy, or change shared infrastructure. Show the diff and any unverified behavior.
+:::
+
+<!-- reference -->
+
+Keep the rule in your repository. The linter keeps its own configuration file.
 
 ## Run a complete example
 

@@ -1,10 +1,18 @@
 # HTTP Build Cache
 
-Share results between computers and CI through a small cache server. Run the one
-built into Struo, or use a WebDAV or HTTP file server you already have.
+If your laptop keeps rebuilding what CI just built, share the results through an HTTP server you control. Try `struo cache serve` on your own computer before connecting other machines.
 
-Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo asks the
-server before doing the work, and uploads what it finishes.
+Anyone with the built-in server's token can write to the cache. Use separate servers or a server with finer permissions if some users should only read results.
+
+::: cards
+- checkup_list [Review an HTTP cache setup](/reference/infrastructure/cache#http-cache-layout): Check authentication, isolation, and failure behavior locally.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/http-cache for the exact steps. Review this project's HTTP cache configuration and draft local-only corrections. Use a loopback placeholder URL and dummy credentials, keep changes local and reversible, and do not use real secrets, make remote writes, or provision infrastructure. Verify the declared URL, authentication variable names, and read-only policy against the documented contract. If a safe local server test is possible, use a disposable data directory and show authenticated access and a rejected request without its dummy token; otherwise report those checks as unverified. Do not contact an existing cache.
+:::
+
+<!-- reference -->
+
+Run the server built into Struo, or use a WebDAV or HTTP file server you already have. Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo asks the server before doing the work, and uploads what it finishes.
 
 ## Capabilities
 
@@ -139,10 +147,9 @@ them, with a `grpcs://` URL or, for an HTTP-only server, an `https://` one.
 ### Use it from CI
 
 Add the token as a CI secret and pass it to the job as `BUILD_CACHE_TOKEN`.
-[Use Struo in CI](/guide/ci) shows a complete workflow.
+[Use Struo in CI](/guide/ci) covers workflow commands and cache access policy.
 
-Struo can't store results in a CI service's own cache or build artifacts, such as
-GitHub Actions cache or Buildkite Cache. Use an HTTP cache or a
+Struo can't store results in a CI service's own cache or build artifacts. Use an HTTP cache or a
 [storage bucket](/guide/infrastructure/object-storage) that the jobs can reach.
 
 ### Restrict untrusted jobs

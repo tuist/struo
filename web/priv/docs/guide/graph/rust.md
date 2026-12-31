@@ -1,12 +1,22 @@
 # Rust and Cargo
 
-Build, test, and run a Cargo project with Struo, and skip the work that is
-already done. Struo reads your `Cargo.toml`, so you can start without adding any
-files.
+Focus on one package in a Cargo workspace. Struo reads `Cargo.toml` so you can build that package and run its unit tests separately from the code examples in its documentation.
+
+::: cards
+- checkup_list [Try a Cargo package](/reference/prelude/cargo_workspace): Run both sets of tests and see what a second build reuses.
+
+  Help me try Struo on one Cargo package. Read https://struo.run/docs-markdown/guide/graph/rust for the exact steps. Use Cargo.toml and the existing lockfile, check the Rust compiler and linker, and inspect build scripts before execution.
+
+  Build before querying target names. Run the selected package's unit and documentation tests, repeat the build, and report test totals, output paths, and cache reuse. Do not add the unrelated struo crate from crates.io.
+
+  Keep changes local and preserve the Cargo workflow. Ask before downloads, installations, or dependency updates. Do not push, publish, deploy, or change shared infrastructure. Show any diff and checks you couldn't run.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
-Install Struo with the [Getting Started guide](/guide/getting-started#installation),
+[Install Struo](/guide/getting-started#installation),
 and the Rust compiler your project uses. The `struo` crate on crates.io is an
 unrelated project, so don't add it to `Cargo.toml`.
 
@@ -314,21 +324,10 @@ directory. Copy the flags you need into the project's file.
 
 ## Keep Cargo commands
 
-You can keep typing `cargo build` and `cargo test`. With
-[mise](https://mise.jdx.dev/), add this to `mise.toml` and run `mise reshim`:
-
-```toml
-[wrappers.cargo]
-command = "struo"
-args = ["cargo", "--"]
-```
-
-`cargo build` and `cargo test` now go through Struo. They accept `--quiet`,
+Pass Cargo arguments through `struo cargo --` to use Struo for `build` and `test`. These accept `--quiet`,
 `--locked`, `--offline`, `--frozen`, and `--manifest-path Cargo.toml`. Every other
 command, including `cargo build --release`, `cargo check`, and `cargo clippy`,
 runs the Cargo you have installed.
-
-Without mise, put `struo cargo --` in front of the arguments:
 
 ```sh
 struo cargo -- test

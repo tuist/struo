@@ -60,5 +60,5 @@ cmake_workspace(
 ```
 
 Graph loading rejects the snapshot when a bound input or selection value
-changes. See the [CMake guide](/guide/graph/cmake) for the explicit refresh
+changes. See the [CMake page](/guide/graph/cmake) for the explicit refresh
 workflow.

@@ -16,6 +16,11 @@ for command output and declared outputs. Cached content stays in the shared
 content-addressed store instead of being duplicated in project memory. See
 [Evidence](/guide/memory/evidence) for the records you can query.
 
+`struo query evidence` lists recorded actions, not every command invocation.
+For example, `struo build` can report a cached target while its most recent
+action record still says `cache=miss`. Use the command's own output to check
+whether that invocation reused the target.
+
 ## Location
 
 The memory database is workspace-local. The `XDG_CACHE_HOME` and

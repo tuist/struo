@@ -1,25 +1,27 @@
 # Triggers
 
-Keep the rules for what CI runs in `struo.star` instead of in your CI service's
-workflow file. A trigger says "when this branch changes, test these
-[targets](/guide/concepts#target)", and one fixed CI job asks Struo what to do.
+Change which tests run without editing your CI workflow each time. A trigger is a rule in `struo.star` that pairs an event with work to run. For example, `verify-main` can test `checks/core` when someone pushes to `main`.
 
-You don't need triggers to use Struo in CI. A normal workflow that runs
-`struo build` and `struo test` is simpler and can use a shared cache.
-[Use Struo in CI](/guide/ci) shows one, and most projects should start there.
+Triggers are experimental. You maintain the CI job that passes events to Struo, and trigger runs don't use your shared cache.
 
-Triggers add these things over a normal workflow:
+::: cards
+- checkup_list [Draft and inspect a trigger](/reference/cli/run): Check event matching and approved definitions locally.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/triggers for the exact steps. Draft a trigger for an existing local test target and a synthetic event file outside the repository. Keep changes local and reversible; use no real secrets, remote writes, provisioning, commits, CI dispatches, or trigger execution. Verify the draft with the documented validation command. If an approved trigger is already active, inspect matching and nonmatching events with trigger-plan; do not change activation state without asking. Confirm the target supports the selected verb and explain how base affects affected-test selection. Report command outputs and any checks blocked by the uncommitted draft.
+:::
+
+<!-- reference -->
+
+You don't need triggers to use Struo in CI. A normal workflow that runs `struo build` and `struo test` is simpler and can use a shared cache. [Use Struo in CI](/guide/ci) shows one, and most projects should start there.
+
+Compared with a normal workflow:
 
 - You change what CI runs without editing the workflow file.
 - CI follows the rules from a commit you approved, so a pull request can't skip
   its own tests by editing them.
 - The same rules work on any CI service you connect.
 
-They also cost something: a trigger run doesn't use your shared cache. On a fresh
-CI machine it starts with an empty local cache and does all the work. Triggers
-are experimental, and you connect them to your CI service with a script you
-maintain, such as the [GitHub Actions](/guide/infrastructure/github-actions) or
-[Buildkite](/guide/infrastructure/buildkite) example.
+On a fresh CI machine a trigger run starts with an empty local cache and does all the work. Choose an adapter from the [examples below](#connect-a-ci-service).
 
 ## Declare a trigger
 
@@ -210,13 +212,15 @@ Copy a complete example and adapt it:
 - [Buildkite](/guide/infrastructure/buildkite) adds one job per trigger to a
   running build.
 
-Other services can work the same way, but Struo has no example for them. The
-features to look at are
-[Woodpecker configuration extensions](https://woodpecker-ci.org/docs/usage/extensions/configuration-extension),
-[Jenkins Scripted Pipelines](https://www.jenkins.io/doc/book/pipeline/getting-started/),
-[GitLab dynamic child pipelines](https://docs.gitlab.com/ci/pipelines/downstream_pipelines/#dynamic-child-pipelines),
-[CircleCI dynamic configuration](https://circleci.com/docs/guides/orchestrate/dynamic-config/),
-and [Azure Pipelines matrices](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/phases?view=azure-devops#multi-job-configuration).
+Other services can work the same way, but Struo has no example for them. Consult their workflow-generation features:
+
+| Service | Feature |
+| --- | --- |
+| Woodpecker | [Configuration extensions](https://woodpecker-ci.org/docs/usage/extensions/configuration-extension) |
+| Jenkins | [Scripted Pipelines](https://www.jenkins.io/doc/book/pipeline/getting-started/) |
+| GitLab | [Dynamic child pipelines](https://docs.gitlab.com/ci/pipelines/downstream_pipelines/#dynamic-child-pipelines) |
+| CircleCI | [Dynamic configuration](https://circleci.com/docs/guides/orchestrate/dynamic-config/) |
+| Azure Pipelines | [Matrices](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/phases?view=azure-devops#multi-job-configuration) |
 
 Protect the setup before you require it for merging:
 

@@ -1,7 +1,16 @@
 # Secrets
 
-Give a credential, such as a registry token, to a script that needs it. Struo keeps
-the value out of your repository, its cache, and its logs.
+Give a publishing script a registry token without putting the token in your repository. Declare it as a secret and pass it to the publish step by name, such as `REGISTRY_TOKEN`.
+
+Steps that use secrets run locally. Keep the token out of files the script writes, because Struo can't hide it there.
+
+::: cards
+- checkup_list [Try a dummy secret](/reference/modules/#secrets): Check that the step gets the value and Struo hides it in captured output.
+
+  Read https://struo.run/docs-markdown/guide/security/secrets for the exact steps. Inspect the intended secret-bearing target, but do not run its publishing script. In a disposable local fixture, replace the side effect with a harmless command and supply a dummy value of at least eight bytes. Keep changes local and reversible. Use no real secrets, remote writes, provisioning, publishing, or remote execution, and isolate the fixture from shared cache and live reporting configuration. Verify the dummy value is redacted in captured output, the action refuses to start when its source is unavailable, and its caching policy follows the documented contract. Report commands and sanitized results, not credential values.
+:::
+
+<!-- reference -->
 
 ## Give a secret to a script
 

@@ -1,12 +1,18 @@
 # Remote Execution
 
-Run [actions](/guide/concepts#action) on another computer instead of yours. Use it when builds are too heavy
-for your laptop or CI machine, or when an action needs an operating system you
-don't have.
+Move heavy builds off your laptop or use an operating system you don't have. With a remote computer (a worker) configured, add `--remote` to your build command, for example `struo build --remote your_target`.
 
-An [infrastructure provider](/guide/infrastructure/#available-providers) supplies
-the computers, called workers. You keep using the same commands and add
-`--remote`.
+Check which files and tools the build needs first. The worker receives only the inputs you declare. If a remote step fails, the build fails without retrying that step on your laptop.
+
+::: cards
+- checkup_list [Check remote readiness locally](/reference/infrastructure/execution): Review inputs, worker tools, and repeatability before uploading anything.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/remote-execution for the exact steps. Ask which target or script I want to prepare, then inspect its declared inputs, outputs, tools, environment, timeout, and side effects. Draft only local, reversible changes with placeholder infrastructure names. Use no real secrets, remote writes, provisioning, remote execution, or orchestrator commands. Verify every project file the action reads is declared and that the intended worker can supply the required tools. Run a local check only if it cannot publish, access secrets, or change external state. Report evidence, repeatability concerns, and checks that still require an authorized worker.
+:::
+
+<!-- reference -->
+
+An [infrastructure provider](/guide/infrastructure/#available-providers) supplies the computers, called workers. You keep using the same commands and add `--remote`.
 
 ## Select a provider for execution
 
@@ -30,7 +36,7 @@ use_infrastructure(
 ```
 
 `workers` is a name you choose. Workers read their input files from the cache, so
-use the same provider for both. Each provider's guide lists its own settings and
+use the same provider for both. Each provider's page lists its own settings and
 how to sign in.
 
 ## Run graph actions remotely
@@ -166,14 +172,18 @@ does all the work again.
 
 For every remote action that isn't cached, Struo:
 
-1. Uploads the declared input files. On Tuist Linux workers and Remote Execution
-   API servers, Struo skips larger files that the shared cache already has.
+1. Uploads the declared input files. The worker services listed below skip larger files that the shared cache already has.
 2. Runs the command on a worker with the declared working directory, environment
    variables, and timeout. Your provider credentials are not passed to it.
 3. Downloads the declared outputs after the command succeeds.
 
 A command can stay quiet for as long as its timeout allows. An upload or download
 that makes no progress for 30 seconds fails.
+
+| Worker service | Reuses larger inputs already in the cache |
+| --- | --- |
+| [Tuist Linux workers](/guide/infrastructure/tuist#run-actions-on-tuist-workers) | Yes |
+| [Remote Execution API servers](/guide/infrastructure/reapi) | Yes |
 
 Remote actions use little memory on your computer.
 [Memory limits](/guide/local-execution/memory-limits) cover the actions that run
@@ -183,7 +193,7 @@ locally.
 
 Struo schedules every action from the computer that runs it, so an action that
 reads another action's output waits for the network between Struo and the
-service. On Tuist Linux workers and Remote Execution API services, a small
+service. On the worker services listed above, a small
 uncached action in such a chain takes about three round trips: one to upload
 its inputs while Struo looks for a cached result, one to run it, and one to
 read its outputs. Actions that do not depend on each other share that wait.
@@ -211,12 +221,13 @@ Struo copies your Git worktree there, plans the build there, and shows the outpu
 as if it ran on your computer. The build's round trips then stay inside the
 provider's network.
 
-Choose the provider of the orchestrator in `struo.star`.
-[Tuist](/guide/infrastructure/tuist#run-struo-on-an-orchestrator) can supply one:
+Choose an infrastructure provider that supports orchestrators in `struo.star`:
 
 ```starlark
-use_infrastructure(orchestrator = {"provider": "tuist"})
+use_infrastructure(orchestrator = {"provider": "team"})
 ```
+
+`team` names infrastructure you have declared. See the [provider directory](/guide/infrastructure/#available-providers) for support and provider-specific setup.
 
 Remote builds and tests now run from the orchestrator, with the same commands as
 before:

@@ -52,5 +52,5 @@ struo query target cmake-greeting
 struo query 'MATCH (root:Target {id: "cmake-greeting"})-[:DEPENDS_ON*]->(dep:Target) RETURN dep.id, dep.kind'
 ```
 
-See the [CMake guide](/guide/graph/cmake) for the complete build and snapshot
+See the [CMake page](/guide/graph/cmake) for the complete build and snapshot
 workflow.

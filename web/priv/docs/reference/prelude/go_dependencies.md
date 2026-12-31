@@ -46,5 +46,5 @@ go_dependencies(
 )
 ```
 
-See the [Go guide](/guide/graph/go#import-external-modules) for the update and
+See the [Go page](/guide/graph/go#import-external-modules) for the update and
 vendoring workflow.

@@ -1,10 +1,20 @@
-# Infrastructure for Shared Cache and Remote Execution
+# Remote Cache and Remote Execution
 
-Struo works on one computer without any setup. Add infrastructure when you want
-to share finished work, run it on other computers, or publish what you build.
+If CI built the code you just checked out, download the result from a [remote cache](#share-results-across-machines) instead of building it again. Both machines need matching inputs, operating systems and architectures.
 
-These are three separate choices. Most teams start with a shared cache and stop
-there until builds get slow for another reason.
+You can also [run work on another machine](#run-actions-on-another-machine)
+or [publish files for others to download](/guide/infrastructure/artifacts).
+[Compare providers](#available-providers) to see which services you need.
+
+::: cards
+- checkup_list [Plan shared infrastructure](/reference/infrastructure/providers): Choose a cache, workers, or publication without creating resources.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure for the exact steps. Inspect this project's build setup and recommend whether to start with shared caching, remote execution, or artifact publication. Draft only the necessary local configuration using placeholder endpoints and credential variable names. Keep changes local and reversible; use no real secrets, remote writes, provisioning, sign-ins, or connection commands. Verify that each selected capability exists in the documented contract and that the example configuration selects the intended named infrastructure. Report platform compatibility limits and a concrete future verification procedure, without claiming an unrun remote check passed.
+:::
+
+<!-- reference -->
+
+Struo works on one computer without any setup. Most teams start with a shared cache and stop there until builds get slow for another reason.
 
 | You want to | Use |
 | --- | --- |
@@ -93,7 +103,7 @@ The cache and the workers can come from different providers.
 Some features need more than a cache: observability, which lets you follow a build or
 test while it runs, [publishing](/guide/infrastructure/artifacts) to other people, [selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection),
 and [handing out tests](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) to
-CI jobs. Tuist is the only provider in this table that supports them today.
+CI jobs. The hosted service in the table is the only listed provider that supports these capabilities today.
 
 ## Run locally for one invocation
 

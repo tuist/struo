@@ -1,7 +1,7 @@
 # SDK Reference
 
 These rules apply to every [Struo SDK](/guide/sdk/). To install one and see its functions, read the
-guide for your language.
+page for your language.
 
 ## Choose a cache
 
@@ -205,7 +205,7 @@ every language, in its own spelling, such as `:not_found` in Ruby and `"notFound
 Mistakes in a call are `invalid_argument`, `invalid_digest`, or `invalid_path`. The rest are rare:
 `corrupt`, `protocol`, `exhausted`, `io`, `internal`, and `other`. Later versions can add kinds, so
 handle the ones you don't know. Rust has types instead of names, and Swift has kinds only for graphs.
-Each [guide](/guide/sdk/) shows how to read them.
+Each [SDK page](/guide/sdk/) shows how to read them.
 
 ## Transfer budgets
 

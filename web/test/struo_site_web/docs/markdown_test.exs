@@ -101,10 +101,11 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
              ["Rust & <b>", "Loops"]
 
     assert [_] = Floki.find(tree, "[data-part=copy-prompt]")
-    assert [prompt] = Floki.find(tree, "template[data-part=copy-source]")
+    assert [prompt] = Floki.find(tree, "details [data-part=prompt-text]")
 
-    assert Floki.text(prompt) ==
-             "Run `struo build` && read <page>.\n\nProve that it works."
+    assert Floki.text(prompt) =~ "Run `struo build` && read <page>.\n\nProve that it works."
+    assert Floki.text(prompt) =~ "Stop and ask me before downloading or installing"
+    assert Floki.text(prompt) =~ "wait for my approval before trying another installer"
 
     assert html =~ "After <strong>the</strong> cards."
   end
@@ -171,6 +172,31 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
 
            See [the CLI](https://example.com/docs-markdown/reference/cli) and [mise](https://mise.jdx.dev/).
            """
+  end
+
+  test "technical sections stay addressable and agents get the details without prompt instructions" do
+    source = """
+    # Scripts
+
+    ::: cards
+    - copy [Check inputs](/reference/checks): Find missing inputs.
+
+      Edit a script for me.
+    :::
+
+    <!-- reference -->
+
+    ## Inputs
+
+    Declare files with `input`.
+    """
+
+    page = Markdown.render(source)
+    assert [_] = Floki.find(Floki.parse_fragment!(page.html), "details:not([open]) h2#inputs")
+    markdown = Markdown.portable(source, "https://example.com")
+    assert markdown =~ "https://example.com/docs-markdown/reference/checks"
+    assert markdown =~ "## Technical reference\n\n## Inputs\n\nDeclare files with `input`."
+    refute markdown =~ "Edit a script for me."
   end
 
   test "wraps tables for the NooraTable hook" do

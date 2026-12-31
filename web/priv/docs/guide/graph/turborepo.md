@@ -1,8 +1,18 @@
 # Turborepo Workspaces
 
-Build and test an existing Turborepo workspace with Struo, and skip the tasks whose
-files haven't changed. Your `turbo.json` still decides which tasks exist, so there
-is nothing to translate.
+If you delete a package's `dist/` folder, you may be able to restore it without rebuilding. Struo reads the outputs you list in Turborepo 2's `turbo.json` and can restore them from a previous build with matching inputs.
+
+::: cards
+- checkup_list [Try a Turborepo task](/reference/prelude/turbo_workspace): Check which files Struo can reuse and flag unsupported settings.
+
+  Help me try Struo on this Turborepo workspace. Read https://struo.run/docs-markdown/guide/graph/turborepo for the exact steps and supported settings. Check Node.js and installed packages, then inspect turbo.json or turbo.jsonc and the selected package scripts.
+
+  List targets, build one safe application task and its dependencies, and run a test task. Repeat the build and report cache results and declared output paths. Explain that each test task is one suite rather than claiming individual test-case selection. Report unsupported configuration without removing it.
+
+  Keep changes local and preserve the lockfile and Turborepo workflow. Do not run publishing tasks, deploy, push, or change shared infrastructure. Show any diff and verification gaps.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 

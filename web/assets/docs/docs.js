@@ -94,9 +94,10 @@ function setupTocScrollSpy() {
   function update() {
     frame = 0;
     const links = [...document.querySelectorAll('#docs-toc [data-part="list"] a')];
-    const headings = links.map((link) => document.getElementById(headingId(link.hash))).filter(Boolean);
-    if (!headings.length) return;
-    const current = headings.find(({ id }) => id === pinned) ?? reading(headings);
+    const headings = links
+      .map((link) => document.getElementById(headingId(link.hash)))
+      .filter((heading) => heading?.getClientRects().length);
+    const current = headings.find(({ id }) => id === pinned) ?? (headings.length ? reading(headings) : null);
     links.forEach((link) => link.toggleAttribute("data-active", headingId(link.hash) === current?.id));
   }
 
@@ -110,7 +111,17 @@ function setupTocScrollSpy() {
 
   window.addEventListener("scroll", request, { passive: true });
   window.addEventListener("resize", request);
-  window.addEventListener("docs:page-shown", () => pin(headingId(window.location.hash)));
+  window.addEventListener("docs:page-shown", () => {
+    const id = headingId(window.location.hash);
+    const heading = document.getElementById(id);
+    const reference = heading?.closest('details[data-part="technical-reference"]');
+    if (reference) {
+      reference.open = true;
+      heading.scrollIntoView();
+    }
+    pin(id);
+  });
+  document.addEventListener("toggle", request, true);
   ["wheel", "touchmove", "keydown", "pointerdown"].forEach((type) =>
     window.addEventListener(type, () => pin(""), { capture: true, passive: true }),
   );

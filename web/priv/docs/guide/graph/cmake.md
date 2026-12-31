@@ -1,17 +1,24 @@
 # CMake Projects
 
-Build and test an existing CMake project with Struo, run only the tests a change
-affects, and link its libraries into code in other languages. Struo reads your
-`CMakeLists.txt`, so you can start without adding any files.
+After you edit a library, see which tests depend on it without rewriting `CMakeLists.txt`. Struo reads your CMake project and can run those tests through CTest. This workflow doesn't share compiled files or test results through the cache.
 
-CMake and Ninja still compile your code. They rebuild only the files that changed,
-on each computer. Struo doesn't put the compiled files or the test results in a
-shared cache. If you need that for a small library, declare it as a
-[`c_library`](/guide/graph/c).
+::: cards
+- checkup_list [Inspect a CMake build](/reference/prelude/cmake_native_workspace): Pick one source file and see which tests Struo selects.
+
+  Help me try Struo on an existing CMake project without changing CMakeLists.txt. Read https://struo.run/docs-markdown/guide/graph/cmake for the exact steps. Check CMake, Ninja, and the compiler first.
+
+  List the discovered targets, build one program, and run its CTest tests. Use one real source path to inspect affected-test selection. Repeat the build and distinguish Ninja's local incremental work from Struo shared caching, which this workflow doesn't provide. Report commands, target names, and test results.
+
+  Keep changes local and preserve the existing build. Ask before installing tools or running setup scripts. Do not publish, deploy, push, or change shared infrastructure.
+:::
+
+<!-- reference -->
+
+CMake and Ninja rebuild changed files on each computer. For shared caching of a small static library, consider declaring a [`c_library`](/guide/graph/c).
 
 ## Prerequisites
 
-Install Struo with the [Getting Started guide](/guide/getting-started#installation).
+[Install Struo](/guide/getting-started#installation).
 Struo builds with Ninja, even if you normally use another generator:
 
 ```sh

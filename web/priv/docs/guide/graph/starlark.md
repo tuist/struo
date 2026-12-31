@@ -1,5 +1,19 @@
 # Starlark
 
+If a Rust library needs a C library, you shouldn't have to remember which to build first. Describe the connection in `struo.star` using Starlark, a small language similar to Python. Then ask Struo to build the Rust library.
+
+::: cards
+- checkup_list [Connect two targets](/reference/modules/): Add a missing dependency and check that both parts build together.
+
+  Help me connect two local build targets with Starlark. Read https://struo.run/docs-markdown/guide/graph/starlark for the exact steps. Inspect the existing root struo.star and loaded helpers, and query the target-kind schemas before choosing attributes or dependency roles.
+
+  Add only the missing declaration or dependency. Validate the edited graph, list the resolved targets, and build the consuming target. Run its existing safe tests and repeat the build to check reuse. Report the dependency relationship, commands, and output paths.
+
+  Keep changes local and preserve existing comments and targets. Do not push, publish, deploy, or change shared infrastructure. Show the diff and any unsupported or unverified behavior.
+:::
+
+<!-- reference -->
+
 [Starlark](https://starlark-lang.org/) is a small language that resembles
 Python. Bazel uses it for `BUILD` files. Struo uses it for everything you can
 express in its [language](/guide/language): targets, your own target kinds,
@@ -11,8 +25,6 @@ The code goes in two kinds of files:
   its settings.
 - Other `.star` files hold functions that `struo.star` loads.
 
-This page writes a graph step by step: a C library, a Rust library that calls
-it, a release configuration, a macro, and a custom target kind.
 [Loops](/guide/loops) has its own page.
 
 ## Start with one target
@@ -372,9 +384,7 @@ use_infrastructure(cache = {"provider": "remote"})
 The [manifest reference](/reference/manifest#settings) lists every setting. Call them
 outside `directory(...)`, and each one except those with a `name` and `trigger` at
 most once. An empty `struo.star` is valid. Declare the
-[tools your targets use](/guide/graph/system-dependencies) in the same file. If your
-project already has a `mise.toml`, Struo uses the versions in it for the tools you
-don't declare; see [Tool Requirements](/reference/modules/#tool-requirements).
+[tools your targets use](/guide/graph/system-dependencies) in the same file. See [Tool Requirements](/reference/modules/#tool-requirements) for how Struo resolves tools you don't declare.
 
 ## Edit the file from a tool
 

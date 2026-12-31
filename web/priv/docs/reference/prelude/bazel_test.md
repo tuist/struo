@@ -12,7 +12,7 @@ and `bazel_rule_kind` to the selected native graph.
 Build can execute a supported default, hidden, and validation action closure
 without running tests. The pinned analysis bridge requires the installation,
 compiled bridge, driver, real Python interpreter, and OS confinement described
-in the [Bazel guide](/guide/graph/bazel). Struo supplies demanded repository
+in the [Bazel page](/guide/graph/bazel). Struo supplies demanded repository
 producers; it does not invoke native dependency selection.
 
 Graph-owned test and coverage execution remain unsupported. Setting
@@ -56,7 +56,7 @@ Bazel targets. Other wrapper argument shapes can pass through to native Bazel;
 that route uses native solving and caches outside Struo's graph.
 
 See [`bazel_workspace`](/reference/prelude/bazel_workspace) for seed attributes
-and the [Bazel guide](/guide/graph/bazel) for exact wrapper routing.
+and the [Bazel page](/guide/graph/bazel) for exact wrapper routing.
 
 ## Sources
 

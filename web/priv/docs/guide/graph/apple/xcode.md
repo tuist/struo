@@ -1,8 +1,18 @@
 # Build Xcode Projects
 
-Build and test an existing Xcode project with Struo, and skip the targets that
-haven't changed. Your `.xcodeproj` stays as it is, and you keep editing it in
-Xcode.
+Keep editing your project in Xcode without maintaining a second build description. On a Mac with Xcode, Struo can read your `.xcodeproj` or `.xcworkspace` and reuse unchanged parts of the build.
+
+::: cards
+- checkup_list [Compare an Xcode target](/reference/prelude/xcode_workspace): Build one app or library and compare the result with Xcode's output.
+
+  Help me try Struo on one Xcode project target. Read https://struo.run/docs-markdown/guide/graph/apple/xcode for the exact steps and compatibility caveats. Check Xcode selection and existing package-manager setup, and review Run Script phases before execution.
+
+  Build a safe local target and run its tests on a supported destination. If Swift packages prevent target queries, use the documented graph inventory. Repeat the build and report cache reuse, test results, and the app or library path. Compare relevant bundle contents with an Xcode build if available; state any missing comparison.
+
+  Keep changes local and preserve the project and package pins. Ask before downloads, setup scripts, or simulator changes. Do not change signing credentials, archive for distribution, publish, deploy, push, or change shared infrastructure. Show any diff and verification gaps.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
@@ -220,27 +230,13 @@ Xcode, or [declare the targets you need](/guide/graph/apple).
 
 ## Keep xcodebuild commands
 
-You can keep typing `xcodebuild` and let Struo answer the builds it supports. This
-uses a [mise](https://mise.jdx.dev/) command wrapper. Add it to the project's
-`mise.toml`, then run `mise reshim`:
-
-```toml
-[wrappers.xcodebuild]
-command = "struo"
-args = ["xcodebuild", "--"]
-```
-
-```sh
-xcodebuild -project Client.xcodeproj -scheme Client -configuration Debug build
-```
+Pass Xcode build arguments through `struo xcodebuild --` to use Struo for the builds it supports.
 
 Struo handles a plain build that names a `-configuration` and a scheme with the
 same name as a target. The configuration must match the one Struo uses, `Debug`
 unless you changed it. Everything else goes to Xcode's own `xcodebuild` with the
 same arguments, including tests, archives, destinations, and custom build
 settings.
-
-Without mise, call it directly:
 
 ```sh
 struo xcodebuild -- -project Client.xcodeproj -scheme Client -configuration Debug build

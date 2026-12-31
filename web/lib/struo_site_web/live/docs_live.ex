@@ -34,8 +34,7 @@ defmodule StruoSiteWeb.DocsLive do
        markdown: "",
        not_found: false,
        meta_description:
-         "Guides and reference for Struo: get started, cache scripts, describe a typed build " <>
-           "graph, and connect a remote cache and remote execution.",
+         "Diagnose slow builds, share a build cache with CI, and find the tests affected by your changes. Try Struo on one task first.",
        canonical_url: Endpoint.url() <> "/docs",
        head_image: og_image_url("index.jpg")
      )}
@@ -100,15 +99,21 @@ defmodule StruoSiteWeb.DocsLive do
     <.layout current_slug="/docs" tab={:guides} headings={[]} markdown="">
       <div id="docs-overview">
         <section data-part="hero">
-          <h1>Struo documentation</h1>
+          <h1>Explore Struo</h1>
           <p>
-            Struo is an automation language. You describe your builds, tests, scripts, and
-            workflows once, and people, CI, and coding agents all run them the same way.
+            A one-line change shouldn't mean a full rebuild. Struo can reuse a build step's
+            result when its inputs and settings match an earlier run.
           </p>
           <p>
-            Remote caching, remote execution, and observability come from the infrastructure
-            providers you choose. You can change providers without rewriting your automation.
+            Ask your coding agent where you could save time, or choose a task below.
           </p>
+          <div>
+            <Noora.Button.button
+              label="Connect your agent"
+              variant="primary"
+              navigate="/docs/guide/harness"
+            />
+          </div>
         </section>
         <Containers.cards cards={overview_cards()} heading_level={2} />
       </div>
@@ -192,52 +197,41 @@ defmodule StruoSiteWeb.DocsLive do
   defp overview_cards do
     [
       %{
-        icon: "player_play",
-        title: "Getting Started",
-        description: "Pick what you want to do, and give its prompt to your agent.",
-        href: "/docs/guide/getting-started"
-      },
-      %{
-        icon: "bulb",
-        title: "Key Concepts",
-        description: "Learn the seven words the guide uses, with one example.",
-        href: "/docs/guide/concepts"
-      },
-      %{
-        icon: "file_text",
-        title: "Scripts",
-        description: "Skip a script when nothing it reads has changed.",
-        href: "/docs/guide/scripted"
-      },
-      %{
         icon: "folders",
-        title: "Your Project",
-        description: "Find the guide for the kind of project you have.",
-        href: "/docs/guide/graph/ecosystems"
+        title: "Skip unchanged work",
+        description:
+          "Edit one library and reuse the parts of your build that don't depend on it.",
+        href: "/docs/guide/local-execution/incremental-builds"
       },
       %{
-        icon: "parentheses",
-        title: "Language",
-        description: "Describe what your project is made of and the workflows around it.",
-        href: "/docs/guide/language"
-      },
-      %{
-        icon: "server",
-        title: "Infrastructure",
-        description: "Choose who provides your remote cache and remote execution.",
-        href: "/docs/guide/infrastructure"
-      },
-      %{
-        icon: "checkup_list",
-        title: "Use Struo in CI",
-        description: "Share finished work between CI and your team.",
+        icon: "users",
+        title: "Share a build cache with CI",
+        description: "Reuse what a teammate or a previous CI job built, even on a fresh machine.",
         href: "/docs/guide/ci"
       },
       %{
-        icon: "message_circle",
-        title: "Coding Agents",
-        description: "Let an agent build, test, and reuse your team's results.",
-        href: "/docs/guide/harness"
+        icon: "checkup_list",
+        title: "Run affected tests",
+        description: "See which tests depend on the files you changed before you run them.",
+        href: "/docs/guide/graph/test-selection"
+      },
+      %{
+        icon: "file_text",
+        title: "Reuse script results",
+        description: "Restore the files a script produced when its inputs haven't changed.",
+        href: "/docs/guide/scripted"
+      },
+      %{
+        icon: "server",
+        title: "Build remotely",
+        description: "Send a build to a more powerful machine or a different operating system.",
+        href: "/docs/guide/infrastructure/remote-execution"
+      },
+      %{
+        icon: "reload",
+        title: "Automate a workflow",
+        description: "Run checks, retry a step, or pause for a teammate's decision.",
+        href: "/docs/guide/loops"
       }
     ]
   end

@@ -9,7 +9,7 @@ Experimental.
 `WORKSPACE.bazel` with its `BUILD` and `.bzl` files, and adds one target for each
 rule. Bazel doesn't need to be installed. Struo finds such a workspace without a
 manifest; declare this target only to change a setting below. The
-[Bazel guide](/guide/graph/bazel) shows how to use it.
+[Bazel page](/guide/graph/bazel) shows how to use it.
 
 Struo runs the build steps itself and reuses their results. A rule, repository, or
 step it doesn't support stops the build with an error, and Struo doesn't hand the

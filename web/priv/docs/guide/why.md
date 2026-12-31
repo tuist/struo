@@ -1,8 +1,20 @@
 # Why Struo
 
-Your automation is written in too many languages, and too much of it belongs to
-the service that runs it. Struo gives you one language and one graph, which can
-integrate the graphs you already have, and lets you choose the infrastructure.
+When a script generates code for a library, who remembers to run it before the tests? Struo tracks that dependency so a change to the script can trigger both steps.
+
+Struo reads your [existing project files](/guide/graph/ecosystems). You only describe the connections they leave out.
+
+If one tool already covers your project and everything runs in seconds, keep it.
+
+::: cards
+- file_text [Try one existing script](/reference/checks): Check whether caching one task would help before changing your build setup.
+
+  Read https://struo.run/docs-markdown/guide/scripted and https://struo.run/docs-markdown/reference/checks. Find one existing script whose result we rebuild, and propose a small local caching experiment. Keep our native project files and CI setup unchanged.
+
+  Ask me to choose the script before editing. Inspect it and its dependencies for side effects; stop if running it would deploy, send data, or change anything outside this project. Add only the input and output declarations it needs. Run it twice and report the commands, output paths, and whether the second run was a cache hit. Keep changes local, do not commit or push, and report any missing prerequisites instead of configuring shared infrastructure.
+:::
+
+<!-- reference -->
 
 ## One project, many graphs
 
@@ -14,7 +26,7 @@ split into pieces that can't see one another:
 | CI jobs | `.github/workflows`, `.gitlab-ci.yml` |
 | Builds and tests | An Xcode project, `CMakeLists.txt`, `turbo.json` |
 | Project dependencies | `Cargo.toml`, `go.mod`, `package.json` |
-| System dependencies | `Brewfile`, `mise.toml`, a setup script |
+| System dependencies | `Brewfile`, a tool-version file, a setup script |
 
 None of these files describes the whole project, so it's hard to optimize. People
 connect the pieces by hand, and anything built on top has to learn every format first.
@@ -53,8 +65,7 @@ same goes for a Bazel graph that your team already trusts.
 
 ## Next steps
 
-- [Getting Started](/guide/getting-started): pick what you want to do, and try it.
-- [Key Concepts](/guide/concepts): the seven words the guide uses, with one
-  example.
+- [Connect your agent](/guide/harness): see what Struo recognizes in your project.
+- [Scripts](/guide/scripted/): reuse the result of a script you already run.
 - [Bazel Alternatives](/guide/bazel-alternatives): compare Struo with other build
   systems.

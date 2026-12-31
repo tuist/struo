@@ -1,12 +1,23 @@
 # Graph
 
-Describe a project as named targets, and Struo can build, test, run, and lint
-each one, reuse finished work, and run only what a change affects.
+If two apps share a library, you can build it once for both. Edit one app and you can leave the other alone.
 
-A **target** is one part of the project, such as a library, an app, or a test
-suite. The **graph** is all the targets and what each depends on. If your
-project already has files that describe this, such as a `Cargo.toml` or an Xcode
-project, Struo reads them. You declare targets yourself only for the rest.
+Struo calls each app or library a **target**. The **graph** shows which targets depend on each other. Struo reads those connections from [project files it recognizes](/guide/graph/ecosystems), so you only need to describe what's missing.
+
+::: cards
+- checkup_list [Try one graph target](/reference/cli/query/targets): Build and test one part of your project, then check what Struo reuses.
+
+  Help me try Struo on one part of this project. Read https://struo.run/docs-markdown/guide/graph for the exact steps. Inspect native project files first and avoid adding declarations for targets Struo can discover.
+
+  Choose a safe local build and test target after reviewing project scripts. Build, list target names and commands, and test the chosen target. Repeat the build and show which results were reused. If a declaration is needed, keep it to one target and validate it before building.
+
+  Keep changes local and preserve the native build. Ask before downloads, installations, or scripts that affect anything outside the project. Do not push, publish, deploy, or change shared infrastructure. Report the diff, commands, and verification gaps.
+:::
+
+<!-- reference -->
+
+For example, Struo can read a `Cargo.toml` or an Xcode project. Build targets
+you declare yourself by name or with `struo build --all`.
 
 ## Start from a native project
 
@@ -218,7 +229,7 @@ has a short example.
 
 ## Next steps
 
-- [Find Your Project Type](/guide/graph/ecosystems): the guide for your
+- [Find Your Project Type](/guide/graph/ecosystems): Explore your
   language or build tool.
 - [Configurations](/guide/graph/configuration): build for several platforms or
   modes.

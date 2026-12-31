@@ -1,15 +1,22 @@
 # Blood Builds and Tests
 
-Build, test, and run a [Blood](https://blood-lang.org) project with Struo, and share
-the results with your team and CI. Struo reads your `workspace.blood` and
-`package.blood` files, so you can start without adding any.
+You can reuse builds of a [Blood](https://blood-lang.org) program and test its libraries without describing the project twice. Struo reads `workspace.blood` and `package.blood` for projects that use Blood 0.0.22.
 
-Blood is young, and its releases are not compatible with each other. This version of
-Struo works with Blood 0.0.22.
+::: cards
+- checkup_list [Try a Blood workspace](/reference/prelude/blood_workspace): Check the compiler version, build one program and run a library's tests.
+
+  Help me try Struo on a Blood project. Read https://struo.run/docs-markdown/guide/graph/blood for the exact steps. Check the project's toolchain version against Blood 0.0.22 and verify the host and Clang prerequisites before running a build.
+
+  Use the existing workspace.blood and package.blood files. Build one program and run one library's tests, then repeat the build and show which results were reused. Report target names, output paths, and failures.
+
+  Keep changes local and leave the existing workflow intact. Do not update the project's language version, publish, deploy, push, or change shared infrastructure without approval.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
-Install Struo with the [Getting Started guide](/guide/getting-started#installation).
+[Install Struo](/guide/getting-started#installation).
 You also need [Clang](https://clang.llvm.org) 16 or newer, which Blood uses to compile
 and link:
 

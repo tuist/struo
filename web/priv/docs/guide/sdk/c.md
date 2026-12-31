@@ -1,8 +1,20 @@
 # C SDK
 
-Use `libstruo` and `struo.h` to store files and results in a Struo cache, build graphs, and run
-commands on an execution provider from C, or from any language that can call C. Functions take and
-return JSON. If you use Rust, Elixir, Swift, Ruby, or JavaScript, choose that SDK instead.
+Reuse a slow step's output in a C tool without starting the `struo` command. To try the cache, store the bytes of `hello`. You'll get a digest, an identifier based on those bytes. Use it to read them back and compare them with the original.
+
+::: cards
+- checkup_list [Check a C cache round trip](/reference/sdk#choose-a-cache): Verify the bytes and free each response, including errors.
+
+  Add a small C cache round-trip example to this project. Read https://struo.run/docs-markdown/guide/sdk/c for exact steps and the JSON response and ownership rules.
+
+  Use a new temporary local_cache_root, store hello, parse the returned digest, and retrieve the original bytes. Check each response status and free every owned response, including errors. Compile and run the example with the project's existing build tools; report the commands, byte comparison, and any missing library or header.
+
+  Keep changes local. Do not configure remote services, delete existing cache data, install system software, or commit.
+:::
+
+<!-- reference -->
+
+Any language that can call C can use `libstruo` to cache results, build graphs, and run commands on an execution provider. For Rust, Elixir, Swift, Ruby, or JavaScript, choose that language's SDK. Requests and responses use JSON. Free each owned response string, including errors.
 
 ## Installation
 

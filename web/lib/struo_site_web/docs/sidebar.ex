@@ -59,7 +59,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   @doc "Top navigation shown in the docs header."
   def nav do
     [
-      %{text: "Guide", href: "/docs/guide", external: false},
+      %{text: "Explore", href: "/docs", external: false},
       %{text: "Reference", href: "/docs/reference", external: false},
       %{text: "Releases", href: "https://github.com/tuist/struo/releases", external: true},
       %{text: "GitHub", href: "https://github.com/tuist/struo", external: true}
@@ -72,6 +72,9 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   end
 
   @doc "Which tab (and therefore tree) a slug belongs to."
+  def tab_for_slug(slug) when slug in ["/docs/guide/getting-started", "/docs/guide/concepts"],
+    do: :reference
+
   def tab_for_slug("/docs/reference"), do: :reference
   def tab_for_slug("/docs/reference/" <> _), do: :reference
   def tab_for_slug(_), do: :guides
@@ -150,141 +153,167 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   def guide_tree do
     [
       %Group{
-        label: "Get Started",
+        label: "Your project",
         slug: "/docs/guide",
         items: [
+          %Item{label: "Connect your agent", slug: "/docs/guide/harness"},
           %Item{label: "Why Struo", slug: "/docs/guide/why"},
-          %Item{label: "Getting Started", slug: "/docs/guide/getting-started"},
-          %Item{label: "Key Concepts", slug: "/docs/guide/concepts"}
+          %Item{label: "Bazel alternatives", slug: "/docs/guide/bazel-alternatives"}
         ]
       },
       %Group{
-        label: "Scripts",
+        label: "Build performance",
+        items: [
+          %Item{
+            label: "Incremental builds",
+            slug: "/docs/guide/local-execution/incremental-builds"
+          },
+          %Item{label: "Local build cache", slug: "/docs/guide/local-execution/local-cache"},
+          %Item{label: "CI build cache", slug: "/docs/guide/ci"},
+          %Item{label: "Explain a cache miss", slug: "/docs/guide/memory/evidence"},
+          %Item{label: "Remote execution", slug: "/docs/guide/infrastructure/remote-execution"},
+          %Item{label: "Limit memory use", slug: "/docs/guide/local-execution/memory-limits"}
+        ]
+      },
+      %Group{
+        label: "Tests and checks",
+        items: [
+          %Item{label: "Run affected tests", slug: "/docs/guide/graph/test-selection"},
+          %Item{label: "Split tests across jobs", slug: "/docs/guide/graph/test-sharding"},
+          %Item{label: "Run tests", slug: "/docs/guide/graph/testing"},
+          %Item{label: "Reuse lint checks", slug: "/docs/guide/graph/linting"}
+        ]
+      },
+      %Group{
+        label: "Reuse script results",
         slug: "/docs/guide/scripted",
         items: [
-          %Item{label: "Inputs and Outputs", slug: "/docs/guide/scripted/caching"},
-          %Item{label: "Dependencies", slug: "/docs/guide/scripted/dependencies"},
-          %Item{label: "Connecting Scripts", slug: "/docs/guide/scripted/connecting"},
-          %Item{label: "Verification", slug: "/docs/guide/scripted/verification"}
+          %Item{label: "Track inputs and outputs", slug: "/docs/guide/scripted/caching"},
+          %Item{label: "Declare tools", slug: "/docs/guide/scripted/dependencies"},
+          %Item{label: "Connect scripts", slug: "/docs/guide/scripted/connecting"},
+          %Item{label: "Check for missing inputs", slug: "/docs/guide/scripted/verification"}
         ]
       },
       %Group{
-        label: "Project Types",
-        slug: "/docs/guide/graph/ecosystems",
+        label: "Use your existing build",
         items: [
           %Item{
-            label: "Android",
-            slug: "/docs/guide/graph/android",
-            icon: "android",
-            status: :experimental
-          },
-          %Item{
-            label: "Apple",
-            slug: "/docs/guide/graph/apple",
-            icon: "apple",
+            label: "Project types",
+            slug: "/docs/guide/graph/ecosystems",
             items: [
-              %Item{label: "Xcode Projects", slug: "/docs/guide/graph/apple/xcode"},
               %Item{
-                label: "Build on Linux",
-                slug: "/docs/guide/graph/apple/linux"
+                label: "Android",
+                slug: "/docs/guide/graph/android",
+                icon: "android",
+                status: :experimental
               },
               %Item{
-                label: "Swift Packages",
-                slug: "/docs/guide/graph/swift-packages"
+                label: "Apple",
+                slug: "/docs/guide/graph/apple",
+                icon: "apple",
+                items: [
+                  %Item{label: "Xcode Projects", slug: "/docs/guide/graph/apple/xcode"},
+                  %Item{
+                    label: "Build on Linux",
+                    slug: "/docs/guide/graph/apple/linux"
+                  },
+                  %Item{
+                    label: "Swift Packages",
+                    slug: "/docs/guide/graph/swift-packages"
+                  }
+                ]
+              },
+              %Item{
+                label: "Bazel",
+                slug: "/docs/guide/graph/bazel",
+                icon: "bazel"
+              },
+              %Item{
+                label: "Blood",
+                slug: "/docs/guide/graph/blood",
+                icon: "blood",
+                status: :experimental
+              },
+              %Item{
+                label: "C and C++",
+                slug: "/docs/guide/graph/c",
+                icon: "cplusplus"
+              },
+              %Item{
+                label: "CMake",
+                slug: "/docs/guide/graph/cmake",
+                icon: "cplusplus"
+              },
+              %Item{
+                label: "Container Images",
+                slug: "/docs/guide/graph/containers",
+                icon: "containers"
+              },
+              %Item{
+                label: "Elixir",
+                slug: "/docs/guide/graph/elixir",
+                icon: "elixir"
+              },
+              %Item{label: "Go", slug: "/docs/guide/graph/go", icon: "go"},
+              %Item{
+                label: "JavaScript",
+                slug: "/docs/guide/graph/javascript",
+                icon: "javascript"
+              },
+              %Item{
+                label: "Kotlin",
+                slug: "/docs/guide/graph/kotlin",
+                icon: "kotlin"
+              },
+              %Item{label: "Nx", slug: "/docs/guide/graph/nx", icon: "nx"},
+              %Item{
+                label: "React Native",
+                slug: "/docs/guide/graph/react-native",
+                icon: "react-native",
+                status: :experimental
+              },
+              %Item{label: "Rust", slug: "/docs/guide/graph/rust", icon: "rust"},
+              %Item{
+                label: "Turborepo",
+                slug: "/docs/guide/graph/turborepo",
+                icon: "turborepo"
+              },
+              %Item{
+                label: "Zig",
+                slug: "/docs/guide/graph/zig",
+                icon: "zig",
+                status: :experimental
               }
             ]
           },
           %Item{
-            label: "Bazel",
-            slug: "/docs/guide/graph/bazel",
-            icon: "bazel"
-          },
-          %Item{
-            label: "Blood",
-            slug: "/docs/guide/graph/blood",
-            icon: "blood",
-            status: :experimental
-          },
-          %Item{
-            label: "C and C++",
-            slug: "/docs/guide/graph/c",
-            icon: "cplusplus"
-          },
-          %Item{
-            label: "CMake",
-            slug: "/docs/guide/graph/cmake",
-            icon: "cplusplus"
-          },
-          %Item{
-            label: "Container Images",
-            slug: "/docs/guide/graph/containers",
-            icon: "containers"
-          },
-          %Item{
-            label: "Elixir",
-            slug: "/docs/guide/graph/elixir",
-            icon: "elixir"
-          },
-          %Item{label: "Go", slug: "/docs/guide/graph/go", icon: "go"},
-          %Item{
-            label: "JavaScript",
-            slug: "/docs/guide/graph/javascript",
-            icon: "javascript"
-          },
-          %Item{
-            label: "Kotlin",
-            slug: "/docs/guide/graph/kotlin",
-            icon: "kotlin"
-          },
-          %Item{label: "Nx", slug: "/docs/guide/graph/nx", icon: "nx"},
-          %Item{
-            label: "React Native",
-            slug: "/docs/guide/graph/react-native",
-            icon: "react-native",
-            status: :experimental
-          },
-          %Item{label: "Rust", slug: "/docs/guide/graph/rust", icon: "rust"},
-          %Item{
-            label: "Turborepo",
-            slug: "/docs/guide/graph/turborepo",
-            icon: "turborepo"
-          },
-          %Item{label: "Zig", slug: "/docs/guide/graph/zig", icon: "zig", status: :experimental}
-        ]
-      },
-      %Group{
-        label: "Language",
-        slug: "/docs/guide/language",
-        items: [
-          %Item{
-            label: "Syntax",
-            slug: "/docs/guide/syntax",
-            items: [%Item{label: "Starlark", slug: "/docs/guide/graph/starlark"}]
-          },
-          %Item{
-            label: "Graph",
-            slug: "/docs/guide/graph",
+            label: "Build definitions",
+            slug: "/docs/guide/language",
             items: [
-              %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
-              %Item{label: "System Dependencies", slug: "/docs/guide/graph/system-dependencies"}
+              %Item{
+                label: "Syntax",
+                slug: "/docs/guide/syntax",
+                items: [%Item{label: "Starlark", slug: "/docs/guide/graph/starlark"}]
+              },
+              %Item{
+                label: "Graph",
+                slug: "/docs/guide/graph",
+                items: [
+                  %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
+                  %Item{
+                    label: "System Dependencies",
+                    slug: "/docs/guide/graph/system-dependencies"
+                  }
+                ]
+              }
             ]
-          },
-          %Item{label: "Loops", slug: "/docs/guide/loops"}
+          }
         ]
       },
       %Group{
-        label: "Testing and Linting",
+        label: "Automate workflows",
         items: [
-          %Item{label: "Run Tests", slug: "/docs/guide/graph/testing"},
-          %Item{label: "Test Selection", slug: "/docs/guide/graph/test-selection"},
-          %Item{label: "Test Sharding", slug: "/docs/guide/graph/test-sharding"},
-          %Item{label: "Linting", slug: "/docs/guide/graph/linting"}
-        ]
-      },
-      %Group{
-        label: "Continuous Integration",
-        items: [
-          %Item{label: "Use Struo in CI", slug: "/docs/guide/ci"},
+          %Item{label: "Loops", slug: "/docs/guide/loops"},
           %Item{
             label: "Triggers",
             slug: "/docs/guide/infrastructure/triggers",
@@ -311,7 +340,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         label: "Infrastructure",
         slug: "/docs/guide/infrastructure",
         items: [
-          %Item{label: "Remote Execution", slug: "/docs/guide/infrastructure/remote-execution"},
           %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
           %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"}
         ]
@@ -333,14 +361,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
-        label: "Local Execution",
+        label: "Follow a build",
         items: [
-          %Item{label: "Local Cache", slug: "/docs/guide/local-execution/local-cache"},
-          %Item{label: "Memory Limits", slug: "/docs/guide/local-execution/memory-limits"},
-          %Item{
-            label: "Incremental Builds",
-            slug: "/docs/guide/local-execution/incremental-builds"
-          },
           %Item{
             label: "Terminal Integration",
             slug: "/docs/guide/local-execution/terminal-controls"
@@ -360,13 +382,11 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       %Group{
         label: "Coding Agents",
         items: [
-          %Item{label: "Connect an Agent", slug: "/docs/guide/harness"},
           %Item{label: "What Agents Can Do", slug: "/docs/guide/agent-playbook"},
           %Item{
             label: "Memory",
             slug: "/docs/guide/memory",
             items: [
-              %Item{label: "Evidence", slug: "/docs/guide/memory/evidence"},
               %Item{label: "Reviews", slug: "/docs/guide/memory/reviews"}
             ]
           }
@@ -383,12 +403,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "JavaScript", slug: "/docs/guide/sdk/javascript", icon: "javascript"},
           %Item{label: "C", slug: "/docs/guide/sdk/c", icon: "c"}
         ]
-      },
-      %Group{
-        label: "Choosing a Build System",
-        items: [
-          %Item{label: "Bazel Alternatives", slug: "/docs/guide/bazel-alternatives"}
-        ]
       }
     ]
   end
@@ -399,6 +413,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         label: "Reference",
         slug: "/docs/reference",
         items: [
+          %Item{label: "Getting Started", slug: "/docs/guide/getting-started"},
+          %Item{label: "Key Concepts", slug: "/docs/guide/concepts"},
           %Item{label: "Manifest", slug: "/docs/reference/manifest"},
           %Item{
             label: "Infrastructure Providers",

@@ -20,7 +20,7 @@ complete `toolchain_inputs` on the workspace seed. File writes and supported
 aliases use cacheable Struo primitives. Required runfiles-tree actions remain
 unsupported. Unknown required action contracts fail explicitly without native
 fallback. See the
-[Bazel guide](/guide/graph/bazel) for analysis prerequisites and limits.
+[Bazel page](/guide/graph/bazel) for analysis prerequisites and limits.
 
 ## Attributes
 

@@ -62,8 +62,8 @@ defmodule StruoSiteWeb.Docs.SearchTest do
   end
 
   test "suggestions are the guide's opening pages" do
-    assert %{kind: :page, url: "/docs/guide/getting-started"} =
-             Enum.find(Search.suggestions(), &(text(&1.title) == "Getting Started"))
+    assert %{kind: :page, url: "/docs/guide/harness"} =
+             Enum.find(Search.suggestions(), &(text(&1.title) == "Connect your agent"))
   end
 
   defp text(segments), do: Enum.map_join(segments, fn {text, _highlighted?} -> text end)

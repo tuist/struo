@@ -19,5 +19,5 @@ struo query example oci_load oci-pull-and-extend
 ```
 
 Use [`oci_push`](/reference/prelude/oci_push) for registry publication instead.
-The [Container Images guide](/guide/graph/containers) connects both operations
+The [Container Images page](/guide/graph/containers) connects both operations
 to a built image.

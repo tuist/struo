@@ -1,11 +1,29 @@
 # Scripts
 
-If your project already has scripts, they are the first piece of it you can optimize.
-You don't have to rewrite them or describe the rest of your project to Struo.
+You don't have to rerun a slow script to get back a file it created. Tell Struo what the script reads and writes so it can save the result and restore it when the inputs match.
 
-Add a few comment lines that say what a script reads and writes. Struo can then
-save the result and reuse it the next time you run the script. You can bring in
-one improvement at a time:
+```sh
+#!/usr/bin/env -S struo exec -- sh
+# struo input "names.txt"
+# struo output "sorted.txt"
+
+LC_ALL=C sort names.txt > sorted.txt
+```
+
+Save this as `sort.sh` beside `names.txt` and run `struo exec -- sh sort.sh`.
+Delete `sorted.txt` and run the same command again. Struo restores the file from the cache.
+Edit `names.txt` and the script runs again. You can try this with one script,
+without setting up the rest of your project.
+
+::: cards
+- file_text [Cache a script](/reference/prelude/script): Ask your agent to find a script worth caching and show when it runs again.
+
+  Find one script that produces files from local inputs and is safe both to repeat and to skip. If none qualifies, explain why and stop. In a disposable copy, add headers from https://struo.run/docs-markdown/reference/prelude/script_file without changing the script's behavior. Use https://struo.run/docs-markdown/reference/checks to check the declarations. Compare the original output with the cached copy after deleting and restoring it, then change an input and show that the result updates. Show me the diff and any dependencies you couldn't verify.
+:::
+
+<!-- reference -->
+
+Choose which work to reuse:
 
 - **Caching** skips the script when nothing it reads has changed.
 - **Remote caching** shares its result, so a teammate or a CI job can download it

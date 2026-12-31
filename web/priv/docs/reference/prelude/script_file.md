@@ -9,9 +9,59 @@ struo query targets scripts/bundle.sh
 struo build scripts/bundle.sh
 ```
 
-[Scripts](/guide/scripted) explains how to write the lines, and
-[how the lines apply in the graph](/reference/prelude/script#how-the-lines-apply-in-the-graph)
-lists where a build treats them differently.
+[Scripts](/guide/scripted) shows how to cache a script. When you use `struo build`
+instead of [`struo exec`](/reference/cli/exec), check [which headers work differently](/reference/prelude/script#how-the-lines-apply-in-the-graph).
+
+## Choose the interpreter
+
+The first line of the script starts with `#!` and names the interpreter that
+runs it. Use that exact name in `struo exec`, including any directory:
+
+- For `#!/bin/sh`, run `struo exec -- /bin/sh scripts/bundle.sh`.
+- For `#!/usr/bin/env sh`, run `struo exec -- sh scripts/bundle.sh`.
+
+Struo treats `/bin/sh` and `sh` as different names even if both start the same shell.
+
+## Script headers
+
+Put headers in the comments before the first line of code. Use the script's
+comment prefix (`#`, `//`, `;`, `--`, `%` or `'`), then `struo` and a header
+name. Each header except `uncached` takes one double-quoted value. Put each
+value on its own line. File paths in `input` and `output` start at the script's
+directory, even when `cwd` changes where the script runs.
+
+You can repeat these headers:
+
+- `# struo input "src/"` compares a file, directory or pattern before reusing a result.
+- `# struo output "dist/"` saves and restores a file or directory.
+- `# struo env "NODE_ENV"` passes the variable and compares its value. Never use this for [secrets](/guide/security/secrets).
+- `# struo fingerprint "node --version"` compares the command's output. A failed command stops the run.
+- `# struo needs "./sort.sh"` runs [another script](/guide/scripted/connecting) first and uses its outputs as inputs.
+- `# struo use "node@22.24.0"` puts [Node.js or npm commands](/reference/prelude/script_environment) on the script's search path.
+- `# struo tool "tools/jq"` makes a target's output directory available as `$JQ_ROOT`.
+
+Use each of these at most once:
+
+- `# struo cwd ".."` runs the script in the parent of its directory.
+- `# struo uncached` runs the script every time. Its dependencies can still use the cache.
+- `# struo remote "workers"` runs the script on the named [execution provider](/guide/infrastructure/remote-execution).
+- `# struo output-symlinks "preserve"` keeps symbolic links. The default, `materialize-external`, copies files linked from outside the output.
+
+## Tool lookup
+
+With `use` or `tool`, start the script with `sh` or `bash`. The script can't
+look up ordinary host commands on `PATH`. Shell builtins still work. Linux
+requires Bubblewrap. See [Script Dependencies](/guide/scripted/dependencies) for examples.
+
+For `use`, declare one [supported Node.js version](/reference/prelude/script_environment)
+and optionally one `# struo use "npm:NAME"` per direct dependency in the root
+`package-lock.json`. Call the commands by name. Don't combine `use` with
+`fingerprint` or `env "PATH"`.
+
+For `tool`, choose a target that provides a directory. Struo uppercases the
+last part of the target name, replaces dots and hyphens with underscores and
+appends `_ROOT`. To avoid a collision, name the variable explicitly, as in
+`# struo tool "OTHER_ROOT=other/jq"`.
 
 ## Attributes
 

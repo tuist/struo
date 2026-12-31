@@ -1,8 +1,20 @@
 # Know Whether a Review Still Applies
 
-A review is worth something only while the code it read is the code you are
-about to ship. Struo stores each review with the code it covered, so before you
-merge you can ask which reviews no longer apply and which files changed since.
+Before you merge, check whether anyone changed code a reviewer looked at. A change to `ledger` can make a review of `payments` out of date if `payments` uses `ledger`.
+
+Struo compares the reviewed commit with your current commit. It doesn't check uncommitted edits or judge whether the reviewer was right.
+
+::: cards
+- checkup_list [Check review freshness](/reference/cli/query/evidence): Find out which reviews may need another look and why.
+
+  Check which recorded reviews still apply to this project's HEAD. Read https://struo.run/docs-markdown/guide/memory/reviews for exact steps and coverage rules.
+
+  Inspect checkout status and query stale reviews. Report each stale or unknown subject, reviewer, reason, and changed paths when available. Explain that uncommitted changes are outside this comparison and that an empty result does not prove every target was reviewed. Show the commands and observed records. Do not rerun reviewers or record findings as part of this inspection.
+
+  Keep the check local. Do not commit to make the checkout clean, discard edits, import untrusted records, trigger CI, or publish findings.
+:::
+
+<!-- reference -->
 
 ## Why reviews go stale
 

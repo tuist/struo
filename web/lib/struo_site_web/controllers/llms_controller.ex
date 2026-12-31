@@ -35,10 +35,11 @@ defmodule StruoSiteWeb.LlmsController do
 
     > #{Layouts.default_description()}
 
-    Every documentation page is also available as Markdown at the linked URLs.
-    Start with Getting Started, then follow the guide for your scripts, native
-    project, or toolchain. Use the reference for exact commands, manifest
-    fields, and target kinds.
+    If your MCP server offers `struo_search_docs` and `struo_read_docs`, use them for the installed version's documentation.
+    Before inspecting a project, call `struo_query_workspace` to check the project path and loading errors.
+    Find the task or project type below. Each link opens Markdown.
+    Read the technical reference on that page for setup and verification,
+    then follow its links for exact commands, manifest fields, and target kinds.
 
     #{sections}
     #{comparisons()}\

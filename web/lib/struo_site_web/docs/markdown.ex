@@ -13,6 +13,8 @@ defmodule StruoSiteWeb.Docs.Markdown do
   alias StruoSiteWeb.Docs.Containers
   alias StruoSiteWeb.Docs.HTML
 
+  @reference_break "<!-- reference -->"
+
   @type heading :: %{level: pos_integer(), id: String.t(), text: String.t()}
   @type t :: %{
           title: String.t() | nil,
@@ -65,6 +67,7 @@ defmodule StruoSiteWeb.Docs.Markdown do
       |> HTML.add_heading_anchors()
       |> HTML.rewrite_links()
       |> HTML.wrap_tables()
+      |> fold_reference()
 
     %{
       title: title,
@@ -73,6 +76,18 @@ defmodule StruoSiteWeb.Docs.Markdown do
       headings: headings,
       markdown: source
     }
+  end
+
+  defp fold_reference(html) do
+    case String.split(html, @reference_break, parts: 2) do
+      [overview, reference] ->
+        overview <>
+          ~s(<details data-part="technical-reference"><summary>Technical reference</summary>) <>
+          reference <> "</details>"
+
+      [_] ->
+        html
+    end
   end
 
   @doc """
@@ -112,9 +127,11 @@ defmodule StruoSiteWeb.Docs.Markdown do
   @spec portable(String.t(), String.t()) :: String.t()
   def portable(markdown, site_url) do
     markdown
-    |> String.replace(~r/^::: cards\n.*?^:::(?:\n|\z)/ms, fn block ->
+    |> String.replace(@reference_break, "## Technical reference")
+    |> String.replace(~r/^::: cards(?: setup)?\n.*?^:::(?:\n|\z)/ms, fn block ->
       block
       |> String.replace(~r/^:::.*\n?/m, "")
+      |> String.replace(~r/^  .*\n?/m, "")
       |> String.replace(~r/^- \w+ \[/m, "- [")
     end)
     |> String.replace(~r/^::: (?:actions|illustration [\w-]+)\n(.*?)^:::(?:\n|\z)/ms, "\\1")

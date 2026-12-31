@@ -5,7 +5,7 @@ one. The module owns tool-specific command behavior and report
 conversion. Struo provides generic action execution, caching, normalized
 findings, failure policy, and evidence.
 
-The [Linting guide](/guide/graph/linting) has short kinds for linters that write SARIF
+The [Linting page](/guide/graph/linting) has short kinds for linters that write SARIF
 and introduces the `struo lint` workflow. This page covers the whole contract, and
 linters whose report needs converting.
 

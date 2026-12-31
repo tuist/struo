@@ -4,7 +4,7 @@ Provides a pinned system tool or library to the targets that depend on it.
 Struo downloads it once, checks it against its pin, and restores it from the
 cache afterwards. Nothing is installed on the host.
 
-See the [system dependencies guide](/guide/graph/system-dependencies/) for
+See the [system dependencies page](/guide/graph/system-dependencies/) for
 scripts, Cargo, Xcode and Starlark examples. For a program that its project
 publishes, use [`github_release`](/reference/prelude/github_release) or
 [`http_release`](/reference/prelude/http_release).

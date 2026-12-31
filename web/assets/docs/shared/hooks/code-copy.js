@@ -60,9 +60,10 @@ function setupPromptCopy(el) {
   el.querySelectorAll('[data-part="copy-prompt"]').forEach((button) => {
     const label = button.querySelector("span");
     button.dataset.label ??= button.getAttribute("aria-label");
+    button.dataset.copyLabel ??= label.textContent;
 
     button.onclick = () => {
-      const prompt = copySourceText(button.parentElement);
+      const prompt = button.parentElement.querySelector('[data-part="prompt-text"]').textContent;
       if (!prompt) return;
       copyTextToClipboard(prompt)
         .then(() => {
@@ -75,7 +76,7 @@ function setupPromptCopy(el) {
           button.copyResetTimer = setTimeout(() => {
             button.removeAttribute("data-copied");
             button.setAttribute("aria-label", button.dataset.label);
-            label.textContent = "Copy prompt";
+            label.textContent = button.dataset.copyLabel;
           }, 3000);
         })
         .catch((err) => console.error("Failed to copy prompt:", err));

@@ -30,7 +30,7 @@ genrule(
 ```
 
 Run `struo lock` after you add one, and commit the `struo.lock` directory. The
-[System Dependencies guide](/guide/graph/system-dependencies#programs-from-other-sites)
+[System Dependencies page](/guide/graph/system-dependencies#programs-from-other-sites)
 shows a complete example.
 
 ## Attributes

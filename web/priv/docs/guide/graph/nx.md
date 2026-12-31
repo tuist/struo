@@ -1,8 +1,18 @@
 # Nx Workspaces
 
-Build and test an existing Nx workspace with Struo, and skip the tasks whose files
-haven't changed. Nx still decides which projects and tasks exist, so there is
-nothing to translate.
+When you change an app, you can reuse the build of a shared library it depends on. Struo uses your existing `nx.json` and local Nx installation, so you don't need to describe the tasks again.
+
+::: cards
+- checkup_list [Try an Nx task](/reference/prelude/nx_workspace): Build one app and see which tasks Struo skips on the next run.
+
+  Help me try Struo on one Nx project. Read https://struo.run/docs-markdown/guide/graph/nx for the exact steps. Check Node.js, installed packages, and the local Nx version before querying targets from nx.json.
+
+  Review the selected task scripts for side effects. Build one application task and its dependencies, run a safe test task, and repeat the build. Report discovered target names, test results, and which tasks reused cached results. Preserve Nx configuration and the lockfile.
+
+  Keep changes local. Do not run publishing tasks, deploy, push, or change shared infrastructure. Show any diff and verification gaps.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 

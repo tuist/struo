@@ -1,8 +1,20 @@
 # Terminal Integration
 
-Struo can show the status of a run in your terminal's tab or notifications, so you can work in
-another window and see when it finishes. It works without setup in terminals that support it, and
-other terminals ignore it.
+You can see whether a build passed without scrolling through its output. In terminals that support status updates, look for progress or a result in the tab or a notification.
+
+If you see stray characters instead, try `struo --terminal-controls=never build app`.
+
+::: cards
+- checkup_list [Check terminal output](/reference/progress): Compare interactive status with plain output.
+
+  Check Struo's terminal integration for one safe local build in this project. Read https://struo.run/docs-markdown/guide/local-execution/terminal-controls for exact steps and suppression rules.
+
+  Inspect the target's actions before running. In an interactive terminal, compare a normal run with --terminal-controls=never and record the commands and exit statuses. Check that piped or JSON output contains no terminal status controls. Explain the difference between --quiet and --color=never. If no compatible interactive terminal is available, report that limit instead of claiming tab status or notifications worked.
+
+  Keep the check local. Do not change terminal preferences, configure live reporting, start remote work, run deployment actions, or commit.
+:::
+
+<!-- reference -->
 
 ## Status in your terminal
 

@@ -5,7 +5,9 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
   alias StruoSiteWeb.Docs.Sidebar.Group
   alias StruoSiteWeb.Docs.Sidebar.Item
 
-  test "picks the tab from the slug prefix" do
+  test "keeps setup and concepts in Reference at their original addresses" do
+    assert Sidebar.tab_for_slug("/docs/guide/getting-started") == :reference
+    assert Sidebar.tab_for_slug("/docs/guide/concepts") == :reference
     assert Sidebar.tab_for_slug("/docs/reference") == :reference
     assert Sidebar.tab_for_slug("/docs/reference/cli/exec") == :reference
     assert Sidebar.tab_for_slug("/docs/reference-other") == :guides
@@ -15,10 +17,11 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "adjacent pages follow reading order without wrapping or linking to groups" do
     assert Sidebar.adjacent_pages("/docs/guide").previous == nil
-    assert Sidebar.adjacent_pages("/docs/guide").next.slug == "/docs/guide/why"
+    assert Sidebar.adjacent_pages("/docs/guide").next.slug == "/docs/guide/harness"
+    assert Sidebar.adjacent_pages("/docs/guide/harness").next.slug == "/docs/guide/why"
 
     assert Sidebar.adjacent_pages("/docs/guide/getting-started").previous.slug ==
-             "/docs/guide/why"
+             "/docs/reference"
 
     assert Sidebar.adjacent_pages("/docs/reference/prelude/index").next == nil
     assert Sidebar.adjacent_pages("/docs/reference/events").next == nil
@@ -34,10 +37,9 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "a group with its own page doesn't list that page again" do
     groups = Sidebar.guide_tree() ++ Sidebar.reference_tree()
-    language = Enum.find(groups, &(&1.label == "Language"))
+    scripts = Enum.find(groups, &(&1.slug == "/docs/guide/scripted"))
 
-    assert language.slug == "/docs/guide/language"
-    assert Enum.count(Sidebar.pages(language), &(&1.slug == "/docs/guide/language")) == 1
+    assert Enum.count(Sidebar.pages(scripts), &(&1.slug == scripts.slug)) == 1
 
     for group <- groups, group.slug do
       refute Enum.any?(group.items, &(&1.slug == group.slug or &1.label == "Overview"))
@@ -86,7 +88,7 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
   end
 
   test "test selection and sharding are guides of their own, not a provider's" do
-    testing = Enum.find(Sidebar.guide_tree(), &(&1.label == "Testing and Linting"))
+    testing = Enum.find(Sidebar.guide_tree(), &(&1.label == "Tests and checks"))
     slugs = Enum.map(testing.items, & &1.slug)
 
     assert "/docs/guide/graph/test-selection" in slugs
@@ -100,9 +102,10 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     assert Sidebar.status_item("/docs/guide/infrastructure/triggers").status == :experimental
   end
 
-  test "project types live in their own group with logos" do
-    toolchains = Enum.find(Sidebar.guide_tree(), &(&1.label == "Project Types"))
-    language = Enum.find(Sidebar.guide_tree(), &(&1.label == "Language"))
+  test "project types have their own expandable list with logos" do
+    items = Enum.flat_map(Sidebar.guide_tree(), & &1.items)
+    toolchains = Enum.find(items, &(&1.slug == "/docs/guide/graph/ecosystems"))
+    language = Enum.find(items, &(&1.slug == "/docs/guide/language"))
 
     labels = Enum.map(toolchains.items, & &1.label)
 

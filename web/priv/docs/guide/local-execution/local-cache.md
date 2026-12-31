@@ -1,8 +1,18 @@
 # Local Cache
 
-Struo keeps finished work in one cache on your computer, shared by every project
-and every copy of a repository. It cleans up after itself, so most people never
-need this page.
+If you're low on disk space, run `struo cache stats` to see how much room saved results take up. Your projects share one local cache, so lowering the default 20 GB limit in one project can remove results from others.
+
+::: cards
+- checkup_list [Check local cache usage](/reference/cli/cache): Check your current limit and choose a new one without deleting files.
+
+  Help me choose a local Struo cache limit. Read https://struo.run/docs-markdown/guide/local-execution/local-cache for exact steps, defaults, and shared-cache behavior.
+
+  Run struo cache stats and inspect local_cache in struo.star and whether STRUO_CACHE_MAX_SIZE overrides it. Report the measured usage and effective setting without exposing unrelated environment variables. Ask what disk budget I want, then propose a minimal local change and show how to verify the parsed setting and cache statistics. Explain that eviction affects all local projects and later work may need to run again.
+
+  Keep changes local. Do not run garbage collection, delete cache files, change shared cache configuration, or commit.
+:::
+
+<!-- reference -->
 
 ## See how much space it uses
 

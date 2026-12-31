@@ -1,14 +1,25 @@
 # Script Inputs and Outputs
 
-Struo can't tell what a script does by looking at it. A script can read any file and
-write anywhere, so before Struo can safely skip one, it needs two answers from you:
+If a script reads a file Struo doesn't know about, you can get an old result after editing that file. Tell Struo what to check and what to save:
 
-- **Inputs: when must the script run again?** Struo compares them with those of
-  earlier runs. If nothing changed, the result would be the same, so the script
-  doesn't need to run.
-- **Outputs: what does the script leave behind?** Struo saves these files after a run
-  and puts them back when it skips the script. A file you don't list isn't restored, so
-  it would be missing on a computer that never ran the script.
+- **Inputs** are the files and settings that affect the result. Change one and Struo looks for a result that matches the new inputs.
+- **Outputs** are the files the script creates. Struo can only restore the ones you list.
+
+```sh
+# struo input "src/"
+# struo output "dist/"
+```
+
+If the script only reads `src/`, editing a file there triggers a new run.
+Editing a README outside `src/` leaves the saved result usable.
+
+::: cards
+- checkup_list [Check inputs and outputs](/reference/checks): Find missing files before a teammate gets an outdated result.
+
+  Inspect a script in this project and compare what it reads and writes with its Struo headers. Use https://struo.run/docs-markdown/guide/scripted/caching and https://struo.run/docs-markdown/reference/checks. Only run work that is safe to repeat locally. Fix missing declarations, test with only the declared inputs, and show which files a cache hit restores. Report any dependencies you couldn't check.
+:::
+
+<!-- reference -->
 
 The same answers let the script run on another computer: the inputs are the files to
 send there, and the outputs are the files to bring back.
@@ -150,22 +161,8 @@ restores them.
 
 ## Supported headers
 
-| Header | Purpose |
-| --- | --- |
-| `input` | A file, directory, or pattern the script reads. |
-| `output` | A file or directory to save and restore. |
-| `cwd` | The directory the script runs in. |
-| `env` | An environment variable to pass in and compare. Not for [secrets](/guide/security/secrets). |
-| `fingerprint` | A command whose output is compared, such as a version check. |
-| `needs` | [Another script to run first](/guide/scripted/connecting). Its outputs become inputs. |
-| `use` | [Node.js or an npm command](/guide/scripted/dependencies#run-an-npm-command) to run by name. |
-| `tool` | A [target whose directory the script uses](/guide/scripted/dependencies#use-a-github-release). |
-| `uncached` | Run the script every time. Takes no value. |
-| `remote` | The [infrastructure provider](/guide/infrastructure/remote-execution) to run the script on. |
-| `output-symlinks` | `materialize-external` (the default) copies linked files. `preserve` keeps the links. |
-
-`input`, `output`, `env`, `fingerprint`, `needs`, `use`, and `tool` can appear more than
-once.
+The [script header reference](/reference/prelude/script_file#script-headers)
+shows an example of each header and which ones you can repeat.
 
 ## Next steps
 

@@ -1,8 +1,20 @@
 # React Native Apps
 
-Build and run React Native apps and libraries with Struo, and skip the installs,
-bundles, and native builds that haven't changed. Fast Refresh keeps working while
-you develop.
+Keep Fast Refresh for day-to-day edits. When you need a full build, Struo can reuse unchanged steps such as installing packages or bundling JavaScript.
+
+If you build a library with Bob, Struo can read its `package.json`. For an app, describe the iOS or Android build in `struo.star`.
+
+::: cards
+- checkup_list [Try a React Native build](/reference/prelude/react_native_workspace): Build a library or one version of your app twice and compare the steps.
+
+  Help me try Struo on this React Native project. Read https://struo.run/docs-markdown/guide/graph/react-native for the exact steps. Determine whether it is a Bob library or an app, check the lockfile and platform prerequisites, and choose the smallest supported build.
+
+  Review package and native setup scripts before running them. Build twice and report output paths and reused install, bundle, or native steps. Run an existing safe test target if available. Do not claim an app was tested from a successful JavaScript export alone.
+
+  Keep changes local and preserve the native workflow. Ask before downloads, dependency installation, or device use. Do not alter signing credentials, publish, deploy, push, or change shared infrastructure. Report the diff and missing verification.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 

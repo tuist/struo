@@ -1,11 +1,18 @@
 # Android Apps and Libraries
 
-Build, run, and test an Android app with Struo, and skip the parts that haven't
-changed. You describe the app in `struo.star`, with Java or Kotlin sources.
+Try Struo on one Android app or library while you keep the rest of your build in Gradle. Choose the Java or Kotlin sources and resources for that part in `struo.star`. For an app, you get an APK, the package you can install on a device.
 
-Struo can't read an Android Gradle project. If you have one, you can describe
-part of it by hand and keep Gradle for the rest. See
-[Use Struo next to Gradle](#use-struo-next-to-gradle).
+::: cards
+- checkup_list [Try one Android target](/reference/prelude/android_binary): Build one app twice and see which steps Struo skips the second time.
+
+  Help me build one Android app target with Struo. Read https://struo.run/docs-markdown/guide/graph/android for the exact steps, including how to keep Gradle alongside it.
+
+  Check the SDK, JDK, Kotlin compiler if needed, and debug signing prerequisites. Use existing sources for one target. Build it twice and report the output APK path and which steps reuse cached results. Only run tests or launch the app if a compatible device is already available.
+
+  Keep changes local. Ask before installing tools, changing signing files, or using a device. Do not publish, deploy, push, or change shared infrastructure. Show the diff and any checks you couldn't run.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 

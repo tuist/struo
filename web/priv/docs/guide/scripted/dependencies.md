@@ -1,12 +1,23 @@
 # Script Dependencies
 
-A script can run the same commands you type in a terminal. For example, when a
-script runs `vitest run`, it needs Vitest, the tool that runs your tests.
-That makes Vitest a **dependency** of the script.
+If a script works on your computer but a teammate gets “command not found,” declare the missing tool in the script. Struo can get the same version for both of you.
 
-If Vitest is missing, the script fails. If a teammate has a different version,
-you might get different test results. Declare the dependency so Struo downloads
-the same version for everyone and runs the script again when the version changes.
+For a script that runs tests with `vitest run`, declare both Node.js and Vitest:
+
+```sh
+# struo use "node@22.24.0"
+# struo use "npm:vitest"
+```
+
+List Vitest in your project's own `package.json` so it's a direct dependency. Struo downloads Node.js and the version of Vitest in `package-lock.json`.
+
+::: cards
+- folders [Declare a script’s tools](/reference/prelude/script_environment): Let your agent check which tools a script expects to find on your computer.
+
+  Find a script that relies on an installed tool. Check all the commands it calls against the tool lookup rules at https://struo.run/docs-markdown/reference/prelude/script_file and supported versions at https://struo.run/docs-markdown/reference/prelude/script_environment. If a command would disappear from PATH or a version or lockfile would have to change, explain the options before editing. Otherwise declare the tool locally, run the script only if safe, and compare its output before and after. Report anything still required on the host.
+:::
+
+<!-- reference -->
 
 Use `# struo use` for Node.js and npm commands. For a tool you declare in
 `struo.star`, use `# struo tool` to make its directory available to the script.

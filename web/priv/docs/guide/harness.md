@@ -1,49 +1,53 @@
-# Connect a Coding Agent
+# Connect your agent
 
-Give Codex, Claude Code, or another agent direct access to Struo, so it can ask
-what your project contains, build and test exactly one part, and reuse the work
-you and other agents already finished.
+Find out which parts of your project Struo recognizes before you change your build. Open the project in your coding agent and paste the setup prompt below.
 
-An agent can use the `struo` command like you do. Connecting it through the
-[Model Context Protocol](https://modelcontextprotocol.io/) (MCP), a standard way
-to give agents tools, adds three things: it finds Struo's commands by itself, it
-gets results as data, and you decide whether it may change anything.
+Your app may ask you to approve the Struo server before its tools appear. Check that the command runs `struo mcp` without `--allow-run` before you approve it.
+
+::: cards setup
+- message_circle [Connect with read-only access](/reference/mcp/): Your agent checks the project folder and reports what Struo found without running a build.
+
+  Connect this project to Struo through MCP. If Struo isn't connected, configure `struo mcp` without a project path or `--allow-run`. Start the server in the project root. Ask which client I use if unclear. Preserve existing servers and approvals. Ask before changing global settings. For client setup see https://struo.run/docs-markdown/guide/harness and for installation see https://struo.run/docs-markdown/guide/getting-started#installation.
+
+  If my app needs approval before it shows Struo's tools, show me the server command and where to approve it. Wait for me to approve it, then check that the tools appear.
+
+  Call `struo_query_workspace` through MCP. If the root differs from this project, stop and tell me both paths. Ask before pinning a path with `--workspace` in project-local settings. If I need to restart my client, tell me how to resume the check. Once the root matches, tell me what Struo recognized and report any loading errors. Don't build, test, or edit project files beyond the local connection settings.
+:::
+
+<!-- reference -->
 
 ## Connect Struo
 
-Use the full path of your project in place of `/path/to/project`:
+The Model Context Protocol (MCP) lets your agent ask Struo about your project. By default, `struo mcp` uses the directory where your client starts the server. If the client starts a server in each project root, you can use the same configuration across projects.
+
+If needed, [install Struo](/guide/getting-started#installation). The Codex command adds a server to your user settings, so other projects can see it too.
 
 ::: code-group
 ```sh [Claude Code]
-claude mcp add --scope local struo -- mise -C /path/to/project exec -- \
-  struo mcp --workspace /path/to/project --allow-run
+claude mcp add --scope local struo -- struo mcp
 ```
 
 ```sh [Codex]
-codex mcp add struo -- mise -C /path/to/project exec -- \
-  struo mcp --workspace /path/to/project --allow-run
+codex mcp add struo -- struo mcp
 ```
 
 ```json [Configuration file]
 {
   "mcpServers": {
     "struo": {
-      "command": "mise",
-      "args": [
-        "-C", "/path/to/project", "exec", "--",
-        "struo", "mcp", "--workspace", "/path/to/project", "--allow-run"
-      ]
+      "command": "struo",
+      "args": ["mcp"]
     }
   }
 }
 ```
 :::
 
-Starting Struo through `mise exec` gives the agent the tool versions your project
-pins. If you installed Struo another way, start `struo mcp` directly.
+Make sure `struo` and the tool versions your project expects are available in the
+agent's environment. Use the absolute path to `struo` if it isn't on that agent's
+`PATH`.
 
-To check the connection, ask the agent: "Use Struo to list the targets in this
-project." It should answer with the names that `struo query targets` prints.
+Ask your agent to call `struo_query_workspace` and check the project path. The server keeps that directory until it exits. If the path is wrong, restart the server from the project root. If your client always starts it elsewhere, use `struo mcp --workspace /path/to/project` in that project's settings with the full path to the project.
 
 ## Decide what the agent may do
 
@@ -78,26 +82,22 @@ agent follows for each. The agent can read that page too.
 
 ## Run headlessly with Codex and Claude
 
-Without a person to approve each call, the agent needs permission up front. The
-options below turn off all approvals. Use them only in a disposable environment,
-such as a container, with a project you trust:
+For an unattended connection check, allow the workspace query in your client's permission settings. Keep other approvals in place.
 
 ::: code-group
 ```sh [Claude Code]
 claude -p \
-  --dangerously-skip-permissions \
   --mcp-config ./struo-server.json \
   --strict-mcp-config \
-  'Use Struo to build this project and fix what fails.'
+  'Call struo_query_workspace and report the project path and any loading errors.'
 ```
 
 ```sh [Codex]
 codex exec \
-  --dangerously-bypass-approvals-and-sandbox \
   -C /path/to/project \
-  -c 'mcp_servers.struo.command="mise"' \
-  -c 'mcp_servers.struo.args=["exec","--","struo","mcp","--workspace","/path/to/project","--allow-run"]' \
-  'Use Struo to build this project and fix what fails.'
+  -c 'mcp_servers.struo.command="struo"' \
+  -c 'mcp_servers.struo.args=["mcp"]' \
+  'Call struo_query_workspace and report the project path and any loading errors.'
 ```
 :::
 

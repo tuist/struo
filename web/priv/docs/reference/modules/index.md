@@ -2032,7 +2032,7 @@ options in groups:
 `secret(name, ...)` declares a credential by what it is for and where its value can
 come from. The value is never part of the declaration. Printing a secret shows
 `secret("name")`, and Struo reads the value on the computer that uses it, when
-something needs it. For a walkthrough, see the [Security](/guide/security) guide.
+something needs it. For a walkthrough, see the [Security](/guide/security) page.
 
 ```starlark
 forge_write = secret("forge-write", sources = [

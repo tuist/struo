@@ -107,4 +107,4 @@ blood_workspace(
 )
 ```
 
-See the [Blood guide](/guide/graph/blood).
+See the [Blood page](/guide/graph/blood).

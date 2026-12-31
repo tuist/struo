@@ -1,12 +1,20 @@
 # Incremental Builds
 
-An incremental build runs only the steps that an edit affects and reuses the rest.
-Struo does this with its [cache](/guide/concepts#cache), for builds and for tests.
+You changed one library in an app that uses two. With an incremental build, you can rebuild the library and app while reusing the other library from the [cache](/guide/concepts#cache).
 
-Many build tools keep what they need for this in one build directory, so a fresh
-clone, another worktree, or a CI job starts from zero. Struo's cache isn't tied to a
-directory. Every copy of the repository on your computer uses the same one, and with
-a [remote cache](/guide/infrastructure/), so do your team and CI.
+You can reuse results across copies of the project on your computer. To share them across machines, use a [remote cache](/guide/infrastructure/) and matching tools and settings.
+
+::: cards
+- checkup_list [Check what an edit rebuilds](/reference/cli/build): Change one file in a disposable copy and compare builds before and after the edit.
+
+  Show which parts of a local build Struo reuses in this project. Read https://struo.run/docs-markdown/guide/local-execution/incremental-builds for exact steps and cache controls.
+
+  Choose a safe build target with dependencies and inspect its actions before running. Run it twice unchanged and report built and cached targets. In a disposable copy, make one small source edit and build again; compare observed invalidation with the dependencies. Restore only that experiment's edit and check whether earlier results are reused. Show exact commands and summaries; explain any missing inputs or unavailable cache results.
+
+  Keep the experiment local. Do not delete caches, change shared infrastructure, run deployment actions, overwrite my edits, or commit.
+:::
+
+<!-- reference -->
 
 ## What runs after an edit
 
@@ -116,7 +124,7 @@ STRUO_TARGET_OUTCOMES=0 struo build app
 
 | Variable | What Struo does when you set it to `0` |
 | --- | --- |
-| `STRUO_TARGET_OUTCOMES` | Checks every target again instead of trusting the last build. |
+| `STRUO_TARGET_OUTCOMES` | Turns off reuse of saved target outcomes. Other caches still apply, so an unchanged build can still list only the requested target. |
 | `STRUO_RESOLUTION_CACHE` | Reads your project files, such as package manifests, and works out the targets again. |
 | `STRUO_ANALYSIS_MEMO` | Works out the commands for each target again. |
 | `STRUO_TREE_DIGEST_CACHE` | Reads dependency directories in full instead of comparing file sizes and dates. |

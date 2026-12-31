@@ -1,6 +1,8 @@
 # `go_workspace`
 
-Native Go module seed.
+Struo discovers the packages and tests in a Go module during the first build.
+At the module root, run `struo build` before `struo query targets` or
+`struo query tests`. A query alone won't start discovery.
 
 ## Description
 

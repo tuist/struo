@@ -1,53 +1,34 @@
-# Use Struo in CI
+# Share a Build Cache Between Local Development and CI
 
-Run the same Struo commands in CI as on your laptop, then share one cache so CI
-only does work that nobody has done before.
+When a continuous integration (CI) job starts on a fresh machine, it can download results from your laptop or an earlier job. A shared build cache works in both directions, so you can also reuse what CI built.
+
+The inputs and platform must match. [Check for a cache hit](#check-that-sharing-works) on a second machine before giving more jobs permission to publish results.
+
+::: cards
+- checkup_list [Prepare CI cache sharing](/reference/infrastructure/cache): Draft a workflow and check which jobs can save results without starting a CI run.
+
+  Read https://struo.run/docs-markdown/guide/ci for the exact steps. Inspect this project's existing CI workflow and draft local, reversible changes to run its Struo build and tests with shared caching. Use placeholder endpoints and credential variable names only. Use no real secrets, remote writes, provisioning, pushes, CI dispatches, or settings changes. Verify the workflow uses the intended pinned Struo version, installs required project tools, and gives untrusted jobs read-only cache policy without exposing credentials to forks. Run local syntax checks where available, but do not execute project code until you have checked for publishing or other side effects. Report the diff and the two-machine cache-hit check that remains for an authorized operator.
+:::
+
+<!-- reference -->
 
 ## Run Struo in a workflow
 
-Pin Struo in the repository, so CI and every developer use the same version:
+Pin the same Struo release in your team's tool setup for CI and developers. Add your CI service's checkout and tool-installation steps, then run:
 
 ```sh
-mise use "github:tuist/struo@$(mise latest github:tuist/struo)"
+struo --version
+struo build
+struo test
 ```
 
-That writes the version to `mise.toml`. Commit the file. A CI job then installs
-what `mise.toml` lists and calls Struo. This is a complete GitHub Actions
-workflow; other CI services need the same three commands:
-
-```yaml
-name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install tools
-        run: |
-          curl -fsSL https://mise.run | sh
-          ~/.local/bin/mise trust
-          ~/.local/bin/mise install
-      - name: Build and test
-        run: |
-          ~/.local/bin/mise exec -- struo build
-          ~/.local/bin/mise exec -- struo test
-```
-
-Replace the last step with your own commands. An npm project that builds and
+Choose your CI service's push and pull-request events, and replace the build and test commands with your own when needed. An npm project that builds and
 tests with [scripts](/guide/scripted/) installs its packages first:
 
-```yaml
-      - name: Build and test
-        run: |
-          ~/.local/bin/mise exec -- npm ci
-          ~/.local/bin/mise exec -- ./scripts/build.sh
-          ~/.local/bin/mise exec -- ./scripts/test.sh
+```sh
+npm ci
+./scripts/build.sh
+./scripts/test.sh
 ```
 
 Your project's compiler or runtime must be installed too, for example with your CI
@@ -60,20 +41,21 @@ This works, but every job starts with an empty cache and does all the work.
 ## Share a cache
 
 Name a place for shared results in the `struo.star` at the root of your
-repository. This example uses a storage bucket:
+repository. This example uses an HTTP cache server:
 
 ```starlark
 infrastructure(
     name = "team_cache",
-    kind = "object_store",
-    url = "s3://acme-build-cache/struo",
+    kind = "http_cache",
+    url = "https://cache.example.com",
+    auth = {"kind": "bearer", "token_env": "BUILD_CACHE_TOKEN"},
 )
 
 use_infrastructure(cache = {"provider": "team_cache"})
 ```
 
-The first call describes the bucket and gives it a name you choose. The second
-one selects it. You can also use a cache server or a hosted service. See
+The first call describes the server and gives it a name you choose. The second
+one selects it. You can also use a [storage bucket](/guide/infrastructure/object-storage) or a hosted service. See
 [the providers](/guide/infrastructure/#available-providers) and what each needs
 to sign in.
 
@@ -82,21 +64,14 @@ shared cache before doing the work, and uploads what it finishes.
 
 ## Give CI access
 
-Pass the credentials to the job as environment variables. For this bucket:
+Pass credentials from the CI service's secret store to the job as environment variables. For this server, map the stored token to `BUILD_CACHE_TOKEN`. Set this variable for untrusted jobs:
 
-```yaml
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.STRUO_CACHE_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.STRUO_CACHE_SECRET_ACCESS_KEY }}
-      AWS_REGION: us-east-1
-      STRUO_CACHE_READ_ONLY: ${{ github.event_name == 'pull_request' }}
+```sh
+export STRUO_CACHE_READ_ONLY=1
 ```
 
 Anyone who can write to a shared cache decides what others restore from it. The
-last line therefore lets pull requests read results without publishing any. For
+setting therefore lets pull requests read results without publishing any. Select it from the CI service's authenticated event metadata. For
 stronger protection, also give pull requests a key that can only read.
 
 Pull requests from forks get no secrets. Struo warns that it has no credential

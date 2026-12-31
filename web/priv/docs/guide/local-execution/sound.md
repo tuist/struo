@@ -1,7 +1,20 @@
 # The Sound of Your Build
 
-Add `--sound` to hear a build or test run as music. You can tell [cache hits](/guide/concepts#cache), new work, and
-failures apart without watching the terminal.
+Follow your build without switching back to the terminal. Run `struo --sound build app` to hear different cues for [cache hits](/guide/concepts#cache), new work and failures. A cache hit means Struo reused a saved result.
+
+Leave out `--sound` for a quiet build or a quick exit. The music can play for up to half a minute after the build finishes.
+
+::: cards
+- checkup_list [Try build sound locally](/reference/cli/build): Run a safe target and check audio availability.
+
+  Help me try Struo's build sound on this machine. Read https://struo.run/docs-markdown/guide/local-execution/sound for exact steps, event cues, and Linux requirements.
+
+  Choose an existing safe local build or test target and inspect what it runs. Check for an audio device, then run it with --sound and report the exact command and exit status. Ask me which cues I heard if you cannot listen. Report a missing device or library as a limitation, not proof that sound worked. Account for the ending delay and show the equivalent command without sound for a quick exit.
+
+  Keep changes local. Do not install system packages, change audio settings, start remote work, run deployment actions, or commit.
+:::
+
+<!-- reference -->
 
 ## Turn on sound
 

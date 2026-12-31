@@ -28,7 +28,7 @@ of rerunning the command.
 Unknown required action contracts fail explicitly. Graph-owned execution
 does not fall back to `bazel build` or reuse a native output base as a dependency
 source. Native analysis remains uncached and requires the prerequisites in the
-[Bazel guide](/guide/graph/bazel).
+[Bazel page](/guide/graph/bazel).
 
 ## Attributes
 

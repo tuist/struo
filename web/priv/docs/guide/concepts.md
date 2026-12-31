@@ -1,9 +1,18 @@
 # Key Concepts
 
-Struo has a small vocabulary, and the rest of this guide relies on it. The easiest way
-to learn it is to follow a project as it grows. Each time the project runs into a new
-problem, you meet the concept that solves it. There are seven, and each one builds
-on those before it.
+If you change how you package an app, why compile it again? Struo saves each step's result separately, so you can repeat just the packaging step.
+
+Struo calls each step an [action](#action). The files and settings it reads are
+its inputs. Struo compares those inputs to decide whether it can reuse the
+result, so a missing input can lead to an outdated result.
+
+::: cards
+- checkup_list [Map one target to its actions](/reference/mcp/tools): Connect the vocabulary to a build in your own project.
+
+  Run `struo query targets` as described at https://struo.run/docs-markdown/reference/cli/query/targets and pick one target from the output. Show me its dependencies and the steps that produce its outputs. If it's safe to build locally without external writes, build it twice without editing any files. Use the terms in https://struo.run/docs-markdown/guide/concepts to explain which steps ran again, which reused results and what evidence you found. Flag anything you couldn't verify.
+:::
+
+<!-- reference -->
 
 ## Action
 

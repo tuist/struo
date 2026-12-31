@@ -7,7 +7,9 @@ has a prompt to copy.
 
 ## Find an input you forgot
 
-Run the script with only its declared inputs:
+Run the script with only its declared inputs. Replace `bash` in the examples
+with the [interpreter named in the script](/reference/prelude/script_file#choose-the-interpreter).
+For `#!/bin/sh`, use `/bin/sh`, including the path.
 
 ```sh
 struo exec --sandbox inputs -- bash scripts/build.sh

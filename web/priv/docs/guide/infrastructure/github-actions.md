@@ -1,11 +1,18 @@
 # GitHub Actions
 
-Run Struo [triggers](/guide/infrastructure/triggers) from one GitHub Actions
-workflow that you never have to edit when the triggers change.
+Keep one required `struo` check on pull requests even as you change which tests run. In `struo.star`, define a trigger, a rule that tells GitHub Actions what to run for an event. For example, `verify-changes` can test the parts of your project a pull request affects.
 
-To run `struo build` and `struo test` in GitHub Actions, you don't need this page.
-Follow [Use Struo in CI](/guide/ci) instead. It is shorter and can use a shared
-cache, while trigger runs start with an empty cache.
+Triggers are experimental. Their runs don't use a shared cache.
+
+::: cards
+- checkup_list [Review a trigger workflow](/reference/cli/run): Check event selection and failure handling without starting CI.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/github-actions for the exact steps. Draft a local workflow for my existing triggers and inspect its event mapping, approved definition revision, runner selection, and final required check. Keep changes local and reversible. Use synthetic events, no real secrets, remote writes, provisioning, pushes, workflow dispatches, or repository-settings changes. Verify locally that pull requests use the target branch and merge base, an unsupported platform fails planning, and a failed trigger cannot produce a successful combined check. Stub external commands where needed and distinguish static checks from executed checks. Report what still requires a real CI run.
+:::
+
+<!-- reference -->
+
+To run `struo build` and `struo test` in GitHub Actions, you don't need triggers. Follow [Use Struo in CI](/guide/ci) instead for a normal workflow that can use a shared cache.
 
 ::: warning Example to copy and maintain
 Triggers are experimental. Struo has no GitHub App, so this workflow file is yours
@@ -38,6 +45,8 @@ Add `.struo/` to `.gitignore`, because a trigger runs only in a clean checkout.
 Save this file as `.github/workflows/struo.yml`. It finds the triggers that match
 a GitHub event and runs each one as a job:
 
+Add your team's approved installation step before each `Check Struo` step, or use runners with Struo already installed. Pin the same Struo release on every runner. The version check below does not install it.
+
 ```yaml
 name: Struo
 
@@ -55,9 +64,6 @@ concurrency:
   group: struo-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  STRUO_VERSION: latest
-
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -71,11 +77,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Install Struo
-        run: |
-          curl -fsSL https://mise.run | sh
-          cd "$HOME" && ~/.local/bin/mise use -g "github:tuist/struo@$STRUO_VERSION"
-          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+      - name: Check Struo
+        run: struo --version
       - name: Match triggers
         id: plan
         env:
@@ -180,11 +183,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Install Struo
-        run: |
-          curl -fsSL https://mise.run | sh
-          cd "$HOME" && ~/.local/bin/mise use -g "github:tuist/struo@$STRUO_VERSION"
-          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+      - name: Check Struo
+        run: struo --version
       - name: Run trigger
         env:
           DEFINITION: ${{ needs.plan.outputs.definition }}
@@ -212,7 +212,7 @@ jobs:
 
 You may want to change:
 
-- `STRUO_VERSION`, to use a fixed Struo release.
+- The installation steps, to use your team's fixed Struo release.
 - `cron`, to choose when scheduled triggers run.
 - `RUNNERS`, to use your own runners. The workflow covers Linux on x86-64 and ARM,
   and macOS on ARM.
@@ -220,7 +220,7 @@ You may want to change:
 If the targets of one trigger need different platforms, the `plan` job fails.
 Write one trigger per platform.
 
-The workflow installs Struo only. Add steps to the `run` job for the compilers and
+The version checks cover Struo only. Add steps to the `run` job for the compilers and
 runtimes your targets need.
 
 ### Protect the rules

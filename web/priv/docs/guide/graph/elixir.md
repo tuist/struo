@@ -1,12 +1,22 @@
 # Elixir and Mix
 
-Build, test, check, and release a Mix project with Struo, and reuse compiled
-dependencies and application code. Struo reads your `mix.exs`, so you can start
-without adding any files.
+After you edit your Elixir app, you can reuse the dependencies you've compiled. Fetch the versions in `mix.lock` with Mix, then build and test with Struo using your existing `mix.exs`.
+
+::: cards
+- checkup_list [Try a Mix project](/reference/prelude/mix_workspace): Run a local test and see which parts of the app Struo can reuse.
+
+  Help me try Struo on this Mix project. Read https://struo.run/docs-markdown/guide/graph/elixir for the exact steps. Check Elixir, Erlang, and Linux confinement prerequisites, and inspect mix.exs and mix.lock before running project code.
+
+  Use the existing locked dependencies; ask before fetching anything missing. Build, list the discovered targets, and run a safe local test target. Repeat the build and report which dependency and application steps reused results. Show test totals and explain any host limitation.
+
+  Keep changes local and leave mix.lock unchanged. Do not run releases, publish, deploy, push, or change shared infrastructure. Ask before setup scripts or installations and show any diff.
+:::
+
+<!-- reference -->
 
 ## Prerequisites
 
-Install Struo with the [Getting Started guide](/guide/getting-started#installation).
+[Install Struo](/guide/getting-started#installation).
 You also need Elixir, and Erlang 27 or newer:
 
 ```sh

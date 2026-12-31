@@ -1,10 +1,20 @@
 # Memory Limits
 
-Limit how much work Struo runs at once, so builds and tests fit in a small container or
-leave room for other programs.
+If builds slow down your computer, leave room for other programs by limiting how much work starts at once.
 
-You may not need this page. By default, Struo uses up to two thirds of the memory it can
-see. On Linux, that respects a container's memory limit.
+For example, `struo --memory-limit 2GiB build app` gives the build a 2 GiB budget. Struo uses memory estimates to decide which steps can run together. They can use more than the budget, so set a hard limit through your operating system or container if you need one.
+
+::: cards
+- checkup_list [Budget a local build](/reference/sdk#memory-for-builds): Try a budget and measure how much memory the build uses when possible.
+
+  Help me fit a local Struo build or test within a memory budget. Read https://struo.run/docs-markdown/guide/local-execution/memory-limits for exact steps and the difference between estimates and hard limits.
+
+  Ask which safe target and budget to use. Inspect its actions, the host or container's visible memory, and any other builds sharing the machine. Run the chosen local command with an explicit --memory-limit and, if needed, --cpu-limit. Report the command, exit status, elapsed time, and observed peak memory when measurement is available. Explain that a cached run does not measure the action's memory needs and estimates do not enforce a hard cap.
+
+  Keep changes local. Do not alter host or container limits, kill unrelated processes, change shared infrastructure, delete caches, or commit.
+:::
+
+<!-- reference -->
 
 ## Set a memory limit
 

@@ -1,8 +1,18 @@
 # System Dependencies
 
-If one target needs a tool or library, declare it in `struo.star` and give
-that target access to it. Other targets can build without waiting for the
-download. You don't need to install the dependency globally.
+If one build step needs a tool, your teammates don't have to install it for the whole machine. For example, a step that counts entries in a JSON file can use a specific version of `jq`. Other steps can run without waiting for the download.
+
+::: cards
+- checkup_list [Pin a build tool](/reference/prelude/github_release): Choose a version for your project and verify the result of the step that uses it.
+
+  Help me declare one tool this project's build needs instead of relying on a global installation. Read https://struo.run/docs-markdown/guide/graph/system-dependencies for the exact steps and how to choose between release downloads and system dependencies.
+
+  Identify the tool's official source and supported host artifacts, then ask before downloading or running it. Add the smallest dependency and consuming target, generate its pin, and inspect the version and checksums. Build twice and report the expected output and cache reuse.
+
+  Keep changes local and show manifest and lockfile diffs. Do not update unrelated pins, install globally, publish, deploy, push, or change shared infrastructure. Report any platform you couldn't verify.
+:::
+
+<!-- reference -->
 
 What to declare depends on where the dependency comes from:
 

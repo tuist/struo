@@ -1,12 +1,23 @@
 # Elixir SDK
 
-Use the `struo` package to store files and results in a Struo cache, build graphs, and run commands on
-an execution provider from Elixir. Functions wait in the calling process, and a build can send it
-messages instead.
+Skip repeated work in an Elixir process by saving the result in Struo's cache. Your code can tell the difference between a missing result and a failed lookup. For a step you haven't cached yet, match `{:ok, nil}` and run the step.
+
+::: cards
+- checkup_list [Try an Elixir cache](/reference/sdk#misses-failures-and-integrity): Check both a saved value and a missing result.
+
+  Add a focused Elixir test using the Struo package. Read https://struo.run/docs-markdown/guide/sdk/elixir for exact steps and return values.
+
+  Open a cache at a new temporary local root, store hello, and assert that reading its digest returns {:ok, "hello"}. Check that a lookup for a new action key returns the documented cache miss rather than an error. Run the focused test and report its command and assertions, or the dependency that prevented it from running.
+
+  Keep changes local. Do not connect infrastructure, change credentials, delete existing cache data, or commit.
+:::
+
+<!-- reference -->
+
+The `struo` package also builds graphs and runs commands on an execution provider. Calls wait in their process; builds can send progress messages instead. Work belongs to the process that started it and stops when that process exits.
 
 Work runs outside the schedulers of the Erlang virtual machine, so other processes stay responsive. It
-belongs to the process that started it, and stops when that process exits. An error never stops the
-virtual machine.
+never stops the virtual machine when an operation returns an error.
 
 ## Installation
 

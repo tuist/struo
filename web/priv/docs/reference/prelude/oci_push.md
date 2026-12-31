@@ -3,7 +3,7 @@
 Publishes a built image or multi-platform index to a registry while preserving
 its manifest digest. Invoke it with `struo run`: publication is a side effect,
 not a cached build result. It needs `crane`, not Docker. Name a target that provides
-it in `tools`, as the [guide](/guide/graph/containers#publish-an-image) shows, or
+it in `tools`, as the [Container Images example](/guide/graph/containers#publish-an-image) shows, or
 install it.
 
 ## Destination and authentication

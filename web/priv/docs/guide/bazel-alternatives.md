@@ -1,14 +1,18 @@
 # Bazel Alternatives, Compared: Where Struo Fits (2026)
 
-Struo is an open-source, MIT-licensed Bazel alternative with remote caching and
-remote execution. Unlike Bazel, it can derive build targets from the project
-definitions and scripts you already have instead of requiring `BUILD` files.
-When you want to define the graph yourself, declare targets in one
-[`struo.star`](/guide/graph/starlark), and write your own target kinds in Starlark.
+Before you rewrite a build to replace Bazel, compare one output you depend on. With Struo, you can cache an existing script or build a supported project from its own project files. Check that you get the same output, then see what runs again after a source edit.
 
-This page explains where Struo fits, then lists other build systems teams
-evaluate in Bazel's place, A to Z, with what each one's own documentation says.
-It is written by the Struo team and is not a ranking.
+Struo is an open-source, MIT-licensed option with remote caching and remote execution. This comparison comes from the Struo team, not an independent benchmark. Keep a reliable Bazel graph if a migration would add maintenance or lose support you need.
+
+::: cards
+- checkup_list [Compare one build artifact](/reference/checks): Gather local evidence before choosing a replacement build system.
+
+  Read https://struo.run/docs-markdown/guide/bazel-alternatives for the exact steps and linked references. Help me choose one artifact to compare with our current build. Check project support first, and keep the existing build definitions and toolchain versions unchanged. Use an isolated local copy for the experiment.
+
+  Inspect commands and dependencies for side effects before running them. Record a cold run with an isolated cache, an unchanged repeat, and a reversible source edit. Check output contents and verify restoration after deleting only the experiment's generated output. Report commands, timings, cache results, compatibility gaps, and configuration effort without generalizing speed from this sample. Keep changes local; do not clear shared caches, configure remote services, commit, push, or deploy. Stop if you cannot isolate the experiment safely.
+:::
+
+<!-- reference -->
 
 ## How to read this list
 
@@ -40,7 +44,8 @@ Struo starts from what a repository already contains:
 - **Existing scripts.** Comment lines declare a script's inputs and outputs, and
   Struo reuses its result. See [Scripts](/guide/scripted/).
 - **Declared targets.** You can describe the rest in Starlark. See
-  [Graph](/guide/graph/).
+  [Graph](/guide/graph/). Declare targets in one
+  [`struo.star`](/guide/graph/starlark), and write your own target kinds in Starlark.
 
 A [shared cache](/guide/infrastructure/#share-results-across-machines) can be an
 HTTP server, your own storage bucket, or a hosted service.
@@ -49,7 +54,7 @@ computers.
 
 Struo covers the common features of each project type, not all of them, and
 support for some is experimental. For example, it doesn't build every
-[Cargo profile](/guide/graph/rust). Read the guide for your project before you
+[Cargo profile](/guide/graph/rust). Read the reference for your project before you
 replace a working build.
 
 ## Options at a glance
@@ -58,16 +63,16 @@ replace a working build.
 | --- | --- | --- |
 | [Buck2](https://buck2.build/docs/about/why/) | `BUCK`, Starlark rules | Both, REAPI |
 | [Gradle](https://docs.gradle.org/current/userguide/build_cache.html) | Build scripts | Cache, HTTP |
-| [moon](https://moonrepo.dev/docs/concepts/task) | `moon.yml` | Cache, REAPI or Depot |
-| [Nx](https://nx.dev/docs/concepts/types-of-configuration) | `nx.json`, `project.json` | Both, Nx Cloud |
+| [moon](https://moonrepo.dev/docs/concepts/task) | `moon.yml` | Cache, REAPI or hosted service |
+| [Nx](https://nx.dev/docs/concepts/types-of-configuration) | `nx.json`, `project.json` | Both, hosted task distribution |
 | [Pants](https://www.pantsbuild.org/stable/docs/using-pants/key-concepts/targets-and-build-files) | `BUILD`, inferred deps | Both, REAPI |
 | [Please](https://please.build/basics.html) | `BUILD`, plugin rules | Both, REAPI; HTTP cache |
-| [Struo](/guide/getting-started) | Native or Starlark | Both; cache via HTTP, S3, Tuist |
-| [Turborepo](https://turborepo.com/docs/reference/configuration) | `turbo.json` | Cache, Vercel or self-hosted |
+| [Struo](/guide/getting-started) | Native or Starlark | Both; cache via HTTP, S3, or hosted service |
+| [Turborepo](https://turborepo.com/docs/reference/configuration) | `turbo.json` | Cache, hosted or self-hosted |
 
 REAPI is Bazel's Remote Execution API. "Cache" means the project's remote
-caching guide describes a shared cache but no remote execution; "Both" means
-it documents both. Nx Cloud distributes CI tasks across its agents, and the
+caching documentation describes a shared cache but no remote execution; "Both" means
+it documents both. Nx's hosted service distributes CI tasks across its agents, and the
 Nx cache can also be self-hosted. Struo runs remote work in provider sandboxes. Remote caching
 and execution docs: [Buck2](https://buck2.build/docs/users/remote_execution/),
 [Gradle](https://docs.gradle.org/current/userguide/build_cache.html),
@@ -84,6 +89,10 @@ Struo can also read [Nx](/guide/graph/nx) and
 truth for projects and tasks while Struo schedules and caches the work.
 
 ## Compare Struo with Bazel and Buck2
+
+For a Rust workspace, see the build times and setup costs in
+[Struo vs Bazel](https://struo.run/compare/bazel) and
+[Struo vs Buck2](https://struo.run/compare/buck2).
 
 [Bazel](https://bazel.build/start/bazel-intro) describes targets in `BUILD`
 files. [Buck2](https://buck2.build/docs/about/why/) uses `BUCK` files. Both build
@@ -107,8 +116,8 @@ Improving a rule or the cache can cost less than a migration. Bazel's language
 rules can also be a better fit when Struo doesn't support something you need.
 
 Struo's [Bazel adapter](/guide/graph/bazel) is experimental and doesn't replace
-Bazel. It builds workspaces that use `MODULE.bazel`, and doesn't run their tests or
-programs.
+Bazel. It reads `MODULE.bazel` or `WORKSPACE` and builds, tests, and runs the rules
+it supports. Compare results and check the documented limits before relying on it.
 
 ## First experiment
 
