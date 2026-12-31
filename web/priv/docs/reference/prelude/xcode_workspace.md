@@ -23,7 +23,10 @@ When resolving compiler settings such as `HEADER_SEARCH_PATHS`, `$(SRCROOT)`
 defaults to the directory containing the `.xcodeproj`. A relative `SRCROOT`
 override is resolved from that directory, while `$(PROJECT_DIR)` still names
 the project directory. Relative Objective-C bridging header paths resolve
-from the project directory as well.
+from the project directory as well. If a bridging header imports a file by
+its project-relative path, such as `#include "Vendor/Value.h"`, include
+`$(SRCROOT)` in `HEADER_SEARCH_PATHS`. Struo tracks header files under
+the search directories, including new files that shadow earlier results.
 
 In build setting references, `$(NAME:default=value)` and
 `${NAME:default=value}` use the fallback when `NAME` is undefined or evaluates

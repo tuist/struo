@@ -2593,6 +2593,9 @@ def _xcode_lowered_attrs(ctx, attrs, kind, absolute_resource_bundles = {}):
             for path in attrs[key]:
                 if key in ["resources", "structured_resources"] and path in absolute_resource_bundles:
                     lowered.append(path)
+                elif key == "private_header_dirs" and path and path == ctx["label"]["package"]:
+                    # A bare dot means the workspace to _package_relative, not this package.
+                    lowered.append("../" + _basename(path))
                 else:
                     lowered.append(_xcode_target_input_path(ctx, path))
             attrs[key] = lowered
@@ -6312,7 +6315,8 @@ def _xcode_metal_flags(settings, subs):
     return flags
 
 def _xcode_header_search_dirs(settings, subs):
-    return _xcode_search_dirs(settings, subs, ["HEADER_SEARCH_PATHS", "USER_HEADER_SEARCH_PATHS"])
+    # A configured workspace root normalizes to the empty path.
+    return [path or "." for path in _xcode_search_dirs(settings, subs, ["HEADER_SEARCH_PATHS", "USER_HEADER_SEARCH_PATHS"])]
 
 def _xcode_search_dirs(settings, subs, keys, candidates = None):
     paths = []
@@ -6626,16 +6630,6 @@ def _xcode_common_attrs(ctx, target, settings, subs, platform, files, include_cx
         bridging_header = ""
     if bridging_header:
         attrs["bridging_header"] = bridging_header
-        bridging_header_dirs = []
-        for header_dir in files["project_header_dirs"]:
-            if host_path_exists(_xcode_abs(header_dir)):
-                bridging_header_dirs.append(header_dir)
-        for header_dir in _xcode_header_search_dirs(settings, subs):
-            header_dir = _xcode_workspace_input_path(header_dir)
-            if header_dir and "*" not in header_dir and host_path_exists(_xcode_abs(header_dir)) and header_dir not in bridging_header_dirs:
-                bridging_header_dirs.append(header_dir)
-        if bridging_header_dirs:
-            attrs["exported_header_dirs"] = bridging_header_dirs
     prefix_header = _xcode_workspace_input_path(_xcode_resolve_vars(_xcode_scalar(settings.get("GCC_PREFIX_HEADER")), subs))
     if prefix_header and not prefix_header.startswith("$("):
         project_dir = subs.get("PROJECT_DIR") or ""
@@ -6654,7 +6648,9 @@ def _xcode_common_attrs(ctx, target, settings, subs, platform, files, include_cx
     # Swift source membership does not make its parent a Clang header search
     # path. Actual header directories and authored search paths still apply.
     clang_sources = [path for path in files["sources"] if not path.endswith(".swift")]
-    for header_dir in [_parent_dir(path) for path in clang_sources + files["headers"] if _parent_dir(path)] + files["project_header_dirs"] + _xcode_header_search_dirs(settings, subs):
+    inferred = [_parent_dir(path) for path in clang_sources + files["headers"] if _parent_dir(path)]
+    configured = files["project_header_dirs"] + _xcode_header_search_dirs(settings, subs)
+    for header_dir in (configured + inferred if bridging_header else inferred + configured):
         header_dir = _xcode_workspace_input_path(header_dir)
         if header_dir and "*" not in header_dir and header_dir not in private_header_dirs:
             private_header_dirs.append(header_dir)

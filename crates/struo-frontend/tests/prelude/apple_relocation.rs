@@ -87,6 +87,9 @@ result = repr(_apple_library_impl(consumer))
 
 fn library_hmap(umbrella: bool) -> (TempDir, Vec<u8>, String, Vec<String>, Option<Vec<u8>>) {
     let workspace = TempDir::new().unwrap();
+    let external = TempDir::new_in(workspace.path().parent().unwrap()).unwrap();
+    std::fs::write(external.path().join("Explicit.h"), "#define EXPLICIT 1\n").unwrap();
+    let sibling = external.path().file_name().unwrap().to_str().unwrap();
     for (path, contents) in [
         ("Pkg/Sources/Value.swift", "public func value() {}\n"),
         ("Pkg/Sources/Use.c", "int use(void) { return 0; }\n"),
@@ -116,6 +119,7 @@ ctx = {{
         "platform": "ios", "sdk_variant": "simulator",
         "xcode_developer_dir": "/opt/Xcode/Developer", "enable_modules": True,
         "exported_headers": {}, "private_header_dirs": ["Sources", "."],
+        "private_headers": ["../{sibling}/Explicit.h"],
     }},
     "deps": [], "srcs": ["Sources/*.swift", "Sources/*.c"],
     "build_dir": ".struo/out/Pkg/Base", "verb": "build",
@@ -235,6 +239,7 @@ fn hmap_values_are_execution_root_relative_for_public_private_and_swift_headers(
         for key in ["Private.h", "Base/Private.h"] {
             assert_eq!(entries[key], "Pkg/Sources/Private.h");
         }
+        assert!(entries["Base/Explicit.h"].ends_with("/Explicit.h"));
         assert_eq!(entries["Base/Base-Swift.h"], generated_header);
         assert!(entries.values().all(|path| Path::new(path).is_relative()));
     }
