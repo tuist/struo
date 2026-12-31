@@ -5663,6 +5663,47 @@ result = repr(inspect(_xcode_workspace_resolver(ctx)))
 }
 
 #[test]
+fn xcode_prerequisite_tests_keep_their_own_link_dependencies() {
+    let mut objects = test_configuration_objects(false);
+    objects["OTHER_TESTS_TEST"]["buildSettings"] =
+        serde_json::json!({"SWIFT_ACTIVE_COMPILATION_CONDITIONS": "STANDALONE"});
+    objects["TESTS"]["dependencies"] = serde_json::json!(["ORDER", "APP_DEP_STORE"]);
+    objects.insert(
+        "ORDER".into(),
+        serde_json::json!({"isa": "PBXTargetDependency", "target": "OTHER_TESTS"}),
+    );
+    let project = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_which(name):
+    return name
+def _xcode_pbxproj_source(path):
+    return {project:?}
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    return {project:?}
+def host_file_exists(path):
+    return False
+def _xcode_scheme_paths(ctx):
+    return ["Other.xcscheme"]
+def host_file_read(path):
+    return '<TestAction buildConfiguration = "Test"><Testables><TestableReference><BuildableReference BlueprintName = "OtherTests"></BuildableReference></TestableReference></Testables></TestAction>'
+ctx = {{"label": {{"package": "", "name": "reader", "id": "reader"}}, "attr": {{"project": "Reader.xcodeproj", "dependency_check": "error"}}}}
+resolved = _xcode_workspace_resolver(ctx)
+targets = {{t["name"]: t for t in resolved["targets"]}}
+tests = targets["ReaderTests"]
+prerequisite = targets[tests["dependencies"]["build_order"][0][2:]]
+result = repr([tests["deps"], tests["attrs"]["_declared_deps"], prerequisite["deps"], prerequisite["attrs"].get("swift_defines", []), targets["OtherTests"]["attrs"]["swift_defines"], resolved["attrs"]["_default_test_roots"]])
+"#
+    ));
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[["./Store", "./Reader"], ["./Store", "./Reader"], ["./Other"], [], ["STANDALONE"], ["ReaderTests", "OtherTests"]]"#
+    );
+}
+
+#[test]
 fn tests_build_with_their_scheme_test_configuration() {
     assert_eq!(
         test_configuration_project(None, false, None),

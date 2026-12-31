@@ -252,6 +252,11 @@ library-only project. Resolver metadata selects first-party test bundles for
 targetless `struo test`. Lowered targets can also be built, run, and tested
 individually by name.
 
+When one test bundle declares another as a target dependency, Struo builds
+the prerequisite first through `build_order`. The two bundles keep separate
+hosts and libraries. Running the dependent bundle alone does not run the
+prerequisite's tests.
+
 App extensions build as `.appex` bundles and are embedded in their host
 application's `PlugIns` directory, or `Contents/PlugIns` on macOS. Set
 extension-point metadata in the extension's `Info.plist`.

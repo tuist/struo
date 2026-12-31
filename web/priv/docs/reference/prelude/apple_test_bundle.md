@@ -176,6 +176,7 @@ for mapped build settings and file-list variables.
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `apple_linkable`, `apple_application`, `apple_swift_plugin`, `native_linkable`, `apple_generated_files` | Code under test, optional host application, native linkables, compiler plugins, and generated package files |
+| `build_order` | `apple_test_bundle` | Test bundles to build first, without linking or embedding them or running their tests |
 | `build_tools` | `apple_executable` | Host executables built before the test bundle without being linked into it |
 | `test_tools` | `apple_application`, `apple_executable` | Command-line executables staged beside the test bundle without linking or selecting a test host |
 

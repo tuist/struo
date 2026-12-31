@@ -10734,6 +10734,7 @@ apple_test_bundle = target_kind(
     ],
     deps = [
         dep("deps", ["apple_linkable", "apple_application", "apple_swift_plugin", "native_linkable", "apple_generated_files"], "Code under test, optional host application, native linkables, Swift compiler plugins, and generated package files"),
+        dep("build_order", ["apple_test_bundle"], "Test bundles built first without linking, embedding, or running their tests"),
         dep("build_tools", ["apple_executable"], "Host executables used at build time, not linked into the product"),
         _APPLE_XCODE_MODULEMAP_PRODUCTS,
         _ARTIFACT_TOOL_ROLE,

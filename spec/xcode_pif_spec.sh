@@ -204,6 +204,64 @@ SWIFT
     ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client
   }
 
+  check_bundles() {
+    local client="$1/ClientTests.xctest" storage="$2/StorageTests.xctest"
+    otool -L "$client/Contents/MacOS/ClientTests" > "$SPEC_ROOT/linked" || return
+    if grep -q StorageTests "$SPEC_ROOT/linked" || [ -n "$(find "$client" -name StorageTests.xctest)" ]; then return 1; fi
+    xcrun xctest "$storage" > "$SPEC_ROOT/storage.log" 2>&1 || { cat "$SPEC_ROOT/storage.log" >&2; return 1; }
+    grep -q "StorageTests $3.*passed" "$SPEC_ROOT/storage.log"
+  }
+
+  compare_test_bundles() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return
+    cd "$WORKSPACE/Client" || return
+    sed -i.bak '
+      s/targets = (APP)/targets = (APP, STORAGE, TESTS)/
+      s/(MAIN, PKG/(MAIN, STORAGE_FILE, TEST_FILE, PKG/
+      s/(BUNDLE)/(BUNDLE, STORAGE_PRODUCT, TEST_PRODUCT)/
+      /objects = {/r ../TestBundles.pbxfrag
+    ' Client.xcodeproj/project.pbxproj || return
+    cat > StorageTests.swift <<'SWIFT'
+import XCTest
+final class StorageTests: XCTestCase { func testOriginal() { XCTAssertTrue(true) } }
+SWIFT
+    cat > ClientTests.swift <<'SWIFT'
+import XCTest
+import SiteImageView
+final class ClientTests: XCTestCase { func testOriginal() { XCTAssertEqual(message(), "sibling") } }
+SWIFT
+    compare_client || return
+    local out=../.struo/out/Client native="$SPEC_ROOT/products/Debug"
+    [ ! -d "$out/StorageTests" ] && [ ! -d "$out/ClientTests" ] || return 1
+    for method in testOriginal testEdited; do
+      if [ "$method" = testEdited ]; then
+        sed -i.bak 's/testOriginal/testEdited/' StorageTests.swift || return
+      fi
+      xcodebuild -project Client.xcodeproj -target ClientTests -configuration Debug ARCHS="$(uname -m)" \
+        SYMROOT="$SPEC_ROOT/products" build > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log" >&2; return 1; }
+      check_bundles "$native" "$native" "$method" || return
+      xcrun xctest "$native/ClientTests.xctest" > "$SPEC_ROOT/client.log" 2>&1 || return
+      grep -q 'ClientTests testOriginal.*passed' "$SPEC_ROOT/client.log" || return
+      struo build Client/ClientTests > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      check_bundles "$out/ClientTests" "$out/StorageTests" "$method" || return
+      struo test Client/ClientTests > "$SPEC_ROOT/test.log" 2>&1 || { cat "$SPEC_ROOT/test.log" >&2; return 1; }
+      jq -e '.summary.total == 1 and .summary.passed == 1' "$out/ClientTests/test/test_results.json" >/dev/null || return
+      [ ! -e "$out/StorageTests/test/test_results.json" ] || return 1
+    done
+    echo '#error("broken prerequisite")' >> StorageTests.swift
+    if struo build Client/ClientTests > "$SPEC_ROOT/failed.log" 2>&1; then return 1; fi
+    grep -q 'broken prerequisite' "$SPEC_ROOT/failed.log"
+  )
+
+  It 'builds a prerequisite test bundle without linking, embedding or running it'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_test_bundles
+    The status should be success
+    The output should equal "sibling
+sibling"
+  End
+
   compare_intent() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return

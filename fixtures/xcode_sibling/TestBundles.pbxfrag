@@ -1,0 +1,16 @@
+  STORAGE = {isa = PBXNativeTarget; name = StorageTests; productReference = STORAGE_PRODUCT; productType = "com.apple.product-type.bundle.unit-test"; buildConfigurationList = TEST_CONFIGS; buildPhases = (STORAGE_SOURCES); dependencies = (); };
+  STORAGE_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = StorageTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+  STORAGE_SOURCES = {isa = PBXSourcesBuildPhase; files = (STORAGE_BUILD); };
+  STORAGE_BUILD = {isa = PBXBuildFile; fileRef = STORAGE_FILE; };
+  STORAGE_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageTests.swift; sourceTree = "<group>"; };
+  TESTS = {isa = PBXNativeTarget; name = ClientTests; productReference = TEST_PRODUCT; productType = "com.apple.product-type.bundle.unit-test"; buildConfigurationList = TEST_CONFIGS; buildPhases = (TEST_SOURCES, TEST_LINK); dependencies = (ORDER); packageProductDependencies = (PRODUCT); };
+  TEST_LINK = {isa = PBXFrameworksBuildPhase; files = (TEST_LIB_BUILD); };
+  TEST_LIB_BUILD = {isa = PBXBuildFile; productRef = PRODUCT; };
+  TEST_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ClientTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+  TEST_SOURCES = {isa = PBXSourcesBuildPhase; files = (TEST_BUILD); };
+  TEST_BUILD = {isa = PBXBuildFile; fileRef = TEST_FILE; };
+  TEST_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientTests.swift; sourceTree = "<group>"; };
+  TEST_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (TEST_DEBUG); defaultConfigurationName = Debug; };
+  TEST_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "dev.struo.$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES; }; };
+  ORDER = {isa = PBXTargetDependency; target = STORAGE; targetProxy = PROXY; };
+  PROXY = {isa = PBXContainerItemProxy; containerPortal = ROOT; proxyType = 1; remoteGlobalIDString = STORAGE; remoteInfo = StorageTests; };

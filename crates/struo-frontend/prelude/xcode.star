@@ -7299,7 +7299,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
     for project in projects:
         project["platforms"] = _xcode_package_platforms(ctx, project, configuration)
         workspace_platforms = _unique(workspace_platforms + project["platforms"])
-    collect_variants = len(workspace_platforms) > 1
+    collect_variants = len(workspace_platforms) > 1 or (not explicit_configuration and any([value != configuration for value in scheme_test_configurations.values()]))
     framework_graphs = _xcode_workspace_framework_graphs(ctx, projects, workspace_platforms)
     framework_specs_by_name = {spec["name"]: spec for graph in framework_graphs.values() for spec in graph["specs"]}
     framework_modules_by_name = {}
@@ -7714,7 +7714,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
     # Drop dependency edges to targets that were not emitted (for example a
     # resource-only extension, or a pod linked only through an xcconfig), so no
     # consumer references a target that is not in the graph.
-    emitted = {spec["name"]: True for spec in specs}
+    emitted = {spec["name"]: spec["kind"] for spec in specs}
     # An import names a module, and targets of different platforms can produce
     # the same module, as a macOS and an iOS app both named `App` do. Xcode
     # only links a target of the importer's own platform, so an edge inferred
@@ -7726,16 +7726,24 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
     pending_path_remaps = []
     for spec in specs:
         platform = spec_platforms[spec["name"]]
-        foreign = [dep for dep in import_deps.get(spec["name"]) or [] if spec_platforms.get(dep[2:], platform) != platform]
+        inferred_deps = import_deps.get(spec["name"]) or []
+        foreign = [dep for dep in inferred_deps if spec_platforms.get(dep[2:], platform) != platform]
         spec["deps"] = [dep for dep in spec["deps"] if dep[2:] in emitted and dep not in foreign]
         if spec["kind"] in ["apple_library", "apple_framework", "apple_application", "apple_executable", "apple_test_bundle"]:
             tools = [dep for dep in spec["deps"] if dep[2:] in host_tools]
             if tools:
                 spec["dependencies"] = dict(spec.get("dependencies") or {}, build_tools = tools)
-                spec["deps"] = [dep for dep in spec["deps"] if dep not in tools]
+            prerequisites = []
+            if spec["kind"] == "apple_test_bundle":
+                prerequisites = [dep for dep in spec["deps"] if emitted[dep[2:]] == "apple_test_bundle" and dep not in inferred_deps]
+                if prerequisites:
+                    spec["dependencies"] = dict(spec.get("dependencies") or {}, build_order = prerequisites)
+            unlinked = tools + prerequisites
+            if unlinked:
+                spec["deps"] = [dep for dep in spec["deps"] if dep not in unlinked]
                 for field in ["exported_deps", "_declared_deps"]:
                     if field in spec["attrs"]:
-                        spec["attrs"][field] = [dep for dep in spec["attrs"][field] if dep not in tools]
+                        spec["attrs"][field] = [dep for dep in spec["attrs"][field] if dep not in unlinked]
         if spec["name"] in host_tools:
             incompatible = [dep for dep in spec["deps"] if spec_platforms[dep[2:]] != "macos"]
             if incompatible:
@@ -7747,7 +7755,6 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                 spec["attrs"][field] = [dep for dep in spec["attrs"][field] if dep[2:] in emitted]
         package_edge = package_edges_by_name.get(spec["name"])
         if package_edge and package_edge["public_imports"]:
-            inferred_deps = import_deps.get(spec["name"]) or []
             declared_modules = {modules_by_id[dep[2:]]: True for dep in spec["deps"] if dep not in inferred_deps and dep[2:] in modules_by_id}
             shadowed = [dep for module, dep in package_edge["public_name_fallbacks"].items() if module in declared_modules and modules_by_id.get(dep[2:]) != module]
             spec["deps"] = [dep for dep in spec["deps"] if dep not in shadowed]
@@ -7822,10 +7829,12 @@ def _xcode_workspace_platform_variants(records, instances, framework_specs, plat
                     continue
                 same_project = record["project"] == instance["record"]["project"]
                 target_configuration = dependency["configuration"] if dependency else configuration
+                prerequisite = False
                 if dependency and dependency["spec"]["attrs"]["platform"] == platform:
-                    # Preserve existing scheme edges unless a destination copy
-                    # exposes a dependency that the scheme could not see.
-                    if not instance["destination_copy"] or not same_project or target_configuration == instance["configuration"]:
+                    # A prerequisite builds in the caller's configuration even
+                    # when its own scheme selects a different TestAction.
+                    prerequisite = spec["kind"] == "apple_test_bundle" and dependency["spec"]["kind"] == "apple_test_bundle" and dep not in import_deps.get(name, [])
+                    if not same_project or target_configuration == instance["configuration"] or (not prerequisite and not instance["destination_copy"]):
                         continue
                 if same_project:
                     target_configuration = instance["configuration"]
@@ -7833,7 +7842,7 @@ def _xcode_workspace_platform_variants(records, instances, framework_specs, plat
                 if key not in contexts:
                     contexts[key] = ""
                     target = record["target"]
-                    if not record["supports"](target, target_configuration, platform):
+                    if not prerequisite and not record["supports"](target, target_configuration, platform):
                         continue
                     suffix = ("_" + _xcode_sanitized_target_name(target_configuration)) if target_configuration != configuration else ""
                     variant_name = _xcode_available_variant_name(record["name"] + "_" + platform + suffix, names)
@@ -8016,10 +8025,15 @@ def _xcode_transitive_deps(objects, target, name_to_id, native_by_name, platform
         seen[dep_id] = True
         out.append(dep_id)
         dep_target = native_by_name.get(name)
-        if dep_target != None and dep_target.get("productType") != "com.apple.product-type.tool.host-build":
-            for transitive in _xcode_transitive_deps(objects, dep_target, name_to_id, native_by_name, platform, seen):
-                if transitive not in out:
-                    out.append(transitive)
+        if dep_target == None:
+            continue
+        # A prerequisite test bundle owns its own host and link closure.
+        product = dep_target.get("productType") or ""
+        if product == "com.apple.product-type.tool.host-build" or _xcode_product_kind(product) == "test":
+            continue
+        for transitive in _xcode_transitive_deps(objects, dep_target, name_to_id, native_by_name, platform, seen):
+            if transitive not in out:
+                out.append(transitive)
     return out
 
 def _xcode_roots(specs):
