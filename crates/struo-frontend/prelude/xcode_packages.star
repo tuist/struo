@@ -180,12 +180,23 @@ def xcode_package_workspace_selected(ctx):
         read = {producer: ["**/*.swift", "*.swift", "**/*.modulemap", "*.modulemap", "**/.xccurrentversion", "**/*.xcdatamodel/contents", "**/Contents.json"] for producer in producers},
     )]}
 
+def _xcode_selected_product_refs(graph, products):
+    refs = []
+    for product in products:
+        identity = product.get("package_identity") or ""
+        deps = graph["products"].get(identity + "\x1f" + product["name"]) if identity else graph["products"].get(product["name"])
+        if not deps:
+            fail("Xcode package product `" + product["name"] + "` is missing or ambiguous in the settled dependency selection")
+        refs.extend(["./" + name for name in (deps if type(deps) == "list" else [deps])])
+    return _unique(refs)
+
 def xcode_package_workspace_lower(ctx):
     state = ctx["args"]
     selection = json_decode(state["selection"])
     attrs = state["attrs"]
     specs = state["native"]["targets"]
     native = {spec["name"]: spec for spec in specs}
+    wrappers = {"./" + edge["name"]: edge["products"] for edge in state["native"]["package_edges"] if native[edge["name"]]["attrs"].get("_xcode_package_wrapper")}
     for scope, settings in state["native"]["package_scopes"].items():
         prefix = state["catalog"] + "_" + scope
         packages = _swiftpm_selected_package_infos(selection, selection["sources"], prefix)
@@ -201,6 +212,7 @@ def xcode_package_workspace_lower(ctx):
             {"label": ctx["label"], "attr": attrs}, packages,
             settings["platform"], settings["minimum_os"], attrs.get("sdk_variant") or "simulator",
             configuration = attrs.get("configuration") or "Debug", target_prefix = prefix,
+            use_declared_minimum_os = True,
             resolved_traits = selection["traits"],
             module_aliases = _swiftpm_module_alias_plan(packages, selection["traits"], settings["platform"]),
             host_module_aliases = _swiftpm_module_alias_plan(packages, selection["traits"], "macos"),
@@ -210,14 +222,10 @@ def xcode_package_workspace_lower(ctx):
             if edge["scope"] != scope:
                 continue
             spec = native[edge["name"]]
-            product_refs = []
-            for product in edge["products"]:
-                identity = product.get("package_identity") or ""
-                deps = graph["products"].get(identity + "\x1f" + product["name"]) if identity else graph["products"].get(product["name"])
-                if not deps:
-                    fail("Xcode package product `" + product["name"] + "` is missing or ambiguous in the settled dependency selection")
-                product_refs.extend(["./" + name for name in (deps if type(deps) == "list" else [deps])])
+            product_refs = _xcode_selected_product_refs(graph, edge["products"])
             spec["deps"] = _unique(spec["deps"] + product_refs)
+            if spec["attrs"].get("_xcode_package_wrapper"):
+                spec["attrs"]["exported_deps"] = product_refs
             declared_modules = {}
             if spec["kind"] == "apple_framework":
                 for ref in product_refs:
@@ -228,11 +236,22 @@ def xcode_package_workspace_lower(ctx):
                         spec["deps"] = [dep for dep in spec["deps"] if dep != fallback]
                         spec["attrs"]["exported_deps"] = _unique((spec["attrs"].get("exported_deps") or []) + [ref])
             provided_modules = edge.get("provided_modules") or []
+            # Resolve in the client's scope: two projects use different IDs for
+            # the same package. The framework already links its exported closure.
+            pending = _xcode_selected_product_refs(graph, [product for dep in spec["deps"] for product in wrappers.get(dep, [])])
+            wrapped = {ref: True for ref in pending}
+            for index in range(len(package_by_ref)):
+                if index == len(pending):
+                    break
+                for ref in package_by_ref[pending[index]]["attrs"].get("exported_deps") or []:
+                    if ref in package_by_ref and ref not in wrapped:
+                        wrapped[ref] = True
+                        pending.append(ref)
             for module in edge["imports"]:
                 if module in declared_modules:
                     continue
                 deps = graph["modules"].get(module) or graph["products"].get(module) or []
-                refs = ["./" + name for name in (deps if type(deps) == "list" else [deps])]
+                refs = ["./" + name for name in (deps if type(deps) == "list" else [deps]) if "./" + name not in wrapped]
                 # Keep imports as settlement demand. Only the inferred source
                 # dependency can be displaced by the selected linked slice.
                 if module in provided_modules:

@@ -364,6 +364,104 @@ EOF
 43"
   End
 
+  check_wrapper() {
+    local app="$1/Client.app/Contents"
+    otool -L "$app/MacOS/Client" | grep -q '@rpath/Wrapper.framework/' || return
+    nm -gU "$app/Frameworks/Wrapper.framework/Wrapper" | grep -q 'SiteImageView.*message' || return
+    nm -gu "$app/MacOS/Client" | grep -q 'SiteImageView.*message'
+  }
+
+  prepare_wrapper() {
+    cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return
+    cd "$WORKSPACE/Client" || return
+    sed -i.bak '
+      s/targets = (APP)/targets = (APP, WRAPPER)/
+      s/(BUNDLE)/(BUNDLE, FRAMEWORK)/
+      s/(SOURCES, LINK); packageProductDependencies = (PRODUCT)/(SOURCES, LINK, EMBED)/
+      s/(LIB_BUILD)/(WRAPPER_LINK)/
+      s|PRODUCT_NAME = Client;|PRODUCT_NAME = Client; LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";|
+      s/productName = SiteImageView/productName = KitProduct/
+      /objects = {/r ../PackageWrapper.pbxfrag
+    ' Client.xcodeproj/project.pbxproj || return
+    sed -i.bak 's/products: /platforms: [.macOS(.v12)], products: /; s/library(name: "SiteImageView"/library(name: "KitProduct"/' ../BrowserKit/Package.swift || return
+  }
+
+  compare_wrapper() (
+    close_shellspec_fds
+    prepare_wrapper || return
+    compare_client || return
+    check_wrapper "$SPEC_ROOT/dd/Build/Products/Debug" || return
+    check_wrapper ../.struo/out/Client/Client || return
+    otool -l "$SPEC_ROOT/dd/Build/Products/Debug/SiteImageView.o" | grep -q 'minos 12.0$' || return
+    otool -l ../.struo/out/Client/*/SiteImageView.a | grep -q 'minos 12.0$' || return
+    sed -i.bak 's/sibling/edited/' ../BrowserKit/Sources/SiteImageView/View.swift || return
+    compare_client
+  )
+
+  It 'links a Swift package through a dynamic framework with an empty Sources phase'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_wrapper
+    The status should be success
+    The output should equal "sibling
+sibling
+edited
+edited"
+  End
+
+  root_wrapper() (
+    close_shellspec_fds
+    prepare_wrapper || return
+    mv Client.xcodeproj Main.swift .. && cd .. && rm struo.star || return
+    sed -i.bak 's|path = ../BrowserKit|path = BrowserKit|' Client.xcodeproj/project.pbxproj || return
+    mkdir -p Other/Sources/Other || return
+    echo 'public func other() -> String { "transitive" }' > Other/Sources/Other/Other.swift
+    sed 's/BrowserKit/Other/g;s/SiteImageView/Other/g' "$REPO_ROOT/fixtures/xcode_sibling/BrowserKit/Package.swift" > Other/Package.swift || return
+    sed -i.bak 's|targets: \[.target(name: "SiteImageView")\]|dependencies: [.package(path: "../Other")], targets: [.target(name: "SiteImageView", dependencies: ["Other"])]|' BrowserKit/Package.swift || return
+    printf 'import Other\npublic func message() -> String { other() }\n' > BrowserKit/Sources/SiteImageView/View.swift
+    printf 'import SiteImageView\nimport Other\n@main struct Main { static func main() { print(message(), other()) } }\n' > Main.swift
+    local target=Client
+    if [ "$1" = workspace ]; then
+      cp -R Client.xcodeproj Wrapper.xcodeproj || return
+      sed -i.bak 's/targets = (APP, WRAPPER)/targets = (APP)/; s/(MAIN, PKG, PRODUCTS)/(MAIN, FRAMEWORK, PRODUCTS)/; s/(BUNDLE, FRAMEWORK)/(BUNDLE)/; /^  WRAPPER = /d' Client.xcodeproj/project.pbxproj || return
+      sed -i.bak 's/targets = (APP, WRAPPER)/targets = (WRAPPER)/; s/(MAIN, PKG, PRODUCTS)/(PKG, PRODUCTS)/; s/(BUNDLE, FRAMEWORK)/(FRAMEWORK)/; /^  APP = /d' Wrapper.xcodeproj/project.pbxproj || return
+      mkdir Both.xcworkspace || return
+      cat > Both.xcworkspace/contents.xcworkspacedata <<'XML'
+<Workspace version="1.0">
+  <FileRef location="group:Client.xcodeproj"/>
+  <FileRef location="group:Wrapper.xcodeproj"/>
+</Workspace>
+XML
+      target=xcode
+      set -- -workspace Both.xcworkspace
+    else
+      set -- -project Client.xcodeproj
+    fi
+    xcodebuild "$@" -scheme Client -configuration Debug -destination platform=macOS \
+      -derivedDataPath "$SPEC_ROOT/dd" build > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log" >&2; return 1; }
+    struo build "$target" > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    for products in "$SPEC_ROOT/dd/Build/Products/Debug" .struo/out/Client; do
+      check_wrapper "$products" || return
+      nm -gu "$products/Client.app/Contents/MacOS/Client" | grep -q 'Other.*other' || return
+      "$products/Client.app/Contents/MacOS/Client" || return
+    done
+  )
+
+  It 'imports a wrapped module at the project root with a transitive package lacking a deployment target'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call root_wrapper project
+    The status should be success
+    The output should equal "transitive transitive
+transitive transitive"
+  End
+
+  It 'imports both package modules from a wrapper in another Xcode project without linking duplicate symbols'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call root_wrapper workspace
+    The status should be success
+    The output should equal "transitive transitive
+transitive transitive"
+  End
+
   check_bundles() {
     local client="$1/ClientTests.xctest" storage="$2/StorageTests.xctest"
     otool -L "$client/Contents/MacOS/ClientTests" > "$SPEC_ROOT/linked" || return

@@ -3032,23 +3032,27 @@ def _xcode_spm_package_refs(objects):
             }
     return refs
 
-def _xcode_target_spm_products(objects, target, package_refs):
+def _xcode_target_spm_products(objects, target, package_refs, linked_platform = ""):
     # Resolve package products declared directly on the target and products
     # linked through its Frameworks phase. Xcode uses both forms: extensions
     # frequently carry an `XCSwiftPackageProductDependency` only as a
     # `PBXBuildFile.productRef`.
     products = []
-    product_ids = list(target.get("packageProductDependencies") or [])
-    for dependency_id in target.get("dependencies") or []:
-        product_id = (objects.get(dependency_id) or {}).get("productRef")
-        if product_id and product_id not in product_ids:
-            product_ids.append(product_id)
+    product_ids = []
+    if not linked_platform:
+        product_ids.extend(target.get("packageProductDependencies") or [])
+        for dependency_id in target.get("dependencies") or []:
+            product_id = (objects.get(dependency_id) or {}).get("productRef")
+            if product_id and product_id not in product_ids:
+                product_ids.append(product_id)
     for phase_id in target.get("buildPhases") or []:
         phase = objects.get(phase_id) or {}
         if phase.get("isa") != "PBXFrameworksBuildPhase":
             continue
         for build_file_id in phase.get("files") or []:
             build_file = objects.get(build_file_id) or {}
+            if not _xcode_build_file_matches_platform(build_file, linked_platform):
+                continue
             product_id = build_file.get("productRef")
             if product_id and product_id not in product_ids:
                 product_ids.append(product_id)
@@ -4281,12 +4285,12 @@ def xcode_export_manifest(path, source, markers, manifests):
         output = output.replace("import Testing", "import\tTesting")
     return output
 
-def _xcode_swift_package_minimum_os(package, platform, fallback):
+def _xcode_swift_package_minimum_os(package, platform, fallback, use_declared = False):
     wanted = "macos" if platform == "macosx" else platform
     for declaration in package["info"].get("platforms") or []:
         if (declaration.get("platformName") or "").lower() == wanted:
             declared = declaration.get("version") or fallback
-            return declared if _xcode_version_key(declared) > _xcode_version_key(fallback) else fallback
+            return declared if use_declared or _xcode_version_key(declared) > _xcode_version_key(fallback) else fallback
     return fallback
 
 def _xcode_swift_package_language_mode(package):
@@ -4630,7 +4634,7 @@ def _xcode_swift_package_external_prefix(owner_package, path):
         return ""
     return "../" * len(owner_package.split("/")) + path + "/"
 
-def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, sdk_variant, configuration = "Debug", lazy_products = {}, lazy_dependency = "", target_prefix = "SwiftPackage", root_identities = None, owner_package = None, lower_identities = None, resolved_traits = None, module_aliases = {}, host_module_aliases = None):
+def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, sdk_variant, configuration = "Debug", lazy_products = {}, lazy_dependency = "", target_prefix = "SwiftPackage", root_identities = None, owner_package = None, lower_identities = None, resolved_traits = None, module_aliases = {}, host_module_aliases = None, use_declared_minimum_os = False):
     # Lower source package targets as ordinary Apple libraries. Products group
     # one or more targets, so consumers receive the complete product closure.
     target_ids = {}
@@ -4689,6 +4693,8 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
     plugin_descriptions = {}
     package_configuration = _xcode_swift_package_configuration(configuration)
     debug_defines = ["DEBUG"] if package_configuration == "debug" else []
+    destination_specs = {}
+    inherited_minima = {}
     for package in package_infos:
         if lower_identities != None and package["identity"] not in lower_identities:
             continue
@@ -4702,7 +4708,8 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
         package_traits = resolved_traits[identity.lower()]
         package_aliases = _xcode_swift_package_dependency_aliases(package["info"])
         allows_sibling_resources = _xcode_version_key((package["info"].get("toolsVersion") or {}).get("_version") or "5.3") >= _xcode_version_key("6.0")
-        package_minimum_os = _xcode_swift_package_minimum_os(package, platform, minimum_os)
+        declared = _xcode_swift_package_minimum_os(package, platform, "", use_declared = True) if use_declared_minimum_os else ""
+        package_minimum_os = declared or _xcode_swift_package_minimum_os(package, platform, minimum_os)
         package_host_minimum_os = _xcode_swift_package_minimum_os(package, "macos", "13.0")
         for target in package["info"].get("targets") or []:
             target_type = target.get("type") or ""
@@ -4935,12 +4942,30 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                     "srcs": sources,
                     "attrs": attrs,
                 })
+                if use_declared_minimum_os and variant["role"] == "destination":
+                    destination_specs["./" + variant_id] = specs[-1]
+                    if not declared:
+                        inherited_minima["./" + variant_id] = attrs
         # Native Package.resolved pins are not settled resolver selections.
         if "identity" in (package.get("pin") or {}) and "state" not in package["pin"]:
             inventory = _swiftpm_dependency_inventory(ctx, package["pin"])
             for spec in specs[inventory_start:]:
                 if spec["kind"] in ["apple_library", "apple_application", "apple_test_bundle", "apple_system_module", "apple_xcframework_import", "apple_artifact_bundle_import", "swift_macro", "swift_package_plugin"]:
                     spec["attrs"]["_dependency_inventory"] = inventory
+    # A consumer cannot import a dependency built for a newer OS. Only lower
+    # project defaults, never a package's declared minimum or a host tool.
+    pending = destination_specs.values()
+    for _ in range(len(inherited_minima)):
+        changed = {}
+        for consumer in pending:
+            version = consumer["attrs"]["minimum_os"]
+            for dep in consumer["deps"]:
+                if dep in inherited_minima and _xcode_version_key(version) < _xcode_version_key(inherited_minima[dep]["minimum_os"]):
+                    inherited_minima[dep]["minimum_os"] = version
+                    changed[dep] = destination_specs[dep]
+        if not changed:
+            break
+        pending = changed.values()
     for spec in specs:
         spec["srcs"] = [_xcode_target_input_path(ctx, path) for path in spec["srcs"]]
         spec["attrs"] = _xcode_lowered_attrs(ctx, spec["attrs"], spec["kind"])
@@ -7404,7 +7429,10 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                     spec["attrs"]["_frameworks_without_embedded_headers"] = selectors
                 if imports:
                     spec["_framework_embed_import_exclusions"] = imports
-            for product in per_target_products[target.get("name") or ""]:
+            target_products = per_target_products[target.get("name") or ""]
+            if spec["attrs"].get("_xcode_package_wrapper"):
+                target_products = _xcode_target_spm_products(objects, target, package_refs, package_platform)
+            for product in target_products:
                 identity = product.get("package_identity") or ""
                 dep_ids = package_graph["products"].get(identity + "\x1f" + product["name"]) or package_graph["products"].get(product["name"]) or package_graph["modules"].get(product["name"])
                 if dep_ids and type(dep_ids) != "list":
@@ -7419,7 +7447,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
             public_modules = _xcode_swift_imports(spec["srcs"], public_only = True) if spec["kind"] == "apple_framework" else []
             public_name_fallbacks = {}
             package_imports = [module for module in dependency_modules if module not in name_to_id]
-            package_edge = {"name": spec["name"], "scope": package_graph["scope"], "products": per_target_products[target.get("name") or ""], "imports": package_imports, "public_imports": public_modules, "public_name_fallbacks": public_name_fallbacks}
+            package_edge = {"name": spec["name"], "scope": package_graph["scope"], "products": target_products, "imports": package_imports, "public_imports": public_modules, "public_name_fallbacks": public_name_fallbacks}
             if linked and package_imports:
                 package_edge["linked_xcframeworks"] = linked
                 package_edge["source_imports"] = [module for module in package_imports if module in source_imports and module not in autolink_modules]
@@ -8355,10 +8383,10 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         metal_sources = []
 
     if not files["sources"] and kind != "bundle":
-        # A target with no compilable sources cannot be lowered to a code
-        # target: a resource-only bundle, or a script-only Safari App Extension
-        # whose only input is JavaScript.
-        return None
+        # Xcode can link a dynamic framework entirely from package objects.
+        if spec_kind != "apple_framework" or not _xcode_target_spm_products(objects, target, {}, platform):
+            return None
+        attrs["_xcode_package_wrapper"] = True
 
     attrs = _xcode_lowered_attrs(ctx, attrs, spec_kind, absolute_resource_bundles = absolute_resource_bundles)
 

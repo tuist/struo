@@ -78,6 +78,10 @@ For unoptimized debug builds, set `SWIFT_OPTIMIZATION_LEVEL` to `-Onone` and
 
 Swift packages build as Debug when the configuration name contains `debug` or
 `development`, in any letter case. With any other name they build as Release.
+When a package declares a deployment target for the selected platform, Struo
+uses it even if the Xcode project requires a newer OS. This lets Swift link
+the compatibility libraries the package needs. Dependencies without a declared
+minimum also build for the oldest OS their consumers require.
 
 For macOS targets, `CODE_SIGNING_ALLOWED = NO` builds without the entitlements
 in `CODE_SIGN_ENTITLEMENTS`. Remove the setting to test a feature that needs them.
@@ -151,9 +155,14 @@ Struo compiles the project itself instead of calling `xcodebuild`, and it does
 not run other dependency managers or setup scripts. Before you build, run
 `pod install`, and any script that downloads prebuilt libraries.
 
-A target without compilable sources, such as an app extension that contains only
-JavaScript, is skipped, and so are dependencies on it. Resource bundles are kept.
-Build a skipped target with Xcode if you need its product.
+Struo keeps resource bundles and dynamic frameworks that link Swift package
+products even when their Sources phase is empty. A framework can supply a
+package module to its clients even if the framework, product and module have
+different names. This requires package source files. A prebuilt static
+XCFramework alone does not supply the object files Xcode needs to create a
+wrapper binary. Struo skips other targets without compilable sources, such as
+JavaScript-only app extensions, and dependencies on them. Build a skipped
+target with Xcode if you need its product.
 
 An Xcode project at the workspace root is recognized without a `struo.star`, and
 one in a subdirectory when

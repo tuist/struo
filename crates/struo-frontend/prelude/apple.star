@@ -2611,7 +2611,8 @@ def _apple_library_impl(ctx):
     c_srcs = _filter_c_sources(all_srcs)
     cxx_srcs = _filter_cxx_sources(all_srcs)
     assembly_srcs = _filter_assembly_sources(all_srcs)
-    if len(swift_srcs) == 0 and len(objc_srcs) == 0 and len(c_srcs) == 0 and len(cxx_srcs) == 0 and len(assembly_srcs) == 0:
+    has_sources = bool(swift_srcs or objc_srcs or c_srcs or cxx_srcs or assembly_srcs)
+    if not has_sources and not attrs.get("_xcode_package_wrapper"):
         fail("apple_library " + ctx["label"]["id"] + " has no compilable sources (.swift/.m/.mm/.c/.cc/.cpp/.cxx/.s/.S)")
 
     archs_attr = attrs.get("archs") or []
@@ -2637,7 +2638,8 @@ def _apple_library_impl(ctx):
     if swift_testing:
         testing_macros_plugin = _swift_testing_macros_plugin(swiftc["swiftc_path"])
         testing_library_dir = _swift_testing_library_dir(swiftc["swiftc_path"], swiftc["sdk_name"])
-    archive = declare_output(module_name + ".a")
+    archive = declare_output(module_name + ".a") if has_sources else ""
+    own_archives = [archive] if archive else []
 
     # Split deps into compile-visible (exported) and link-only.
     # exported_deps entries come straight from `[target.attrs]` and may
@@ -2978,7 +2980,7 @@ def _apple_library_impl(ctx):
         "transitive_hmaps",
         [hmap_path] if hmap_path and not generated_framework_module else [],
     )
-    transitive_archives = _collect_transitive(deps, "transitive_archives", [archive])
+    transitive_archives = _collect_transitive(deps, "transitive_archives", own_archives)
     # Xcode links with `-fobjc-link-runtime`, which adds Foundation for
     # Objective-C objects that carry no autolink entries, such as
     # Objective-C++ compiled without C++ modules.
@@ -2991,7 +2993,7 @@ def _apple_library_impl(ctx):
     transitive_plugin_dylibs = _collect_transitive(deps, "transitive_plugin_dylibs", plugin_dylibs)
     transitive_plugin_executables = _collect_transitive(deps, "transitive_plugin_executables", plugin_executables)
     transitive_defines = _collect_transitive(deps, "transitive_defines", defines)
-    transitive_alwayslink_archives = _collect_transitive(deps, "transitive_alwayslink_archives", [archive] if alwayslink else [])
+    transitive_alwayslink_archives = _collect_transitive(deps, "transitive_alwayslink_archives", own_archives if alwayslink else [])
     transitive_link_framework_bundles = _apple_collect_link_framework_bundles(deps)
     transitive_framework_bundles = _apple_collect_runtime_framework_bundles(deps)
 
@@ -3442,7 +3444,7 @@ def _apple_library_impl(ctx):
 
         return per_arch_archive
 
-    for arch in archs:
+    for arch in archs if has_sources else []:
         per_arch_archives.append(_compile_for_arch(arch))
 
     transitive_swiftmodule_inputs = _collect_transitive(
@@ -3455,7 +3457,7 @@ def _apple_library_impl(ctx):
     # For universal builds, combine the per-arch archives into the
     # final fat archive. Single-arch builds skip this entirely; the
     # one per-arch archive already wrote into `archive` directly.
-    if is_universal:
+    if is_universal and has_sources:
         lipo = _resolve_lipo(platform, sdk_variant, xcode_developer_dir)
         lipo_argv = list(lipo["argv"]) + ["-create", "-output", archive]
         lipo_argv.extend(per_arch_archives)
@@ -3504,7 +3506,7 @@ def _apple_library_impl(ctx):
         ([swift_objc_header] if swift_objc_header else []) + auxiliary_modulemap_headers,
     )
     own_resource_bundles = []
-    prepackage_outputs = _apple_run_prepackage_actions(ctx, attrs, [archive])
+    prepackage_outputs = _apple_run_prepackage_actions(ctx, attrs, own_archives)
     if resource_bundle_name:
         own_resource_bundles.append(_apple_create_resource_bundle(
             ctx,
@@ -3520,7 +3522,7 @@ def _apple_library_impl(ctx):
         ))
     transitive_resource_bundles = _apple_collect_resource_bundles(deps, own_resource_bundles)
 
-    _apple_run_postbuild_actions(ctx, attrs, _unique([archive] + prepackage_outputs))
+    _apple_run_postbuild_actions(ctx, attrs, _unique(own_archives + prepackage_outputs))
 
     public_modulemap = (swift_submodulemap if swift_submodule_replaces_modulemap else modulemap_path) or swift_interop_modulemap
     xcode_clang_interface = None
@@ -5793,7 +5795,7 @@ def _apple_expand_xcode_response(flags, working_directory = ".", linker = False)
 
 def _apple_framework_impl(ctx):
     framework_sources = _unique(glob(ctx["srcs"]) + _apple_declared_source_paths(ctx))
-    if _apple_framework_uses_mixed_lowering(framework_sources, ctx["attr"]):
+    if ctx["attr"].get("_xcode_package_wrapper") or _apple_framework_uses_mixed_lowering(framework_sources, ctx["attr"]):
         return _apple_mixed_framework_impl(ctx)
     attrs = _resolve_attrs(ctx, ctx["attr"], ctx["label"]["id"], ["product_name"])
     _reject_unsupported_attrs(attrs, ctx["label"]["id"], ["headers", "exported_headers", "resources", "asset_catalogs", "privacy_manifest"])
@@ -10093,6 +10095,7 @@ apple_framework = target_kind(
         attr("_xcode_batch_swift_framework", "bool", docs = "Resolver-owned marker for batch compilation of native Swift targets.", configurable = False),
         attr("_xcode_linker_response", "map<string,list<string>>", docs = "Resolver-owned unexpanded linker flags and surrounding options.", configurable = False),
         attr("_xcode_omit_link_stub", "bool", docs = "Resolver-owned marker for frameworks whose dependents link the binary because the project turns intermediate text-based stubs off.", configurable = False),
+        attr("_xcode_package_wrapper", "bool", docs = "Resolver-owned marker for a source-free framework linking Swift package products.", configurable = False),
         attr("swift_flags", "list<string>", default = "[]", docs = "Extra Swift compiler flags"),
         attr("explicit_modules", "bool", default = "false", docs = "Discover and cache compiler module dependencies as individual build actions."),
         attr("dependency_check", "string", default = "off", docs = "Use error to reject undeclared imports during explicit module builds; off preserves native compatibility.", configurable = False, allowed_values = ["off", "error"]),
