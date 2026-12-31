@@ -568,6 +568,9 @@ impl Action {
             // executable bits, so other hosts must not reuse them.
             #[cfg(windows)]
             let domain = &[domain, b"windows\0"].concat();
+            // Older clients reject literal question marks during checkout.
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            let domain = &[domain, b"literal-question-mark\0"].concat();
             return keyed.digest_in(domain);
         }
         if let Action::FetchResponse { .. } = self {

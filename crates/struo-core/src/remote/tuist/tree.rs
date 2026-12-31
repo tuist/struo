@@ -45,6 +45,7 @@ pub(super) struct Layout<'a> {
     pub directories: Vec<&'a str>,
     /// Inputs the CAS holds whose files may not be in the workspace yet.
     pub known: &'a RemoteOutputs,
+    pub worker_os: Option<&'a str>,
 }
 
 pub(super) fn build(
@@ -91,6 +92,33 @@ pub(super) fn build(
     }
     for directory in &layout.directories {
         ensure_directory(&mut nodes, Path::new(directory))?;
+    }
+    if !layout.worker_os.is_some_and(|os| {
+        ["linux", "darwin", "macos"]
+            .iter()
+            .any(|family| os.eq_ignore_ascii_case(family))
+    }) {
+        for (parent, node) in &nodes {
+            if let Some(name) = node
+                .files
+                .keys()
+                .chain(&node.directories)
+                .find(|name| name.contains('?'))
+                .or_else(|| {
+                    node.symlinks.iter().find_map(|(name, target)| {
+                        (name.contains('?') || target.contains('?')).then_some(name)
+                    })
+                })
+            {
+                return Err(Error::RemoteProviderConfig {
+                    provider: "reapi".into(),
+                    message: format!(
+                        "input `{}` contains `?` in its name or link target; select a Linux or macOS worker with platform.OSFamily",
+                        parent.join(name).display()
+                    ),
+                });
+            }
+        }
     }
     let root = encode_directories(nodes, &mut blobs)?;
     Ok(InputTree { root, blobs })
@@ -312,6 +340,45 @@ mod tests {
     }
 
     #[test]
+    fn worker_must_support_literal_question_marks_in_nested_inputs() {
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(workspace.path().join("src/page?")).unwrap();
+        std::fs::write(workspace.path().join("src/page?/file"), b"data").unwrap();
+        let prepare = |worker_os: Option<&str>| {
+            build(
+                workspace.path(),
+                &Layout {
+                    inputs: &[WorkspacePath::try_from("src").unwrap()],
+                    clean_paths: &[],
+                    restored_inputs: &[],
+                    directories: Vec::new(),
+                    known: &RemoteOutputs::default(),
+                    worker_os,
+                },
+                RemoteIoLimits::default(),
+            )
+        };
+        for os in [None, Some("Windows")] {
+            let error = prepare(os).err().unwrap().to_string();
+            assert!(error.contains("src/page?"), "{error}");
+        }
+        for os in ["Linux", "darwin", "macOS"] {
+            let tree = prepare(Some(os)).unwrap();
+            let root = decode(&tree, &tree.root);
+            let src = decode(&tree, root.directories[0].digest.as_ref().unwrap());
+            assert_eq!(src.directories[0].name, "page?");
+        }
+        std::fs::remove_dir_all(workspace.path().join("src/page?")).unwrap();
+        std::os::unix::fs::symlink("missing?", workspace.path().join("src/link")).unwrap();
+        let error = prepare(None).err().unwrap().to_string();
+        assert!(
+            error.contains("src/link") && error.contains("OSFamily"),
+            "{error}"
+        );
+        prepare(Some("Linux")).unwrap();
+    }
+
+    #[test]
     fn cleaned_inputs_are_omitted_unless_restored_and_setup_directories_exist() {
         let workspace = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(workspace.path().join("out/keep")).unwrap();
@@ -327,6 +394,7 @@ mod tests {
                 restored_inputs: &[path("out/keep/args.rsp")],
                 directories: vec!["out", "build/tmp"],
                 known: &RemoteOutputs::default(),
+                worker_os: None,
             },
             RemoteIoLimits::default(),
         )
@@ -368,6 +436,7 @@ mod tests {
                     restored_inputs: &[],
                     directories: Vec::new(),
                     known: &RemoteOutputs::default(),
+                    worker_os: None,
                 },
                 RemoteIoLimits::default(),
             )

@@ -363,6 +363,16 @@ async fn prepare(
     );
     let tree_workspace = workspace.to_path_buf();
     let known = known.clone();
+    let platform = generic.then(|| configured_platform(remote)).transpose()?;
+    let worker_os = platform.as_ref().map_or_else(
+        || Some("Linux".to_string()),
+        |properties| {
+            properties
+                .iter()
+                .find(|(name, _)| name == "OSFamily")
+                .map(|(_, value)| value.clone())
+        },
+    );
     let mut input_tree = tokio::task::spawn_blocking(move || {
         tree::build(
             &tree_workspace,
@@ -372,6 +382,7 @@ async fn prepare(
                 restored_inputs: &restored,
                 directories: directories.iter().map(String::as_str).collect(),
                 known: &known,
+                worker_os: worker_os.as_deref(),
             },
             limits,
         )
@@ -396,8 +407,8 @@ async fn prepare(
             nanos: i32::try_from(timeout.subsec_nanos()).unwrap_or_default(),
         }),
         platform: Some(reapi::Platform {
-            properties: if generic {
-                configured_platform(remote)?
+            properties: if let Some(platform) = platform {
+                platform
             } else {
                 [
                     ("Arch", "amd64"),

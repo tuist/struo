@@ -70,6 +70,9 @@ use_infrastructure(
 ```
 
 Workers read their input files from the cache, so use the same server for both.
+If an input name contains `?`, set `OSFamily` in `platform` to match your
+worker (`Linux`, `Darwin`, or `macOS`, case insensitive). Struo refuses to
+send these inputs when the worker OS is unknown or unsupported.
 
 | Field | Meaning |
 | --- | --- |

@@ -313,7 +313,7 @@ pub(super) fn validate_path(path: &str) -> Result<()> {
             || lower == ".git"
             || lower.starts_with("git~")
             || component.ends_with(['.', ' '])
-            || component.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+            || component.contains(['\\', ':', '<', '>', '"', '|', '*'])
             || unsafe_char
             || matches!(stem, "con" | "prn" | "aux" | "nul")
             || device_number.is_some_and(|n| {
@@ -322,6 +322,12 @@ pub(super) fn validate_path(path: &str) -> Result<()> {
         {
             return Err(invalid("unsafe or nonportable source path"));
         }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    if path.contains('?') {
+        return Err(invalid(&format!(
+            "Git path `{path}` contains `?`, which Struo supports only on Linux and macOS"
+        )));
     }
     Ok(())
 }
@@ -453,6 +459,15 @@ mod tests {
         assert!(validate_symlink_target("link", "π/file", &links).is_ok());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn question_mark_error_names_the_unsupported_git_path() {
+        let path = "Pages/What is Dip?.xcplaygroundpage";
+        let error = validate_path(path).unwrap_err().to_string();
+        assert!(error.contains(path), "{error}");
+        assert!(error.contains("Linux and macOS"), "{error}");
+    }
+
     #[test]
     fn hostile_git_tree_records_are_rejected() {
         let oid = "ab".repeat(20);
@@ -463,6 +478,8 @@ mod tests {
             ".GIT/config",
             "a/../../outside",
             "a\\b",
+            "a*b",
+            "a?/../outside",
             "NUL.txt",
             "COM¹.txt",
             "a\u{85}b",

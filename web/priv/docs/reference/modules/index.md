@@ -1063,6 +1063,8 @@ cannot overlap the source or pass through a symbolic link.
 Git paths can contain UTF-8 names. Struo keeps their original spelling and rejects
 paths that collide after Unicode normalization or case folding. The same check
 prevents a symbolic link from reaching another link through a different spelling.
+On Linux and macOS, Struo keeps literal `?` characters in Git paths. On Windows,
+Struo reports the unsupported path and stops rather than renaming or skipping it.
 
 ### Look up changing data
 

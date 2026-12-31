@@ -162,6 +162,13 @@ async fn git_reference_observation_retains_authority_across_ref_changes_and_evic
 #[tokio::test]
 async fn git_acquire_raw_tree_restores_without_the_origin() {
     let origin = tempfile::tempdir().unwrap();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let page = origin.path().join("What is Dip?.xcplaygroundpage");
+        std::fs::create_dir(&page).unwrap();
+        std::fs::write(page.join("Contents.swift"), "literal").unwrap();
+        std::fs::write(origin.path().join("What is DipX.xcplaygroundpage"), "other").unwrap();
+    }
     let revision = repository(origin.path());
     std::fs::write(origin.path().join("data"), "later revision").unwrap();
     git(origin.path(), &["add", "data"]);
@@ -184,6 +191,16 @@ async fn git_acquire_raw_tree_restores_without_the_origin() {
     std::fs::remove_dir_all(workspace.path().join("out/source")).unwrap();
     origin.close().unwrap();
     assert_eq!(runner.run(&action).await.unwrap().cache, CacheState::Hit);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    assert_eq!(
+        std::fs::read(
+            workspace
+                .path()
+                .join("out/source/What is Dip?.xcplaygroundpage/Contents.swift")
+        )
+        .unwrap(),
+        b"literal"
+    );
     assert_eq!(
         std::fs::read(workspace.path().join("out/source/data")).unwrap(),
         b"raw\0content\r\n"
