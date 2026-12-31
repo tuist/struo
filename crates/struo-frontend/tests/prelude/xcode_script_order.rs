@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn generated_sources_inform_framework_selection_and_run_without_scheduling_actions() {
+    let source = format!(
+        r#"{}
+def declared(verb, outputs):
+    attrs = {{"prebuild_actions": [_json_encode({{"outputs": outputs}})]}}
+    return _apple_declared_source_paths({{"verb": verb, "srcs": [], "attr": attrs}})
+mixed = _apple_framework_uses_mixed_lowering(["Lib.swift"] + declared("build", ["Generated.m"]), {{}})
+result = repr([mixed, declared("run", ["Main.swift", "Stamp.txt"])])
+"#,
+        apple_prelude_source()
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[True, ["Main.swift"]]"#
+    );
+}
+
+#[test]
 fn unresolved_bootstrap_file_lists_allow_import_but_block_execution() {
     let source = format!(
         r#"{}

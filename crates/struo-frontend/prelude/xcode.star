@@ -8349,11 +8349,14 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
 
     attrs = _xcode_lowered_attrs(ctx, attrs, spec_kind, absolute_resource_bundles = absolute_resource_bundles)
 
+    # Apple compilation adds prebuild outputs itself. Only checkout sources
+    # must exist when package expansion validates the graph.
+    generated = {path: True for path in shell_scripts["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"]}
     spec = {
         "name": sanitized,
         "kind": spec_kind,
         "deps": _unique(deps),
-        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"] + metal_sources],
+        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"] + metal_sources if path not in generated],
         "attrs": attrs,
     }
     if shell_scripts["artifact_tools"]:

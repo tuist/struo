@@ -21289,7 +21289,7 @@ result = repr([
     let out = eval_prelude_source_to_repr(source.clone()).unwrap();
     assert_eq!(
         out,
-        r#"[["App"], ["AppTests"], ["apple_framework", "apple_application", "apple_test_bundle"], ["./Feature"], ["./App"], ["Source/Core/Feature.swift"], {"Source/Core/Feature.swift": "[\"-DNDEBUG\",\"-fno-objc-arc\"]"}, ["App.swift", ".struo/out/app/App/StringSymbols/GeneratedStringSymbols_Localizable.swift"], "dev.struo.App", "CustomAppModule", "TEAM123", ["iphone", "ipad"], "16.0", True]"#
+        r#"[["App"], ["AppTests"], ["apple_framework", "apple_application", "apple_test_bundle"], ["./Feature"], ["./App"], ["Source/Core/Feature.swift"], {"Source/Core/Feature.swift": "[\"-DNDEBUG\",\"-fno-objc-arc\"]"}, ["App.swift"], "dev.struo.App", "CustomAppModule", "TEAM123", ["iphone", "ipad"], "16.0", True]"#
     );
     let generated = source.clone()
         + "\nresult = repr([[json_decode(action)[\"tool\"], json_decode(action)[\"inputs\"], json_decode(action)[\"outputs\"]] for action in specs[\"App\"][\"attrs\"][\"prebuild_actions\"]])\n";

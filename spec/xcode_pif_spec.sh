@@ -92,13 +92,7 @@ SWIFT
       ] | sort_by(.name)
     ' "$SPEC_ROOT/pif.json" > "$SPEC_ROOT/xcode.json" || return
 
-    if [ "$1" = package_script ]; then
-      # Struo rejects this graph before it can return an inventory.
-      jq -e 'map(.name) == ["Helper", "Local", "Parity"] and
-        (last | .deps == ["Helper", "Local"] and (.sources | index(".struo/out/Parity/Value.swift") != null) and
-          .generators == [{inputs:["Value.custom"], outputs:[".struo/out/Parity/Value.swift"]}])' "$SPEC_ROOT/xcode.json" >/dev/null
-      return
-    elif [ "$1" = package ]; then
+    if [ "$1" = package ] || [ "$1" = package_script ]; then
       # Only a build resolves the package graph. Follow the app's selected library, not its macro host twin.
       struo --format json build Parity --graph-inventory --graph-inventory-srcs --graph-inventory-attr module_name \
         --graph-inventory-attr resources --graph-inventory-attr prebuild_actions > "$SPEC_ROOT/build.json" || return
@@ -113,7 +107,8 @@ SWIFT
     fi
     jq -Se '[.rows[] | select(.[1] != "xcode_workspace") |
       {name: .[0], deps: .[2] | sort, sources: .[3] | sort, resources: (.[4] // []) | sort,
-       generators: [.[5][]? | fromjson | {inputs, outputs}]}] | sort_by(.name)
+       generators: [.[5][]? | fromjson | {inputs, outputs}]} |
+       .sources += [.generators[].outputs[] | select(endswith(".swift"))] | .sources |= sort] | sort_by(.name)
     ' "$SPEC_ROOT/query.json" > "$SPEC_ROOT/struo.json" || return
 
     if [ "$1" = rule ] || [ "$1" = arch ]; then
@@ -141,18 +136,7 @@ SWIFT
     "$native/MacOS/Parity" || return
     if [ "$1" = schemes ]; then
       build_scheme Parity || return
-    elif [ "$1" = package_script ]; then
-      if struo --format json build Parity > "$SPEC_ROOT/struo.log" 2> "$SPEC_ROOT/error.json"; then
-        echo 'Generated sources now build with packages. Assert full parity.' >&2
-        return 1
-      fi
-      jq -e '[.error.diagnostics[] | [.code, .target, .attribute]] == [["missing_source", "Parity", "srcs"]] and
-        (.error.message | contains(".struo/out/Parity/Value.swift"))' "$SPEC_ROOT/error.json" >/dev/null || {
-        cat "$SPEC_ROOT/error.json" >&2; return 1
-      }
-      echo 'missing generated source'
-      return 0
-    elif [ "$1" = package ] && [ "$2" = initial ]; then
+    elif { [ "$1" = package ] || [ "$1" = package_script ]; } && [ "$2" = initial ]; then
       : # The inventory build already produced the first app.
     elif struo build Parity > "$SPEC_ROOT/struo.log" 2>&1; then
       if [ "$1" = rule ] || [ "$1" = arch ]; then
@@ -199,6 +183,17 @@ SWIFT
       struo build Parity > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
       [ "$(wc -l < .struo/out/Parity/runs.txt)" -eq 3 ]
     fi
+  )
+
+  missing_source() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    prepare_project package_script || return
+    sed -i.bak '/^  VALUE = /s/Value.swift/Missing.swift/' Parity.xcodeproj/project.pbxproj || return
+    if struo --format json build Parity > "$SPEC_ROOT/struo.log" 2> "$SPEC_ROOT/error.json"; then return 1; fi
+    jq -e '[.error.diagnostics[] | [.code, .target, .attribute]] == [["missing_source", "Parity", "srcs"]] and
+      (.error.message | contains(".struo/out/Parity/Missing.swift"))' "$SPEC_ROOT/error.json" >/dev/null
   )
 
   compare_sibling() (
@@ -284,14 +279,20 @@ edited helper generated
 edited helper generated"
   End
 
-  It 'isolates a missing generated Swift source when the app also imports a local package'
+  It 'rejects a missing Swift file beside a declared script output'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call missing_source
+    The status should be success
+  End
+
+  It 'builds and edits a generated Swift source alongside a local package'
     Skip if 'requires Xcode' xcode_unavailable
     When call compare_project package_script
     The status should be success
     The output should equal "local helper generated
-missing generated source
+local helper generated
 local helper edited
-missing generated source"
+local helper edited"
   End
 
   It 'builds the library alone and relinks its consumer through the app scheme'

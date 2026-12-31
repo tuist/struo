@@ -6494,13 +6494,16 @@ def _apple_link_option_inputs(options, driver_flags = [], driver_flags_first = F
                 break
     return _unique(inputs)
 
+def _apple_compilable_sources(outputs):
+    return _filter_swift_sources(outputs) + _filter_objc_sources(outputs) + _filter_c_sources(outputs) + _filter_cxx_sources(outputs) + _filter_assembly_sources(outputs)
+
 def _apple_run_prebuild_actions(ctx, attrs):
     if ctx.get("verb") == "run":
         return []
     if attrs.get("prebuild_actions") or attrs.get("prepackage_actions") or attrs.get("postbuild_actions"):
         _apple_script_dependency_products(ctx)
     outputs = _apple_run_build_actions(ctx, attrs.get("prebuild_actions") or [], "prebuild_action")
-    return _filter_swift_sources(outputs) + _filter_objc_sources(outputs) + _filter_c_sources(outputs) + _filter_cxx_sources(outputs) + _filter_assembly_sources(outputs) + _filter_by_extensions(outputs, [".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tpp", ".def"])
+    return _apple_compilable_sources(outputs) + _filter_by_extensions(outputs, [".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tpp", ".def"])
 
 def _apple_run_postbuild_actions(ctx, attrs, product_inputs, product_root = ""):
     return _apple_run_build_actions(ctx, attrs.get("postbuild_actions") or [], "postbuild_action", product_inputs, product_root)
@@ -6695,6 +6698,10 @@ def _apple_declared_source_paths(ctx):
                 out.extend(matches)
                 continue
             out.append(_apple_external_input(ctx, _apple_script_output_path(ctx, _package_relative(ctx, path))))
+    # Framework dispatch and run analysis need the source languages before
+    # (or without) scheduling the prebuild actions.
+    outputs = _apple_resource_script_outputs(ctx, ctx.get("attr") or {}, ["prebuild_actions"])
+    out.extend(_apple_compilable_sources(outputs))
     return _unique(out)
 
 def _apple_external_input_name(path):

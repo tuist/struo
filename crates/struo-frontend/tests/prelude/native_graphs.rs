@@ -6641,7 +6641,7 @@ project["objects"]["PROJECT"]["targets"] = ["ASSETS"]
 project["objects"]["RESOURCES"]["files"] = ["CATALOG_BUILD"]
 project["objects"]["DEBUG"]["buildSettings"].update({{"SRCROOT": "/", "CATALOG_PATH": "workspace/Shared/Assets.xcassets"}})
 overridden = _xcode_workspace_resolver(ctx)["targets"][0]["attrs"]["resources"]
-result = repr([sorted(demo["srcs"]), sorted(attrs["private_headers"]), sorted(attrs["private_header_dirs"]), flags, attrs["per_source_language"], specs["Other"]["attrs"]["private_header_dirs"], sorted(bundle["resources"]), attrs.get("exported_headers"), attrs["linkopts"], generated, bundle["structured_resources"], overridden])
+result = repr([sorted(demo["srcs"] + generated), sorted(attrs["private_headers"]), sorted(attrs["private_header_dirs"]), flags, attrs["per_source_language"], specs["Other"]["attrs"]["private_header_dirs"], sorted(bundle["resources"]), attrs.get("exported_headers"), attrs["linkopts"], generated, bundle["structured_resources"], overridden])
 "#
     );
     assert_eq!(
