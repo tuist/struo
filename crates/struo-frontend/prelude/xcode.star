@@ -5063,7 +5063,7 @@ def _xcode_xcframework_name_map(specs):
             names[resolved] = name
     return names
 
-def _xcode_framework_product_dependencies(objects, target, name_to_id, native_by_name, platform, phases = ["PBXFrameworksBuildPhase", "PBXCopyFilesBuildPhase"]):
+def _xcode_framework_product_dependencies(objects, target, name_to_id, native_by_name, platform, phases = ["PBXFrameworksBuildPhase", "PBXCopyFilesBuildPhase"], link_archives = True):
     # Package and pod integration commonly link a target only through a
     # BUILT_PRODUCTS_DIR product reference in a link or copy phase. Recover the
     # target edge so compiler modules and archives flow to the native consumer.
@@ -5086,6 +5086,8 @@ def _xcode_framework_product_dependencies(objects, target, name_to_id, native_by
             ref = build_file.get("fileRef")
             file_ref = objects.get(ref) or {}
             if file_ref.get("sourceTree") != "BUILT_PRODUCTS_DIR":
+                continue
+            if ref in archives and (not link_archives or phase.get("isa") != "PBXFrameworksBuildPhase"):
                 continue
             name = file_ref.get("name") or file_ref.get("path") or ""
             dependency = archives.get(ref) or available.get(_xcode_product_dependency_key(name)) or ""
@@ -8044,10 +8046,10 @@ def _xcode_register_absolute_xcframework_refs(objects, xcframework_specs, xcfram
         if resolved not in xcframework_names:
             xcframework_names[resolved] = name
 
-def _xcode_transitive_deps(objects, target, name_to_id, native_by_name, platform, seen = None):
+def _xcode_transitive_deps(objects, direct_deps, name_to_id, native_by_name, platform, seen = None):
     seen = seen or {}
     out = []
-    for name in _unique(_xcode_target_dependencies(objects, target, platform) + _xcode_framework_product_dependencies(objects, target, name_to_id, native_by_name, platform)):
+    for name in direct_deps:
         dep_id = name_to_id.get(name) or _xcode_sanitized_target_name(name)
         if not dep_id or dep_id in seen:
             continue
@@ -8060,7 +8062,9 @@ def _xcode_transitive_deps(objects, target, name_to_id, native_by_name, platform
         product = dep_target.get("productType") or ""
         if product == "com.apple.product-type.tool.host-build" or _xcode_product_kind(product) == "test":
             continue
-        for transitive in _xcode_transitive_deps(objects, dep_target, name_to_id, native_by_name, platform, seen):
+        # Let each producer propagate its own archives up to the dynamic link boundary.
+        children = _xcode_target_dependencies(objects, dep_target, platform) + _xcode_framework_product_dependencies(objects, dep_target, name_to_id, native_by_name, platform, link_archives = False)
+        for transitive in _xcode_transitive_deps(objects, children, name_to_id, native_by_name, platform, seen):
             if transitive not in out:
                 out.append(transitive)
     return out
@@ -8198,7 +8202,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     files["sources"] = _unique(files["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"])
     direct_deps = _unique(_xcode_target_dependencies(objects, target, platform) + _xcode_framework_product_dependencies(objects, target, name_to_id, native_by_name, platform))
     is_test = kind == "test"
-    dep_names = _xcode_transitive_deps(objects, target, name_to_id, native_by_name, platform) if is_test else direct_deps
+    dep_names = _xcode_transitive_deps(objects, direct_deps, name_to_id, native_by_name, platform) if is_test else direct_deps
     deps = [_xcode_dep_ref(name_to_id, name) for name in dep_names]
     deps = [dep for dep in deps if dep]
 

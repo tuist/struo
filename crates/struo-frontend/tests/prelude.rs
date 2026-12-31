@@ -20140,18 +20140,26 @@ fn prelude_xcode_recovers_built_framework_target_dependencies() {
         "LIB": {"isa": "PBXNativeTarget", "productType": "com.apple.product-type.library.static", "productReference": "ARCHIVE"},
         "PHASE": {"isa": "PBXFrameworksBuildPhase", "files": ["BUILD", "LINK"]},
         "APP": {"isa": "PBXNativeTarget", "buildPhases": ["PHASE"]},
+        "COPY": {"isa": "PBXCopyFilesBuildPhase", "files": ["LINK"]},
+        "BRIDGE": {"isa": "PBXNativeTarget", "productType": "com.apple.product-type.framework", "buildPhases": ["ARCHIVE_PHASE"]},
+        "ARCHIVE_PHASE": {"isa": "PBXFrameworksBuildPhase", "files": ["LINK"]},
     })
     .to_string();
     let source = format!(
         r#"{prelude}
 objects = json_decode({objects:?})
 names = {{"Pods-Sample Mac": "Pods-Sample_Mac", "libCustom": "libCustom", "Storage": "Storage"}}
-result = repr(_xcode_framework_product_dependencies(objects, objects["APP"], names, {{"Storage": objects["LIB"]}}, "macos"))
+native = {{"Storage": objects["LIB"], "Bridge": objects["BRIDGE"]}}
+linked = _xcode_framework_product_dependencies(objects, objects["APP"], names, native, "macos")
+copied = _xcode_framework_product_dependencies(objects, {{"buildPhases": ["COPY"]}}, names, native, "macos")
+indirect = _xcode_transitive_deps(objects, ["Bridge"], names, native, "macos")
+direct = _xcode_transitive_deps(objects, ["Bridge", "Storage"], names, native, "macos")
+result = repr([linked, copied, indirect, direct])
 "#
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["Pods-Sample Mac", "Storage"]"#
+        r#"[["Pods-Sample Mac", "Storage"], [], ["Bridge"], ["Bridge", "Storage"]]"#
     );
 }
 
