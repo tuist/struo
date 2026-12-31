@@ -509,13 +509,14 @@ def _apple_compile_metal_library(ctx, attrs, sources, platform, sdk_variant, min
     flags = _apple_clang_debug_prefix_flags() + flags
     header_dirs = [_parent_dir(source) or "." for source in sources if not source.startswith("/")]
     header_dirs += [_package_relative(ctx, header_dir) for header_dir in attrs.get("metal_header_dirs") or []]
-    header_inputs = _unique(header_inputs + _apple_header_inputs(ctx, _unique(header_dirs)))
+    header_inputs = _unique(header_inputs + _apple_header_inputs(ctx, attrs, _unique(header_dirs)))
     air_files = []
     for index, source in enumerate(sources):
         air = declare_output("Intermediates/Metal/" + str(index) + "-" + _basename(source)[:-len(".metal")] + ".air")
         run_action(
             display_name = "Compile " + source,
             source_files = _action_source_files([source]),
+            cacheable = not attrs.get("_untracked_header_links"),
             argv = metal["argv"] + ["-c", "-target", target] + flags + ["-isysroot", metal["sdk_path"], "-o", execution_path(air), source],
             inputs = _unique([source] + header_inputs),
             outputs = [air],
@@ -1091,7 +1092,7 @@ def _apple_project_quote_map(ctx, attrs, swift_only = False):
             seen[key] = True
             entries[name] = back_to_root + header
     _write_hmap(path, entries)
-    companion_headers = _apple_header_inputs(ctx, _unique([_parent_dir(header) or "." for header in headers]))
+    companion_headers = _apple_header_inputs(ctx, attrs, _unique([_parent_dir(header) or "." for header in headers]))
     return path, _unique([path] + inputs + companion_headers)
 
 def _apple_header_search_flags(directories, hmaps, swift = False, quote_map = ""):
@@ -1237,7 +1238,7 @@ def _apple_clang_framework_inputs(deps, files, extra_exclusions = []):
         non_clang_files[file] = True
     return [file for file in files if file not in non_clang_files] if non_clang_files else files
 
-def _apple_header_inputs(ctx, header_dirs):
+def _apple_header_inputs(ctx, attrs, header_dirs):
     extensions = ["h", "hh", "hpp", "hxx", "inc", "inl", "ipp", "tpp", "def"]
     inputs = []
     for header_dir in header_dirs:
@@ -1254,7 +1255,44 @@ def _apple_header_inputs(ctx, header_dirs):
             materialize_host_tree(absolute_header_dir, snapshot, display_name = "Snapshot " + _basename(header_dir))
             inputs.append(snapshot)
             continue
-        for candidate in walk_workspace_files(header_dir, excluded_names = [".struo", ".git"]):
+        # Track link text separately from the headers at the destination. Walk
+        # each real directory once even if many aliases lead to it.
+        excluded = [".struo", ".git"]
+        candidates = walk_workspace_files(header_dir, excluded_names = excluded)
+        pending = [header_dir]
+        seen = {header_dir: True}
+        walk_limit = 4096
+        for index in range(walk_limit):
+            if index == len(pending):
+                break
+            directory = pending[index]
+            for entry in walk_symlinks(directory, excluded_names = excluded, workspace_relative = True):
+                link, target = entry.split("\x00", 1)
+                absolute = workspace_root() + "/" + link
+                if not host_directory_exists(absolute):
+                    continue
+                canonical = host_path_canonicalize(absolute)
+                lexical = target if target.startswith("/") else absolute.rsplit("/", 1)[0] + "/" + target
+                if _apple_normalize_absolute_path(lexical) != canonical:
+                    # An intermediate link outside this search tree can change independently.
+                    attrs["_untracked_header_links"] = True
+                    continue
+                resolved = _apple_workspace_relative(canonical)
+                if resolved == workspace_root():
+                    resolved = "."
+                # Don't scan an arbitrary host tree or assume the compiler
+                # won't use it. Compile again even when the link text is stable.
+                if resolved.startswith("/") or any([part in excluded for part in resolved.split("/")]):
+                    attrs["_untracked_header_links"] = True
+                    continue
+                inputs.append(link)
+                if resolved not in seen and header_dir != "." and not resolved.startswith(header_dir + "/"):
+                    if len(pending) == walk_limit:
+                        fail("Too many linked directories in header search path: " + header_dir)
+                    seen[resolved] = True
+                    pending.append(resolved)
+                    candidates.extend(walk_workspace_files(resolved, excluded_names = excluded))
+        for candidate in candidates:
             is_header = False
             for extension in extensions:
                 if candidate.endswith("." + extension):
@@ -1276,7 +1314,7 @@ def _apple_private_header_inputs(ctx, attrs, header_dirs):
     if input_dirs:
         header_dirs = _unique(header_dirs + [_package_relative(ctx, path) for path in input_dirs])
     explicit = [_apple_external_input(ctx, header) for header in attrs.get("private_headers") or []]
-    return _unique(explicit + _apple_header_inputs(ctx, header_dirs)), explicit
+    return _unique(explicit + _apple_header_inputs(ctx, attrs, header_dirs)), explicit
 
 def _apple_external_headers(ctx, header_dir, extensions):
     # Snapshot only the headers under a search directory outside the
@@ -2897,6 +2935,8 @@ def _apple_library_impl(ctx):
                 if header in members or _parent_dir(header) in own_private_header_dirs
             ]
         for header in mapped_headers:
+            if host_symlink_target(workspace_root() + "/" + header) and host_directory_exists(workspace_root() + "/" + header):
+                continue
             base = _basename(header)
             if base not in hmap_entries:
                 hmap_entries[base] = header
@@ -3320,6 +3360,7 @@ def _apple_library_impl(ctx):
                 if authored_modulemap:
                     run_action(
                         display_name = "Compile " + src + arch_suffix,
+                        cacheable = not attrs.get("_untracked_header_links"),
                         resources = {"memory_bytes": 1024 * 1024 * 1024},
                         source_files = _action_source_files([src]),
                         argv = argv,
@@ -3334,6 +3375,7 @@ def _apple_library_impl(ctx):
                 else:
                     run_action(
                         display_name = "Compile " + src + arch_suffix,
+                        cacheable = not attrs.get("_untracked_header_links"),
                         resources = {"memory_bytes": 1024 * 1024 * 1024},
                         source_files = _action_source_files([src]),
                         argv = argv,
@@ -7678,6 +7720,7 @@ def _apple_application_impl(ctx):
                 env = clang["env"], requires_toolchain = _apple_requires(clang),
                 toolchain_identity = clang["identity"],
                 depends_on_prior_actions = False,
+                cacheable = not attrs.get("_untracked_header_links"),
                 resources = {"memory_bytes": 1024 * 1024 * 1024},
                 identifier = "apple_application_clang_compile_" + module_name + "_" + sanitised,
             )
@@ -8702,6 +8745,7 @@ def _apple_test_bundle_impl(ctx):
                 outputs = [obj],
                 env = clang["env"], requires_toolchain = _apple_requires(clang),
                 toolchain_identity = clang["identity"],
+                cacheable = not attrs.get("_untracked_header_links"),
                 resources = {"memory_bytes": 1024 * 1024 * 1024},
                 identifier = "apple_test_bundle_clang_compile_" + module_name + "_" + sanitised,
             )
@@ -10368,6 +10412,7 @@ def _apple_executable_impl(ctx):
             flags = json_decode(source_flags.get(relative) or source_flags.get(src) or "[]")
             run_action(
                 argv = compile_args + flags + [src, "-o", obj],
+                cacheable = not attrs.get("_untracked_header_links"),
                 inputs = [src] + compile_inputs + _apple_sdk_inputs(),
                 outputs = [obj],
                 env = compiler["env"], requires_toolchain = _apple_requires(compiler),

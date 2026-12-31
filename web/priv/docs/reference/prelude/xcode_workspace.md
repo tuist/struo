@@ -27,6 +27,11 @@ from the project directory as well. If a bridging header imports a file by
 its project-relative path, such as `#include "Vendor/Value.h"`, include
 `$(SRCROOT)` in `HEADER_SEARCH_PATHS`. Struo tracks header files under
 the search directories, including new files that shadow earlier results.
+Struo tracks direct directory links and the headers they lead to inside the
+workspace. If a search directory contains an indirect link or a directory
+link outside the workspace or into `.git` or `.struo`, Struo recompiles
+instead of reusing a potentially stale result. Narrow the search path to
+avoid recompiling for unrelated links.
 
 In build setting references, `$(NAME:default=value)` and
 `${NAME:default=value}` use the fallback when `NAME` is undefined or evaluates

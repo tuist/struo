@@ -207,8 +207,11 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, incremental = None, module_pro
             action["resources"] = resources
     if "requires_toolchain" not in action:
         action["requires_toolchain"] = _apple_requires(swiftc)
+    if attrs.get("_untracked_header_links"):
+        action["cacheable"] = False
     if not attrs.get("explicit_modules"):
-        action = _apple_incremental_action(ctx, attrs, swiftc, action, incremental)
+        if action.get("cacheable", True):
+            action = _apple_incremental_action(ctx, attrs, swiftc, action, incremental)
         # Declare the helper before code generation so both jobs can start together.
         helper = None
         if module_products and action.get("local_state"):
@@ -233,6 +236,7 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, incremental = None, module_pro
     scan_argv = _apple_module_scan_argv(action["argv"], scan_cache) + ["-o", scan]
     run_action(
         display_name = "Scan Swift module dependencies · " + (ctx["label"].get("name") or ctx["label"]["id"]),
+        cacheable = action.get("cacheable", True),
         source_files = _action_source_files(action["inputs"]),
         argv = scan_argv,
         inputs = action["inputs"],
@@ -506,6 +510,7 @@ def apple_explicit_module_plan(ctx):
                 path = output
                 run_action(
                     display_name = "Compile " + ("Clang" if kind == "clang" else "Swift") + " module · " + name,
+                    cacheable = args["action"].get("cacheable", True),
                     source_files = _action_source_files(_unique(inputs)),
                     argv = [args["compiler"]] + command,
                     inputs = _unique(inputs),

@@ -7132,7 +7132,7 @@ fn apple_inputs_outside_the_workspace_are_snapshotted_into_the_build_directory()
     let source = format!(
         r#"{}
 ctx = {{"label": {{"package": "", "name": "ReproApp", "id": "ReproApp"}}, "attr": {{}}, "srcs": ["Sources/main.swift", "../shared/Shared.swift"], "build_dir": ".struo/out/ReproApp"}}
-result = repr([_apple_declared_source_paths(ctx), _apple_header_inputs(ctx, ["../shared"])])
+result = repr([_apple_declared_source_paths(ctx), _apple_header_inputs(ctx, ctx["attr"], ["../shared"])])
 "#,
         apple_prelude_source()
     );

@@ -204,8 +204,7 @@ SWIFT
     ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client
   }
 
-  compare_bridge() (
-    close_shellspec_fds
+  prepare_bridge() {
     cp -R "$REPO_ROOT/fixtures/xcode_sibling/." "$WORKSPACE/" || return
     cd "$WORKSPACE/Client" || return
     mkdir Sources Vendor Overrides || return
@@ -217,6 +216,12 @@ SWIFT
     sed -i.bak 's/print(message())/print(BRIDGE_VALUE)/' Sources/Main.swift || return
     echo '#include "Vendor/Value.h"' > Sources/Bridge.h
     echo '#define BRIDGE_VALUE 17' > Vendor/Value.h
+  }
+
+  compare_bridge() (
+    close_shellspec_fds
+    prepare_bridge || return
+    mkdir "$SPEC_ROOT/outside" && ln -s ../../outside Unrelated || return
     compare_client || return
     echo '#define BRIDGE_VALUE 23' > Vendor/Value.h
     compare_client || return
@@ -237,6 +242,126 @@ SWIFT
 23
 31
 31"
+  End
+
+  build_bridge_checkout() (
+    local checkout="$SPEC_ROOT/$1"
+    cp -R "$WORKSPACE" "$checkout" || return
+    export HOME="$checkout-home" XDG_CACHE_HOME="$checkout-cache" XDG_STATE_HOME="$checkout-state"
+    mkdir -p "$HOME" || return
+    "$STRUO_BIN" -C "$checkout" build Client/Client > "$checkout.log" 2>&1 || { cat "$checkout.log" >&2; return 1; }
+    grep '✓ Client/Client ' "$checkout.log" | tail -1 | grep -q "$2" || { cat "$checkout.log" >&2; return 1; }
+    "$checkout/.struo/out/Client/Client/Client.app/Contents/MacOS/Client"
+  )
+
+  narrow_bridge_links() (
+    close_shellspec_fds
+    prepare_bridge || return
+    sed -i.bak 's|("$(SRCROOT)/Overrides", "$(SRCROOT)")|"$(SRCROOT)/Vendor"|' Client.xcodeproj/project.pbxproj || return
+    echo '#include "Linked/Value.h"' > Sources/Bridge.h
+    mkdir ../Real "$SPEC_ROOT/outside" || return
+    mv Vendor/Value.h ../Real/ || return
+    ln -s ../../Real Vendor/Linked || return
+    compare_client || return
+    echo '#define BRIDGE_VALUE 23' > ../Real/Value.h
+    compare_client || return
+    mkdir ../Other && echo '#define BRIDGE_VALUE 27' > ../Other/Value.h || return
+    mv Vendor/Linked Vendor/A && ln -s ../../Other Vendor/B && ln -s ../../Current Vendor/Linked || return
+    # Both headers are already inputs. Only the intermediate link changes.
+    for target in Real Other; do
+      ln -sfn "$target" ../Current || return
+      struo build Client/Client > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client || return
+    done
+    rm Vendor/Linked && ln -s ../../../outside Vendor/Linked || return
+    for n in 31 42; do
+      echo "#define BRIDGE_VALUE $n" > "$SPEC_ROOT/outside/Value.h"
+      struo build Client/Client > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      ../.struo/out/Client/Client/Client.app/Contents/MacOS/Client || return
+    done
+  )
+
+  It 'notices edits through directory links under a narrower header search path'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call narrow_bridge_links
+    The status should be success
+    The output should equal "17
+17
+23
+23
+23
+27
+31
+42"
+  End
+
+  plain_root_link() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_sibling/Client/." "$WORKSPACE/" || return
+    cp -R "$REPO_ROOT/fixtures/xcode_sibling/BrowserKit" "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    sed -i.bak 's|path = ../BrowserKit|path = BrowserKit|' Client.xcodeproj/project.pbxproj || return
+    mkdir ../outside && ln -s ../outside Unrelated || return
+    struo build Client > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    .struo/out/Client/Client.app/Contents/MacOS/Client
+  )
+
+  It 'builds a root Swift source without a bridge beside an unrelated outside link'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call plain_root_link
+    The status should be success
+    The output should equal sibling
+  End
+
+  shared_bridge_cache() (
+    close_shellspec_fds
+    prepare_bridge || return
+    mv Vendor ../Real && ln -s ../Real Vendor || return
+    local server address attempt
+    export BUILD_CACHE_TOKEN="$(uuidgen)"
+    printf '{"token":"%s"}\n' "$BUILD_CACHE_TOKEN" > "$SPEC_ROOT/token"
+    "$STRUO_BIN" --memory-limit 256MiB cache serve --listen 127.0.0.1:0 --data-dir "$SPEC_ROOT/cache" \
+      --token-file "$SPEC_ROOT/token" > "$SPEC_ROOT/server.log" 2>&1 &
+    server=$!
+    trap 'kill "$server" 2>/dev/null || :; wait "$server" 2>/dev/null || :' EXIT
+    for attempt in {1..100}; do
+      address=$(lsof -nP -a -p "$server" -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n//p')
+      [ -n "$address" ] && break
+      sleep 0.1
+    done
+    [ -n "$address" ] || { cat "$SPEC_ROOT/server.log" >&2; return 1; }
+    cat >> ../struo.star <<EOF
+infrastructure(name = "cache", kind = "http_cache", url = "http://$address", auth = {"kind":"bearer", "token_env":"BUILD_CACHE_TOKEN"})
+use_infrastructure(cache = {"provider":"cache"})
+EOF
+    build_bridge_checkout seed built || return
+    build_bridge_checkout restore cached || return
+    echo '#define BRIDGE_VALUE 23' > Vendor/Value.h
+    build_bridge_checkout edit built || return
+    build_bridge_checkout edited cached || return
+    mkdir Overrides/Vendor || return
+    echo '#define BRIDGE_VALUE 31' > Overrides/Vendor/Value.h
+    build_bridge_checkout shadow built || return
+    touch Unrelated.txt
+    build_bridge_checkout shadowed cached || return
+    mv Overrides/Vendor ../../outside && ln -s ../../../outside Overrides/Vendor || return
+    build_bridge_checkout external built || return
+    echo '#define BRIDGE_VALUE 43' > ../../outside/Value.h
+    build_bridge_checkout external_edit built
+  )
+
+  It 'restores the right bridging header across checkouts sharing only an HTTP cache'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call shared_bridge_cache
+    The status should be success
+    The output should equal "17
+17
+23
+23
+31
+31
+31
+43"
   End
 
   check_bundles() {
