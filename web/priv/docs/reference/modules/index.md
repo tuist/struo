@@ -527,6 +527,15 @@ that runs it, so an arm64 computer never reuses a command's result from an x86-6
 For remote execution, the provider's settings are in the key instead. Downloads and file
 actions, such as `write_path` and `copy_path`, are shared between all computers.
 
+If a source changes while a command runs, the build uses the result but doesn't cache it.
+The next build runs the command again. On macOS and Linux this also covers a change that
+is undone before the command ends. The same happens when the command itself writes to a source input or creates a hard
+link to it. To keep such a command cached, copy the file first and work on the copy.
+
+Struo can't notice a file that appears while a command runs if the inputs come from
+`glob()`. When a command reads everything in a directory, declare the directory as the
+input.
+
 ### Outputs and paths
 
 Declare only outputs the command will write. For example,
@@ -730,6 +739,8 @@ instead of running the command, so the result can be used by read-only queries.
 This works on Linux (x86-64 and arm64). Elsewhere the action runs as usual, and
 its result cannot be used that way. `untracked_entries` lists plain entry names,
 such as `["_build"]`, to leave out of recorded directory listings.
+If a file changes while a command reads it, read-only queries can't use that result, and
+the next build runs the command again.
 
 ### Share a machine between commands
 

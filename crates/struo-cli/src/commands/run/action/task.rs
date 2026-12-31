@@ -16,10 +16,10 @@ pub(super) fn task_action(workspace: &Path, target: &struo_frontend::Target) -> 
         .get("cache")
         .map_or(Ok(true), |raw| raw.parse::<bool>())
         .with_context(|| format!("parsing cache setting for task {}", target.id()))?;
-    let input_digest = if cache {
+    let (input_digest, sources) = if cache {
         input_digest(workspace, target)?
     } else {
-        Some(uncached_task_digest(target))
+        (Some(uncached_task_digest(target)), Vec::new())
     };
 
     Ok(ActionPlan {
@@ -41,6 +41,7 @@ pub(super) fn task_action(workspace: &Path, target: &struo_frontend::Target) -> 
             remote: None,
             toolchain_guard: None,
         },
+        sources,
         output: String::new(),
         output_dir: None,
     })

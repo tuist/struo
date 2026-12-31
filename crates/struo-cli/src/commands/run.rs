@@ -51,7 +51,8 @@ pub async fn run(
     let streams_live =
         action_remote(&plan.action).is_some() && args.output.format == crate::cli::Format::Human;
     let runner = struo_core::Runner::with_cache(cache.clone(), workspace, RunOpts::default())
-        .with_resource_limits(args.resource_limits.clone());
+        .with_resource_limits(args.resource_limits.clone())
+        .with_keyed_sources(std::mem::take(&mut plan.sources));
     let outcome = if streams_live {
         runner
             .run_streaming(&plan.action)

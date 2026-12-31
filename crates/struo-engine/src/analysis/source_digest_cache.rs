@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Bound::{Included, Unbounded};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -112,6 +112,9 @@ struct Inner {
     /// rest of the build.
     seen_outputs: RwLock<BTreeSet<String>>,
     observed_digests: RwLock<BTreeMap<String, Digest>>,
+    /// Sources this process compared with a digest on disk, with what their
+    /// metadata was at that moment.
+    source_stamps: RwLock<HashMap<String, (Digest, Arc<struo_core::SourceStamp>)>>,
     /// What the watcher says moved since these entries were written.
     known_changes: RwLock<Arc<KnownChanges>>,
     /// Watcher position to stamp on the way out, so the next invocation knows
@@ -258,6 +261,7 @@ impl SourceDigestCache {
                 session_outputs: RwLock::new(std::collections::HashMap::new()),
                 seen_outputs: RwLock::new(BTreeSet::new()),
                 observed_digests: RwLock::new(BTreeMap::new()),
+                source_stamps: RwLock::new(HashMap::new()),
                 known_changes: RwLock::new(Arc::new(KnownChanges::Unknown)),
                 position: RwLock::new(None),
                 dirty: AtomicBool::new(false),
@@ -412,6 +416,79 @@ impl SourceDigestCache {
         }
         self.record_observation(relative, digest);
         Ok(digest)
+    }
+
+    /// The metadata `relative` had on disk while its content was `expected`,
+    /// or `None` when the disk holds other content now. The watcher cannot
+    /// answer this: it only knows what changed before the build started.
+    ///
+    /// One answer serves every action that reads the source. An older stamp
+    /// covers a longer time, so it can only find more changes.
+    pub(super) fn stamp_source(
+        &self,
+        workspace: &Path,
+        relative: &str,
+        expected: Digest,
+    ) -> Option<Arc<struo_core::SourceStamp>> {
+        if let Some((digest, stamp)) = self
+            .inner
+            .source_stamps
+            .read()
+            .expect("source stamp lock poisoned")
+            .get(relative)
+        {
+            if *digest == expected && !stamp.is_outdated_file(workspace, relative) {
+                return Some(Arc::clone(stamp));
+            }
+        }
+        // Stamped before the content is compared, so an edit in between
+        // leaves a stamp that no longer matches.
+        let stamp = Arc::new(struo_core::SourceStamp::of(workspace, relative).ok()?);
+        let same = self.recorded_source_matches(workspace, relative, expected)
+            || struo_core::digest_source_path(workspace, relative)
+                .is_ok_and(|digest| digest == expected);
+        same.then(|| {
+            self.inner
+                .source_stamps
+                .write()
+                .expect("source stamp lock poisoned")
+                .insert(relative.to_owned(), (expected, Arc::clone(&stamp)));
+            stamp
+        })
+    }
+
+    /// Look at `relative` again the next time an action reads it.
+    pub(super) fn forget_source_stamp(&self, relative: &str) {
+        self.inner
+            .source_stamps
+            .write()
+            .expect("source stamp lock poisoned")
+            .remove(relative);
+    }
+
+    /// Whether the recorded description of `relative` still fits the disk and
+    /// stands for `expected`, which saves reading the source.
+    fn recorded_source_matches(&self, workspace: &Path, relative: &str, expected: Digest) -> bool {
+        let recorded = self
+            .inner
+            .entries
+            .read()
+            .expect("source digest cache lock poisoned")
+            .get(relative)
+            .filter(|entry| Fingerprint::can_reuse() && entry.digest == expected)
+            .cloned();
+        let Some(recorded) = recorded else {
+            return false;
+        };
+        let absolute = struo_core::source_path(workspace, relative);
+        let Ok(metadata) = std::fs::symlink_metadata(&absolute) else {
+            return false;
+        };
+        !metadata.file_type().is_symlink()
+            && Fingerprint::from_metadata(&metadata).is_ok_and(|now| now == recorded.fingerprint)
+            && (!metadata.is_dir()
+                || struo_core::tree_stat_fingerprint(&absolute)
+                    .is_ok_and(|tree| recorded.tree == Some(tree)))
     }
 
     pub(super) fn observed_digests_for(

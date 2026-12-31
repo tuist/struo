@@ -207,11 +207,11 @@ fn plain_script_keeps_its_pre_use_action_key() {
     let output = workspace.struo(&["exec", "--", "/bin/sh", "plain.sh"]);
     assert!(output.status.success(), "{}", log(&output));
     assert_eq!(output.stdout, b"stable\n");
-    // Recorded with Struo 4.8.0, action digest domain v12.
+    // Same key as Struo 4.8.0 but for the action digest domain, now v13.
     let expected = if cfg!(target_os = "macos") {
-        "be64eea352fa3467331ac3a3f666e9adfeb20cee842701e1aa4aa9f3f1fb82d7"
+        "2c83c03fd564152d46ae96401d0ccc8264b74edd3b0fece7838d8b91452076a5"
     } else {
-        "c87231d2e6ebd7eb6c221f10f468a0df8c5a6cda5ee8d958cf12706b09f18c06"
+        "0fb26043934f7e6877790b719e474bce13b6011f9fabe044e1fc77c842bac09c"
     };
     assert!(
         log(&output).contains(&format!("action={expected}")),

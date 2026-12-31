@@ -48,6 +48,7 @@ mod runner;
 use self::legacy_outputs::capture_step;
 mod scheduling;
 mod secret_grants;
+mod source_check;
 mod uncached;
 mod uncached_process;
 pub(super) mod warm_up;
@@ -112,6 +113,9 @@ struct DeclaredActionOutcome {
     input_digest: Option<Digest>,
     input_fingerprint: InputFingerprintManifest,
     cache_state: EvidenceCacheState,
+    /// What stands for the action in the keys of later ones when a source
+    /// changed while it ran, so its own key does not say what it did.
+    later_key: Option<Digest>,
     result: ActionResult,
     artifacts: BTreeMap<String, Digest>,
     evidence_record: Option<EvidenceRecord>,
@@ -208,10 +212,12 @@ impl DeclaredActionsState {
                     all
                 });
         }
+        // Later actions may read what this one left without declaring it. Its
+        // key stands for that, unless it ran on sources the key does not name.
         self.prior_actions_digest = Some(extend_prior_actions_digest(
             self.prior_actions_digest,
             self.action_digests.len(),
-            outcome.digest,
+            outcome.later_key.unwrap_or(outcome.digest),
         ));
         self.action_digests.push(outcome.digest);
         output_state::prune_replaced_descendants(
@@ -1547,10 +1553,13 @@ async fn run_cacheable_declared_action(
     let cache_tag = struo_session::commands::util::cache_tag(outcome.cache);
     // The next build has to run this command again, so nothing that covers the
     // whole target may stand in for it.
-    let cache_state = if discovered_inputs::cacheable(context.input_discovery, &outcome.result) {
-        EvidenceCacheState::from(outcome.cache)
-    } else {
+    let later_key = (outcome.cache != struo_core::CacheState::Hit)
+        .then(|| context.producers.later_key(outcome.action))
+        .flatten();
+    let cache_state = if later_key.is_some() {
         EvidenceCacheState::Bypass
+    } else {
+        EvidenceCacheState::from(outcome.cache)
     };
     tracing::debug!(
         target = %context.target_id,
@@ -1579,6 +1588,7 @@ async fn run_cacheable_declared_action(
         input_digest: action.input_digest(),
         input_fingerprint: context.input_fingerprint,
         cache_state,
+        later_key,
         result: outcome.result,
         artifacts: BTreeMap::new(),
         evidence_record,
@@ -1603,7 +1613,14 @@ fn record_producer(
     if result.outputs.is_empty() {
         return;
     }
-    let action = match context.producers.store_action(action, digest) {
+    let sources = context
+        .input_fingerprint
+        .components
+        .iter()
+        .filter(|component| component.category == "source")
+        .map(|component| (component.label.as_str(), component.digest))
+        .collect::<Vec<_>>();
+    let action = match context.producers.store_action(action, digest, &sources) {
         Ok(action) => action,
         Err(error) => {
             tracing::warn!(%digest, error = %error, "could not keep action for recovery");
@@ -2058,6 +2075,7 @@ async fn execute_declared_cache_miss(
 ) -> Result<struo_core::Outcome> {
     context.cache.cancel_unclaimed_prefetches();
     let started = std::time::Instant::now();
+    let check = source_check::begin(context, declared, &lease).await?;
     preparation::setup(context, action, declared, &lease).await?;
     let setup_ms = started.elapsed().as_millis();
     // `Reading` checks discovered candidates and keeps the result out of the
@@ -2156,7 +2174,19 @@ async fn execute_declared_cache_miss(
                 .producers
                 .mark_private(context.target_id, result.outputs.keys());
         }
-        if discovered_inputs::cacheable(context.input_discovery, &result) {
+        let identity = (context.target_id, context.identifier);
+        let digests = context.source_digest_cache;
+        let mut later_key =
+            source_check::key_for_later_actions(digests, check, action_digest, identity, &lease)
+                .await?;
+        if !discovered_inputs::cacheable(context.input_discovery, &result) {
+            later_key = struo_core::unrepeatable_digest();
+        }
+        let keyed = later_key == action_digest;
+        if !keyed {
+            context.producers.note_unkeyed(action_digest, later_key);
+        }
+        if keyed {
             context
                 .cache
                 .put_action_result(&action_digest, &result)
@@ -2168,7 +2198,7 @@ async fn execute_declared_cache_miss(
                     )
                 })?;
         }
-        if let Some(discovery) = context.input_discovery {
+        if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
             discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
                 .await
                 .with_context(|| {
@@ -2381,6 +2411,7 @@ async fn run_uncacheable_declared_action(
                 let action = &action;
                 async move {
                     context.claim_worker().await;
+                    let check = source_check::begin(context, declared, &lease).await?;
                     if !requested.is_empty() {
                         let paths = declared
                             .outputs
@@ -2412,6 +2443,7 @@ async fn run_uncacheable_declared_action(
                         &requested,
                         &mut artifacts,
                     );
+                    let started = std::time::SystemTime::now();
                     let (result, reads) = if declared.track_reads {
                         let (result, reads) = struo_core::track_reads(execution).await;
                         (result?, reads)
@@ -2435,6 +2467,7 @@ async fn run_uncacheable_declared_action(
                                     struo_frontend::analysis::tracked_read_observations(
                                         &reads,
                                         &untracked,
+                                        started,
                                         |path| {
                                             path.starts_with(&state)
                                                 || written.iter().any(|w| path.starts_with(w))
@@ -2445,6 +2478,18 @@ async fn run_uncacheable_declared_action(
                         }
                         _ => None,
                     };
+                    let action = (context.target_id, context.identifier);
+                    let later_key = source_check::key_for_later_actions(
+                        context.source_digest_cache,
+                        check,
+                        action_digest,
+                        action,
+                        &lease,
+                    )
+                    .await?;
+                    if later_key != action_digest {
+                        context.producers.note_unkeyed(action_digest, later_key);
+                    }
                     Ok((result, artifacts, reads))
                 }
             },
@@ -2512,6 +2557,7 @@ async fn run_uncacheable_declared_action(
         input_digest: action.input_digest(),
         input_fingerprint: context.input_fingerprint,
         cache_state: EvidenceCacheState::Bypass,
+        later_key: context.producers.later_key(action_digest),
         result,
         artifacts,
         evidence_record,
