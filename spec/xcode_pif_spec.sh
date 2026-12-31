@@ -648,6 +648,27 @@ local helper edited
 local helper edited"
   End
 
+  implicit_archive() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
+    echo 'workspace(projects = ["Client"])' > "$WORKSPACE/struo.star"
+    cd "$WORKSPACE/Client" || return
+    prepare_project script || return
+    sed -i.bak 's/dependencies = (DEP)/dependencies = ()/' Parity.xcodeproj/project.pbxproj || return
+    build_native Parity || return
+    "$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents/MacOS/Parity" || return
+    struo build Client/Parity > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    ../.struo/out/Client/Parity/Parity.app/Contents/MacOS/Parity
+  )
+
+  It 'builds a static library linked only through its product reference'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call implicit_archive
+    The status should be success
+    The output should equal "helper generated
+helper generated"
+  End
+
   It 'builds the library alone and relinks its consumer through the app scheme'
     Skip if 'requires Xcode' xcode_unavailable
     When call compare_project schemes
