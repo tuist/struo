@@ -45,8 +45,9 @@ tracks declared inputs and outputs, including file list paths and entries.
 Scripts that read `SCRIPT_INPUT_FILE_LIST_0` directly still see the original
 file contents, including any unexpanded settings.
 
-If a shell script phase has unresolved input or output paths, Struo can still
-load the project but refuses to run that phase. This prevents a later path
+If a shell script phase has a missing file list or unresolved input or output
+paths, Struo can still load the project and build unrelated targets, but
+refuses to run that phase. This prevents a later path
 from taking the unresolved path's numbered `SCRIPT_INPUT_FILE_*` or
 `SCRIPT_OUTPUT_FILE_*` slot.
 

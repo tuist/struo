@@ -705,6 +705,25 @@ helper alternate
 helper alternate"
   End
 
+  missing_script_list() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
+    echo 'workspace(projects = ["Client"])' > "$WORKSPACE/struo.star"
+    cd "$WORKSPACE/Client" || return
+    prepare_project script || return
+    sed -i.bak 's@inputPaths = @inputFileListPaths = ("$(SOURCE_ROOT)/missing.xcfilelist"); inputPaths = @' Parity.xcodeproj/project.pbxproj || return
+    build_native Helper || return
+    struo build Client/Helper > "$SPEC_ROOT/helper.log" 2>&1 || { cat "$SPEC_ROOT/helper.log" >&2; return 1; }
+    if struo build Client/Parity > "$SPEC_ROOT/app.log" 2>&1; then return 1; fi
+    grep -Fq 'Xcode script file list does not exist: Client/missing.xcfilelist' "$SPEC_ROOT/app.log"
+  )
+
+  It 'only blocks the target whose script needs a missing SOURCE_ROOT file list'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call missing_script_list
+    The status should be success
+  End
+
   implicit_archive() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
