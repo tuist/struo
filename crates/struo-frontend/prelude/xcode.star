@@ -6766,7 +6766,7 @@ def _xcode_library_attrs(ctx, target, settings, subs, platform, files):
     attrs["emit_dsym"] = _xcode_swift_debug_symbols(settings, subs)
     if _xcode_scalar(settings.get("ENABLE_TESTABILITY")).upper() == "YES" or _xcode_scalar(settings.get("SWIFT_ENABLE_TESTABILITY")).upper() == "YES":
         attrs["enable_testing"] = True
-    xctest_flavor = _xcode_detect_xctest_usage(files["sources"])
+    xctest_flavor = _xcode_detect_xctest_usage([src for src in files["sources"] if src not in files["generated"] or host_file_exists(_xcode_abs(src))])
     if xctest_flavor.get("xctest"):
         attrs["xctest_support"] = True
     if xctest_flavor.get("swift_testing"):
@@ -8226,6 +8226,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     intents = _xcode_intent_sources(ctx, files["intent_definitions"], output_name)
     string_symbols = _xcode_string_catalog_sources(ctx, files["resources"], files["sources"] if kind != "bundle" else [], settings, output_name)
     files["sources"] = _unique(files["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"])
+    files["generated"] = {path: True for path in shell_scripts["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"]}
     direct_deps = _unique(_xcode_target_dependencies(objects, target, platform) + _xcode_framework_product_dependencies(objects, target, name_to_id, native_by_name, platform))
     is_test = kind == "test"
     dep_names = _xcode_transitive_deps(objects, direct_deps, name_to_id, native_by_name, platform) if is_test else direct_deps
@@ -8427,12 +8428,11 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
 
     # Apple compilation adds prebuild outputs itself. Only checkout sources
     # must exist when package expansion validates the graph.
-    generated = {path: True for path in shell_scripts["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"]}
     spec = {
         "name": sanitized,
         "kind": spec_kind,
         "deps": _unique(deps),
-        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"] + metal_sources if path not in generated],
+        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"] + metal_sources if path not in files["generated"]],
         "attrs": attrs,
     }
     if shell_scripts["artifact_tools"]:

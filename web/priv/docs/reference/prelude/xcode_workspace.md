@@ -49,6 +49,11 @@ Ruby. Remote workers need `/usr/bin/ruby`.
 Struo skips blank lines and comments, preserves order and duplicates, and leaves
 the original files unchanged.
 
+If a script generates a Swift file in Compile Sources, declare the file as an
+output of that phase. Struo compiles it after the script runs. Struo detects
+XCTest and Swift Testing imports only in files that exist when it loads the
+project. Keep those imports in a checked-in source for clean builds.
+
 If a shell script phase has a missing file list or unresolved input or output
 paths, Struo can still load the project and build unrelated targets, but
 refuses to run that phase. This prevents a later path

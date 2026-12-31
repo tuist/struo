@@ -55,6 +55,14 @@ Describe 'Xcode testing overlay runpaths'
   xctest_runpaths() {
     local binary platform paths
     cp -R "$REPO_ROOT/fixtures/xcode_testing_overlay/." "$WORKSPACE/" || return
+    if [ "${1:-}" = generated ]; then
+      cp "$WORKSPACE/Assertions.swift" "$WORKSPACE/Assertions.in" || return
+      sed -i '' '
+        s/buildPhases = (ASSERTIONS_SOURCES)/buildPhases = (GENERATE, ASSERTIONS_SOURCES)/
+        /^ objects = {/a\
+  GENERATE = {isa = PBXShellScriptBuildPhase; shellPath = /bin/sh; inputPaths = ("$(SRCROOT)/Assertions.in"); outputPaths = ("$(SRCROOT)/Assertions.swift"); shellScript = "cp $SCRIPT_INPUT_FILE_0 $SCRIPT_OUTPUT_FILE_0"; };
+      ' "$WORKSPACE/Demo.xcodeproj/project.pbxproj" || return
+    fi
     build_overlay_fixture Assertions || return
     binary="$WORKSPACE/.struo/out/Assertions/Assertions.framework/Assertions"
     xcrun otool -L "$binary" > "$SPEC_ROOT/dependencies" || return
@@ -89,6 +97,13 @@ Describe 'Xcode testing overlay runpaths'
   It 'still finds and links the platform XCTest framework for a real import'
     Skip if 'requires an iOS Simulator SDK' simulator_sdk_unavailable
     When call xctest_runpaths
+    The status should be success
+    The output should equal ''
+  End
+
+  It 'recognizes XCTest in an existing generated framework source'
+    Skip if 'requires an iOS Simulator SDK' simulator_sdk_unavailable
+    When call xctest_runpaths generated
     The status should be success
     The output should equal ''
   End
