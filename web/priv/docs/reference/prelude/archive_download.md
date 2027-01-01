@@ -36,6 +36,10 @@ None of these attributes accepts `select()`.
 workspace, use [`archive_extract`](/reference/prelude/archive_extract). An archive
 with entries that would be written outside the output directory is rejected.
 
+Prefer a file that the publisher uploaded over an archive that a code host makes from a
+commit. GitHub, for example, puts the repository's name inside those archives, so renaming
+the repository changes the checksum.
+
 ## Providers and verbs
 
 The target emits `artifact` and exposes `build` with the `default` and `artifact` output

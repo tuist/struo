@@ -21,12 +21,3 @@ swift_package_dependencies(
         "Vendor/Greeting/Package.swift",
     ],
 )
-
-apple_application(
-    name = "Consumer",
-    srcs = ["Consumer/**/*.swift"],
-    deps = ["./Packages"],
-    bundle_id = "dev.struo.Consumer",
-    minimum_os = "13.0",
-    platform = "macos",
-)

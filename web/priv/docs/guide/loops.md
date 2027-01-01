@@ -18,9 +18,9 @@ stop. There are five kinds of steps, and none of them is required:
 
 A loop isn't the same as the [graph](/guide/graph/). The graph says what exists and
 what depends on what, and Struo works out the order. A loop sets its own order and can
-go back and try again. Its checks still use the graph, so each attempt reruns only
-what the last change affects. That is why loops are part of Struo: the graph
-already knows how to validate a change, whoever or whatever made it.
+go back and try again. Its checks still use the graph, so they can reuse a result from
+an earlier run when nothing it depends on has changed. That is why loops are part of
+Struo: the graph already knows how to validate a change, whoever or whatever made it.
 
 Agents need that most, because they have to
 [close the loop](https://pepicrft.me/blog/the-automation-graph-agents-need) on their
@@ -83,6 +83,10 @@ struo run check
 loop check (main) waiting: waiting for an answer to `confirm`: Ready to share?
   test                     passed  0/1 from cache
 ```
+
+`0/1 from cache` means that Struo ran the test. The first time a loop needs a result, it
+does the work again, even if `struo test` has just passed. A later run, for a new commit,
+reuses the result if the commit doesn't change anything the test reads, and says `1/1`.
 
 The loop checks your latest commit and stops at the question. The full output also
 shows the command that answers it. Answer, then run the loop again to continue:
@@ -355,9 +359,9 @@ command.
 ## What an agent can reach
 
 Nobody has accepted an agent's code when its tests first run, so its results
-don't belong in the cache your team shares. Struo keeps them with the run. Later
-attempts reuse them, so a second fix reruns only the tests it affects. The first
-attempt can take longer, because it doesn't read your shared cache either.
+don't belong in the cache your team shares. Struo keeps them with the run, where later
+attempts can reuse them. The first attempt can take longer, because it doesn't read
+your shared cache either.
 
 An agent can write only to its own copy of the code, and it never sees your
 credentials. Struo adds them to its requests to the model service. If your

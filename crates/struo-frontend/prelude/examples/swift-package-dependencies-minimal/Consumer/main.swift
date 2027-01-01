@@ -1,3 +1,0 @@
-import Root
-
-print(greet())

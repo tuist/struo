@@ -5,7 +5,8 @@ show it. [`swift_package_dependencies`](/reference/prelude/swift_package_depende
 one for each package. You don't declare it yourself, and it cannot be built into anything. To
 build packages, use [`swift_package_workspace`](/reference/prelude/swift_package_workspace).
 
-Print a starter that creates some:
+Print a starter that creates some. `struo query targets` shows them, and `struo build` fails on
+the starter, because packages in a saved graph can't be built:
 
 ```sh
 struo query example swift_package_pin swift-package-dependencies-minimal

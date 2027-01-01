@@ -23,7 +23,8 @@ struo query targets
 To migrate, follow the [Swift Packages page](/guide/graph/swift-packages). Move the products
 that Apple targets used into `Package.swift`, because this target does not link into them.
 
-Print the complete starter, with its source files:
+Print the complete starter, with its source files. It is for `struo query targets` only:
+`struo build` fails on it, as on every target of this kind.
 
 ```sh
 struo query example swift_package_dependencies swift-package-dependencies-minimal
