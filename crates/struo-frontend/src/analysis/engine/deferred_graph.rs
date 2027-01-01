@@ -1,5 +1,23 @@
 use super::*;
 
+// Bind after evaluation: resolvers can construct and edit request dictionaries.
+pub(super) fn bind_callbacks(output: &mut JsonValue, path: &str) -> Result<()> {
+    if let Some(requests) = output.get_mut("deferred").and_then(JsonValue::as_array_mut) {
+        for request in requests {
+            anyhow::ensure!(
+                request.is_object(),
+                "deferred requests must be dictionaries"
+            );
+            for field in ["implementation", "fallback"] {
+                if let Some(JsonValue::String(name)) = request.get_mut(field) {
+                    *name = crate::modules::local_callback(path, name)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 pub struct ExpandedGraph {
     pub targets: Vec<GraphTarget>,
@@ -204,7 +222,10 @@ impl AnalysisEngine {
                 anyhow::Ok(split)
             })
         });
-        let (raw, arguments) = result?;
+        let (mut raw, arguments) = result?;
+        if let Some((path, _)) = implementation.rsplit_once(':') {
+            bind_callbacks(&mut raw, path)?;
+        }
         let targets = crate::resolution::deferred_output(
             expansion,
             &target.exec_properties,

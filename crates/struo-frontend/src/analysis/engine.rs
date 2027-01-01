@@ -10,14 +10,13 @@ use serde::Serialize;
 use serde_json::Value as JsonValue;
 use starlark::environment::{FrozenModule, Module};
 use starlark::eval::Evaluator;
-use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::{AllocDict, DictRef};
 use starlark::values::list::AllocList;
 use starlark::values::Value;
 
 use sha2::Digest as _;
 
-use super::globals::{globals_for_prelude, UnchangedWorkspace};
+use super::globals::UnchangedWorkspace;
 use super::provider::{ProviderValue, SharedProvider};
 use super::store::{
     with_active_store, with_store, AnalysisObservations, AnalysisStore, CachedToolCommand,
@@ -1369,12 +1368,7 @@ fn compile_prelude(
     extract_target_kind_schemas: bool,
 ) -> Result<CompiledPrelude> {
     Module::with_temp_heap(|module| {
-        let ast = AstModule::parse(path, source.to_string(), &Dialect::Standard)
-            .map_err(|error| anyhow!("prelude parse failed: {error:?}"))?;
-        let globals = globals_for_prelude();
-        let mut eval = Evaluator::new(&module);
-        eval.eval_module(ast, &globals)
-            .map_err(|error| anyhow!("prelude eval failed: {error:?}"))?;
+        crate::modules::evaluate_source(&module, path, source)?;
         let mut by_kind = BTreeMap::new();
         let target_kinds = crate::modules::exported_target_kind_values(&module);
         let target_kind_schemas = if extract_target_kind_schemas {
@@ -1408,7 +1402,6 @@ fn compile_prelude(
                 ));
             }
         }
-        drop(eval);
         if path == crate::modules::COMBINED_MODULE_PATH {
             crate::graph::remember_compiled_prelude_schemas(source, &target_kind_schemas, &module);
         }
@@ -1486,14 +1479,11 @@ fn resolve_targets_in_starlark<T>(
         let mut eval = Evaluator::new(&module);
         let target_kinds = match prelude {
             ResolverPrelude::Source(source) => {
-                let ast = AstModule::parse(
+                crate::modules::evaluate_source(
+                    &module,
                     crate::modules::COMBINED_MODULE_PATH,
-                    source.to_string(),
-                    &Dialect::Standard,
-                )
-                .map_err(|error| anyhow!("prelude parse failed: {error:?}"))?;
-                eval.eval_module(ast, &globals_for_prelude())
-                    .map_err(|error| anyhow!("prelude eval failed: {error:?}"))?;
+                    source,
+                )?;
                 crate::modules::exported_target_kind_values(&module)
             }
             ResolverPrelude::Compiled(_) => Vec::new(),
@@ -1538,10 +1528,22 @@ fn resolve_targets_in_starlark<T>(
                 let graph_data = eval
                     .eval_function(resolver, &[ctx], &[])
                     .map_err(|error| analysis_failure(target, "resolver", &error.to_string()))?;
-                Ok(Some(super::values::resolver_output_to_json(
-                    graph_data,
-                    &mut fallback_budget,
-                )))
+                let mut output =
+                    super::values::resolver_output_to_json(graph_data, &mut fallback_budget);
+                if output.get("deferred").is_some() {
+                    let key = format!("rule:{}", target.kind);
+                    let origin = match prelude {
+                        ResolverPrelude::Source(_) => module.get(&key),
+                        ResolverPrelude::Compiled(compiled) => compiled
+                            .module
+                            .get_option(&key)?
+                            .map(|value| module.heap().access_owned_frozen_value(&value)),
+                    };
+                    if let Some(path) = origin.and_then(|value| value.unpack_str()) {
+                        deferred_graph::bind_callbacks(&mut output, path)?;
+                    }
+                }
+                Ok(Some(output))
             });
             let value = result?;
             if !store.actions.is_empty() || !store.declared_outputs.is_empty() {
