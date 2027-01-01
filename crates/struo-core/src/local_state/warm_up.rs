@@ -171,7 +171,13 @@ impl WarmUp {
 
     #[must_use]
     pub fn interrupted(&self) -> bool {
-        !marker(&self.workspace).exists()
+        !self.marker().exists()
+    }
+
+    /// The file whose absence tells this process to stop.
+    #[must_use]
+    pub fn marker(&self) -> PathBuf {
+        marker(&self.workspace)
     }
 
     /// Requests, latest first. A build finishes a step after the ones it
