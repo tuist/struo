@@ -71,6 +71,7 @@ fn handle_value(handle: &LoopRunHandle) -> Value {
 /// the run's definition revision, checks the run's commit, writes the state
 /// back after every step with the lease's worker token, and gives the lease
 /// back.
+#[allow(clippy::too_many_lines)]
 pub(crate) async fn work(
     workspace: &Path,
     xdg: &Xdg,
@@ -146,6 +147,13 @@ pub(crate) async fn work(
         );
     }
     let mut record = lease_record(workspace, &lease, &target.label.id, &spec, digest)?;
+    if !record.status.is_final() {
+        if let Err(error) = super::validate_inputs(workspace, &head, &target, &spec, &record.inputs)
+        {
+            record.status = RunStatus::Failed;
+            record.reason = Some(error.to_string());
+        }
+    }
     if record.status.is_final() {
         server
             .save(
@@ -272,22 +280,10 @@ pub(crate) async fn activation(workspace: &Path, xdg: &Xdg, publish: bool) -> Re
                 target.label.id
             )
         })?;
-        let mut schemas = serde_json::Map::new();
-        for (name, path) in &spec.inputs {
-            let file = if target.label.package.is_empty() {
-                path.clone()
-            } else {
-                format!("{}/{path}", target.label.package)
-            };
-            let text = git::git(workspace, &["show", &format!("{head}:{file}")])
-                .with_context(|| format!("reading the schema `{file}` for input `{name}`"))?;
-            let schema: Value = serde_json::from_str(&text)
-                .with_context(|| format!("the schema `{file}` is not JSON"))?;
-            schemas.insert(name.clone(), schema);
-        }
+        let schemas = super::input_schemas(workspace, &head, &target.label.package, &spec)?;
         loops.push(LoopActivation {
             loop_target: target.label.id.clone(),
-            input_schemas_json: Value::Object(schemas).to_string(),
+            input_schemas_json: schemas.to_string(),
             key_path: spec.key.clone().unwrap_or_default(),
             definition_digest: definition_digest(workspace, &head, &target.label.package, &spec)?,
         });

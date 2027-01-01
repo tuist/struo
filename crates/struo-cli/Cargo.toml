@@ -41,6 +41,7 @@ fd-lock.workspace = true
 flate2.workspace = true
 glob.workspace = true
 futures.workspace = true
+jsonschema = { version = "0.68", default-features = false }
 reqwest.workspace = true
 rodio = { version = "0.23", default-features = false, features = ["playback", "tracing"] }
 serde.workspace = true
