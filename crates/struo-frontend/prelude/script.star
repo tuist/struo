@@ -72,7 +72,7 @@ def _script_file_impl(ctx):
         tool_inputs.append(root)
         env["PATH"] = execution_path(root + "/bin")
         if not elsewhere or not execution.get("environment"):
-            env["STRUO_TOOL_SANDBOX_V3"] = "{}"
+            env["STRUO_TOOL_SANDBOX_V4"] = "{}"
 
     inputs = attrs["inputs"] + glob(attrs.get("input_patterns") or [], workspace_relative = True)
     needed = [output for dep in ctx["deps"] for output in dep.get("files") or []]

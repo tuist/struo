@@ -195,7 +195,7 @@ fn isolated_actions_keep_worker_bindings_for_entry_and_runtime_files() {
         r#"
 value = execution_tool({compiler:?}, resolve = ["compiler", "--root"], suffix = "bin/compiler")
 lib = execution_tool({library:?}, resolve = ["compiler", "--root"], suffix = "lib/library")
-run_action([value], env = {{"STRUO_TOOL_SANDBOX_V3": '{{"' + lib + '":""}}'}})
+run_action([value], env = {{"STRUO_TOOL_SANDBOX_V4": '{{"' + lib + '":""}}'}})
 "#
     );
     let (store, entry) = with_active_store(store, || eval_string(&source).unwrap());
