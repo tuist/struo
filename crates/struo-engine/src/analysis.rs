@@ -2676,7 +2676,7 @@ async fn build_one(
     let capture = analysis
         .actions
         .iter()
-        .any(|action| action.is_workspace_capture());
+        .any(struo_frontend::analysis::DeclaredAction::is_workspace_capture);
     let observations = if capture {
         analysis.observations.clone()
     } else {
