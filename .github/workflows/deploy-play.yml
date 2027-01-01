@@ -6,7 +6,8 @@ on:
     paths:
       - play/**
       - .github/workflows/deploy-play.yml
-      - web/priv/static/images/logo.svg
+      - web/priv/static/images/struo-mark.webp
+      - web/priv/static/images/favicon.svg
       - web/priv/static/fonts/GeistMono-latin.woff2
       - web/priv/static/fonts/GeistPixel-Line.woff2
   workflow_dispatch:

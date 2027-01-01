@@ -167,7 +167,12 @@ def assemble(root, origin=None):
         raise ValueError("refusing to drop the published player URLs")
     if sum(bool(info["headers"]) for info in manifest.values()) > 50:
         raise ValueError("more than 50 experiments with headers exceed the Pages 100-rule limit")
-    for file in ("images/logo.svg", "fonts/GeistMono-latin.woff2", "fonts/GeistPixel-Line.woff2"):
+    for file in (
+        "images/struo-mark.webp",
+        "images/favicon.svg",
+        "fonts/GeistMono-latin.woff2",
+        "fonts/GeistPixel-Line.woff2",
+    ):
         shutil.copy(STATIC / file, dist)
     (dist / "index.html").write_text(
         (ROOT / "index.html").read_text().replace("<!-- experiments -->", "\n".join(entries))
