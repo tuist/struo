@@ -10,4 +10,5 @@ unless you built again before Struo had stored it.
 
 Struo also starts the compiler sooner. Editing a crate that has a build script
 no longer makes Struo check every dependency one by one when the script
-doesn't read the edited file.
+doesn't read the edited file. After a full build, Struo checks the files it
+wrote in the background, so your first edit doesn't wait for that.
