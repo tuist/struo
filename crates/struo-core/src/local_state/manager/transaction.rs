@@ -2,6 +2,8 @@ use anyhow::Result;
 
 use super::super::lease::{lock_file, try_lock};
 use super::super::records;
+#[cfg(target_os = "linux")]
+use super::StagedOutputs;
 use super::{now, LocalStateTransaction};
 
 impl LocalStateTransaction {
@@ -32,6 +34,32 @@ impl LocalStateTransaction {
     #[cfg(not(unix))]
     pub fn link_outputs(&self, _directory: &std::path::Path) -> Result<()> {
         anyhow::bail!("local execution state requires Linux or macOS")
+    }
+
+    /// Make the family's output link lead to an empty directory instead of
+    /// `directory`, until [`StagedOutputs`] is dropped.
+    ///
+    /// Renaming a file over an old one makes ext4 write the new contents to disk
+    /// before the rename returns, which takes seconds for a large library.
+    /// Creating a file and swapping it with the old one does not. Directories
+    /// inside `directory` stay reachable, so only the files next to them move.
+    #[cfg(target_os = "linux")]
+    pub fn stage_outputs(&self, directory: &std::path::Path) -> Result<StagedOutputs> {
+        let root = &self.state.0.root;
+        let staged = StagedOutputs {
+            link: root.join("links").join(&self.family),
+            staging: root.join("staged").join(uuid::Uuid::new_v4().to_string()),
+            directory: directory.to_owned(),
+        };
+        std::fs::create_dir(&staged.staging)?;
+        for entry in std::fs::read_dir(directory)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                std::os::unix::fs::symlink(entry.path(), staged.staging.join(entry.file_name()))?;
+            }
+        }
+        staged.link_to(&staged.staging)?;
+        Ok(staged)
     }
 
     /// Poll while writers run. Require free filesystem space for all outstanding
@@ -105,6 +133,38 @@ impl LocalStateTransaction {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl StagedOutputs {
+    /// Swap what the command wrote with what was there. A file is always the old
+    /// one or the new one, also when this process is killed.
+    pub fn publish(&self) -> Result<()> {
+        use rustix::fs::{renameat_with, RenameFlags, CWD};
+        for entry in std::fs::read_dir(&self.staging)? {
+            let from = entry?.path();
+            let to = self.directory.join(from.file_name().unwrap_or_default());
+            if std::fs::read_link(&from).is_ok_and(|target| target == to) {
+                continue;
+            }
+            if renameat_with(CWD, &from, CWD, &to, RenameFlags::EXCHANGE).is_err() {
+                std::fs::rename(&from, &to)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn link_to(&self, directory: &std::path::Path) -> std::io::Result<()> {
+        std::fs::remove_file(&self.link)?;
+        std::os::unix::fs::symlink(directory, &self.link)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for StagedOutputs {
+    fn drop(&mut self) {
+        let _ = self.link_to(&self.directory);
     }
 }
 

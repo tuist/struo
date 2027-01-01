@@ -130,11 +130,27 @@ pub(super) async fn execute(
     state: Option<&struo_core::LocalStateTransaction>,
 ) -> Result<struo_cas::ActionResult> {
     let lease = lease.with_local_state_lease(state);
+    #[cfg(target_os = "linux")]
+    let staged = match state {
+        // Only speed is lost without it.
+        Some(state) => {
+            stage_large_outputs(context, action, declared, state).unwrap_or_else(|error| {
+                tracing::debug!(error = %format!("{error:#}"), "writing outputs in place");
+                None
+            })
+        }
+        None => None,
+    };
     let mut execute: futures::future::BoxFuture<'_, Result<struo_cas::ActionResult>> =
         Box::pin(readiness::execute(context, action, declared, lease));
     // On a full disk, a command that can do without its state keeps running.
     let Some(state) = state.filter(|_| requires_state(declared)) else {
-        return execute.await;
+        let result = execute.await?;
+        #[cfg(target_os = "linux")]
+        if let Some(staged) = staged.filter(|_| result.exit_code == 0) {
+            tokio::task::spawn_blocking(move || staged.publish()).await??;
+        }
+        return Ok(result);
     };
     let mut interval = tokio::time::interval(std::time::Duration::from_millis(200));
     loop {
@@ -143,6 +159,56 @@ pub(super) async fn execute(
             _ = interval.tick() => state.check_capacity()?,
         }
     }
+}
+
+/// Give the command an empty directory to write to when it would replace a
+/// large output. Left alone are commands that may look for earlier files there,
+/// and outputs that are read while the command still runs.
+#[cfg(target_os = "linux")]
+fn stage_large_outputs(
+    context: &DeclaredActionContext<'_>,
+    action: &struo_core::Action,
+    declared: &DeclaredAction,
+    state: &struo_core::LocalStateTransaction,
+) -> Result<Option<struo_core::StagedOutputs>> {
+    const LARGE: u64 = 64 * 1024 * 1024;
+    let Some(directory) = declared
+        .local_state
+        .as_ref()
+        .filter(|state| !state.args.is_empty())
+        .and_then(|state| state.output_dir.as_deref())
+    else {
+        return Ok(None);
+    };
+    if declared.depends_on_prior_actions || !uncompressed_capture(context, action, declared)? {
+        return Ok(None);
+    }
+    let moves = |path: &str| std::path::Path::new(path).parent() == Some(directory.as_ref());
+    let is_read = |output: &str| {
+        declared.inputs.iter().any(|input| {
+            output
+                .strip_prefix(input.trim_end_matches('/'))
+                .is_some_and(|below| below.is_empty() || below.starts_with('/'))
+        })
+    };
+    let mut outputs = declared.outputs.iter().filter(|output| moves(output));
+    if outputs.clone().any(|output| is_read(output))
+        || declared
+            .ready_outputs
+            .iter()
+            .any(|ready| moves(&ready.path))
+        || !outputs.any(|output| {
+            context
+                .workspace
+                .join(output)
+                .symlink_metadata()
+                .is_ok_and(|file| file.is_file() && file.len() >= LARGE)
+        })
+    {
+        return Ok(None);
+    }
+    let directory = context.workspace.canonicalize()?.join(directory);
+    state.stage_outputs(&directory).map(Some)
 }
 
 /// Keep the state for the next run. A command that can do without it has
