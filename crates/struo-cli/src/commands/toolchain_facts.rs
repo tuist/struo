@@ -83,7 +83,6 @@ impl InstanceResult {
 /// Options for `struo edit refresh-toolchain-facts`.
 #[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct RefreshOptions {
     #[serde(default)]
     pub instances: Vec<String>,
@@ -97,10 +96,6 @@ pub(crate) struct RefreshOptions {
     pub verify: bool,
     #[serde(default)]
     pub force: bool,
-    #[serde(default)]
-    pub add_set: bool,
-    #[serde(default)]
-    pub prune_sets: bool,
 }
 
 /// The facts a producer measured for one instance, before commit fills in the
@@ -291,8 +286,6 @@ pub(crate) fn refresh_value(workspace: &Path, options: &RefreshOptions) -> Resul
     );
     tracing::debug!(
         force = options.force,
-        add_set = options.add_set,
-        prune_sets = options.prune_sets,
         verify = options.verify,
         executors = ?options.executors,
         "refreshing toolchain facts"

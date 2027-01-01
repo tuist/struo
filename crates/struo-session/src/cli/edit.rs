@@ -93,15 +93,9 @@ pub enum EditCmd {
         /// and write only if both give the same record.
         #[usage(long)]
         verify: bool,
-        /// Accepted, but has no effect in this version.
+        /// Measure again even when a cached measurement exists.
         #[usage(long)]
         force: bool,
-        /// Accepted, but has no effect in this version.
-        #[usage(long)]
-        add_set: bool,
-        /// Accepted, but has no effect in this version.
-        #[usage(long)]
-        prune_sets: bool,
     },
 
     /// Add, change, or remove a `toolchain(...)` entry in the root `struo.star`.

@@ -734,14 +734,12 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_refresh_toolchain_facts",
             description: "Measure installed toolchains again and update their facts files.",
-            long_description: "Requires `struo mcp --allow-run`. Updates all of an instance's files together or none of them, and reports `committed`, `unchanged`, or `failed` for each instance. `committed` means the files were written; it does not make a Git commit. Calling it again after a lost response is safe. If the facts file or the instance in `struo.star` changes during the call, the instance fails with `toolchain_facts_conflict` and its files stay as they were.\n\n`executors` names an infrastructure on whose worker to measure, so a computer without the toolchain can refresh its facts. Without it, Struo measures on this computer. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`.\n\n`verify` measures in two places with different system images, without caches, and writes only when both records agree. The places are the named executor and this computer, or two named executors. `sources` reports both. Without agreement, it writes nothing and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree`. `force`, `add_set`, and `prune_sets` are accepted but have no effect in this version. Matches `struo edit refresh-toolchain-facts [instance...]`.",
+            long_description: "Requires `struo mcp --allow-run`. Updates all of an instance's files together or none of them, and reports `committed`, `unchanged`, or `failed` for each instance. `committed` means the files were written; it does not make a Git commit. Calling it again after a lost response is safe. If the facts file or the instance in `struo.star` changes during the call, the instance fails with `toolchain_facts_conflict` and its files stay as they were.\n\n`executors` names an infrastructure on whose worker to measure, so a computer without the toolchain can refresh its facts. Without it, Struo measures on this computer. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`.\n\n`verify` measures in two places with different system images, without caches, and writes only when both records agree. The places are the named executor and this computer, or two named executors. `sources` reports both. Without agreement, it writes nothing and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree`. `force` measures again even when a cached measurement exists. Matches `struo edit refresh-toolchain-facts [instance...]`.",
             input_schema: json!({"type": "object", "properties": {
                 "instances": {"type": "array", "items": {"type": "string"}},
                 "executors": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
                 "verify": {"type": "boolean"},
-                "force": {"type": "boolean"},
-                "add_set": {"type": "boolean"},
-                "prune_sets": {"type": "boolean"}
+                "force": {"type": "boolean"}
             }}),
             example_return: "{\"ok\": true, \"instances\": [{\"instance\": \"compiler-12\", \"outcome\": \"unchanged\", \"digest\": \"sha256:...\"}]}",
         },

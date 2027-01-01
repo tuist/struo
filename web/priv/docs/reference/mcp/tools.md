@@ -2046,7 +2046,7 @@ Requires `struo mcp --allow-run`. Updates all of an instance's files together or
 
 `executors` names an infrastructure on whose worker to measure, so a computer without the toolchain can refresh its facts. Without it, Struo measures on this computer. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`.
 
-`verify` measures in two places with different system images, without caches, and writes only when both records agree. The places are the named executor and this computer, or two named executors. `sources` reports both. Without agreement, it writes nothing and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree`. `force`, `add_set`, and `prune_sets` are accepted but have no effect in this version. Matches `struo edit refresh-toolchain-facts [instance...]`.
+`verify` measures in two places with different system images, without caches, and writes only when both records agree. The places are the named executor and this computer, or two named executors. `sources` reports both. Without agreement, it writes nothing and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree`. `force` measures again even when a cached measurement exists. Matches `struo edit refresh-toolchain-facts [instance...]`.
 
 **Input schema**
 
@@ -2071,12 +2071,6 @@ Requires `struo mcp --allow-run`. Updates all of an instance's files together or
       "type": "boolean"
     },
     "force": {
-      "type": "boolean"
-    },
-    "add_set": {
-      "type": "boolean"
-    },
-    "prune_sets": {
       "type": "boolean"
     }
   },
