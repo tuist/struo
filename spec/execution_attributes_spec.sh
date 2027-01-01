@@ -3,6 +3,14 @@ Describe 'Target attributes during execution'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'explains the built-in source field when a module redeclares it'
+    echo 'custom = target_kind(attrs = [attr("srcs", "list<string>", required = True)])' > "$WORKSPACE/custom.star"
+    When call struo --format json query validate-module custom.star
+    The status should be success
+    The stdout should include '"valid":false'
+    The stdout should include 'ctx[\"srcs\"]'
+  End
+
   It 'warns about undeclared attributes without rejecting a successful build'
     cat > "$WORKSPACE/struo.star" <<'STAR'
 genrule(name = "a", outs = ["a.txt"], cmd = "echo a > $@", nonsense = 1)

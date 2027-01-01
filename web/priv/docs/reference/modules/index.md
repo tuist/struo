@@ -141,6 +141,9 @@ Modules written before `verb` existed keep working: `capabilities`,
 
 ### Attributes
 
+Every target already has a `srcs` field. If a kind requires sources, check
+`ctx["srcs"]` in its implementation instead of declaring a required `srcs` attribute.
+
 `attr(name, ty, ...)` declares one attribute:
 
 | Option | Default | Meaning |
