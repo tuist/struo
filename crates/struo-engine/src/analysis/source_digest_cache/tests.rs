@@ -298,6 +298,73 @@ async fn an_output_overwritten_by_a_copy_with_identical_metadata_does_not_match(
 }
 
 #[test]
+#[cfg(unix)]
+fn settling_outputs_spares_the_next_build_from_reading_them() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let record = |cache: &SourceDigestCache, name: &str| {
+        std::fs::write(root.join(name), "built").unwrap();
+        let digest = struo_core::digest_output_file(&root.join(name))
+            .unwrap()
+            .unwrap();
+        cache.record_output(root, name, digest);
+        digest
+    };
+    let built = SourceDigestCache::open(root);
+    let kept = record(&built, "kept");
+    let edited = record(&built, "edited");
+    drop(built);
+    std::fs::write(root.join("edited"), "other").unwrap();
+    std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+    // A build that has to read the output records what it found.
+    let reads = |name: &str, digest| {
+        let cache = SourceDigestCache::open(root);
+        let matches = cache.verify_output(root, name, digest);
+        let read = cache.inner.dirty.swap(false, Ordering::Relaxed);
+        (matches, read)
+    };
+
+    SourceDigestCache::open(root).settle_outputs(root, || true);
+    assert_eq!(reads("kept", kept), (true, true));
+
+    SourceDigestCache::open(root).settle_outputs(root, || false);
+    assert_eq!(reads("kept", kept), (true, false));
+    assert_eq!(reads("edited", edited), (false, false));
+}
+
+/// The process that settles outputs can be frozen at any point while builds go on.
+#[test]
+#[cfg(unix)]
+fn settling_an_output_that_a_build_replaces_meanwhile_keeps_no_old_digest() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let output = root.join("output");
+    std::fs::write(&output, "built").unwrap();
+    let digest = struo_core::digest_output_file(&output).unwrap().unwrap();
+    for replace_at in 0..3 {
+        std::fs::write(&output, "built").unwrap();
+        let built = SourceDigestCache::open(root);
+        built.record_output(root, "output", digest);
+        drop(built);
+        std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+
+        let asked = std::cell::Cell::new(0);
+        SourceDigestCache::open(root).settle_outputs(root, || {
+            if asked.replace(asked.get() + 1) == replace_at {
+                std::fs::write(&output, "other").unwrap();
+                std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+            }
+            false
+        });
+        assert!(asked.get() > replace_at);
+        assert!(
+            !SourceDigestCache::open(root).verify_output(root, "output", digest),
+            "replaced at {replace_at}"
+        );
+    }
+}
+
+#[test]
 fn unchanged_files_reuse_the_persisted_digest() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("source.rs"), "one").unwrap();
