@@ -642,12 +642,24 @@ impl AnalysisEngine {
             .find(|schema| schema.kind == kind)
     }
 
-    #[must_use]
-    pub fn attribute_diagnostics(&self, target: &GraphTarget) -> Vec<Diagnostic> {
+    /// Check the resolved definition before execution. Undeclared attributes
+    /// can still be consumed by implementations, so return them as warnings.
+    pub fn check_attributes(&self, target: &GraphTarget) -> Result<Vec<Diagnostic>> {
         let mut diagnostics = Vec::new();
         if let Some(schema) = self.target_kind_schema(&target.kind) {
+            crate::target_validator::validate_required_attrs(
+                &target.label.id,
+                &|name| target.attrs.contains_key(name),
+                schema,
+                &mut diagnostics,
+            );
+            if !diagnostics.is_empty() {
+                return Err(anyhow!(AnalysisFailure {
+                    diagnostic: diagnostics.remove(0),
+                }));
+            }
             for name in target.attrs.keys() {
-                crate::target_validator::declared_attr(
+                let _ = crate::target_validator::declared_attr(
                     &target.label.id,
                     name,
                     schema,
@@ -655,7 +667,7 @@ impl AnalysisEngine {
                 );
             }
         }
-        diagnostics
+        Ok(diagnostics)
     }
 
     #[must_use]
