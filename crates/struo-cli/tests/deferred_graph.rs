@@ -2417,6 +2417,39 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
     let output = workspace.invoke(&["query", "target", "first"]);
     assert!(!output.status.success(), "a partly settled graph replayed");
     assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
+
+    // What another version of Struo stored must not stop this one from storing.
+    let path = workspace
+        .root
+        .path()
+        .join(".struo/deferred-graph.partial.json");
+    let stored =
+        || -> serde_json::Value { serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap() };
+    let key = stored()["key"].clone();
+    let mut older = stored();
+    older["key"] = "older".into();
+    older["executable"] = "older".into();
+    std::fs::write(&path, serde_json::to_vec(&older).unwrap()).unwrap();
+    // The first build also shared its graph, which would replace this one.
+    let removed = Command::new("find")
+        .arg(workspace.home.path())
+        .args([
+            "-name",
+            "partial-graphs",
+            "-prune",
+            "-print",
+            "-exec",
+            "rm",
+            "-r",
+            "{}",
+            "+",
+        ])
+        .output()
+        .unwrap();
+    assert!(!removed.stdout.is_empty());
+    succeeds(workspace.invoke(&["build", "first"]));
+    assert_eq!(stored()["key"], key);
+
     succeeds(workspace.invoke(&["build", "second"]));
     assert_eq!(workspace.text(".struo/out/second/value.txt"), "alpha,beta");
     std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
