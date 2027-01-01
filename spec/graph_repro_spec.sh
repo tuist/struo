@@ -44,6 +44,9 @@ STAR
       struo query targets --format json | jq -c 'map(.id) | sort' > "$SPEC_ROOT/original.json" || return
       struo query graph-repro --format json > "$SPEC_ROOT/export.json" || return
       repro="$WORKSPACE/.struo/graph-repro"
+      version=$("$STRUO_BIN" --version) || return
+      [ "$(jq -r .once_version "$repro/repro.json")" = "${version#struo }" ] || return 1
+      grep -Fxq -- "- Struo ${version#struo }" "$repro/ISSUE.md" || return
       (cd "$repro/workspace" && "$STRUO_BIN" query targets --format json) | jq -c 'map(.id) | sort' > "$SPEC_ROOT/replayed.json" || return
       cmp "$SPEC_ROOT/original.json" "$SPEC_ROOT/replayed.json" || return
       ! grep -r proprietary "$repro" || return

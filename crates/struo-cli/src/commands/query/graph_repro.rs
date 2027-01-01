@@ -75,7 +75,7 @@ pub(crate) fn graph_repro_value(
     redact_environment(&mut graph_value);
     let mut record = serde_json::json!({
         "schema": "struo.graph_repro.v1",
-        "once_version": env!("CARGO_PKG_VERSION"),
+        "once_version": crate::cli::CLI_VERSION,
         "host": {"os": std::env::consts::OS, "arch": std::env::consts::ARCH},
         "invocation_directory": invocation.to_string_lossy(),
         "projects": export.projects,
@@ -311,7 +311,7 @@ impl Issue {
         let mut body = String::from(
             "## What went wrong\n\n<!-- What the native build system builds, and what Struo's graph gets wrong. -->\n\n## Environment\n\n",
         );
-        let _ = writeln!(body, "- Struo {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(body, "- Struo {}", crate::cli::CLI_VERSION);
         let _ = writeln!(
             body,
             "- Host {} {}",
