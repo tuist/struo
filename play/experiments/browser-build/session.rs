@@ -1,98 +1,120 @@
+use std::sync::Arc;
+
+use anyhow::{ensure, Context, Result};
 use futures_util::{future::LocalBoxFuture, stream::FuturesUnordered, StreamExt};
 use js_sys::{Function, Promise};
-use std::future::Future;
+use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 mod manifest;
 use manifest::{analysis, modules};
 
-#[path = "../../../crates/struo-core/src/plan/topology.rs"]
-mod topology;
-mod scheduler {
-    include!(concat!(env!("OUT_DIR"), "/scheduler.rs"));
+#[path = "../../../crates/struo-engine/src/analysis/scheduler/ranking.rs"]
+mod ranking;
+#[path = "../../../crates/struo-engine/src/analysis/scheduler/settled.rs"]
+mod settled;
+
+struct BrowserDriver<'a> {
+    queue: settled::Queue<'a>,
+    running: FuturesUnordered<LocalBoxFuture<'static, Result<String>>>,
+    execute: Function,
 }
 
-struct JoinSet<T>(FuturesUnordered<LocalBoxFuture<'static, T>>);
-
-impl<T> JoinSet<T> {
-    fn new() -> Self {
-        Self(FuturesUnordered::new())
-    }
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-    fn spawn(&self, task: impl Future<Output = T> + 'static) {
-        self.0.push(Box::pin(task));
-    }
-    async fn join_next(&mut self) -> Option<Result<T>> {
-        self.0.next().await.map(Ok)
-    }
+fn js_error(value: JsValue) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{}",
+        js_sys::JsString::from(value)
+            .as_string()
+            .unwrap_or_else(|| "executor rejected action".into())
+    )
 }
 
-// Only the fields the shared scheduler consumes. The host retains action payloads.
-type Result<T> = std::result::Result<T, JsValue>;
-struct Plan {
-    nodes: Vec<PlanNode>,
-}
-struct PlanNode {
-    label: String,
-    deps: Vec<usize>,
-    index: usize,
-}
-struct Outcome {
-    result: Status,
-    cache: (),
-}
-struct Status {
-    exit_code: i32,
-}
-#[allow(dead_code)]
-struct PlanOutcome {
-    index: usize,
-    label: String,
-    outcome: Outcome,
-}
-#[derive(Debug)]
-enum PlanError {
-    Cycle,
-    BadDep(usize, usize),
-    Failed { label: String, exit_code: i32 },
-    Task(JsValue),
-    Core(JsValue),
+impl settled::Driver for BrowserDriver<'_> {
+    fn ready(&mut self) -> &mut settled::Ready {
+        self.queue.ready
+    }
+    fn holding(&self) -> usize {
+        self.running.len()
+    }
+    fn running(&self) -> usize {
+        self.running.len()
+    }
+    fn completed(&self) -> usize {
+        self.queue.labels.len() - self.queue.dependents.len()
+    }
+
+    fn start(&mut self, id: String, _: usize) -> Result<()> {
+        let index = self.queue.ids[id.as_str()];
+        let work = self
+            .execute
+            .call1(&JsValue::NULL, &index.into())
+            .map_err(js_error)?;
+        self.running.push(Box::pin(async move {
+            let status = JsFuture::from(Promise::resolve(&work))
+                .await
+                .map_err(js_error)?;
+            let code = status.as_f64().context("missing exit code")?;
+            ensure!(code == 0., "action {id} exited {code}");
+            Ok(id)
+        }));
+        Ok(())
+    }
+
+    async fn advance(&mut self) -> Result<()> {
+        let id = self.running.next().await.context("missing task")??;
+        self.queue.release(&id, None)
+    }
 }
 
 #[wasm_bindgen]
-pub async fn schedule(edges: String, slots: usize, execute: Function) -> Result<()> {
-    let deps: Vec<Vec<usize>> = serde_json::from_str(&edges).map_err(|e| e.to_string())?;
-    let nodes = deps
-        .into_iter()
-        .enumerate()
-        .map(|(index, deps)| PlanNode {
-            index,
-            deps,
-            label: index.to_string(),
-        })
+pub async fn schedule(graph: String, execute: Function) -> Result<(), JsValue> {
+    build(graph, execute)
+        .await
+        .map_err(|err| err.to_string().into())
+}
+
+async fn build(graph: String, execute: Function) -> Result<()> {
+    let nodes: Vec<(String, Vec<String>)> = serde_json::from_str(&graph)?;
+    ensure!((1..=16).contains(&nodes.len()), "expected 1 to 16 targets");
+    let labels: Vec<Arc<str>> = nodes.iter().map(|(id, _)| Arc::from(id.as_str())).collect();
+    let ids: FxHashMap<_, _> = labels.iter().cloned().zip(0u32..).collect();
+    ensure!(ids.len() == nodes.len(), "duplicate target");
+    let mut dependents: FxHashMap<_, _> = nodes
+        .iter()
+        .map(|(id, _)| (id.clone(), Vec::new()))
         .collect();
-    scheduler::run(&Plan { nodes }, slots, |node| {
-        let work = execute.call1(&JsValue::NULL, &node.index.into());
-        async move {
-            let status = JsFuture::from(Promise::resolve(&work?)).await?;
-            let exit_code = status.as_f64().ok_or("missing exit code")? as i32;
-            Ok(Outcome {
-                result: Status { exit_code },
-                cache: (),
-            })
+    let mut remaining = FxHashMap::default();
+    for (id, deps) in &nodes {
+        remaining.insert(id.clone(), deps.len());
+        for dep in deps {
+            dependents
+                .get_mut(dep)
+                .with_context(|| format!("unknown dependency {dep}"))?
+                .push(ids[id.as_str()]);
         }
-    })
-    .await
-    .map(|_| ())
-    .map_err(|err| match err {
-        PlanError::Core(e) | PlanError::Task(e) => e,
-        PlanError::Cycle => "dependency cycle".into(),
-        PlanError::BadDep(i, n) => format!("dependency {i} outside plan of {n}").into(),
-        PlanError::Failed { label, exit_code } => {
-            format!("action {label} exited {exit_code}").into()
-        }
-    })
+    }
+    let readers = dependents
+        .iter()
+        .map(|(id, consumers)| (id.clone(), consumers.len()))
+        .collect();
+    let depths =
+        ranking::critical_depths(&labels, &ids, &readers, |i| (nodes[i].1.iter(), None), &[])?;
+    let mut queue = settled::Queue {
+        labels: &labels,
+        depths: &depths,
+        deferred: &Default::default(),
+        remaining: &mut remaining,
+        ready: &mut Default::default(),
+        ids: &ids,
+        dependents: &mut dependents,
+        released: &mut Default::default(),
+    };
+    queue.initialize();
+    let mut driver = BrowserDriver {
+        queue,
+        running: FuturesUnordered::new(),
+        execute,
+    };
+    settled::run(&mut driver, &labels[labels.len() - 1], nodes.len(), 2).await
 }

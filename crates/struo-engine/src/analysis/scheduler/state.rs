@@ -237,18 +237,17 @@ impl BuildState {
         self.critical_depths[self.label_ids[target_id] as usize]
     }
 
-    fn initial_ready_queue(&self) -> BinaryHeap<(bool, usize, Reverse<String>)> {
-        self.remaining_deps
-            .iter()
-            .filter(|(id, count)| **count == 0 && !self.outcomes.contains_key(*id))
-            .map(|(target_id, _)| {
-                (
-                    self.deferred_ids.contains(target_id),
-                    self.critical_depth(target_id),
-                    Reverse(target_id.clone()),
-                )
-            })
-            .collect()
+    fn queue(&mut self) -> super::settled::Queue<'_> {
+        super::settled::Queue {
+            labels: &self.labels,
+            depths: &self.critical_depths,
+            deferred: &self.deferred_ids,
+            remaining: &mut self.remaining_deps,
+            ready: &mut self.ready,
+            ids: &self.label_ids,
+            dependents: &mut self.dependents,
+            released: &mut self.released,
+        }
     }
 
     fn register_initial_def_group(
@@ -408,7 +407,7 @@ impl BuildState {
                 .entry(target_id.clone())
                 .or_default() += 1;
         }
-        state.ready = state.initial_ready_queue();
+        state.queue().initialize();
         Ok(state)
     }
 
@@ -479,7 +478,7 @@ impl BuildState {
             let depth = &mut self.critical_depths[self.label_ids[*target_id] as usize];
             *depth = depth.saturating_add(bump);
         }
-        self.ready = self.initial_ready_queue();
+        self.queue().initialize();
     }
 
     /// Bring the state up to date after a deferred expansion, instead of
@@ -1118,53 +1117,13 @@ impl BuildState {
         Ok(())
     }
 
-    fn decrement_dependent(&mut self, index: u32) -> Result<()> {
-        let next_id = &self.labels[index as usize];
-        let remaining = self
-            .remaining_deps
-            .get_mut(next_id.as_ref())
-            .with_context(|| format!("missing dependency count for `{next_id}`"))?;
-        *remaining -= 1;
-        if *remaining == 0 {
-            self.ready.push((
-                self.deferred_ids.contains(next_id.as_ref()),
-                self.critical_depths[index as usize],
-                Reverse(next_id.to_string()),
-            ));
-        }
-        Ok(())
-    }
-
     fn release_dependents(
         &mut self,
         target_id: &str,
         eligible: Option<&HashSet<String>>,
     ) -> Result<()> {
-        let mut released = Vec::new();
-        let next_targets = if eligible.is_none() {
-            self.dependents.remove(target_id)
-        } else {
-            self.dependents.get(target_id).cloned()
-        };
-        if let Some(next_targets) = next_targets {
-            for index in next_targets {
-                let next_id = &self.labels[index as usize];
-                if eligible.is_some_and(|eligible| !eligible.contains(next_id.as_ref()))
-                    || self
-                        .released
-                        .get(target_id)
-                        .is_some_and(|released| released.contains(next_id))
-                {
-                    continue;
-                }
-                if eligible.is_some() {
-                    released.push(Arc::clone(next_id));
-                }
-                self.decrement_dependent(index)?;
-            }
-        }
+        self.queue().release(target_id, eligible)?;
         if eligible.is_none() {
-            self.released.remove(target_id);
             if let Some(groups) = self.dep_to_groups.remove(target_id) {
                 for group_id in groups {
                     let group = &mut self.def_groups[group_id];
@@ -1175,16 +1134,11 @@ impl BuildState {
                     if group.remaining_deps == 0 {
                         let members = std::mem::take(&mut group.members);
                         for index in members {
-                            self.decrement_dependent(index)?;
+                            self.queue().decrement(index)?;
                         }
                     }
                 }
             }
-        } else if !released.is_empty() {
-            self.released
-                .entry(target_id.to_string())
-                .or_default()
-                .extend(released);
         }
 
         Ok(())

@@ -31,11 +31,11 @@ With the original manifest, build twice. Expect four executions, then four hits.
 with `Mango` and rebuild. Only the second sort should hit, and the output
 should contain Fig, Lemon, Mango and Pear, one per line.
 
-The experiment compiles Struo's plan scheduler with a local future set,
-browser-compatible error formatting and reduced records. The build script's
-source substitutions are temporary until the scheduler has a portable task
-driver. The CLI uses `BuildScheduler`, not this scheduler. JavaScript builds
-the action requests, hashes inputs and handles cache lookups.
+The tab and CLI compile the same fixed-graph scheduling loop, critical-path
+ranking and dependency release logic. The browser driver awaits JavaScript
+promises instead of Tokio tasks. Deferred expansion, early outputs, local
+resource accounting and target outcome reuse still require the native engine.
+JavaScript builds the action requests, hashes inputs and handles cache lookups.
 
 ## Local NativeLink test
 

@@ -35,7 +35,7 @@ const sources = native ? ["main.c", "value.c"] : ["north.txt", "south.txt"];
 if (native) {
   $("#host").textContent = "Executor: NativeLink · Linux";
   $("h1").textContent = "Compile and link a C program";
-  $("p").textContent = "A patched Struo plan scheduler runs in Wasm. JavaScript hashes inputs and queries NativeLink’s cache. The CLI build engine is not running.";
+  $("p").textContent = "Wasm shares the CLI’s fixed-graph scheduling loop. JavaScript hashes inputs and queries NativeLink’s cache.";
   $("#note").textContent = "Local worker only. Cancellation stops the tab, not necessarily the process.";
   fields[0].value = "int value(void);\nint main(void) {\n  return value();\n}";
   fields[1].value = "int value(void) {\n  return 42;\n}";
@@ -77,7 +77,7 @@ async function build() {
       plan[0].argv.unshift("/usr/bin/python3", "-c", "import time,os,sys; time.sleep(12); os.execv(sys.argv[1],sys.argv[1:])");
       plan[0].cachePolicy = "off";
     }
-    const edges = plan.map(node => Object.values(node.inputs).filter(Number.isInteger));
+    const edges = plan.map(node => [node.name, Object.values(node.inputs).filter(Number.isInteger).map(i => plan[i].name)]);
     cards = plan.map(node => {
       const card = document.createElement("article");
       const title = document.createElement("span");
@@ -91,7 +91,7 @@ async function build() {
     $("#graph").replaceChildren(...cards);
     $("label[for=result]").textContent = plan.at(-1).file;
     cards.forEach((_, i) => state(i, "Waiting"));
-    await schedule(JSON.stringify(edges), 2, async index => {
+    await schedule(JSON.stringify(edges), async index => {
       signal.throwIfAborted();
       const node = plan[index];
       state(index, "Running");
@@ -122,11 +122,13 @@ async function build() {
     } else $("#result").textContent = new TextDecoder().decode(bytes) || "(empty file)";
     status.textContent = `Build ${builds} · ${plan.length - hits} ran · ${hits} cached`;
   } catch (error) {
+    const cancelled = signal.aborted;
+    active.abort();
     if (!cards.length) $("#graph").textContent = "No actions scheduled";
-    status.textContent = signal.aborted ? "Cancelled" : String(error);
-    if (signal.aborted || $("#result").textContent === "Building…") $("#result").textContent = "No output";
+    status.textContent = cancelled ? "Cancelled" : String(error);
+    if (cancelled || $("#result").textContent === "Building…") $("#result").textContent = "No output";
     cards.forEach((card, i) => {
-      if (card.dataset.state === "Running") state(i, signal.aborted ? "Cancelled" : "Failed");
+      if (card.dataset.state === "Running") state(i, cancelled ? "Cancelled" : "Failed");
       if (card.dataset.state === "Waiting") state(i, "Skipped");
     });
   } finally {

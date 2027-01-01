@@ -16,10 +16,66 @@ mod deferred_cache;
 mod deferred_inputs;
 pub(in crate::analysis) use deferred_inputs::MEMORY_BYTES as EXPANSION_MEMORY_BYTES;
 mod ranking;
+mod settled;
 mod state;
 
 pub(super) use deferred_budget::ExpansionBudget;
 pub(super) use state::DependencyInputs;
+
+struct NativeDriver<'a, 'graph> {
+    scheduler: &'a BuildScheduler<'graph>,
+    state: &'a mut BuildState,
+    running: &'a mut JoinSet<Result<(String, BuildOutcome)>>,
+    ready_outputs: tokio::sync::mpsc::Receiver<super::pipeline::EarlyTarget>,
+    eligible: HashSet<String>,
+}
+
+impl settled::Driver for NativeDriver<'_, '_> {
+    fn ready(&mut self) -> &mut settled::Ready {
+        &mut self.state.ready
+    }
+    fn holding(&self) -> usize {
+        self.scheduler.window.holding(self.running.len())
+    }
+    fn running(&self) -> usize {
+        self.running.len()
+    }
+    fn completed(&self) -> usize {
+        self.state.completed
+    }
+    fn start(&mut self, id: String, depth: usize) -> Result<()> {
+        self.scheduler
+            .start_target(self.state, self.running, &id, depth)
+    }
+
+    async fn advance(&mut self) -> Result<()> {
+        let joined = tokio::select! {
+            event = self.ready_outputs.recv() => {
+                let event = event.context("output readiness channel closed")?;
+                return self.state.record_early(event, &self.eligible);
+            }
+            () = self.scheduler.window.yielded() => return Ok(()),
+            joined = self.running.join_next() => joined.context("build task set ended unexpectedly")?,
+        };
+        let (target_id, outcome) = joined.context("joining graph build task")??;
+        tracing::trace!(
+            target = %target_id,
+            cache = outcome.cache_tag,
+            outputs = outcome.outputs.len(),
+            completed = self.state.completed + 1,
+            total = self.scheduler.reachable.len(),
+            "completed graph target build task"
+        );
+        if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
+            self.scheduler.uncached_work.store(true, Ordering::Relaxed);
+        }
+        self.state.record_settled(
+            &target_id,
+            outcome,
+            self.scheduler.retained.contains(&target_id),
+        )
+    }
+}
 
 pub(super) struct BuildScheduler<'a> {
     root_id: &'a str,
@@ -192,47 +248,23 @@ impl<'a> BuildScheduler<'a> {
             self.targets,
             eligible.iter().filter(|id| self.reachable.contains(*id)),
         );
-        let (pipeline, mut ready_outputs) =
+        let (pipeline, ready_outputs) =
             super::pipeline::Pipeline::new(self.reachable.len(), completed_producers);
         self.context.pipeline = Some(Arc::new(pipeline));
 
-        self.spawn_ready(&mut state, running)?;
-        while state.completed < self.reachable.len() {
-            if running.is_empty() {
-                anyhow::bail!(
-                    "cycle detected while building graph target `{}`",
-                    self.root_id
-                );
-            }
-
-            let joined = tokio::select! {
-                event = ready_outputs.recv() => {
-                    let event = event.context("output readiness channel closed")?;
-                    state.record_early(event, &eligible)?;
-                    self.spawn_ready(&mut state, running)?;
-                    continue;
-                }
-                () = self.window.yielded() => {
-                    self.spawn_ready(&mut state, running)?;
-                    continue;
-                }
-                joined = running.join_next() => joined.context("build task set ended unexpectedly")?,
-            };
-            let (target_id, outcome) = joined.context("joining graph build task")??;
-            tracing::trace!(
-                target = %target_id,
-                cache = outcome.cache_tag,
-                outputs = outcome.outputs.len(),
-                completed = state.completed + 1,
-                total = self.reachable.len(),
-                "completed graph target build task"
-            );
-            if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
-                self.uncached_work.store(true, Ordering::Relaxed);
-            }
-            state.record_settled(&target_id, outcome, self.retained.contains(&target_id))?;
-            self.spawn_ready(&mut state, running)?;
-        }
+        settled::run(
+            &mut NativeDriver {
+                scheduler: self,
+                state: &mut state,
+                running,
+                ready_outputs,
+                eligible,
+            },
+            self.root_id,
+            self.reachable.len(),
+            self.max_in_flight,
+        )
+        .await?;
 
         state.flush_pending_outcomes(
             self.reachable,
@@ -294,60 +326,54 @@ impl<'a> BuildScheduler<'a> {
                 .target_kind_accepts_ready_dependencies(&target.kind)
     }
 
-    fn spawn_ready(
+    fn start_target(
         &self,
         state: &mut BuildState,
         running: &mut JoinSet<Result<(String, BuildOutcome)>>,
+        target_id: &str,
+        critical_depth: usize,
     ) -> Result<()> {
-        while self.window.holding(running.len()) < self.max_in_flight {
-            let Some((_, critical_depth, Reverse(target_id))) = state.ready.pop() else {
-                break;
-            };
-            if state.outcomes.contains_key(&target_id) {
-                continue;
-            }
-            let target = Arc::clone(
-                self.targets
-                    .get(&target_id)
-                    .with_context(|| format!("target `{target_id}` vanished from graph"))?,
-            );
-            let inputs = state.dependency_inputs(&target, self.reachable)?;
-            if target_id == self.root_id
-                && !inputs.early_dependencies
-                && state.completed + 1 == self.reachable.len()
-            {
-                if let Some(graph) = self.graph_digest {
-                    self.context.target_outcomes.snapshot_dependencies(
-                        &self.context,
-                        graph,
-                        &target,
-                        self.reachable,
-                        &inputs,
-                    );
-                }
-            }
-            if target_id != self.root_id
-                && !self
-                    .context
-                    .suppressed_target_lifecycle
-                    .contains(&target_id)
-                && !self.context.producers.already_reported(&target_id)
-                && !self.context.producers.already_started(&target_id)
-            {
-                if let Some(bus) = &self.context.event_bus {
-                    struo_session::bus_events::target_queued(bus, &target_id);
-                }
-            }
-            tracing::trace!(
-                target = %target_id,
-                deps = inputs.providers.len(),
-                critical_depth,
-                running_after_spawn = running.len() + 1,
-                "spawning graph target build task"
-            );
-
-            self.spawn(running, target, inputs, critical_depth);
+        if state.outcomes.contains_key(target_id) {
+            return Ok(());
         }
+        let target = Arc::clone(
+            self.targets
+                .get(target_id)
+                .with_context(|| format!("target `{target_id}` vanished from graph"))?,
+        );
+        let inputs = state.dependency_inputs(&target, self.reachable)?;
+        if target_id == self.root_id
+            && !inputs.early_dependencies
+            && state.completed + 1 == self.reachable.len()
+        {
+            if let Some(graph) = self.graph_digest {
+                self.context.target_outcomes.snapshot_dependencies(
+                    &self.context,
+                    graph,
+                    &target,
+                    self.reachable,
+                    &inputs,
+                );
+            }
+        }
+        if target_id != self.root_id
+            && !self.context.suppressed_target_lifecycle.contains(target_id)
+            && !self.context.producers.already_reported(target_id)
+            && !self.context.producers.already_started(target_id)
+        {
+            if let Some(bus) = &self.context.event_bus {
+                struo_session::bus_events::target_queued(bus, target_id);
+            }
+        }
+        tracing::trace!(
+            target = %target_id,
+            deps = inputs.providers.len(),
+            critical_depth,
+            running_after_spawn = running.len() + 1,
+            "spawning graph target build task"
+        );
+
+        self.spawn(running, target, inputs, critical_depth);
         Ok(())
     }
 
