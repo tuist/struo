@@ -136,6 +136,7 @@ if [ -n "$emit_bin" ]; then
     build-exe)
       cat > "$emit_bin" <<'BIN'
 #!/bin/sh
+IFS='|'
 printf 'zig executable mock:%s\n' "$*"
 BIN
       chmod +x "$emit_bin"
@@ -795,6 +796,19 @@ SH
     The contents of file "$WORKSPACE/.struo/out/app/run/run.json" should include '"target":"app"'
     The contents of file "$WORKSPACE/.struo/out/app/run/run.json" should include '"exit_code":0'
     The contents of file "$WORKSPACE/.struo/out/app/run/stdout.log" should include 'zig executable mock:run-arg'
+  End
+
+  Parameters
+    app run-arg
+    app_release release-arg
+  End
+
+  It "appends CLI arguments after declared Zig arguments for $1"
+    write_zig_workspace
+    When call struo --format json run "$1" -- --flag 'two words'
+    The status should be success
+    The stdout should be present
+    The contents of file "$WORKSPACE/.struo/out/$1/run/stdout.log" should equal "zig executable mock:$2|--flag|two words"
   End
 
   It 'runs a Zig test target through struo test'

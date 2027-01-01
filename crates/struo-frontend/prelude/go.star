@@ -796,7 +796,7 @@ def _go_binary_impl(ctx):
     run_action(
         display_name = "Run Go executable · " + ctx["label"]["name"],
         source_files = _action_source_files(_unique([output] + _go_runtime_data(ctx) + native["dynamic_libraries"])),
-        argv = [output] + _go_attr(ctx, "args", []),
+        argv = [output] + _go_attr(ctx, "args", []) + ((ctx.get("run") or {}).get("args") or []),
         inputs = _unique([output] + _go_runtime_data(ctx) + native["dynamic_libraries"]),
         outputs = [run_dir, log],
         stdout = log,
