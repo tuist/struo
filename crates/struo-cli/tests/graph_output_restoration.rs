@@ -162,11 +162,12 @@ group = target_kind(
 
 def _split_producer_impl(ctx):
     out = ctx["build_dir"]
+    sources = glob(["src/producer.txt", "src/unread*.txt"])
     run_action(
         argv = ["/bin/sh", "-c", "printf needed > " + out + "/needed; python3 -c 'import sys; sys.stdout.write(\"\".join(f\"{i:08x}\" for i in range(16384)))' > " + out + "/skipped; printf 'needed: src/producer.txt\\n' > " + out + "/reads.d; printf produce >> logs/runs.log"],
-        inputs = ["src/producer.txt", "src/unread.txt"],
+        inputs = sources,
         outputs = [out + "/needed", out + "/skipped"],
-        input_discovery = {"depfile": out + "/reads.d", "record": out + "/reads.json", "candidates": ["src/producer.txt", "src/unread.txt"]},
+        input_discovery = {"depfile": out + "/reads.d", "record": out + "/reads.json", "candidates": sources},
         create_dirs = [out],
         identifier = "produce",
     )
@@ -893,15 +894,26 @@ split_consumer(name = "second", deps = ["producer"], want = ".struo/out/producer
     );
 
     if tracked {
-        // The watcher vouches for a file no action read, but an edit to it still
-        // counts. The producer's result is gone, so visiting it runs it.
-        run(fresh_root.path(), fresh_home.path(), "first");
-        forget_results();
-        let runs = || std::fs::read_to_string(fresh_root.path().join("logs/runs.log")).unwrap();
-        let before = runs().matches("produce").count();
-        std::fs::write(fresh_root.path().join("src/unread.txt"), "edited").unwrap();
-        run(fresh_root.path(), fresh_home.path(), "first");
-        assert_eq!(runs().matches("produce").count(), before + 1);
+        // The producer's result is gone each time, so visiting it runs it.
+        let produced = |file: &str| {
+            run(fresh_root.path(), fresh_home.path(), "first");
+            forget_results();
+            let runs = || {
+                let log = std::fs::read_to_string(fresh_root.path().join("logs/runs.log")).unwrap();
+                log.matches("produce").count()
+            };
+            let before = runs();
+            std::fs::write(fresh_root.path().join("src").join(file), "edited").unwrap();
+            run(fresh_root.path(), fresh_home.path(), "first");
+            runs() - before
+        };
+        assert_eq!(produced("unread.txt"), 0, "no action reads the edited file");
+        assert_eq!(produced("unread-too.txt"), 1, "a new file joins the inputs");
+        assert_eq!(
+            produced("producer.txt"),
+            1,
+            "the action reads the edited file"
+        );
     }
 
     server.abort();
