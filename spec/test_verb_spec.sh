@@ -701,6 +701,42 @@ KOTLIN
     The path "$WORKSPACE/.struo/out/cli_e2e/test/test_results.json" should be file
   End
 
+  create_report_workspace() {
+    cat > "$WORKSPACE/check.star" <<STAR
+def _impl(ctx):
+    report = declare_output("report.json")
+    write_path(report, '$1')
+    return {"test_info": {"outputs": {"results": ${2:-report}}}}
+
+check = target_kind(attrs = [], verbs = [verb("test", ["default"])], impl = _impl)
+STAR
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("check.star", "check")
+check(name = "tests")
+STAR
+  }
+
+  It 'rejects a malformed report declared by a successful test command'
+    create_report_workspace 'not JSON'
+    When call struo test tests
+    The status should be failure
+    The stderr should include 'invalid test result JSON'
+  End
+
+  It 'does not treat a malformed result path as an absent report'
+    create_report_workspace 'not JSON' '[report]'
+    When call struo test tests
+    The status should be failure
+    The stderr should include 'test_info.outputs.results must be a path string'
+  End
+
+  It 'fails on a failed final case even when the summary says passed'
+    create_report_workspace '{"schema":"struo.test_results.v1","target":"tests","runner":{"type":"custom","metadata":{}},"status":"passed","summary":{"total":1,"passed":1,"failed":0,"skipped":0,"flaky":0},"cases":[{"id":"unit","name":"unit","suite":"test","status":"failed","runner_metadata":{},"attempts":[{"status":"failed"}]}],"artifacts":{"logs":[],"native_results":[]}}'
+    When call struo --format json test tests
+    The status should equal 1
+    The stdout should include '"status":"failed"'
+  End
+
   It 'invalidates cached ShellSpec results when workspace options appear or change'
     create_shellspec_test_workspace
 

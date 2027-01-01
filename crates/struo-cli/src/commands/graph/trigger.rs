@@ -124,7 +124,23 @@ impl TriggerBatch {
         for (index, invocation) in &self.members {
             let result = execute_member(workspace, &self.sessions[*index], invocation).await;
             records.push(match result {
-                Ok(record) => json!({"invocation": invocation, "status": "passed", "result": record}),
+                Ok(record) => {
+                    let mut outcome = json!({
+                        "invocation": invocation,
+                        "status": "passed",
+                        "result": record,
+                    });
+                    if record.result.exit_code != 0 {
+                        outcome["status"] = json!("failed");
+                        let mut error = format!("{} {} failed", record.verb, record.target);
+                        if let Some(path) = &record.test_results {
+                            error.push_str(": see ");
+                            error.push_str(path);
+                        }
+                        outcome["error"] = Value::String(error);
+                    }
+                    outcome
+                }
                 Err(error) => json!({
                     "invocation": invocation, "status": "failed", "error": format!("{error:#}"),
                     "diagnostics": [Diagnostic::new("trigger_invocation_failed", format!("{error:#}"))
@@ -161,7 +177,10 @@ async fn execute_member(
         session.run_with_analysis(target, &invocation.verb).await?
     }
     .context("trigger verb has no analysis implementation")?;
-    let record = record_from_outcome(target, &invocation.verb, outcome)?;
+    let mut record = record_from_outcome(target, &invocation.verb, outcome)?;
+    if record.verb == "test" {
+        super::apply_test_results(workspace, &mut record)?;
+    }
     record_verb_run(workspace, &record).await;
     Ok(record)
 }
@@ -182,11 +201,7 @@ fn record_from_outcome(
         output_groups: declared.output_groups.clone(),
         required_outputs: declared.requires_outputs.clone(),
         outputs: outcome.outputs,
-        test_results: outcome
-            .provider
-            .pointer("/test_info/outputs/results")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+        test_results: super::declared_test_results(&outcome.provider)?,
         dependency_inventory: None,
         input_digest: outcome.input_digest,
         input_fingerprint: outcome.input_fingerprint,
