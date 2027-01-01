@@ -663,19 +663,15 @@ pub(super) fn workspace_path(path: &str, context: &str) -> Result<WorkspacePath>
     WorkspacePath::try_from(path).with_context(|| format!("invalid {context} `{path}`"))
 }
 
-/// Declared inputs that do not exist in the workspace. During isolated action
-/// validation these are outputs a prior action or dependency target would have
-/// produced, which the probe never runs. Malformed paths are left out so
+/// Normalized inputs absent during isolated validation. Malformed paths are left out so
 /// `declared_to_action` can surface them as the usual invalid-path error.
 pub(super) fn missing_declared_inputs(workspace: &Path, declared: &DeclaredAction) -> Vec<String> {
     declared
         .inputs
         .iter()
-        .filter(|input| {
-            WorkspacePath::try_from(input.as_str())
-                .is_ok_and(|path| !path.resolve(workspace).exists())
-        })
-        .cloned()
+        .filter_map(|input| WorkspacePath::try_from(input.as_str()).ok())
+        .filter(|path| !path.resolve(workspace).exists())
+        .map(|path| path.to_string())
         .collect()
 }
 

@@ -1778,8 +1778,8 @@ impl BuildSession {
             let target = self.resolve_definition(target).await?;
             let AnalyzedVerb {
                 analysis,
-                dep_action_digests,
-                available_inputs: _,
+                available_inputs,
+                ..
             } = self.analyze_verb(&target, verb).await?;
             validate_declared_actions(
                 &self.workspace,
@@ -1787,7 +1787,7 @@ impl BuildSession {
                 self.module_source_digest,
                 &target,
                 analysis,
-                &dep_action_digests,
+                &available_inputs,
                 selected_index,
             )
             .await
