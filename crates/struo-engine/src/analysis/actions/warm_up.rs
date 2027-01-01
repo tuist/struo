@@ -216,6 +216,8 @@ pub fn run<'a>(
         }
         settle_outputs(workspace, &resources, &limits).await?;
         if session.requests()?.is_empty() {
+            // Opening the state deletes the outputs that new ones replaced.
+            LocalExecutionState::open_if_idle(workspace, config.max_size)?;
             return Ok(());
         }
         // One compiler can take gigabytes, so checkouts take turns. One that

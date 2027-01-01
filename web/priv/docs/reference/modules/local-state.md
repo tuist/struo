@@ -101,6 +101,17 @@ run_action(
 )
 ```
 
+On Linux, a command that uses its state may also find no earlier files at
+`output_link`. When a declared output directly in `output_dir` has 64 MiB or more,
+Struo points the link at an empty directory, because creating a large file can be
+faster than replacing one. Directories inside `output_dir` stay reachable. Once the
+command succeeds, Struo swaps its files with the old ones. After an error or an
+interrupted build, the old ones stay. An output must therefore not record the
+directory that `output_link` leads to, as a library path relative to the program
+would. This doesn't apply to an action with
+`depends_on_prior_actions`, or when an output in that directory is also an input or
+a ready output.
+
 `output_dir` needs `local_args`, must contain every declared output, and can't be
 combined with `outputs`. Struo skips the background run for commands that use
 secrets, inherit the environment, redirect their output to a file or set

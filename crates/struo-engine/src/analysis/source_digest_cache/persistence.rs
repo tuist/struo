@@ -10,7 +10,10 @@ use struo_core::KeyedSources;
 use super::{ChangePosition, Entry, SCHEMA};
 
 #[derive(Deserialize)]
-pub(super) struct CacheFile<Entries = BTreeMap<String, Entry>> {
+pub(super) struct CacheFile<
+    Entries = BTreeMap<String, Entry>,
+    Projections = Vec<(Digest, KeyedSources)>,
+> {
     schema: String,
     pub(super) entries: Entries,
     #[serde(default)]
@@ -18,7 +21,7 @@ pub(super) struct CacheFile<Entries = BTreeMap<String, Entry>> {
     #[serde(default)]
     pub(super) checked_outputs: Entries,
     #[serde(default)]
-    pub(super) projections: Vec<(Digest, KeyedSources)>,
+    pub(super) projections: Projections,
     #[serde(default)]
     pub(super) position: Option<ChangePosition>,
 }
@@ -41,7 +44,7 @@ pub(super) fn load<Entries: Default + for<'de> Deserialize<'de>>(
     (cache.schema == SCHEMA).then_some(cache)
 }
 
-/// Read the watcher position without retaining the source and output maps.
+/// Read the watcher position without retaining the recorded files.
 pub fn stored_position(workspace: &Path, memory_budget: u64) -> Option<ChangePosition> {
     const MAX_BUFFER_BYTES: u64 = 4 * 1024 * 1024;
     let buffer_limit = match memory_budget {
@@ -57,13 +60,15 @@ pub fn stored_position(workspace: &Path, memory_budget: u64) -> Option<ChangePos
             .read_to_end(&mut bytes)
             .ok()?;
         if bytes.len() as u64 <= length {
-            let cache: CacheFile<DiscardedEntries> = serde_json::from_slice(&bytes).ok()?;
+            let cache: CacheFile<DiscardedEntries, IgnoredAny> =
+                serde_json::from_slice(&bytes).ok()?;
             return (cache.schema == SCHEMA).then_some(cache.position).flatten();
         }
         // A growing file must be validated in full, not just its original prefix.
         file.rewind().ok()?;
     }
-    let cache: CacheFile<DiscardedEntries> = serde_json::from_reader(BufReader::new(file)).ok()?;
+    let cache: CacheFile<DiscardedEntries, IgnoredAny> =
+        serde_json::from_reader(BufReader::new(file)).ok()?;
     (cache.schema == SCHEMA).then_some(cache.position).flatten()
 }
 
