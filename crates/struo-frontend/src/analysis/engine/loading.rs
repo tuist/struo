@@ -75,7 +75,12 @@ mod tests {
                         after: Vec::new(),
                         after_any: false,
                         fallback: None,
-                        implementation: "expand_fixture".into(),
+                        implementation: if constructor_record {
+                            "workspace//defs.star:expand_fixture"
+                        } else {
+                            "expand_fixture"
+                        }
+                        .into(),
                         promises: BTreeMap::new(),
                         build_deps: BTreeMap::new(),
                         selectors: BTreeMap::new(),

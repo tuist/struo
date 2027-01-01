@@ -9,6 +9,7 @@ use crate::error::{Error, Result};
 use crate::manifest::load_module_paths_toml_str;
 use crate::STARLARK_BUILD_FILE_NAME;
 use starlark::environment::{GlobalsBuilder, Module};
+use starlark::eval::Evaluator;
 use starlark::syntax::{self, AstModule, Dialect};
 use starlark::values::dict::DictRef;
 use starlark::values::list::ListRef;
@@ -201,6 +202,9 @@ pub(crate) fn starts_with_built_in_module_source(source: &str) -> bool {
 /// Built-in files are borrowed from the binary; only text the caller supplied
 /// is copied.
 pub(crate) fn prelude_source_chunks(source: &str) -> Vec<(&'static str, Cow<'static, str>)> {
+    if source.contains(WORKSPACE_FILES) {
+        return vec![(COMBINED_MODULE_PATH, Cow::Owned(source.to_owned()))];
+    }
     let Some(suffix) = (source.len() >= built_in_module_source_len())
         .then(|| source.strip_prefix(built_in_module_source()))
         .flatten()
@@ -273,7 +277,6 @@ pub(crate) fn combined_analysis_module_source_for_workspace_recorded(
         );
     }
     let (mut source, selected) = built_in_analysis_module_source_with_files(&required);
-    source.reserve_exact(module_source_suffix_len(&module_files));
     append_module_sources(&mut source, &module_files);
     Ok((source, module_files.is_empty().then_some(selected)))
 }
@@ -311,35 +314,105 @@ pub(crate) fn combine_module_sources<'a>(
     if module_files.is_empty() {
         return Cow::Borrowed(built_in);
     }
-    let mut source = String::with_capacity(
-        built_in
-            .len()
-            .saturating_add(module_source_suffix_len(module_files)),
-    );
-    source.push_str(built_in);
+    let mut source = built_in.to_owned();
     append_module_sources(&mut source, module_files);
     Cow::Owned(source)
 }
 
+// The source also identifies cached analysis. Frame workspace files so a
+// comment in one file cannot be mistaken for the start of another.
+const WORKSPACE_FILES: &str = "\0struo workspace modules v1\0";
+const WORKSPACE_PATH: &str = "workspace//";
+
+pub(crate) fn local_callback(path: &str, name: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(
+        !name.is_empty() && !name.contains(':'),
+        "expected a local callback name, got `{name}`"
+    );
+    Ok(if path.starts_with(WORKSPACE_PATH) {
+        format!("{path}:{name}")
+    } else {
+        name.to_owned()
+    })
+}
+
 fn append_module_sources(source: &mut String, module_files: &[ModuleFile]) {
-    for module_file in module_files {
-        source.push_str("\n# struo module file: ");
-        source.push_str(&module_file.display_path);
-        source.push('\n');
-        source.push_str(&module_file.source);
-        source.push('\n');
+    if !module_files.is_empty() {
+        source.push_str(WORKSPACE_FILES);
+        source.push_str(
+            &serde_json::to_string(module_files).expect("module paths and sources are strings"),
+        );
     }
 }
 
-fn module_source_suffix_len(module_files: &[ModuleFile]) -> usize {
-    module_files.iter().fold(0, |length, module_file| {
-        length
-            .saturating_add("\n# struo module file: ".len())
-            .saturating_add(module_file.display_path.len())
-            .saturating_add(1)
-            .saturating_add(module_file.source.len())
-            .saturating_add(1)
-    })
+pub(crate) fn evaluate_source(module: &Module<'_>, path: &str, source: &str) -> anyhow::Result<()> {
+    let globals = crate::analysis::globals_for_prelude();
+    let evaluate = |scope: &Module<'_>, path: &str, text: &str| -> anyhow::Result<()> {
+        let ast = AstModule::parse(path, text.to_owned(), &Dialect::Standard)
+            .map_err(|error| anyhow::anyhow!("prelude parse failed: {error:?}"))?;
+        Evaluator::new(scope)
+            .eval_module(ast, &globals)
+            .map_err(|error| anyhow::anyhow!("prelude eval failed: {error:?}"))?;
+        Ok(())
+    };
+    let Some((prefix, files)) = source
+        .split_once(WORKSPACE_FILES)
+        .filter(|_| path == COMBINED_MODULE_PATH)
+    else {
+        return evaluate(module, path, source);
+    };
+    let files: Vec<ModuleFile> = serde_json::from_str(files)?;
+    let builtins = Module::with_temp_heap(|scope| {
+        evaluate(&scope, path, prefix)?;
+        scope.freeze().map_err(|error| anyhow::anyhow!("{error:?}"))
+    })?;
+    for name in builtins.names() {
+        let value = builtins.get(name.as_str())?;
+        module.set(
+            name.as_str(),
+            module.heap().access_owned_frozen_value(&value),
+        );
+    }
+    for file in files {
+        let path = format!("{WORKSPACE_PATH}{}", file.display_path);
+        let scope = Module::with_temp_heap(|scope| {
+            scope.import_public_symbols(&builtins);
+            for name in builtin_exports::references(&file.display_path, &file.source)? {
+                if name.starts_with('_') {
+                    if let Ok((value, _)) = builtins.get_any_visibility(&name) {
+                        scope.set(&name, scope.heap().access_owned_frozen_value(&value));
+                    }
+                }
+            }
+            evaluate(&scope, &path, &file.source)?;
+            scope.freeze().map_err(|error| anyhow::anyhow!("{error:?}"))
+        })?;
+        for name in scope.names() {
+            let name = name.as_str();
+            let owned = scope.get(name)?;
+            let value = module.heap().access_owned_frozen_value(&owned);
+            if is_target_kind_value(value) || is_native_project_value(value) {
+                anyhow::ensure!(
+                    module.get(name).is_none(),
+                    "duplicate module export `{name}`"
+                );
+                module.set(name, value);
+                if is_target_kind_value(value) {
+                    let kind = target_kind(value, name).map_err(anyhow::Error::msg)?;
+                    module.set(&format!("rule:{kind}"), module.heap().alloc(path.as_str()));
+                }
+                if is_native_project_value(value) {
+                    module.set(
+                        &format!("origin:{name}"),
+                        module.heap().alloc(path.as_str()),
+                    );
+                }
+            } else {
+                module.set(&format!("{path}:{name}"), value);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -354,7 +427,7 @@ pub(crate) struct NativeProjectExport<'v> {
     pub value: Value<'v>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ModuleFile {
     pub(crate) display_path: String,
     pub(crate) source: String,
@@ -928,7 +1001,7 @@ demo_kind = target_kind(docs = "Demo")
         );
 
         assert!(source.contains("built_in_kind = target_kind"));
-        assert!(source.contains("# struo module file: modules/demo.star"));
+        assert!(source.contains("modules/demo.star"));
         assert!(source.contains("demo_kind = target_kind"));
         assert!(!source.contains("_STRUO_BUILT_IN_TARGET_KINDS"));
     }

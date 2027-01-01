@@ -5,6 +5,66 @@ Describe 'graph declared actions'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'keeps helpers, planners and secret sources local to each rule file'
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+load("two.star", "second")
+load("one.star", "first")
+first(name = "a")
+second(name = "b")
+EOF
+    cat > "$WORKSPACE/one.star" <<'EOF'
+VALUE = "one"
+registry = secret("registry", source = secret_from_env("SYNTH_ONE"))
+def _helper():
+    return "first"
+def _impl(ctx):
+    out = declare_output("answer")
+    expand_actions(implementation = "plan", inputs = [], outputs = [out], args = [VALUE, _helper()])
+    return {"out": out}
+def plan(ctx):
+    if ctx["args"][0] != VALUE:
+        fail("planner belongs to a different rule file")
+    out = ctx["outputs"][0]
+    run_action(
+        argv = [host_which("sh"), "-c", 'test "$TOKEN" = synthetic1 && printf "%s:%s" "$1" "$2" > "$3"', "sh"] + ctx["args"] + [out],
+        outputs = [out], secrets = {"TOKEN": registry}, cacheable = False,
+    )
+first = target_kind(impl = _impl, docs = "first", verbs = [verb("build", ["default"])])
+EOF
+    sed 's/one/two/g;s/first/second/g;s/SYNTH_ONE/SYNTH_TWO/g;s/synthetic1/synthetic2/g' "$WORKSPACE/one.star" > "$WORKSPACE/two.star"
+    export SYNTH_ONE=synthetic1 SYNTH_TWO=synthetic2
+    struo --format json build b > /dev/null
+    When call struo --format json build a
+    The status should be success
+    The stdout should include '"status":"completed"'
+    The contents of file "$WORKSPACE/.struo/out/a/answer" should equal 'one:first'
+    The contents of file "$WORKSPACE/.struo/out/b/answer" should equal 'two:second'
+  End
+
+  It 'binds hand-written deferred requests to the resolver file'
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+load("a.star", "seed")
+load("b.star", "other")
+seed(name = "root")
+EOF
+    cat > "$WORKSPACE/a.star" <<'EOF'
+def _resolve(ctx):
+    return {"roots": ["./generated"], "deferred": [{"key": "define", "after": [], "implementation": "complete", "promises": {"generated": "genrule"}}]}
+def complete(ctx):
+    return {"targets": [{"name": "generated", "kind": "genrule", "attrs": {"outs": ["value"], "cmd": "echo local > $@"}}]}
+seed = target_kind(resolver = _resolve)
+EOF
+    cat > "$WORKSPACE/b.star" <<'EOF'
+def complete(ctx):
+    fail("wrong callback")
+other = target_kind(docs = "other")
+EOF
+    When call struo --format json build generated
+    The status should be success
+    The stdout should include '"status":"completed"'
+    The contents of file "$WORKSPACE/.struo/out/generated/value" should equal 'local'
+  End
+
   create_declared_action_workspace() {
     mkdir -p "$WORKSPACE/modules" "$WORKSPACE/tools/demo"
     cat > "$WORKSPACE/struo.star" <<'EOF'

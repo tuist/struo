@@ -12,7 +12,6 @@ use std::path::Path;
 use serde_json::{json, Map, Value as JsonValue};
 use starlark::environment::{FrozenModule, Module};
 use starlark::eval::Evaluator;
-use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::DictRef;
 use starlark::values::Value;
 use struo_foundation::toolchain_guard::{
@@ -184,16 +183,11 @@ impl FamilyRefresh {
         )
         .map_err(|error| failed(error.to_string()))?;
         let module = Module::with_temp_heap(|module| {
-            let ast = AstModule::parse(
+            crate::modules::evaluate_source(
+                &module,
                 crate::modules::COMBINED_MODULE_PATH,
-                source.to_string(),
-                &Dialect::Standard,
-            )
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-            let mut eval = Evaluator::new(&module);
-            eval.eval_module(ast, &crate::analysis::globals_for_prelude())
-                .map_err(|error| anyhow::anyhow!("{error}"))?;
-            drop(eval);
+                &source,
+            )?;
             module
                 .freeze()
                 .map_err(|error| anyhow::anyhow!("{error:?}"))
@@ -216,6 +210,12 @@ impl FamilyRefresh {
                 .unwrap_or_default()
                 .to_string();
             if family == instance.family {
+                if found.is_some() {
+                    return Err(FamilyFailure::invalid(
+                        &family,
+                        "is declared more than once",
+                    ));
+                }
                 let mut declaration = Map::new();
                 for key in [
                     "schema",

@@ -63,7 +63,7 @@ fn expand() -> BTreeMap<String, DeferredGraph> {
             after: Vec::new(),
             after_any: false,
             fallback: None,
-            implementation: "first".into(),
+            implementation: "workspace//defs.star:first".into(),
             promises: BTreeMap::from([("now".into(), "custom".into())]),
             build_deps: BTreeMap::new(),
             selectors: BTreeMap::new(),
@@ -101,13 +101,23 @@ fn a_request_carries_its_arguments_as_declared_or_as_changed_before_the_return()
         requests["kept"].args.to_value(),
         serde_json::json!({"pair": ["a", 1], "items": [1], "seed": "kept", "input": "from inputs"})
     );
-    assert_eq!(requests["kept"].implementation, "second");
+    assert_eq!(
+        requests["kept"].implementation,
+        "workspace//defs.star:second"
+    );
+    assert_eq!(
+        requests["by_hand"].implementation,
+        "workspace//defs.star:second"
+    );
     let edited = requests["edited"].args.to_value();
     assert_eq!(edited["items"], serde_json::json!([1, 2, 3]));
     assert_eq!(edited["added"], serde_json::json!(99));
     assert_eq!(edited["updated"], serde_json::json!(true));
     assert_eq!(edited["seed"], "kept");
-    assert_eq!(requests["edited"].implementation, "third");
+    assert_eq!(
+        requests["edited"].implementation,
+        "workspace//defs.star:third"
+    );
     let replaced = requests["replaced"].args.to_value();
     assert_eq!(replaced["items"], serde_json::json!([1, 2]));
     assert_eq!(replaced.as_object().unwrap().len(), 2);
@@ -181,7 +191,7 @@ custom = target_kind(impl = _impl)
                     after: Vec::new(),
                     after_any: false,
                     fallback: None,
-                    implementation: "first".into(),
+                    implementation: "workspace//defs.star:first".into(),
                     promises: BTreeMap::from([("now".into(), "custom".into())]),
                     build_deps: BTreeMap::new(),
                     selectors: BTreeMap::new(),
@@ -211,5 +221,8 @@ custom = target_kind(impl = _impl)
         requests["updated"].args.to_value(),
         serde_json::json!({"c": 3})
     );
-    assert_eq!(requests["updated"].implementation, "fourth");
+    assert_eq!(
+        requests["updated"].implementation,
+        "workspace//defs.star:fourth"
+    );
 }

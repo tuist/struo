@@ -55,7 +55,7 @@ def imports_ready(ctx):
     owner.deferred = Some(Arc::new(DeferredExpansion {
         owner: owner.label.clone(),
         request: serde_json::from_value(serde_json::json!({
-            "key": "imports", "after": [], "implementation": "imports_ready",
+            "key": "imports", "after": [], "implementation": "workspace//defs.star:imports_ready",
             "promises": {"framework": "apple_xcframework_import", "artifact": "apple_artifact_bundle_import"},
             "args": {},
         }))

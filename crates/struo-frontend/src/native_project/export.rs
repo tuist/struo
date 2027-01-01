@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use starlark::environment::Module;
 use starlark::eval::Evaluator;
-use starlark::syntax::{AstModule, Dialect};
 #[cfg(unix)]
 use starlark::values::list::ListRef;
 use walkdir::WalkDir;
@@ -396,16 +395,8 @@ fn load_manifest_filters(workspace: &Path) -> Result<starlark::environment::Froz
         &mut crate::LoadingInputs::default(),
     )?;
     Module::with_temp_heap(|module| {
-        let ast = AstModule::parse(
-            crate::modules::COMBINED_MODULE_PATH,
-            source.to_string(),
-            &Dialect::Standard,
-        )
-        .map_err(|err| filter_error(err.to_string()))?;
-        let mut eval = Evaluator::new(&module);
-        eval.eval_module(ast, &crate::analysis::globals_for_prelude())
+        crate::modules::evaluate_source(&module, crate::modules::COMBINED_MODULE_PATH, &source)
             .map_err(|err| filter_error(err.to_string()))?;
-        drop(eval);
         module
             .freeze()
             .map_err(|err| filter_error(format!("{err:?}")))
