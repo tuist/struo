@@ -4,7 +4,7 @@ Every time a [loop](/guide/loops) starts on something new, Struo opens a run. Th
 
 ## One run for each commit
 
-Without any settings, a run belongs to your branch and its latest commit. Run the loop again on the same commit and it continues. Make a commit, and the next command starts over with new checks and new questions.
+Without any settings, a run belongs to your branch and its latest commit. Run the loop again on the same commit and it continues, or shows you the result again if it has already passed or failed. Make a commit, and the next command starts over with new checks and new questions.
 
 That suits a loop that judges work you commit yourself, because fixing a failure means making another commit.
 
