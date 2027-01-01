@@ -2297,6 +2297,7 @@ function observe(name, suite, status, duration, framework, native_name, declarat
             }
         } else omit_file = multiple_files[source_index]
         if (declaration == "") declaration = source_record[source_index]
+        if (generated) sub(/\\"runner\\":\\"(xctest|swift_testing)\\"/, "\\"runner\\":" quoted(framework), declaration)
         if (omit_file) sub(/,\\"file\\":\\"[^\\"]*\\"/, "", declaration)
         if (severity(status) < severity(observed_status[source_index])) return
         if (status == observed_status[source_index] && (duration + 0 < observed_duration[source_index] + 0 || (duration + 0 == observed_duration[source_index] + 0 && declaration >= observed_record[source_index]))) return
@@ -2309,6 +2310,7 @@ function observe(name, suite, status, duration, framework, native_name, declarat
         extra_by_key[key] = ++extra_count
         extra_name[extra_count] = name
         extra_suite[extra_count] = suite
+        extra_runner[extra_count] = generated ? framework : runner
     }
     if (severity(status) > severity(extra_status[extra_by_key[key]]) || (status == extra_status[extra_by_key[key]] && duration + 0 > extra_duration[extra_by_key[key]] + 0)) {
         extra_status[extra_by_key[key]] = status
@@ -2455,7 +2457,9 @@ FILENAME == source_file {
     observe(name, suite, status, duration_millis(line), "swift_testing", native_name)
 }
 END {
-    complete_inventory = xctest_summary && xctest_count == observed_count["xctest"] && (runner != "swift_testing" || swift_summary) && swift_count == observed_count["swift_testing"] && !swift_suite_skipped
+    needs_swift_summary = generated || runner == "swift_testing"
+    complete_inventory = xctest_summary && xctest_count == observed_count["xctest"] && (!needs_swift_summary || swift_summary) && swift_count == observed_count["swift_testing"] && !swift_suite_skipped
+    if (generated && (observed_count["swift_testing"] || observed_count["xctest"])) runner = observed_count["swift_testing"] ? "swift_testing" : "xctest"
     for (i = 1; i <= source_count; i++) {
         record = source_record[i]
         status = observed_status[i]
@@ -2475,23 +2479,23 @@ END {
         suite = extra_suite[i]
         status = extra_status[i]
         duration = extra_duration[i]
-        record = "{\\"id\\":" quoted(target "::" suite "/" name) ",\\"name\\":" quoted(name) ",\\"suite\\":" quoted(suite) ",\\"status\\":" quoted(status) ",\\"attempts\\":[{\\"status\\":" quoted(status) ",\\"duration_ms\\":" duration "}],\\"runner_metadata\\":{\\"runner\\":" quoted(runner) "}}"
+        record = "{\\"id\\":" quoted(target "::" suite "/" name) ",\\"name\\":" quoted(name) ",\\"suite\\":" quoted(suite) ",\\"status\\":" quoted(status) ",\\"attempts\\":[{\\"status\\":" quoted(status) ",\\"duration_ms\\":" duration "}],\\"runner_metadata\\":{\\"runner\\":" quoted(extra_runner[i]) "}}"
         output(record)
         count(status)
     }
-    printf "%d %d %d %d %d\\n", total, passed, failed, skipped, unknown > counts_file
+    printf "%d %d %d %d %d %s\\n", total, passed, failed, skipped, unknown, runner > counts_file
 }
 """
 
-def _apple_test_report_script(swift_srcs, cases_file, target, runner_type, selectors = [], awk = "awk"):
+def _apple_test_report_script(swift_srcs, cases_file, target, runner_type, selectors = [], awk = "awk", generated = False):
     return """{cases_script}
 if [ "$status" -eq 0 ]; then run_status=passed; else run_status=failed; fi
 normalized_cases="$cases_file.observed"
 counts_file="$cases_file.counts"
-{awk} -v source_file="$cases_file" -v counts_file="$counts_file" -v target={target_literal} -v runner={runner_literal} '{parser}' "$cases_file" "$log" > "$normalized_cases" || exit 1
-read -r total passed failed skipped unknown < "$counts_file"
+{awk} -v source_file="$cases_file" -v counts_file="$counts_file" -v target={target_literal} -v runner={runner_literal} -v generated={generated} '{parser}' "$cases_file" "$log" > "$normalized_cases" || exit 1
+read -r total passed failed skipped unknown runner < "$counts_file"
 {{
-  printf '{{"schema":"struo.test_results.v1","target":"%s","runner":{{"type":"%s","metadata":{{}}}},"status":"%s","summary":{{"total":%s,"passed":%s,"failed":%s,"skipped":%s,"flaky":0}},"cases":[' "{target}" "{runner_type}" "$run_status" "$total" "$passed" "$failed" "$skipped"
+  printf '{{"schema":"struo.test_results.v1","target":"%s","runner":{{"type":"%s","metadata":{{}}}},"status":"%s","summary":{{"total":%s,"passed":%s,"failed":%s,"skipped":%s,"flaky":0}},"cases":[' "{target}" "$runner" "$run_status" "$total" "$passed" "$failed" "$skipped"
   cat "$normalized_cases"
   printf '],"artifacts":{{"logs":["%s"],"native_results":["%s"]}}}}\n' "$log" "$native_results"
 }} > "$results"
@@ -2501,9 +2505,9 @@ read -r total passed failed skipped unknown < "$counts_file"
         awk = _shell_literal(awk),
         target_literal = _shell_literal(target),
         runner_literal = _shell_literal(runner_type),
+        generated = 1 if generated else 0,
         parser = _apple_test_results_awk(),
         target = target,
-        runner_type = runner_type,
     )
 
 def _apple_test_info(ctx, runner_type, command_argv, command_env, labels, results, log, native_results):
@@ -2628,7 +2632,8 @@ def _apple_library_impl(ctx):
     testing_usr_lib_dir = ""
     testing_macros_plugin = ""
     testing_library_dir = ""
-    if swift_testing or xctest_support:
+    generated_test_imports = attrs.get("_xcode_generated_test_imports")
+    if swift_testing or xctest_support or generated_test_imports:
         if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
@@ -3078,6 +3083,8 @@ def _apple_library_impl(ctx):
                 swift_base_argv.extend(["-F", generated_framework_search_dir])
             if swift_testing:
                 swift_base_argv.extend(_apple_swift_testing_compile_flags(testing_library_dir, testing_framework_dir, testing_macros_plugin))
+            elif generated_test_imports:
+                swift_base_argv.extend(["-F", testing_framework_dir, "-I", testing_usr_lib_dir, "-load-plugin-library", _swift_testing_macros_plugin(swiftc["swiftc_path"])])
             if xctest_support:
                 swift_base_argv.extend(["-F", testing_framework_dir, "-I", testing_usr_lib_dir, "-L", testing_usr_lib_dir, "-framework", "XCTest", "-lXCTestSwiftSupport"])
             # Header search paths flow through `-Xcc -I` so swiftc's
@@ -5328,14 +5335,17 @@ def _apple_mixed_framework_impl(ctx):
         link_argv.extend(["-F", search_dir])
     for bundle in linked_bundles:
         link_argv.extend(["-framework", bundle["module_name"]])
-    if library.get("xctest_support") or library.get("swift_testing") or "XCTest" in (library.get("transitive_sdk_frameworks") or []):
+    links_tests = library.get("xctest_support") or library.get("swift_testing") or "XCTest" in (library.get("transitive_sdk_frameworks") or [])
+    if links_tests or attrs.get("_xcode_generated_test_imports"):
         if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
             testing_platform_path = _apple_sdk_platform_path(swiftc)
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
-        link_argv.extend(["-F", testing_framework_dir, "-L", testing_usr_lib_dir, "-Xlinker", "-rpath", "-Xlinker", testing_framework_dir, "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir])
+        link_argv.extend(["-F", testing_framework_dir, "-L", testing_usr_lib_dir])
+        if links_tests:
+            link_argv.extend(["-Xlinker", "-rpath", "-Xlinker", testing_framework_dir, "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir])
     for framework in library.get("transitive_sdk_frameworks") or []:
         link_argv.extend(["-framework", framework])
     for framework in library.get("transitive_weak_sdk_frameworks") or []:
@@ -5891,7 +5901,8 @@ def _apple_framework_impl(ctx):
     xctest_support = attrs.get("xctest_support") or any([dep.get("xctest_support") for dep in deps])
     testing_framework_dir = ""
     testing_usr_lib_dir = ""
-    if swift_testing or xctest_support:
+    generated_test_imports = attrs.get("_xcode_generated_test_imports")
+    if swift_testing or xctest_support or generated_test_imports:
         if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
@@ -5908,7 +5919,7 @@ def _apple_framework_impl(ctx):
     swift_reproducible_link = _apple_reproducible_link_flags()
     testing_search = ["-F", testing_framework_dir, "-I", testing_usr_lib_dir] if testing_framework_dir else []
     testing_link = []
-    if testing_framework_dir:
+    if swift_testing or xctest_support:
         # A framework that itself imports XCTest (Quick, Nimble, RxTest, etc.)
         # needs the platform's Developer/Library/Frameworks on the framework
         # search path and the Developer usr/lib on the Swift and linker paths,
@@ -5919,7 +5930,11 @@ def _apple_framework_impl(ctx):
             "-I", testing_usr_lib_dir, "-L", testing_usr_lib_dir,
             "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir,
         ]
+    elif generated_test_imports:
+        testing_link = testing_search + ["-L", testing_usr_lib_dir]
     swift_search = []
+    if generated_test_imports:
+        swift_search.extend(["-load-plugin-library", _swift_testing_macros_plugin(swiftc["swiftc_path"])])
     if enable_testing:
         # Match rules_swift and Swift Build: `-enable-testing` on the compile
         # invocation embeds the testability information in the emitted
@@ -8578,7 +8593,10 @@ def _apple_test_bundle_impl(ctx):
     runner_application_path = ctx["build_dir"] + "/" + runner_bundle_dir if ui_testing else ""
     if ctx["verb"] == "test" and host_application and not ui_testing and platform in ["macos", "macosx"]:
         host_application = _apple_sandboxed_test_host(ctx, host_application, xcode_developer_dir)
-    native_macos_xctest = platform in ["macos", "macosx"] and (not swift_testing or _apple_sources_import_xctest(swift_srcs + objc_srcs))
+    # A script can add XCTest cases after analysis, even when its old output only imported Testing.
+    native_macos_xctest = platform in ["macos", "macosx"] and (
+        not swift_testing or attrs.get("_xcode_generated_test_imports") or _apple_sources_import_xctest(declared_swift_srcs + objc_srcs)
+    )
     if ctx["verb"] == "test" and (host_application or native_macos_xctest) and (platform in ["macos", "macosx"] or sdk_variant == "simulator"):
         runner_xcodebuild = xcode_developer_dir + "/usr/bin/xcodebuild" if xcode_developer_dir else host_command([runner_xcrun, "--find", "xcodebuild"], env = swiftc["env"]).strip()
         xctestrun_file = declare_output("runner/tests.xctestrun")
@@ -8638,7 +8656,7 @@ def _apple_test_bundle_impl(ctx):
         if testing_library_dir:
             swift_argv.extend(["-I", testing_library_dir])
         swift_argv.extend(_apple_swift_testing_link_flags(testing_library_dir))
-    if swift_testing:
+    if swift_testing or attrs.get("_xcode_generated_test_imports"):
         swift_argv.extend(["-load-plugin-library", testing_macros_plugin])
     if host_executable:
         swift_argv.extend([
@@ -9058,7 +9076,7 @@ def _apple_test_bundle_impl(ctx):
             swift_testing and
             (platform == "macos" or platform == "macosx") and
             not host_application and
-            not _apple_sources_import_xctest(declared_swift_srcs + objc_srcs) and
+            not native_macos_xctest and
             _apple_swift_testing_helper(swiftc["swiftc_path"]) != ""
         )
         if structured_swift_testing:
@@ -9204,6 +9222,7 @@ exit "$status"
                 runner_type,
                 selectors,
                 host_which("awk"),
+                generated = attrs.get("_xcode_generated_test_imports") and not ui_testing,
             ),
         )
         test_inputs = [test_binary, info_plist, test_cs_stamp]
@@ -9996,6 +10015,7 @@ apple_library = target_kind(
         attr("enable_testing", "bool", default = "false", docs = "Compile Swift with testability enabled for dependent tests"),
         attr("swift_testing", "bool", default = "false", docs = "Compile sources that import the Swift Testing framework"),
         attr("xctest_support", "bool", default = "false", docs = "Compile sources that import the XCTest framework"),
+        attr("_xcode_generated_test_imports", "bool", docs = "Resolver-owned testing search paths for script-generated Swift.", configurable = False),
         attr("library_evolution", "bool", default = "false", docs = "Emit stable Swift module interfaces for binary compatibility"),
         attr("emit_dsym", "bool", default = "false", docs = "Emit DWARF debug info so downstream target kinds can extract a `.dSYM` bundle"),
         attr("sdk_variant", "string", default = "\"simulator\"", docs = "`simulator` or `device` SDK selection. Ignored on macOS (always uses macosx)", configurable = False),
@@ -10173,6 +10193,7 @@ apple_framework = target_kind(
         attr("enable_testing", "bool", default = "false", docs = "Compile Swift with testability enabled for dependent tests"),
         attr("swift_testing", "bool", default = "false", docs = "Compile sources that import the Swift Testing framework"),
         attr("xctest_support", "bool", default = "false", docs = "Compile sources that import the XCTest framework"),
+        attr("_xcode_generated_test_imports", "bool", docs = "Resolver-owned testing search paths for script-generated Swift.", configurable = False),
         attr("library_evolution", "bool", default = "false", docs = "Emit stable Swift module interfaces for binary compatibility"),
         attr("emit_dsym", "bool", default = "false", docs = "Emit debug information for symbol bundles"),
         attr("archs", "list<string>", default = "[]", docs = "Target architectures. Empty defaults to the execution host architecture", configurable = False),
@@ -10853,6 +10874,7 @@ apple_test_bundle = target_kind(
         attr("prefix_header", "string", docs = "Prefix header included before every C-family test source"),
         attr("prebuild_actions", "list<string>", default = "[]", docs = "Ordered serialized build preparation actions that run before compilation.", configurable = False),
         attr("swift_testing", "bool", default = "false", docs = "Run sources that use Swift Testing (`import Testing`) through the generic Struo test verb"),
+        attr("_xcode_generated_test_imports", "bool", docs = "Resolver-owned support for either test framework in script-generated Swift.", configurable = False),
         attr("ui_testing", "bool", default = "false", docs = "Package the test bundle in the platform test runner and launch an application under test", configurable = False),
         attr("labels", "list<string>", default = "[]", docs = "Agent-readable labels used for filtering or policy"),
     ],

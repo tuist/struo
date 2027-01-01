@@ -14,7 +14,9 @@ On macOS, XCTest bundles run through Xcode's `test-without-building` harness
 using a generated test-run configuration and the bundle compiled by Struo.
 This applies with or without an application host. Compilation, linking, and
 configuration materialization remain cacheable; test execution still runs fresh.
-Swift Testing-only bundles continue to use their structured event-stream runner.
+Swift Testing-only bundles use the structured event-stream runner unless an
+Xcode script generates Swift sources. In that case Struo uses the Xcode host
+so it also runs any XCTest cases the script adds after project loading.
 
 Tests do not need to repeat framework dependencies that belong to a plugin or
 library in their dependency graph. Struo links only the direct framework

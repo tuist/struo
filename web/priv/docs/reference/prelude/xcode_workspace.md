@@ -50,9 +50,10 @@ Struo skips blank lines and comments, preserves order and duplicates, and leaves
 the original files unchanged.
 
 If a script generates a Swift file in Compile Sources, declare the file as an
-output of that phase. Struo compiles it after the script runs. Struo detects
-XCTest and Swift Testing imports only in files that exist when it loads the
-project. Keep those imports in a checked-in source for clean builds.
+output of that phase. Struo compiles it after the script runs. Test bundles
+can import XCTest or Swift Testing entirely from generated Swift files. For
+libraries and frameworks that do this, set `ENABLE_TESTING_SEARCH_PATHS = YES`
+so the compiler can find both frameworks and expand `@Test` on a clean build.
 
 If a shell script phase has a missing file list or unresolved input or output
 paths, Struo can still load the project and build unrelated targets, but

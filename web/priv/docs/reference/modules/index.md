@@ -1429,6 +1429,12 @@ Read a field that may be a list or a set with `_transitive_list(value)`.
 
 ### Apple Generated Files
 
+The Xcode resolver sets `_xcode_generated_test_imports` on `apple_test_bundle`
+when a shell script produces Swift sources. It also sets it on `apple_library`
+and `apple_framework` when the project enables testing search paths. This
+allows imports during compilation without declaring that downstream targets
+use either test framework. Leave this attribute to the resolver.
+
 [`swift_package_build_tools`](/reference/prelude/swift_package_build_tools) returns
 `apple_generated_files` to `apple_library`, `apple_application`,
 `apple_test_bundle` and `swift_macro`:

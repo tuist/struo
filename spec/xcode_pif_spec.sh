@@ -679,7 +679,11 @@ local helper generated"
     cp -R "$REPO_ROOT/fixtures/xcode_test_archive/Client/." "$WORKSPACE/" || return
     cd "$WORKSPACE" || return
     printf '%s\n' 'import Testing' '@Test func generatedProbe() { #expect(2 + 3 == 5) }' > ClientTests.in
-    cp ClientTests.in ClientTests.swift || return
+    if [ "$1" = existing ]; then
+      cp ClientTests.in ClientTests.swift || return
+    else
+      rm ClientTests.swift || return
+    fi
     sed -i.bak '
       s/(TEST_SOURCES, TEST_LINK); dependencies = (DEP)/(GENERATE, TEST_SOURCES); dependencies = ()/
       /^ objects = {/a\
@@ -688,12 +692,26 @@ local helper generated"
     struo test ClientTests > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
     jq -e '.runner.type == "swift_testing" and (.cases | length == 1) and
       (.cases[0].name | contains("generatedProbe")) and .cases[0].status == "passed"' \
-      .struo/out/ClientTests/test/test_results.json >/dev/null
+      .struo/out/ClientTests/test/test_results.json >/dev/null || return
+    if [ "$1" = existing ]; then
+      printf '%s\n' 'import XCTest' 'final class Probe: XCTestCase { func testGenerated() { XCTAssertTrue(true) } }' >> ClientTests.in
+      struo test ClientTests > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      jq -e '(.cases | length == 2) and all(.cases[]; .status == "passed") and
+        any(.cases[]; (.name | contains("testGenerated")) and .runner_metadata.runner == "xctest") and
+        any(.cases[]; (.name | contains("generatedProbe")) and .runner_metadata.runner == "swift_testing")' \
+        .struo/out/ClientTests/test/test_results.json >/dev/null
+    fi
   )
 
-  It 'runs the Swift Testing case in an existing generated test source'
+  It 'runs Swift Testing and newly added XCTest cases in an existing generated source'
     Skip if 'requires Xcode' xcode_unavailable
-    When call run_generated_test
+    When call run_generated_test existing
+    The status should be success
+  End
+
+  It 'runs Swift Testing before the generated test source exists'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call run_generated_test clean
     The status should be success
   End
 

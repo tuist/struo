@@ -8394,6 +8394,9 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         if modulemap_headers:
             attrs["modulemap_headers"] = modulemap_headers
 
+    if _filter_swift_sources(shell_scripts["sources"]) and _apple_execution_os() == "macos":
+        if spec_kind == "apple_test_bundle" or (spec_kind in ["apple_library", "apple_framework"] and _xcode_scalar(settings.get("ENABLE_TESTING_SEARCH_PATHS")).upper() == "YES"):
+            attrs["_xcode_generated_test_imports"] = True
     prebuild_actions = shell_scripts["actions"] + data_models["actions"] + intents["actions"] + string_symbols["actions"]
     if prebuild_actions:
         attrs["prebuild_actions"] = prebuild_actions
