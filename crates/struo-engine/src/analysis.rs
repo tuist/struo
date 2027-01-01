@@ -1698,7 +1698,12 @@ impl BuildSession {
     ) -> futures::future::BoxFuture<'a, Result<AnalyzedVerb>> {
         Box::pin(async move {
             let target = self.resolve_definition(target).await?;
-            warn_unknown_attributes(&self.analyzer, &target, &self.warned_targets);
+            check_execution_attributes(
+                &self.analyzer,
+                &self.workspace,
+                &target,
+                &self.warned_targets,
+            )?;
             if !self.analyzer.target_kind_has_impl(&target.kind) {
                 anyhow::bail!(
                     "target kind `{}` does not declare scripted actions",
@@ -2537,7 +2542,7 @@ async fn build_one(
     let analyzer = analyzer.pinned();
 
     ensure_graph_target_valid(&target)?;
-    warn_unknown_attributes(&analyzer, &target, &warned_targets);
+    check_execution_attributes(&analyzer, &workspace, &target, &warned_targets)?;
     let target_id = target.label.id.clone();
     let build_started_at = std::time::Instant::now();
     let build_started_at_epoch_ms = struo_session::bus_events::now_ms();
@@ -2838,19 +2843,23 @@ async fn build_one(
     Ok((target_id, outcome))
 }
 
-fn warn_unknown_attributes(
+fn check_execution_attributes(
     analyzer: &AnalysisEngine,
+    workspace: &Path,
     target: &GraphTarget,
     warned_targets: &Mutex<HashSet<String>>,
-) {
-    let warnings = analyzer.attribute_diagnostics(target);
+) -> Result<()> {
+    let warnings = analyzer
+        .check_attributes(target)
+        .map_err(|error| name_unknown_attributes(workspace, target, error))
+        .with_context(|| format!("analysing {}", target.label.id))?;
     if warnings.is_empty()
         || !warned_targets
             .lock()
             .expect("attribute warnings")
             .insert(target.label.id.clone())
     {
-        return;
+        return Ok(());
     }
     for diagnostic in warnings {
         let warning = format!(
@@ -2862,10 +2871,11 @@ fn warn_unknown_attributes(
         struo_session::terminal::output()
             .line(&struo_session::terminal::captured_text(warning.as_bytes()));
     }
+    Ok(())
 }
 
 /// A misspelled attribute reaches a target kind as a missing one, so its
-/// failure never mentions the name that is wrong. Say it instead.
+/// failure never mentions the name that is wrong. Keep both repairs.
 fn name_unknown_attributes(
     workspace: &Path,
     target: &GraphTarget,
@@ -2892,11 +2902,8 @@ fn name_unknown_attributes(
                     target.kind
                 )
             })
-        })
-        .collect::<Vec<_>>();
-    if !repairs.is_empty() {
-        failure.diagnostic.repairs = repairs;
-    }
+        });
+    failure.diagnostic.repairs.extend(repairs);
     error
 }
 
