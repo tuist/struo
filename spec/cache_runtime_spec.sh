@@ -5,6 +5,18 @@ Describe 'struo cache runtime commands'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  Parameters
+    get
+    put
+  End
+  It "describes cache action $1 inputs without referring to a missing command"
+    When call struo cache action "$1" --help
+    The status should be success
+    The stdout should include 'value:'
+    The stdout should include 'env:'
+    The stdout should not include 'cache hash'
+  End
+
   It 'stores and fetches a blob from stdin'
     digest="$(printf 'hello cache' | struo cache blob put)"
     When call struo cache blob get "$digest"
