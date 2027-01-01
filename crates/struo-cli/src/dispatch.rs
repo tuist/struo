@@ -1647,12 +1647,17 @@ async fn run_loop_command(
 }
 
 async fn write_loop_value(output: Output, value: &serde_json::Value, report: bool) -> Result<()> {
-    if report && output.format == cli::Format::Human {
+    if output.format == cli::Format::Human {
         use tokio::io::AsyncWriteExt;
+        let body = if report {
+            commands::loops::render_report(value)
+        } else if let Some(next) = value["next"].as_str() {
+            format!("Next: {next}\n")
+        } else {
+            return commands::triggers::write(output, value).await;
+        };
         let mut stdout = tokio::io::stdout();
-        stdout
-            .write_all(commands::loops::render_report(value).as_bytes())
-            .await?;
+        stdout.write_all(body.as_bytes()).await?;
         stdout.flush().await?;
         return Ok(());
     }
