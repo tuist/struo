@@ -330,7 +330,7 @@ pub(crate) fn search(query: &str) -> Result<Search> {
             ));
         }
     }
-    hits.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    hits.sort_by_key(|(rank, hit)| (std::cmp::Reverse(*rank), !hit.id.starts_with("guide/")));
     Ok(Search {
         matches: hits.into_iter().take(10).map(|(_, hit)| hit).collect(),
     })
@@ -349,6 +349,7 @@ mod tests {
             ),
             ("struo query docs", "reference/cli/query/docs"),
             ("struo_read_docs", "reference/mcp/tools#struo_read_docs"),
+            ("preview affected tests", "examples/affected-tests"),
         ] {
             let result = search(query).unwrap();
             assert_eq!(result.matches[0].id, id);

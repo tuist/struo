@@ -10,14 +10,10 @@ pub(super) fn tool_definitions(allow_run: bool) -> Vec<Value> {
         .into_iter()
         .filter(|tool| allow_run || !tool_requires_allow_run(tool.name))
         .map(|tool| {
-            let mut input_schema = tool.input_schema;
-            if let Some(schema) = input_schema.as_object_mut() {
-                schema.insert("additionalProperties".to_string(), Value::Bool(false));
-            }
             json!({
                 "name": tool.name,
                 "description": format!("{}\n\n{}", tool.description, tool.long_description),
-                "inputSchema": input_schema,
+                "inputSchema": tool.input_schema,
                 "outputSchema": {
                     "type": "object",
                     "properties": { "result": {} },
@@ -30,7 +26,7 @@ pub(super) fn tool_definitions(allow_run: bool) -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn tool_requires_allow_run(name: &str) -> bool {
+pub(crate) fn tool_requires_allow_run(name: &str) -> bool {
     matches!(
         name,
         "struo_run_tests"
@@ -120,7 +116,7 @@ pub struct ToolDefinition {
 /// `tools/list` and on the reference page.
 #[allow(clippy::too_many_lines)]
 pub fn tool_catalog() -> Vec<ToolDefinition> {
-    vec![
+    let mut tools = vec![
         ToolDefinition {
             name: "struo_query_artifacts",
             description: "Inspect a target's portable artifact export contract without building.",
@@ -422,7 +418,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_get_target",
             description: "Return one resolved target with its sources, dependency roles, typed attributes, verbs, and providers.",
-            long_description: "Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one target id. Includes default dependencies in `deps`, named roles in `dependency_edges`, typed attribute values, exposed verbs, emitted providers, and manifest diagnostics. Use this before editing a target to learn its current shape.",
+            long_description: "Pass the `id` from a `struo_query_targets` summary. The full target has its ID in `label.id`, default dependencies in `deps`, named roles in `dependency_edges`, and typed values in `attrs`. Inspect these before editing the target.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1018,7 +1014,11 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
             }),
             example_return: "{\n  \"applied\": true,\n  \"changed\": true,\n  \"path\": \"struo.star\"\n}",
         },
-    ]
+    ];
+    for tool in &mut tools {
+        tool.input_schema["additionalProperties"] = Value::Bool(false);
+    }
+    tools
 }
 
 #[cfg(test)]

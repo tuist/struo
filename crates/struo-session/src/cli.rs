@@ -355,8 +355,7 @@ pub enum Cmd {
     /// your own projects. A target that only `struo.star` declares can be
     /// left out, so name it or pass `--all`, which lints every target that
     /// exposes `lint`, including those of your dependencies. Struo runs each
-    /// target to completion, and returns a failing status when any finding
-    /// meets `--fail-on`.
+    /// target to completion.
     Lint {
         /// Local filesystem sandbox policy for command actions.
         #[usage(long, default = "off")]

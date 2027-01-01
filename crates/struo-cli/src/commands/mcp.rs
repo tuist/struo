@@ -46,8 +46,8 @@ use jsonrpc::{
     ToolCallParams, INVALID_PARAMS, METHOD_NOT_FOUND, PARSE_ERROR,
 };
 use runs::{run_graph_target, run_test_plan_args, summarize_test_run_results};
-pub(crate) use tools::tool_catalog;
-use tools::{tool_definitions, tool_requires_allow_run};
+use tools::tool_definitions;
+pub(crate) use tools::{tool_catalog, tool_requires_allow_run};
 use transport::serve_blocking;
 use views::{TargetKindSummary, TargetView, VerbView};
 

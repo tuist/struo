@@ -217,7 +217,7 @@ def crates_struo_cas():
 directory("crates/struo-cas", crates_struo_cas)
 
 def crates_struo_cli():
-    docs = ["../../web/priv/docs/guide/**/*.md", "../../web/priv/docs/reference/**/*.md"]
+    docs = ["../../web/priv/docs/guide/**/*.md", "../../web/priv/docs/examples/**/*.md", "../../web/priv/docs/reference/**/*.md"]
     # Tests
     rust_library(
         name = "struo_cli",
@@ -1025,6 +1025,7 @@ def web():
             "assets/**/*",
             "priv/posts/**/*.md",
             "priv/changelog/**/*.md",
+            "priv/docs/examples/**/*.md",
             "priv/docs/guide/**/*.md",
             "priv/docs/illustrations/*.svg",
             "priv/docs/reference/index.md",
@@ -1049,6 +1050,7 @@ def web():
         priv = [
             "priv/posts/**/*.md",
             "priv/changelog/**/*.md",
+            "priv/docs/examples/**/*.md",
             "priv/docs/guide/**/*.md",
             "priv/docs/illustrations/*.svg",
             "priv/docs/reference/index.md",
@@ -1084,6 +1086,7 @@ def web():
             "mix.lock",
             "priv/posts/**/*.md",
             "priv/changelog/**/*.md",
+            "priv/docs/examples/**/*.md",
             "priv/docs/guide/**/*.md",
             "priv/docs/illustrations/*.svg",
             "priv/docs/reference/index.md",
@@ -1107,6 +1110,7 @@ def web():
         priv = [
             "priv/posts/**/*.md",
             "priv/changelog/**/*.md",
+            "priv/docs/examples/**/*.md",
             "priv/docs/guide/**/*.md",
             "priv/docs/illustrations/*.svg",
             "priv/docs/reference/index.md",
@@ -1147,6 +1151,7 @@ def web():
             "deps/phoenix_live_view/priv/static/*",
             "priv/posts/**/*.md",
             "priv/changelog/**/*.md",
+            "priv/docs/examples/**/*.md",
             "priv/docs/guide/**/*.md",
             "priv/docs/illustrations/*.svg",
             "priv/docs/reference/index.md",
@@ -1197,6 +1202,7 @@ def web():
             "assets/**/*",
             "priv/posts/**/*.md",
             "priv/changelog/**/*.md",
+            "priv/docs/examples/**/*.md",
             "priv/docs/guide/**/*.md",
             "priv/docs/illustrations/*.svg",
             "priv/docs/reference/index.md",
@@ -1220,6 +1226,7 @@ def web():
         priv = [
             "priv/posts/**/*.md",
             "priv/changelog/**/*.md",
+            "priv/docs/examples/**/*.md",
             "priv/docs/guide/**/*.md",
             "priv/docs/illustrations/*.svg",
             "priv/docs/reference/index.md",

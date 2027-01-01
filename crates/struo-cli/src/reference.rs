@@ -73,6 +73,7 @@ struct CommandEntry {
 
 struct OptionEntry {
     name: String,
+    required: bool,
     description: Option<String>,
     takes_value: bool,
     value_name: Option<String>,
@@ -160,6 +161,7 @@ fn option_entry(arg: &FlagMeta<'_>) -> OptionEntry {
     let default = arg.default.first().map(ToString::to_string);
     OptionEntry {
         name,
+        required: arg.required,
         description: arg.help.map(ToString::to_string),
         takes_value,
         value_name,
@@ -209,13 +211,25 @@ fn render_command_page(bin: &str, entry: &CommandEntry) -> String {
     body
 }
 
-/// Compose the synopsis line: command path, `[OPTIONS]` placeholder
-/// when flags exist, then each positional in declaration order, then
-/// a `<SUBCOMMAND>` placeholder if children exist.
 fn build_synopsis(command_path: &str, entry: &CommandEntry) -> String {
     let mut synopsis = command_path.to_string();
-    if !entry.options.is_empty() {
+    for option in entry.options.iter().filter(|option| option.required) {
+        let flag = option.name.rsplit(", ").next().unwrap_or(&option.name);
+        write!(&mut synopsis, " {flag}").ok();
+        if option.takes_value {
+            write!(
+                &mut synopsis,
+                " <{}>",
+                option.value_name.as_deref().unwrap_or("VALUE")
+            )
+            .ok();
+        }
+    }
+    if entry.options.iter().any(|option| !option.required) {
         synopsis.push_str(" [OPTIONS]");
+    }
+    if entry.path == ["query"] {
+        return format!("{synopsis} <QUERY>\n{synopsis} <SUBCOMMAND>");
     }
     for positional in &entry.positionals {
         if positional.after_double_dash {
@@ -370,6 +384,11 @@ pub(crate) fn render_mcp_tools_page() -> String {
         let description = tool.description;
         writeln!(&mut body, "## `{name}`\n").ok();
         writeln!(&mut body, "{description}\n").ok();
+        if crate::commands::mcp::tool_requires_allow_run(name)
+            && !tool.long_description.contains("--allow-run")
+        {
+            writeln!(&mut body, "Requires `struo mcp --allow-run`.\n").ok();
+        }
         writeln!(&mut body, "{}\n", tool.long_description).ok();
         let schema = serde_json::to_string_pretty(&tool.input_schema)
             .unwrap_or_else(|_| tool.input_schema.to_string());
@@ -518,6 +537,12 @@ mod tests {
         let stats = std::fs::read_to_string(cli.join("cache/stats.md")).unwrap();
         assert!(stats.contains("# `struo cache stats`"));
         assert!(cli.join("cache/action/get.md").is_file());
+        let serve = std::fs::read_to_string(cli.join("cache/serve.md")).unwrap();
+        assert!(serve.contains(
+            "struo cache serve --data-dir <DATA_DIR> --token-file <TOKEN_FILE> [OPTIONS]"
+        ));
+        let query = std::fs::read_to_string(cli.join("query.md")).unwrap();
+        assert!(query.contains("struo query <QUERY>\nstruo query <SUBCOMMAND>"));
     }
 
     #[test]

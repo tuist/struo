@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, env, fmt::Write, fs, io, path::Path};
 fn main() -> io::Result<()> {
     let root = Path::new("../../web/priv/docs");
     let mut pages = BTreeMap::new();
-    for tree in ["guide", "reference"] {
+    for tree in ["guide", "examples", "reference"] {
         let dir = root.join(tree);
         println!("cargo:rerun-if-changed={}", dir.display());
         for entry in walkdir::WalkDir::new(dir) {
