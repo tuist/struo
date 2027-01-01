@@ -2417,10 +2417,10 @@ call `struo_lock_stale` when they don't satisfy the manifests.
 ## Native Project Discovery Contract
 
 For example, the built-in [pub workspace](/reference/prelude/pub_workspace)
-recognizes `pubspec.yaml`. During `struo lock` it runs Pub on staged manifests
-and converts the result into one proposal for `struo.lock/pub/`. The generated
-dependency target carries the request identity in `_refresh`, the starting
-resolution in `_seed`, and the packages to upgrade in `_update`. During builds,
+recognizes `pubspec.yaml`. During `struo lock` it selects versions from pub.dev
+metadata and emits one proposal for `struo.lock/pub/`. Each generated metadata
+target carries the request identity in `_refresh` and the package name in
+`_registry` (empty for the latest stable SDK version). During builds,
 `_local` holds local dependency paths. If discovery skips a malformed project,
 `_problem` explains why an explicit build of the workspace fails.
 The resolver connects the package checks, binaries

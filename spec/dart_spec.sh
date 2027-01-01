@@ -64,6 +64,90 @@ Describe 'Dart packages'
     The status should be success
   End
 
+  check_flutter_error() {
+    printf 'name: mobile\nenvironment: {sdk: ^3.6.0}\ndependencies: {flutter: {sdk: flutter}}\n' > "$WORKSPACE/pubspec.yaml"
+    if struo lock > "$SPEC_ROOT/flutter.log" 2>&1; then return 1; fi
+    grep -q 'flutter pub get' "$SPEC_ROOT/flutter.log" || return
+    test ! -e "$WORKSPACE/struo.lock/pub" || return
+    mkdir "$WORKSPACE/vendor" "$WORKSPACE/stub" || return
+    mv "$WORKSPACE/pubspec.yaml" "$WORKSPACE/vendor/" || return
+    printf 'name: app\nenvironment: {sdk: ^3.6.0}\ndependencies: {mobile: {path: vendor}}\n' > "$WORKSPACE/pubspec.yaml"
+    if struo lock > "$SPEC_ROOT/local.log" 2>&1; then return 1; fi
+    grep -q 'flutter pub get' "$SPEC_ROOT/local.log" || return
+    printf 'name: flutter\nenvironment: {sdk: ^3.6.0}\n' > "$WORKSPACE/stub/pubspec.yaml"
+    printf 'dependency_overrides: {flutter: {path: stub}}\n' > "$WORKSPACE/pubspec_overrides.yaml"
+    struo lock > "$SPEC_ROOT/overridden.log" 2>&1
+  }
+
+  It 'rejects Flutter locking instead of proposing an empty resolution'
+    When call check_flutter_error
+    The status should be success
+  End
+
+  check_workspace_boundary() {
+    mkdir -p "$WORKSPACE/pkgs/one" || return
+    printf 'name: app\nenvironment: {sdk: ^3.11.0}\nworkspace: ["pkgs/*"]\n' > "$WORKSPACE/pubspec.yaml"
+    printf 'name: one\nenvironment: {sdk: ^3.5.0}\nresolution: workspace\n' > "$WORKSPACE/pkgs/one/pubspec.yaml"
+    printf 'name: stray\nenvironment: {sdk: ^3.5.0}\n' > "$WORKSPACE/pkgs/pubspec.yaml"
+    if struo lock > "$SPEC_ROOT/stray.log" 2>&1; then return 1; fi
+    grep -q 'pkgs/pubspec.yaml blocks workspace resolution' "$SPEC_ROOT/stray.log" || return
+    rm "$WORKSPACE/pkgs/pubspec.yaml"
+    struo lock > "$SPEC_ROOT/valid.log" 2>&1
+  }
+
+  It 'rejects an intervening pubspec before staging can hide it'
+    When call check_workspace_boundary
+    The status should be success
+  End
+
+  check_transitive_pin() {
+    pin="$WORKSPACE/struo.lock/pub/file.toml"
+    printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {package_config: 2.1.0, path: 1.8.2}\n' > "$WORKSPACE/pubspec.yaml"
+    PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/seed.log" 2>&1 || return
+    printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {package_config: 2.1.0, file: ">=6.0.0 <8.0.0"}\n' > "$WORKSPACE/pubspec.yaml"
+    PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/retain.log" 2>&1 || return
+    grep -Fq '["1.8.2"]' "$WORKSPACE/struo.lock/pub/path.toml" || return
+    grep -Fq '["6.1.4"]' "$pin"
+  }
+
+  It 'keeps a compatible pin when a direct dependency becomes transitive'
+    When call check_transitive_pin
+    The status should be success
+  End
+
+  check_native_resolution() {
+    pin="$WORKSPACE/struo.lock/pub/file.toml"
+    printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {file: ">=6.1.0 <8.0.0", path: 1.8.2, collection: ">=1.15.0-nullsafety.5 <1.15.0"}\n' > "$WORKSPACE/pubspec.yaml"
+    PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/solve.log" 2>&1 || { cat "$SPEC_ROOT/solve.log" >&2; return 1; }
+    grep -Fq '["6.1.4"]' "$pin" || return
+    grep -Fq '["1.15.0-nullsafety.5"]' "$WORKSPACE/struo.lock/pub/collection.toml" || return
+    printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {file: 7.0.1, path: 1.8.2}\n' > "$WORKSPACE/pubspec.yaml"
+    if PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/conflict.log" 2>&1; then return 1; fi
+    grep -q 'No compatible version of path' "$SPEC_ROOT/conflict.log" || return
+    grep -Fq '["6.1.4"]' "$pin" || return
+    printf 'dependency_overrides: {path: 1.8.2}\n' > "$WORKSPACE/pubspec_overrides.yaml"
+    PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/override.log" 2>&1 || return
+    grep -Fq '["7.0.1"]' "$pin" || return
+    test ! -e "$WORKSPACE/pubspec.lock" && test ! -e "$WORKSPACE/.dart_tool"
+  }
+
+  It 'backtracks and checks transitive constraints without a Dart installation'
+    When call check_native_resolution
+    The status should be success
+  End
+
+  check_constrained_suite() {
+    printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {meta: 1.16.0}\ndev_dependencies: {test: ">=1.30.0 <=1.34.0"}\n' > "$WORKSPACE/pubspec.yaml"
+    PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/resolve.log" 2>&1 || { cat "$SPEC_ROOT/resolve.log" >&2; return 1; }
+    grep -Fq '["1.31.1"]' "$WORKSPACE/struo.lock/pub/test.toml" || return
+    grep -Fq '["10.0.1"]' "$WORKSPACE/struo.lock/pub/analyzer.toml"
+  }
+
+  It 'reconsiders the test runner when its analyzer needs a newer meta package'
+    When call check_constrained_suite
+    The status should be success
+  End
+
   check_lock() {
     pin="$WORKSPACE/struo.lock/pub/path.toml"
     printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependency_overrides: {path: 1.9.0}\n' > "$WORKSPACE/pubspec.yaml"

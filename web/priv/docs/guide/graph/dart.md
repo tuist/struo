@@ -20,8 +20,12 @@ struo build
 struo test
 ```
 
-`struo lock` runs Pub in a private copy of the project. It uses an existing
-`pubspec.lock` as a starting point when there are no Struo pins. Commit
+`struo lock` chooses one version per package from pub.dev metadata. It checks
+the constraints of all workspace members against the installed Dart version.
+Without `dart` on `PATH`, it looks up the latest stable Dart version instead.
+Use the same SDK as your build machines if you target an older release.
+
+Struo starts from `pubspec.lock` when there are no Struo pins. Commit
 `struo.lock/pub/`, which records the version and SHA-256 of each pub.dev
 package. Struo leaves your `pubspec.lock` and `.dart_tool` alone.
 
@@ -29,7 +33,7 @@ Once Struo has pins, they take precedence over `pubspec.lock`. Builds fetch
 and verify the pinned archives, then ask Pub to check the resolution offline.
 Run `struo lock` after changing dependencies. It keeps compatible pins and
 removes unused ones. Use `struo lock --check` in CI to detect changes without
-writing them. Both commands use the Dart SDK and can contact pub.dev.
+writing them. Both commands can contact pub.dev and neither runs Pub.
 
 To upgrade a package, run `struo lock --update path` or request a specific
 version with `struo lock --update path@1.9.1`. Omit the package name to
@@ -104,10 +108,13 @@ doesn't change the value of the environment variable.
   Struo stages their manifests and libraries as source inputs. Use
   [pub workspace members](https://dart.dev/tools/pub/workspaces) for nested
   path dependencies.
-- List members in the root manifest. Struo doesn't support nested workspaces,
+- List members in the root manifest and set `resolution: workspace` in each
+  member. The SDK lower bound must be at least 3.5.0 for workspaces and
+  3.11.0 for workspace globs. Struo doesn't support nested workspaces,
   symlinked inputs or fixtures under `.dart_tool/`.
-- A Flutter SDK dependency excludes the whole pub workspace. Pub resolves
-  all members together, even when you select a single Dart package.
+- `struo lock` reports an error if a workspace requires the Flutter SDK.
+  Use `flutter pub get` for that workspace. Struo resolves all members
+  together, even when you select a single Dart package.
 - Run code generators before Struo. The analyzer checks staged sources,
   not every file in the checkout. Run `dart analyze` directly to check
   additional directories such as `tool/` and `example/`.

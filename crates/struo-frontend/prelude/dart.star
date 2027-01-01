@@ -33,11 +33,15 @@ def _pub_manifest(path):
                 manifest[key] = overrides[key]
     return manifest, None
 
-def _pub_public_source(spec):
+def _pub_public_source(name, spec):
+    if any([key not in ["version", "hosted", "path"] for key in spec]) or ("hosted" in spec and "path" in spec):
+        return False
     hosted = spec.get("hosted", "https://pub.dev")
     if type(hosted) == "dict":
-        hosted = hosted.get("url")
-    return hosted == "https://pub.dev" and "git" not in spec and "sdk" not in spec
+        if hosted.get("name", name) != name:
+            return False
+        hosted = hosted.get("url", "https://pub.dev")
+    return hosted in ["https://pub.dev", "https://pub.dev/"]
 
 def _pub_link(ctx, path):
     absolute = workspace_root() + "/" + _package_relative(ctx, path)
@@ -134,6 +138,14 @@ def _pub_resolve(ctx):
                 return _pub_problem(ctx, "pub.nested_workspace", "Nested pub workspace in " + path + ".", "List all members in the root pubspec.yaml instead.")
             members[_parent_dir(path.removeprefix(prefix))] = member
 
+    # Staging only the members would hide a package that shadows the root.
+    for directory in members:
+        parts = directory.split("/")
+        for i in range(1, len(parts)):
+            parent = "/".join(parts[:i])
+            if parent not in members and host_path_exists(workspace_root() + "/" + prefix + parent + "/pubspec.yaml"):
+                return _pub_problem(ctx, "pub.workspace_boundary", parent + "/pubspec.yaml blocks workspace resolution for " + directory + ".", "Include the intervening package as a workspace member or move it outside the member path.")
+
     owner = ctx["label"]["name"]
     used = {target["name"]: True for target in declared_targets(base)}
     used[owner] = True
@@ -152,6 +164,8 @@ def _pub_resolve(ctx):
         name = manifest.get("name")
         if not _dart_name(name) or name in names:
             return _pub_problem(ctx, "pub.package_name", "Invalid or duplicate Dart package name: " + str(name), "Give each pubspec.yaml a unique Dart package name.")
+        if "flutter" in (manifest.get("environment") or {}):
+            return _pub_flutter(ctx)
         names[name] = directory
         start = directory + "/" if directory else ""
         screenshots = manifest.get("screenshots")
@@ -170,6 +184,12 @@ def _pub_resolve(ctx):
         replacements = manifest.get("dependency_overrides") or {}
         if type(replacements) != "dict":
             return _pub_problem(ctx, "pub.dependencies", "Invalid dependency_overrides in " + name, "Use a YAML mapping of packages to constraints.")
+        if locking != None:
+            if directory and manifest.get("resolution") != "workspace":
+                _pub_error("Missing resolution: workspace in " + directory + "/pubspec.yaml")
+            for child in replacements:
+                if child in overridden:
+                    _pub_error("Multiple workspace members override " + child)
         overridden.update(replacements)
 
     for directory, manifest in members.items():
@@ -180,6 +200,8 @@ def _pub_resolve(ctx):
             if type(deps) != "dict":
                 return _pub_problem(ctx, "pub.dependencies", "Invalid " + group + " in " + name, "Use a YAML mapping of packages to constraints.")
             for child, spec in deps.items():
+                if not _dart_name(child) or child == name:
+                    return _pub_problem(ctx, "pub.dependencies", "Invalid dependency name in " + name, "Use a Dart package name.")
                 requirements[child] = True
                 if group != "dependency_overrides" and child in overridden:
                     # The analyzer still checks the original path in pubspec.yaml.
@@ -191,8 +213,8 @@ def _pub_resolve(ctx):
                 if type(spec) != "dict":
                     continue
                 if spec.get("sdk") == "flutter":
-                    return _pub_skip(ctx, "Flutter requires the Flutter SDK.")
-                if not _pub_public_source(spec):
+                    return _pub_flutter(ctx)
+                if not _pub_public_source(child, spec):
                     return _pub_problem(ctx, "pub.source", "Unsupported source for `" + child + "`.", "Use public pub.dev dependencies or pub workspace members.")
                 if "path" in spec:
                     path = _pub_local_directory(prefix, directory, spec["path"])
@@ -206,8 +228,14 @@ def _pub_resolve(ctx):
                         data = _pub_yaml(prefix + source)
                         if type(data) != "dict" or data.get("name") != child or type(data.get("dependencies", {})) != "dict":
                             return _pub_problem(ctx, "pub.source", "Cannot load `" + child + "` at " + source, "Check the package name and dependencies.")
+                        if child not in overridden and "flutter" in (data.get("environment") or {}):
+                            return _pub_flutter(ctx)
                         for dep_name, dep_spec in data.get("dependencies", {}).items():
-                            if type(dep_spec) == "dict" and ("path" in dep_spec or not _pub_public_source(dep_spec)):
+                            if dep_name in overridden:
+                                continue
+                            if type(dep_spec) == "dict" and dep_spec.get("sdk") == "flutter":
+                                return _pub_flutter(ctx)
+                            if type(dep_spec) == "dict" and ("path" in dep_spec or not _pub_public_source(dep_name, dep_spec)):
                                 return _pub_problem(ctx, "pub.source", "Unsupported dependency of local package `" + child + "`.", "Use workspace members for nested path dependencies.")
                             requirements[dep_name] = True
                         manifests.append(source)
@@ -226,7 +254,7 @@ def _pub_resolve(ctx):
         else:
             manifests.remove("pubspec.lock")
     if locking != None:
-        return _pub_lock(ctx, manifests, previous, locking, local)
+        return _pub_lock(ctx, manifests, previous, locking, members, local_manifests, overridden)
     if pins:
         _pub_locked_packages(ctx, pins)
         for child in local:
@@ -328,6 +356,9 @@ def _pub_locked_packages(ctx, pins):
         struo_lock_stale(ctx, _PUB_LOCK, problem[1])
     return packages
 
+def _pub_flutter(ctx):
+    return _pub_problem(ctx, "pub.flutter", "Struo cannot resolve packages that require the Flutter SDK.", "Run `flutter pub get` at the Flutter workspace root.")
+
 def _pub_skip(ctx, reason):
     if struo_lock_request(ctx) != None:
         if struo_lock_read(ctx, _PUB_LOCK):
@@ -335,48 +366,113 @@ def _pub_skip(ctx, reason):
         return {"targets": [{"name": ctx["label"]["name"] + "_proposal", "kind": "lock_proposal", "attrs": {"files": {}, "notes": [reason]}}]}
     return {"roots": [], "attrs": {"_default_build": False}}
 
-def _pub_lock(ctx, manifests, pins, locking, local):
-    name = ctx["label"]["name"]
-    solve = name + "_resolve"
-    proposal = name + "_proposal"
-    ref = "./" + solve
-    # Let Pub settle merged versions and local paths, then check the chosen hashes.
-    seed = _pub_locked_packages(ctx, {key: tables for key, tables in pins.items() if len(tables) == 1 and key not in local})
-    attrs = {"_refresh": locking["refresh"], "_update": locking["update"], "_seed": json_encode({"packages": seed})}
-    return {
-        "targets": [{"name": solve, "kind": "pub_dependencies", "srcs": [path for path in manifests if path != "pubspec.lock"], "attrs": attrs}],
-        "roots": ["./" + proposal],
-        "deferred": [defer_graph(
-            key = solve, after = [ref], read = {ref: ["pubspec.lock"]}, implementation = "pub_lock_result",
-            promises = {proposal: "lock_proposal"},
-            args = {"name": proposal, "pins": pins, "local": local, "update": locking["update"], "imported": "pubspec.lock" in manifests},
-        )],
+def _pub_lock(ctx, manifests, pins, locking, members, paths, overrides):
+    proposal = ctx["label"]["name"] + "_proposal"
+    roots = {name: [_pub_constraint(spec)] for name, spec in overrides.items()}
+    local = {}
+    environments = {}
+    for manifest in members.values() + paths.values():
+        name = manifest["name"]
+        if name in local or (name in overrides and name not in paths):
+            _pub_error("Cannot replace workspace package " + name)
+        local[name] = manifest.get("version", "0.0.0")
+        if type(local[name]) != "string" or not _pub_version(local[name]):
+            _pub_error("Invalid version for " + name + ": " + str(local[name]))
+        if name not in overrides:
+            environments[name] = (manifest.get("environment") or {}).get("sdk")
+        if "workspace" in manifest or manifest.get("resolution") == "workspace":
+            bounds = _pub_range(environments.get(name), sdk = True) or []
+            language = max([[0, 0]] + [v[0][:2] for op, v in bounds if op in ["", ">=", ">"]])
+            if language < [3, 5]:
+                _pub_error(name + " needs a Dart SDK lower bound of 3.5.0 or later for workspaces.")
+            if language < [3, 11] and any(["*" in p or "?" in p for p in manifest.get("workspace") or []]):
+                _pub_error(name + " needs a Dart SDK lower bound of 3.11.0 or later for workspace globs.")
+        for group in (["dependencies"] if name in paths else ["dependencies", "dev_dependencies"]):
+            for child, spec in (manifest.get(group) or {}).items():
+                if child not in overrides:
+                    if child in paths and not (type(spec) == "dict" and "path" in spec):
+                        _pub_error(child + " is required from both pub.dev and a local path")
+                    roots.setdefault(child, []).append(_pub_constraint(spec))
+    dart = host_which_optional("dart")
+    sdk = host_command([dart, "--version"], merge_stderr = True).strip().split(" ")[3] if dart else ""
+    updates = {item.partition("@")[0]: item.partition("@")[2] for item in locking["update"]}
+    args = {
+        "name": proposal, "pins": pins, "update": updates, "imported": "pubspec.lock" in manifests,
+        "roots": roots, "local": local, "paths": paths.keys(), "overrides": overrides.keys(),
+        "sdk": sdk, "environments": environments, "refresh": locking["refresh"], "round": 0, "peak_retries": 0,
     }
+    return dict(_pub_propose(args, {}), roots = ["./" + proposal])
+
+def _pub_fetch(args, registry, missing):
+    if args["round"] >= 64 or len(registry) + len(missing) > 2048:
+        _pub_error("Dart registry discovery exceeded 64 rounds or 2048 packages.")
+    targets = []
+    read = {}
+    pending = {}
+    for name in missing[:64]:
+        if name and not _dart_name(name):
+            _pub_error("Invalid Dart dependency name: " + str(name))
+        producer = args["name"] + "_metadata_" + name
+        pending[producer] = name
+        targets.append({"name": producer, "kind": "pub_dependencies", "attrs": {"_registry": name, "_refresh": args["refresh"]}})
+        read["./" + producer] = ["body", "response.json"]
+    return {"targets": targets, "deferred": [defer_graph(
+        key = args["name"] + "_round_" + str(args["round"]), after = sorted(read), read = read, implementation = "pub_lock_result",
+        promises = {args["name"]: "lock_proposal"},
+        args = dict(args, pending = pending, registry = json_encode(registry), round = args["round"] + 1),
+    )]}
 
 def pub_lock_result(ctx):
-    args = ctx["args"]
-    text = ctx["inputs"][ctx["after"][0]][0]["files"]["pubspec.lock"]
-    packages, problem = _pub_validate(yaml_decode(text), args["local"])
-    if problem:
-        _diagnostic_fail(problem[0], "lock", problem[1], problem[2])
+    args = dict(ctx["args"])
+    registry = json_decode(args.pop("registry"))
+    for producer, outputs in ctx["inputs"].items():
+        name = args["pending"][producer.rsplit("/", 1)[-1]]
+        files = outputs[0]["files"]
+        if not name:
+            args["sdk"] = json_decode(files["body"])["version"]
+            args["latest"] = True
+        elif json_decode(files["response.json"])["status"] == "found":
+            registry[name] = _pub_releases(args, name, json_decode(files["body"]))
+        else:
+            registry[name] = {"versions": []}
+    return _pub_propose(args, registry)
+
+def _pub_propose(args, registry):
+    if not args["sdk"]:
+        return _pub_fetch(args, registry, [""])
+    sdk = _pub_version(args["sdk"])
+    for name, constraint in args["environments"].items():
+        if not _pub_matches(sdk, _pub_range(constraint, sdk = True)):
+            _pub_error(name + " requires SDK " + str(constraint) + ", resolving for Dart " + args["sdk"])
+    selected, missing, retries = _pub_solve(args, registry)
+    args["peak_retries"] = max(args["peak_retries"], retries)
+    if missing:
+        return _pub_fetch(args, registry, missing)
     entries = []
-    for name, pin in sorted(packages.items()):
-        version = pin["version"]
-        sha = pin["description"]["sha256"]
+    for name, version in sorted(selected.items()):
+        sha = registry[name]["releases"][version][0]
+        if type(sha) != "string" or len(sha) != 64 or not all([c in "0123456789abcdef" for c in sha.elems()]):
+            _pub_error("Invalid pub.dev checksum for " + name)
         previous = args["pins"].get(name, {}).get(version)
         if previous != None and previous.get("sha256") != sha:
             _diagnostic_fail("lock.checksum", "lock", "Checksum changed for " + name + "@" + version, "Verify the published archive before changing the pin.")
         entries.append((name, version, {"sha256": sha}))
-    for item in args["update"]:
-        name, _, version = item.partition("@")
-        if version and packages.get(name, {}).get("version") != version:
-            _diagnostic_fail("lock.update", "lock", "Pub could not select " + item, "Check the constraints in pubspec.yaml.")
+    for name, version in args["update"].items():
+        if version and selected.get(name) != version:
+            _pub_error("Could not select " + name + "@" + version)
     notes = ["Used pubspec.lock as the starting resolution. Struo pins now take precedence."] if args["imported"] else []
+    if args.get("latest"):
+        notes.append("Dart not found on PATH. Resolving for the latest stable SDK, " + args["sdk"] + ".")
+    if args["peak_retries"]:
+        notes.append("Dart version retries in the busiest resolution round: " + str(args["peak_retries"]))
     return {"targets": [{"name": args["name"], "kind": "lock_proposal", "attrs": {"files": struo_lock_files(entries), "notes": notes}}]}
 
 def _pub_dependencies_impl(ctx):
     if ctx["attr"].get("_refresh"):
-        return _dart_impl(ctx, "pub_dependencies")
+        name = ctx["attr"]["_registry"]
+        url = "https://pub.dev/api/packages/" + name if name else "https://storage.googleapis.com/dart-archive/channels/stable/release/latest/VERSION"
+        fetch_response(url = url, destination = declare_output("response"), trust_identity = "dart-registry-v1", refresh_identity = ctx["attr"]["_refresh"], max_bytes = 8 * 1024 * 1024, memory_bytes = 128 * 1024 * 1024, allow_not_found = bool(name))
+        return {}
     pins = struo_lock_read(ctx, _PUB_LOCK)
     local = ctx["attr"].get("_local") or {}
     if pins or "pubspec.lock" not in ctx["srcs"]:
@@ -422,11 +518,6 @@ Future<void> main(List<String> arguments) async {
   }
   final args = arguments.sublist(2);
   final directory = '$stage/${args[0]}';
-  if (args[1] == 'resolve') {
-    exitCode = await dart(['pub', ...args.sublist(3), '--no-example'], stage);
-    if (exitCode == 0) File('$stage/pubspec.lock').copySync(args[2]);
-    return;
-  }
   exitCode = await dart(['pub', 'get', '--offline', '--enforce-lockfile', '--no-example'], stage);
   if (exitCode != 0) {
     stderr.writeln('Check the Dart SDK and run `struo lock` to reconcile dependencies.');
@@ -490,12 +581,11 @@ def _dart_impl(ctx, kind):
     if not dart:
         _diagnostic_fail("dart.sdk", None, "Dart SDK not found.", "Install the Dart SDK and put dart on PATH.")
     version = host_command([dart, "--version"], merge_stderr = True).strip()
-    resolving = kind == "pub_dependencies"
-    deps = {} if resolving else ctx["deps"][0]
+    deps = ctx["deps"][0]
     stage = ctx["scratch_dir"] + "/project"
     package = ctx["label"]["package"]
     layout = {path: path.removeprefix(package + "/" if package else "") for path in files}
-    lock = ctx["attr"]["_seed"] if resolving else deps.get("pub_lock")
+    lock = deps.get("pub_lock")
     if lock:
         staged_lock = ctx["scratch_dir"] + "/pubspec.lock"
         write_path(staged_lock, lock)
@@ -509,12 +599,7 @@ def _dart_impl(ctx, kind):
     write_path(runner, _DART_RUNNER)
     argv = [dart, execution_path(runner), execution_path(stage), execution_path(manifest), directory]
     options = {}
-    if resolving:
-        update = ctx["attr"].get("_update") or []
-        outputs = [declare_output("pubspec.lock")]
-        argv.extend(["resolve", execution_path(outputs[0])] + (["upgrade"] + ([] if "*" in update else update) if update else ["get"]))
-        cacheable = False
-    elif kind == "dart_test":
+    if kind == "dart_test":
         results = _test_output_dir(ctx) + "/test_results.json"
         log = _test_output_dir(ctx) + "/dart.log"
         argv.extend(["test", target, execution_path(results), log])
@@ -580,8 +665,7 @@ pub_dependencies = target_kind(
     attrs = [
         attr("_default_build", "bool", default = "false", docs = "Built by Dart consumers.", configurable = False),
         attr("_refresh", "string", default = '""', docs = "Lock request identity.", configurable = False),
-        attr("_seed", "string", default = '""', docs = "Starting resolution for Pub.", configurable = False),
-        attr("_update", "list<string>", default = "[]", docs = "Packages selected by struo lock.", configurable = False),
+        attr("_registry", "string", default = '""', docs = "Package metadata to fetch, or empty for the stable SDK version.", configurable = False),
         attr("_local", "map<string, string>", default = "{}", docs = "Local dependency directories relative to the pub root.", configurable = False),
     ],
     providers = ["pub_dependencies"], verbs = [verb("build", [])],

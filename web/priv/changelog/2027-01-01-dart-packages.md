@@ -3,8 +3,9 @@ title: Build and test Dart packages
 date: 2027-01-01
 ---
 
-Struo now reads `pubspec.yaml`. Run `struo lock` to resolve dependencies or
-import `pubspec.lock` into `struo.lock/pub/`. You can run `struo build`
+Struo now reads `pubspec.yaml`. Run `struo lock` to select versions directly
+from pub.dev or import `pubspec.lock` into `struo.lock/pub/`. Locking works
+without a Dart SDK. With the SDK installed, run `struo build`
 to analyze [Dart packages](/docs/guide/graph/dart) and compile command-line
 programs, then `struo test` to run each package's tests as one suite.
 Tests run every time unless you opt a package into caching with `cache_tests`.
