@@ -11,6 +11,30 @@ Describe 'rust graph'
     return 1
   }
 
+  It 'reuses a direct test in the first loop at a committed tree'
+    rust_toolchain_unavailable && Skip 'cargo and rustc are required'
+    mkdir -p "$WORKSPACE/src"
+    echo '#[test] fn passes() {}' > "$WORKSPACE/src/lib.rs"
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+rust_library(name = "cart", srcs = ["src/lib.rs"], edition = "2021")
+rust_test(name = "cart_tests", crate = "./cart")
+loop(name = "check", base_branch = "main", steps = [
+    test(["cart_tests"]),
+    ask_person("plan", question = "OK?", sees = ["test"]),
+])
+STAR
+    git -C "$WORKSPACE" init -qb main
+    git -C "$WORKSPACE" add .
+    git -C "$WORKSPACE" -c user.name=test -c user.email=test@example.org commit -qm initial
+    check_loop() {
+      struo test cart_tests >/dev/null 2>&1 || return
+      struo run check
+    }
+    When call check_loop
+    The status should be success
+    The stdout should include 'passed  1/1 from cache'
+  End
+
   create_generated_native_fixture() {
     mkdir -p "$WORKSPACE/crates/helper/src" "$WORKSPACE/crates/native/src" "$WORKSPACE/crates/app/src"
     : > "$WORKSPACE/struo.star"

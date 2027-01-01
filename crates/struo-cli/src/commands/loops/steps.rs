@@ -509,10 +509,16 @@ impl Run {
         // person accepted, so Struo never runs git where they wrote.
         let dir = self.scratch.join("verify");
         git::export_tree(&self.workspace, &dir, &self.record.latest)?;
-        let cache = if self.record.latest_is_candidate() {
-            struo_cas::CacheProvider::open_local(self.scratch.join("cache"))
+        let (cache, sandbox) = if self.record.latest_is_candidate() {
+            (
+                struo_cas::CacheProvider::open_local(self.scratch.join("cache")),
+                struo_core::SandboxMode::Inputs,
+            )
         } else {
-            crate::cache_provider::resolve(&self.workspace, &self.xdg)?
+            (
+                crate::cache_provider::resolve(&self.workspace, &self.xdg)?,
+                struo_core::SandboxMode::default(),
+            )
         };
         let configuration = struo_frontend::load_workspace_configuration(&dir)?;
         let trigger_configuration = struo_frontend::TriggerConfiguration {
@@ -559,15 +565,21 @@ impl Run {
                 configuration: trigger_configuration.clone(),
             })
             .collect::<Vec<_>>();
-        let batch =
-            match crate::commands::graph::TriggerBatch::prepare(&dir, &cache, &invocations).await {
-                Ok(batch) => batch,
-                Err(error) => {
-                    let detail = bound(&format!("{error:#}"));
-                    let result = self.result(step, StepStatus::Failed, None, Some(detail));
-                    return Ok(Executed::plain(result, Vec::new()));
-                }
-            };
+        let batch = match crate::commands::graph::TriggerBatch::prepare(
+            &dir,
+            &cache,
+            &invocations,
+            sandbox,
+        )
+        .await
+        {
+            Ok(batch) => batch,
+            Err(error) => {
+                let detail = bound(&format!("{error:#}"));
+                let result = self.result(step, StepStatus::Failed, None, Some(detail));
+                return Ok(Executed::plain(result, Vec::new()));
+            }
+        };
         let outcomes = batch.execute(&dir).await;
         let passed = outcomes.iter().all(|entry| entry["status"] == "passed");
         let mut counts = CacheCounts::default();
