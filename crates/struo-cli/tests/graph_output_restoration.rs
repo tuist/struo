@@ -1044,6 +1044,10 @@ fn a_step_whose_input_the_cache_also_lost_is_made_again() {
 /// The second run makes `stamp` again, so what the first one read from it no
 /// longer describes the file its readers get.
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS looks up every dependency, so this build does not start over"
+)]
 fn a_build_that_starts_over_hashes_generated_files_again() {
     let steps = Steps::new();
     let seed = steps.checkout();
@@ -1062,7 +1066,14 @@ fn a_build_that_starts_over_hashes_generated_files_again() {
         r#"
 def _stamp(ctx):
     out = declare_output("value")
-    run_action(argv = ["/bin/sh", "-c", "echo run >> src/runs; cat src/runs > \"$1\"", "sh", out], outputs = [out], cacheable = False)
+    run_action(argv = ["/bin/sh", "-c", "echo run >> src/runs; echo same > src/tree/file; cat src/runs > \"$1\"", "sh", out], outputs = [out], cacheable = False)
+    return {}
+
+def _watched(ctx):
+    first = declare_output("first")
+    out = declare_output("value")
+    run_action(argv = ["/bin/sh", "-c", "cat src/tree/file > \"$1\"", "sh", first], inputs = ["src/tree"], outputs = [first], cacheable = False)
+    run_action(argv = ["/bin/sh", "-c", "echo run >> src/tree-runs; cat src/tree/file > \"$1\"", "sh", out], inputs = ["src/tree"], outputs = [out])
     return {}
 
 def _hashed(ctx):
@@ -1074,20 +1085,24 @@ def _hashed(ctx):
     return {}
 
 stamp = target_kind(impl = _stamp, providers = ["step"], verbs = [verb("build", ["default"])])
+watched = target_kind(impl = _watched, deps = [dep("deps", ["step"])], providers = ["step"], verbs = [verb("build", ["default"])])
 hashed = target_kind(impl = _hashed, deps = [dep("deps", ["step"])], providers = ["step"], verbs = [verb("build", ["default"])])
 "#,
     );
     append(
         "struo.star",
-        r#"load("steps.star", "hashed", "stamp")
+        r#"load("steps.star", "hashed", "stamp", "watched")
 stamp(name = "stamp")
 hashed(name = "hashed", deps = ["stamp"])
+watched(name = "watched", deps = ["stamp"])
 step(name = "reader", deps = ["stamp"], reads = ["src/runs"])
-step(name = "last", deps = ["made", "hashed", "reader"], reads = [".struo/out/made/value"])
+step(name = "last", deps = ["made", "hashed", "reader", "watched"], reads = [".struo/out/made/value"])
 "#,
     );
     fresh.edit("last", "last ");
     fresh.edit("reader", "");
+    std::fs::create_dir(fresh.root.path().join("src/tree")).unwrap();
+    fresh.edit("tree/file", "same\n");
     for app in ["one ", "two "] {
         fresh.edit("app", app);
         fresh.build("app");
@@ -1098,6 +1113,9 @@ step(name = "last", deps = ["made", "hashed", "reader"], reads = [".struo/out/ma
     let stamp = fresh.value("stamp").unwrap();
     assert_eq!(stamp, "run\nrun\n", "the build started over");
     assert_eq!(fresh.value("reader").unwrap(), stamp);
+    // `stamp` wrote the same bytes twice, which is no edit during the build.
+    let runs = std::fs::read_to_string(fresh.root.path().join("src/tree-runs")).unwrap();
+    assert_eq!(runs, "run\n");
     assert_eq!(
         fresh.value("hashed").unwrap(),
         hex::encode(sha2::Sha256::digest(&stamp))
