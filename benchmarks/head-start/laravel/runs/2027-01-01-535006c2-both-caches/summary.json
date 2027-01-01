@@ -1,0 +1,243 @@
+{
+ "left_out_rounds": [],
+ "most_steal_allowed_pct": 5,
+ "runs": [
+  {
+   "started": "2027-01-01T07:42:38Z",
+   "argv": [
+    "/home/user/.cache/lvbench",
+    "--server",
+    "/dev/shm/lvserver",
+    "--struo",
+    "main=/home/user/.cache/rel411/struo",
+    "--rounds",
+    "4",
+    "--cases",
+    "cargo:leaf,cargo-deps:leaf,sccache-deps:leaf,main:leaf,cargo-deps:core,sccache-deps:core"
+   ],
+   "revision": "ae98a69b4e90fe634950b6e7e59cb7366fa7c67a",
+   "platform": "Linux-6.1.155+-x86_64-with-glibc2.39",
+   "os": "Ubuntu 24.04.5 LTS",
+   "cpu": "AMD EPYC",
+   "cpus": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "memory_kib": 16399960,
+   "filesystem": "ext2/ext3",
+   "server_filesystem": "tmpfs",
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+   "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+   "node": "v26.10.0",
+   "sccache": "sccache 0.23.0",
+   "struo": {
+    "main": {
+     "version": "struo 4.11.0",
+     "sha256": "988f59538991504c03c9c09c874f0ac95ea736f0794fbe139c71cdea4f8c8b39"
+    }
+   },
+   "harness": {
+    "LICENSE": "930581a15dc9e079822cf1f73c18bcfd465de1082b3bb1fde79f195dd0e8bc56",
+    "README.md": "773ea0cfe6e9f65855df0ae306ee8d0c9ba0ca4983d8601785def945be1e6027",
+    "bench.py": "9d645c293e03b3895e18433e6454bf1af74cfb1ee66414f5e42181d11c076091",
+    "fixture.star": "24665a40344004a0ade5bf9dad81f504e20dd1ca4cf444973907826d8c5c264d",
+    "flags.py": "216c82b3c805b99974ce07e688d437358bc0ba6fa94c6ce7e3c6fafda1fd3c99",
+    "history.py": "0cd4ee6e6da035a30e95d9be2441e1d0a0638417ec9066f6e2e5108fa31f22fa",
+    "report.py": "e7387884ef497bfa321fffce58f957a9d83618bc98fe929bf3850bfb5ea52fc1",
+    "proxy.mjs": "6ea883f1099cbc0d5236d1464d049b0733acd5235b90dc1ca260e9c5c0ebc94a"
+   },
+   "network": {
+    "rtt_ms": 50,
+    "mbit": 200
+   },
+   "pause": 60,
+   "sccache_jobs": 16,
+   "cases": [
+    "cargo:leaf",
+    "cargo-deps:leaf",
+    "sccache-deps:leaf",
+    "main:leaf",
+    "cargo-deps:core",
+    "sccache-deps:core"
+   ],
+   "rounds": [
+    1,
+    2,
+    3,
+    4
+   ]
+  }
+ ],
+ "summary": [
+  {
+   "case": "cargo:leaf",
+   "step": "first build",
+   "n": 4,
+   "median_ms": 39609.0,
+   "min_ms": 39323,
+   "max_ms": 39988,
+   "saved_against_cargo_ms": 0.0,
+   "times_faster": 1.0,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0.0,
+   "max_steal_pct": 0.04
+  },
+  {
+   "case": "cargo:leaf",
+   "step": "next edit",
+   "n": 4,
+   "median_ms": 747.5,
+   "min_ms": 744,
+   "max_ms": 762,
+   "saved_against_cargo_ms": 0.0,
+   "times_faster": 1.0,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0.0,
+   "max_steal_pct": 0.0
+  },
+  {
+   "case": "cargo-deps:leaf",
+   "step": "first build",
+   "n": 4,
+   "median_ms": 20186.5,
+   "min_ms": 20039,
+   "max_ms": 20263,
+   "saved_against_cargo_ms": 19466.0,
+   "times_faster": 1.96,
+   "wins": 4,
+   "down_mb": 173.4,
+   "requests": 1.0,
+   "max_steal_pct": 0.04
+  },
+  {
+   "case": "cargo-deps:leaf",
+   "step": "next edit",
+   "n": 4,
+   "median_ms": 2815.5,
+   "min_ms": 2808,
+   "max_ms": 2822,
+   "saved_against_cargo_ms": -2066.0,
+   "times_faster": 0.27,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0.0,
+   "max_steal_pct": 0.0
+  },
+  {
+   "case": "sccache-deps:leaf",
+   "step": "first build",
+   "n": 4,
+   "median_ms": 14638.0,
+   "min_ms": 14603,
+   "max_ms": 14750,
+   "saved_against_cargo_ms": 24918.0,
+   "times_faster": 2.7,
+   "wins": 4,
+   "down_mb": 243.2,
+   "requests": 27.0,
+   "max_steal_pct": 0.07
+  },
+  {
+   "case": "sccache-deps:leaf",
+   "step": "next edit",
+   "n": 4,
+   "median_ms": 3443.0,
+   "min_ms": 3435,
+   "max_ms": 3471,
+   "saved_against_cargo_ms": -2694.0,
+   "times_faster": 0.22,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 2.0,
+   "max_steal_pct": 0.07
+  },
+  {
+   "case": "main:leaf",
+   "step": "first build",
+   "n": 4,
+   "median_ms": 10151.0,
+   "min_ms": 10133,
+   "max_ms": 10169,
+   "saved_against_cargo_ms": 29469.0,
+   "times_faster": 3.91,
+   "wins": 4,
+   "down_mb": 112.6,
+   "requests": 742.0,
+   "max_steal_pct": 0.02
+  },
+  {
+   "case": "main:leaf",
+   "step": "next edit",
+   "n": 4,
+   "median_ms": 4582.5,
+   "min_ms": 4564,
+   "max_ms": 4599,
+   "saved_against_cargo_ms": -3834.0,
+   "times_faster": 0.16,
+   "wins": 0,
+   "down_mb": 0.1,
+   "requests": 1505.0,
+   "max_steal_pct": 0.0
+  },
+  {
+   "case": "cargo-deps:core",
+   "step": "first build",
+   "n": 4,
+   "median_ms": 20275.5,
+   "min_ms": 20144,
+   "max_ms": 20393,
+   "saved_against_cargo_ms": 19380.0,
+   "times_faster": 1.96,
+   "wins": 4,
+   "down_mb": 173.4,
+   "requests": 1.0,
+   "max_steal_pct": 0.04
+  },
+  {
+   "case": "cargo-deps:core",
+   "step": "next edit",
+   "n": 4,
+   "median_ms": 2808.0,
+   "min_ms": 2798,
+   "max_ms": 2836,
+   "saved_against_cargo_ms": -2056.0,
+   "times_faster": 0.27,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0.0,
+   "max_steal_pct": 0.09
+  },
+  {
+   "case": "sccache-deps:core",
+   "step": "first build",
+   "n": 4,
+   "median_ms": 21985.5,
+   "min_ms": 21907,
+   "max_ms": 22082,
+   "saved_against_cargo_ms": 17623.5,
+   "times_faster": 1.8,
+   "wins": 4,
+   "down_mb": 188.9,
+   "requests": 40.0,
+   "max_steal_pct": 0.02
+  },
+  {
+   "case": "sccache-deps:core",
+   "step": "next edit",
+   "n": 4,
+   "median_ms": 3473.5,
+   "min_ms": 3466,
+   "max_ms": 3485,
+   "saved_against_cargo_ms": -2720.0,
+   "times_faster": 0.22,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 2.0,
+   "max_steal_pct": 0.07
+  }
+ ]
+}
