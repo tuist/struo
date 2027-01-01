@@ -98,6 +98,40 @@ fn run_key(workspace: &Path, spec: &LoopSpec, inputs: &Value) -> Result<(String,
     }
 }
 
+// Only the key belongs in a prompt. The saved run already holds the rest
+// of the inputs, which may include private issue text or file contents.
+fn key_input(spec: &LoopSpec, record: &RunRecord) -> Value {
+    let Some(path) = &spec.key else {
+        return json!({});
+    };
+    let value = path
+        .split('.')
+        .fold(&record.inputs, |value, part| &value[part]);
+    path.split('.')
+        .rev()
+        .fold(value.clone(), |value, part| json!({ (part): value }))
+}
+
+fn shell_word(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-./".contains(&b))
+    {
+        return value.to_owned();
+    }
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn input_hint(spec: &LoopSpec, record: &RunRecord) -> String {
+    let input = key_input(spec, record);
+    let Some((name, value)) = input.as_object().and_then(|map| map.iter().next()) else {
+        return String::new();
+    };
+    let pair = format!("{name}={value}").replace('`', "\\u0060");
+    format!(" --input {}", shell_word(&pair))
+}
+
 fn check_inputs(spec: &LoopSpec, inputs: &Value, id: &str) -> Result<()> {
     let given = inputs
         .as_object()
@@ -191,7 +225,6 @@ pub(crate) async fn advance(
         format!("`{id}` is not a loop target; list loops with `struo query targets --kind loop`")
     })?;
     let id = target.label.id.clone();
-    check_inputs(&spec, &inputs, &id)?;
     let (key, branch_keyed) = run_key(workspace, &spec, &inputs)?;
     let head = git::head(workspace)?;
     let digest = definition_digest(workspace, &head, &target.label.package, &spec)?;
@@ -201,6 +234,13 @@ pub(crate) async fn advance(
         .try_write()
         .context("another process is advancing this run")?;
     let existing = store.load(&id, &key)?;
+    if !existing.as_ref().is_some_and(|record| {
+        !record.status.is_final()
+            && record.definition_digest == digest
+            && inputs == key_input(&spec, record)
+    }) {
+        check_inputs(&spec, &inputs, &id)?;
+    }
     if let Some(record) = existing.as_ref().filter(|record| record.server) {
         bail!(
             "a server keeps the run of `{id}` for `{key}`, so only its worker advances it; continue it with `struo loop continue {}`",
@@ -598,7 +638,7 @@ pub(crate) fn answer(
     record.note("answered", json!({"step": step, "by": whoami()}));
     store.save(&mut record)?;
     Ok(
-        json!({"run": record.id, "answered": step, "next": format!("struo run {}", target.label.id)}),
+        json!({"run": record.id, "answered": step, "next": format!("struo run {}{}", shell_word(&target.label.id), input_hint(&spec, &record))}),
     )
 }
 
@@ -664,7 +704,7 @@ pub(crate) fn grant(workspace: &Path, id: &str, inputs: &Value, name: &str) -> R
         "run": record.id,
         "granted": name,
         "digest": pending.digest,
-        "next": format!("struo run {}", target.label.id),
+        "next": format!("struo run {}{}", shell_word(&target.label.id), input_hint(&spec, &record)),
     }))
 }
 
