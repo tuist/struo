@@ -679,7 +679,6 @@ zig_library(
     srcs = ["src/math.zig"],
     main = "src/math.zig",
     zigopts = ["-fstrip"],
-    zig = "$WORKSPACE/bin/zig",
 )
 
 zig_test(
