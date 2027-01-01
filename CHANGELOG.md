@@ -48,6 +48,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `struo edit refresh-toolchain-facts` now rejects `--add-set` and `--prune-sets`, which had no effect. Remove them from scripts and omit `add_set` and `prune_sets` from `struo_refresh_toolchain_facts` calls.
 - Swift package builds can compile independent libraries together and use
   multiple compiler jobs for larger modules.
 - Swift package builds check locked Git dependencies in parallel. If a batch
