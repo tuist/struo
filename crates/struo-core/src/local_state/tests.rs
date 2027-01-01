@@ -78,6 +78,48 @@ async fn only_the_last_holder_of_state_can_pass_for_a_leftover_warm_up() {
         .expect_err("a build's command holds the state");
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn staged_outputs_replace_files_and_leave_directories_in_place() {
+    let (workspace, _lease, state) = setup().await;
+    let outputs = workspace.path().canonicalize().unwrap().join("outputs");
+    fs::create_dir_all(outputs.join("metadata")).unwrap();
+    fs::write(outputs.join("library"), "old").unwrap();
+    fs::write(outputs.join("other"), "kept").unwrap();
+    let transaction = state.begin(A, "same", 0, false).await.unwrap();
+    transaction.link_outputs(&outputs).unwrap();
+    let link = fs::canonicalize(workspace.path())
+        .unwrap()
+        .join(".struo/local-execution-state/links/a");
+    let text = |path: &str| fs::read_to_string(outputs.join(path)).unwrap();
+
+    let staged = transaction.stage_outputs(&outputs).unwrap();
+    assert!(!link.join("library").exists());
+    fs::write(link.join("library"), "new").unwrap();
+    fs::write(link.join("added"), "new").unwrap();
+    fs::write(link.join("metadata/early"), "new").unwrap();
+    assert_eq!(
+        (text("library"), text("metadata/early")),
+        ("old".into(), "new".into())
+    );
+    staged.publish().unwrap();
+    drop(staged);
+    assert_eq!(
+        (text("library"), text("added")),
+        ("new".into(), "new".into())
+    );
+    assert_eq!(
+        (text("other"), text("metadata/early")),
+        ("kept".into(), "new".into())
+    );
+    assert!(outputs
+        .join("metadata")
+        .symlink_metadata()
+        .unwrap()
+        .is_dir());
+    assert_eq!(fs::read_link(&link).unwrap(), outputs);
+}
+
 #[tokio::test]
 async fn workspace_copy_and_boot_change_fence_ready_state() {
     let (workspace, lease, state) = setup().await;
