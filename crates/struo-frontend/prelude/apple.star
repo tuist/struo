@@ -10261,7 +10261,7 @@ apple_system_module = target_kind(
     docs = "Exposes an authored Clang system module map and its link requirements to Apple consumers without compiling an archive.",
     impl = _apple_system_module_impl,
     attrs = _DEPENDENCY_INVENTORY_ATTRS + [
-        attr("modulemap", "string", required = True, docs = "Workspace-relative authored Clang module map", configurable = False),
+        attr("modulemap", "string", required = True, docs = "Path to the authored Clang module map, relative to the target directory", configurable = False),
         attr("headers", "list<string>", default = "[]", docs = "Headers referenced by the module map and tracked as compiler inputs"),
         attr("header_dirs", "list<string>", default = "[]", docs = "Additional header search directories exported to dependent targets"),
         attr("sdk_dylibs", "list<string>", default = "[]", docs = "System libraries linked by dependent Apple binaries"),

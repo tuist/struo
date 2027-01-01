@@ -186,6 +186,24 @@ Describe 'portable starter examples'
     The path "$WORKSPACE/dist/apps/hello-world/stale.js" should not be exist
   End
 
+  apple_modulemap_docs() {
+    mkdir -p "$WORKSPACE/sub"
+    write_starter "$WORKSPACE/sub" apple_system_module apple-system-module-minimal || return
+    {
+      echo 'def targets():'
+      sed 's/^/    /' "$WORKSPACE/sub/struo.star"
+      echo 'directory("sub", targets)'
+    } > "$WORKSPACE/struo.star"
+    struo --format json build sub/ExampleSystem >/dev/null || return
+    struo --format json query schema apple_system_module | jq -er '.attrs[] | select(.name == "modulemap") | .docs'
+  }
+
+  It 'describes the Apple system module map relative to the target directory'
+    When call apple_modulemap_docs
+    The status should be success
+    The stdout should include 'relative to the target directory'
+  End
+
   It 'builds the mixed Kotlin starter and restores only its declared outputs'
     When call mixed_kotlin_cached_results
     The status should be success
