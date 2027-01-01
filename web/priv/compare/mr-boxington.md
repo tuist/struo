@@ -21,7 +21,7 @@ When mbx cannot model a compiler call exactly, it runs the compiler without cach
 
 ## What is Struo?
 
-Struo is an open-source, MIT-licensed build system from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration, resolves dependencies inside its build graph, and runs `rustc` itself, so each workspace crate and each locked dependency is a separately cached action ([Rust and Cargo guide](/docs/guide/graph/rust)). It keys each action on its full command and compiles with the checkout recorded as `.`, so clones at different paths share results without rewriting paths.
+Struo is an open-source, MIT-licensed language and automation engine from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration, resolves dependencies inside its build graph, and runs `rustc` itself, so each workspace crate and each locked dependency is a separately cached action ([Rust and Cargo guide](/docs/guide/graph/rust)). It keys each action on its full command and compiles with the checkout recorded as `.`, so clones at different paths share results without rewriting paths.
 
 The same graph covers other ecosystems, such as Swift packages, Xcode, Go, Zig, and C, plus annotated scripts ([ecosystems](/docs/guide/graph/ecosystems)). Results can be shared through an HTTP cache, S3 or Azure storage, any Bazel Remote Execution API cache, or Tuist, and actions can run on remote machines ([infrastructure](/docs/guide/infrastructure/)).
 

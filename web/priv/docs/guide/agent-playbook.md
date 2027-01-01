@@ -129,7 +129,7 @@ past a check.
 ## Next steps
 
 - [MCP tools](/reference/mcp/tools): inputs and results of every tool.
-- [Project memory](/guide/memory/): look up past runs and reviews before repeating work.
+- [What ran](/guide/memory/evidence): look up past runs and reviews before repeating work.
 - [Loops](/guide/loops): let Struo decide what an agent does next.
 - [Starlark](/guide/graph/starlark): the format to use when targets
   repeat.

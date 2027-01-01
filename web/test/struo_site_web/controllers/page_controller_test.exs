@@ -11,7 +11,7 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert response =~
              ~s(property="og:title" content="Remote caching and execution for the projects you already have")
 
-    assert response =~ "An open-source, multi-language build system"
+    assert response =~ "An open-source language and automation engine"
     assert response =~ "Start with supported project definitions or existing scripts."
     assert response =~ "eligible actions on compatible remote workers."
     assert response =~ "Languages, project adapters, and SDKs"

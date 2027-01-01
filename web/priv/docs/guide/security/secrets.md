@@ -2,7 +2,8 @@
 
 Give a publishing script a registry token without putting the token in your repository. Declare it as a secret and pass it to the publish step by name, such as `REGISTRY_TOKEN`.
 
-Steps that use secrets run locally. Keep the token out of files the script writes, because Struo can't hide it there.
+Struo reads the value only on the machine that runs the step, hides it in logs, and
+records which step used it. Steps that use secrets always run locally. Keep the token out of files the script writes, because Struo can't hide it there.
 
 ## Give a secret to a script
 
@@ -149,6 +150,9 @@ Results reach other machines only when your team sets a
 - Use values of at least 8 bytes. Struo can't hide shorter ones reliably and refuses
   them.
 - Don't use a variable name that starts with `LD_` or `DYLD_`.
+
+If a job builds code you don't trust, such as a pull request from a fork, also stop it
+from [writing to your shared cache](/guide/ci#give-ci-access).
 
 ## Next steps
 

@@ -19,7 +19,7 @@ sccache's [Rust caveats](https://github.com/mozilla/sccache/blob/main/docs/Rust.
 
 ## What is Struo?
 
-Struo is an open-source, MIT-licensed build system from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration and runs `rustc` itself, so each crate's compile, each build-script run, each link, and each test run is a cached action ([Rust and Cargo guide](/docs/guide/graph/rust)). Keys do not depend on the checkout path, so clones at different paths share results without extra settings.
+Struo is an open-source, MIT-licensed language and automation engine from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration and runs `rustc` itself, so each crate's compile, each build-script run, each link, and each test run is a cached action ([Rust and Cargo guide](/docs/guide/graph/rust)). Keys do not depend on the checkout path, so clones at different paths share results without extra settings.
 
 Results can be shared through an HTTP cache, S3 or Azure storage, any Bazel Remote Execution API cache, or Tuist, and actions can run on remote machines ([infrastructure](/docs/guide/infrastructure/)).
 
@@ -27,7 +27,7 @@ Results can be shared through an HTTP cache, S3 or Azure storage, any Bazel Remo
 
 | | sccache | Struo |
 | --- | --- | --- |
-| How it plugs in | Compiler wrapper under Cargo, CMake, and other build tools | Build system that reads Cargo's manifests and runs `rustc` |
+| How it plugs in | Compiler wrapper under Cargo, CMake, and other build tools | Engine that reads Cargo's manifests and runs `rustc` |
 | Rust binaries and links | Not cached | Cached |
 | Procedural macros | Opt-in | Cached |
 | Incremental workspace crates | Not cached by default; `SCCACHE_ALLOW_INCREMENTAL=cache` caches them | Cached when built without incremental state; with it, kept on the machine that built them |

@@ -19,7 +19,7 @@ Cargo has no cache shared across checkouts or machines. Work on one is in progre
 
 ## What is Struo?
 
-Struo is an open-source, MIT-licensed build system from [Tuist](https://tuist.dev). Run `struo build` next to a root `Cargo.toml` and Struo reads the workspace with no configuration, resolves registry and Git dependencies inside its build graph without running Cargo's resolver, and compiles each crate with `rustc`. Each workspace crate and each locked dependency is a separately cached action, keyed so that clones at different paths share results ([Rust and Cargo guide](/docs/guide/graph/rust)). [Building Cargo workspaces without Cargo](/blog/cargo-workspaces-without-cargo) explains the design.
+Struo is an open-source, MIT-licensed language and automation engine from [Tuist](https://tuist.dev). Run `struo build` next to a root `Cargo.toml` and Struo reads the workspace with no configuration, resolves registry and Git dependencies inside its build graph without running Cargo's resolver, and compiles each crate with `rustc`. Each workspace crate and each locked dependency is a separately cached action, keyed so that clones at different paths share results ([Rust and Cargo guide](/docs/guide/graph/rust)). [Building Cargo workspaces without Cargo](/blog/cargo-workspaces-without-cargo) explains the design.
 
 Results can be shared through an HTTP cache, S3 or Azure storage, any Bazel Remote Execution API cache, or Tuist, and actions can run on remote machines ([infrastructure](/docs/guide/infrastructure/)).
 
@@ -95,7 +95,7 @@ Yes. `struo build --config token=release cargo` builds with Cargo's `release` pr
 
 ### Can Cargo share build results between machines?
 
-Not by itself. Cargo keeps results in each checkout's `target/` directory, and a cross-workspace cache is still being designed. Compiler wrappers such as sccache or mr boxington, or a build system such as Struo, add that.
+Not by itself. Cargo keeps results in each checkout's `target/` directory, and a cross-workspace cache is still being designed. Compiler wrappers such as sccache or mr boxington, or a automation engine such as Struo, add that.
 
 ## Sources and review
 

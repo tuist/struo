@@ -1,6 +1,6 @@
 # Why Struo
 
-Struo is a language for automation. You use it to describe the work that tells you, or your agent, whether a change is good: building the project, running its tests, checking the code. Where that work runs is a separate decision.
+Struo is a language and an automation engine. You use the language to describe the work that tells you, or your agent, whether a change is good: building the project, running its tests, checking the code. The engine carries it out, skips what it can, and keeps a record of what ran. Where the work runs is a separate decision.
 
 Most automation doesn't separate the two.
 
@@ -38,6 +38,16 @@ The description above says more. It names the files the tests read, so Struo kno
 
 You don't write any of that into your automation. As Struo gets better at it, work you've already described gets faster too.
 
+## You can see what ran
+
+When a CI job fails, all you usually have is a log. Struo knows the work as separate pieces, so it can tell you which ones ran, which were reused, which failed and how long each took. You can ask after the terminal is closed, and an agent can ask the same question:
+
+```sh
+struo query evidence
+```
+
+[What ran](/guide/memory/evidence) shows how to read the answer, and how to find out why something ran again.
+
 ## Choose the infrastructure separately
 
 Nothing in `cart_tests` mentions a service, because the tests don't need one. They run on your computer. When you want to share results with your team, name an [infrastructure provider](/guide/infrastructure) next to it:
@@ -69,4 +79,4 @@ If one tool covers your whole project and everything runs in seconds, keep it. T
 
 ## Read next
 
-[Getting started](/guide/getting-started) shows Struo skip work it has already done. [Key concepts](/guide/concepts) explains the words the rest of the documentation uses. If you're weighing up other build systems, see [Bazel alternatives](https://struo.run/compare/bazel-alternatives).
+[Getting started](/guide/getting-started) shows Struo skip work it has already done. [Key concepts](/guide/concepts) explains the words the rest of the documentation uses. If you're comparing Struo with a build system, see [Bazel alternatives](https://struo.run/compare/bazel-alternatives).

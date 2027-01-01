@@ -51,7 +51,7 @@ defmodule StruoSiteWeb.PageHTML do
     """
     I want to find out how much of this project Struo can build today, and where it falls short.
 
-    Struo is an open source build system (https://github.com/tuist/struo). It reads the build graph from a project's native files, and it does not cover every graph feature yet. Help me find the gaps in this project.
+    Struo is an open source language and automation engine (https://github.com/tuist/struo). It reads the build graph from a project's native files, and it does not cover every graph feature yet. Help me find the gaps in this project.
     """
     |> String.trim()
   end

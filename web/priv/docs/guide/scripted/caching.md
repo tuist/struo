@@ -62,10 +62,17 @@ script runs.
 If another script produces an input, [connect the scripts](/guide/scripted/connecting)
 with `needs`. Struo includes that script's outputs as inputs automatically.
 
-## Let an agent check the script
+## Check that you listed everything
 
-Use the prompt in [Verification](/guide/scripted/verification) to find missing
-inputs and check whether the same inputs produce the same outputs.
+Run the script with only the files it declares. If it needs one you forgot, it fails
+and names the file:
+
+```sh
+struo exec --sandbox inputs -- bash scripts/build.sh
+```
+
+[Checks](/reference/checks) explains what this can miss, and how to find out whether
+the same inputs always give the same outputs.
 
 ## Share results between computers
 

@@ -45,6 +45,13 @@ defmodule StruoSiteWeb.PageController do
                  %{
                    "/docs" => "/docs/guide",
                    "/docs-markdown" => "/docs-markdown/guide",
+                   "/docs/guide/scripted/verification" => "/docs/reference/checks",
+                   "/docs/guide/security" => "/docs/guide/security/secrets",
+                   "/docs/guide/memory" => "/docs/guide/memory/evidence",
+                   "/docs-markdown/guide/scripted/verification" =>
+                     "/docs-markdown/reference/checks",
+                   "/docs-markdown/guide/security" => "/docs-markdown/guide/security/secrets",
+                   "/docs-markdown/guide/memory" => "/docs-markdown/guide/memory/evidence",
                    "/docs/guide/bazel-alternatives" => "/compare/bazel-alternatives",
                    "/docs-markdown/guide/bazel-alternatives" =>
                      "/compare-markdown/bazel-alternatives",

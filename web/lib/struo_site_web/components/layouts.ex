@@ -29,8 +29,8 @@ defmodule StruoSiteWeb.Layouts do
 
   @doc "Default meta description used when a page does not set its own."
   def default_description do
-    "Share cached results and run eligible actions remotely with Struo, an open-source, " <>
-      "multi-language build system for supported existing projects and scripts."
+    "Struo is an open-source language and automation engine. Describe how to build, test and " <>
+      "check your project once, run it anywhere, reuse the results and see what ran."
   end
 
   @doc """

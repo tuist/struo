@@ -222,8 +222,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             items: [
               %Item{label: "Inputs and outputs", slug: "/docs/guide/scripted/caching"},
               %Item{label: "Script tools", slug: "/docs/guide/scripted/dependencies"},
-              %Item{label: "Connecting scripts", slug: "/docs/guide/scripted/connecting"},
-              %Item{label: "Input verification", slug: "/docs/guide/scripted/verification"}
+              %Item{label: "Connecting scripts", slug: "/docs/guide/scripted/connecting"}
             ]
           },
           %Item{
@@ -251,7 +250,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             label: "Secrets",
             slug: "/docs/guide/security/secrets",
             items: [
-              %Item{label: "How they're protected", slug: "/docs/guide/security"},
               %Item{label: "Secret sources", slug: "/docs/guide/security/secret-sources"},
               %Item{label: "Access records", slug: "/docs/guide/security/access-records"}
             ]
@@ -367,11 +365,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Test sharding", slug: "/docs/guide/graph/test-sharding"},
           %Item{label: "Linting", slug: "/docs/guide/graph/linting"},
           %Item{label: "Reviews", slug: "/docs/guide/memory/reviews"},
-          %Item{
-            label: "What ran",
-            slug: "/docs/guide/memory",
-            items: [%Item{label: "Cache misses", slug: "/docs/guide/memory/evidence"}]
-          }
+          %Item{label: "What ran", slug: "/docs/guide/memory/evidence"}
         ]
       },
       %Group{

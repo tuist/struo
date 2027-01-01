@@ -1,12 +1,28 @@
-# Explain a Build Cache Miss
+# What Ran
 
-A cache miss means Struo couldn't reuse a saved result. If a step ran again after a change you thought was unrelated, compare the inputs Struo tracked for the two runs.
+Struo keeps a record of the work it does, so you can look back after the terminal is closed. The record says what ran, whether it passed, and whether the result came from the [cache](/guide/concepts#cache). When a step runs again and you don't know why, two records tell you what was different.
 
-For example, a build can use the same source files but a different compiler. Struo can often point to the tool that changed. For scripts, the records may show only that the inputs differ.
+## See what ran
 
-## Run and query an action
+```sh
+struo query evidence
+```
 
-To investigate an existing build, [filter by target](#filter-evidence-by-subject). To try a cache miss yourself, copy `sort.sh` from [Scripts](/guide/scripted/) into an empty directory. Run only this script there so the newest records belong to it. The queries use [`jq`](https://jqlang.org/) to read JSON.
+```text
+evidence:
+  site:build action_result passed cache=miss exit=0 action=84e28a9c…
+```
+
+Each line is one step from `struo build`, `test`, `run`, `lint` or `exec`. If nothing in
+a target changed, Struo can reuse the whole target without adding a line, so check the
+build summary for that run.
+
+Records stay in the project's `.struo/` directory, on your computer. Deleting that
+directory deletes them.
+
+## Explain a cache miss
+
+A cache miss means Struo couldn't reuse a saved result. To investigate an existing build, [filter by target](#filter-evidence-by-subject). To try one yourself, copy `sort.sh` from [Scripts](/guide/scripted/) into an empty directory. Run only this script there so the newest records belong to it. The queries use [`jq`](https://jqlang.org/) to read JSON.
 
 Give the script a new input:
 

@@ -150,4 +150,4 @@ scripts need to run and in what order.
 - [Inputs and Outputs](/guide/scripted/caching): decide when to run the script again and what to restore.
 - [Script Tools](/guide/scripted/dependencies): declare the command-line tools the script calls.
 - [Connecting Scripts](/guide/scripted/connecting): use one script's output in another.
-- [Verification](/guide/scripted/verification): check that the script produces results you can reuse.
+- [Checks](/reference/checks): find inputs you forgot and outputs that differ between runs.

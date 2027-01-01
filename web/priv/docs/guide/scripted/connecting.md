@@ -88,5 +88,5 @@ declares a `remote` provider, use `struo build --remote` to build it remotely.
 ## Next steps
 
 - [Trace a script dependency](/examples/script-dependency): see when changing the first script's input leaves the second script's result usable.
-- [Verification](/guide/scripted/verification): check for missing inputs and inconsistent results.
+- [Checks](/reference/checks): find inputs you forgot and outputs that differ between runs.
 - [Graph](/guide/graph/): connect other targets in your project.

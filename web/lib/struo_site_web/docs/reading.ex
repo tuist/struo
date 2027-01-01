@@ -27,8 +27,7 @@ defmodule StruoSiteWeb.Docs.Reading do
       "[Inputs and outputs](/guide/scripted/caching): tell Struo when a saved result is safe to reuse.",
     chain:
       "[Trace a script dependency](/examples/script-dependency): change one input and see which scripts run.",
-    checks:
-      "[Input verification](/guide/scripted/verification): test a script with only its declared inputs.",
+    checks: "[Checks](/reference/checks): test a script with only its declared inputs.",
     tests: "[Testing](/guide/graph/testing): run one test and inspect failures.",
     affected:
       "[Preview affected tests](/examples/affected-tests): compare two changes without running the tests.",
@@ -83,7 +82,6 @@ defmodule StruoSiteWeb.Docs.Reading do
   defp related("examples/script-dependency"), do: [:checks, :graph]
   defp related("examples/affected-tests"), do: [:selection, :tests]
   defp related("guide/sdk"), do: [:graph, :remote]
-  defp related("guide/security"), do: [:access, :ci]
   defp related("reference/sdk"), do: [:sdk, :shared]
   defp related("reference/manifest"), do: [:graph, :loops]
   defp related("reference/memory"), do: [:miss, :playbook]

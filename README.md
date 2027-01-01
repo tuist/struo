@@ -5,7 +5,7 @@
 <h1 align="center">Struo</h1>
 
 <p align="center">
-  <strong>A multi-language build system for your existing projects.</strong><br />
+  <strong>A language and automation engine for your existing projects.</strong><br />
   Shared caching, affected test selection, and optional remote execution for developers, coding agents, and CI.
 </p>
 
