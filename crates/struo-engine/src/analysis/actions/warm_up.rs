@@ -15,8 +15,9 @@ use struo_frontend::analysis::DeclaredAction;
 use super::{local_reuse, lowering};
 
 /// A warm-up is a bet that the checkout gets edited. This bounds the stake on
-/// a machine that only ever builds once.
-const TIME_LIMIT: Duration = Duration::from_mins(1);
+/// a machine that only ever builds once. One large crate can take over a
+/// minute, and a command cut short leaves nothing behind.
+const TIME_LIMIT: Duration = Duration::from_mins(10);
 /// The build that started this process still has to exit.
 const BUILD_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Commands that follow a build at once, such as its tests, should not find a

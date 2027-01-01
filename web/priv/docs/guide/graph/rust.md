@@ -560,7 +560,7 @@ work ready for your first edit. Edits then compile only what they affect.
 
 The background run has the lowest priority and pauses while other programs need the
 processor, such as a build in another checkout. It stops when you build the same checkout
-again, and after a minute at most. If you edit a crate before Struo gets to it, that edit
+again, and after ten minutes at most. If you edit a crate before Struo gets to it, that edit
 compiles in full. To turn the background run off, set the `STRUO_WARM_UP` environment
 variable to `0`.
 
