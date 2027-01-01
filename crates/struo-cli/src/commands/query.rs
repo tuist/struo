@@ -1125,6 +1125,14 @@ pub(crate) fn test_manifest_value(workspace: &Path, target_id: &str) -> Result<s
 }
 
 pub(crate) fn test_manifest_record(workspace: &Path, target_id: &str) -> Result<TestManifest> {
+    if workspace
+        .join(test_manifest_path(target_id)?)
+        .with_file_name("failed.json")
+        .is_file()
+    {
+        let (workspace, graph) = crate::native_invocation::query_graph(workspace)?;
+        return test_manifest_record_with_graph(&workspace, target_id, &graph);
+    }
     if let Some(manifest) = stored_test_manifest_record(workspace, target_id)? {
         return Ok(manifest);
     }
@@ -1138,7 +1146,22 @@ pub(crate) fn test_manifest_record_with_graph(
     target_id: &str,
     graph: &[struo_frontend::GraphTarget],
 ) -> Result<TestManifest> {
-    if let Some(manifest) = stored_test_manifest_record(workspace, target_id)? {
+    let failed = read_test_manifest(
+        &workspace
+            .join(test_manifest_path(target_id)?)
+            .with_file_name("failed.json"),
+    )?;
+    let successful = stored_test_manifest_record(workspace, target_id)?;
+    // The full list also backs scheduled shards. A partial run at the same
+    // revision must not hide units that those shards still need to execute.
+    if let (Some(full), Some(partial)) = (&successful, &failed) {
+        if full.discovery_fingerprint != partial.discovery_fingerprint
+            && test_manifest_is_current_with_graph(workspace, target_id, partial, graph)
+        {
+            return Ok(partial.clone());
+        }
+    }
+    if let Some(manifest) = successful.or(failed) {
         return Ok(manifest);
     }
     derive_test_manifest_from_graph(workspace, target_id, graph)
@@ -1148,10 +1171,12 @@ pub(crate) fn stored_test_manifest_record(
     workspace: &Path,
     target_id: &str,
 ) -> Result<Option<TestManifest>> {
-    let manifest_path = test_manifest_path(target_id)?;
-    let stored_path = workspace.join(&manifest_path);
+    read_test_manifest(&workspace.join(test_manifest_path(target_id)?))
+}
+
+fn read_test_manifest(stored_path: &Path) -> Result<Option<TestManifest>> {
     if stored_path.is_file() {
-        let raw = std::fs::read_to_string(&stored_path)
+        let raw = std::fs::read_to_string(stored_path)
             .with_context(|| format!("reading `{}`", stored_path.display()))?;
         return serde_json::from_str(&raw)
             .with_context(|| format!("parsing `{}`", stored_path.display()))
@@ -1164,9 +1189,10 @@ pub(crate) fn refresh_test_manifest_for_target(
     workspace: &Path,
     target: &struo_frontend::GraphTarget,
     discovery_before: Option<&str>,
+    results: Option<&serde_json::Value>,
 ) -> Result<TestManifest> {
     let started = std::time::Instant::now();
-    let manifest = derive_test_manifest_for_target(workspace, target)?;
+    let manifest = derive_test_manifest_for_target(workspace, target, results)?;
     tracing::trace!(target_id = %target.label.id, elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX), "test manifest derivation");
     let started = std::time::Instant::now();
     let graph = crate::native_invocation::query_graph(workspace).and_then(|(workspace, graph)| {
@@ -1187,18 +1213,24 @@ pub(crate) fn refresh_test_manifest_for_target(
         .filter(|actual| discovery_before == Some(actual.as_str()));
     tracing::trace!(target_id = %target.label.id, phase = "after_test", elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX), computed, matched = fingerprint.is_some(), "portable discovery binding");
     let manifest = manifest.with_discovery_fingerprint(fingerprint)?;
-    write_test_manifest(workspace, &manifest)?;
+    let failed = results.is_some_and(|r| !super::graph::test_results_passed(r, true));
+    write_test_manifest(workspace, &manifest, failed)?;
     Ok(manifest)
 }
 
-fn write_test_manifest(workspace: &Path, manifest: &TestManifest) -> Result<()> {
+fn write_test_manifest(workspace: &Path, manifest: &TestManifest, failed: bool) -> Result<()> {
     let path = workspace.join(test_manifest_path(&manifest.target)?);
+    let failed_path = path.with_file_name("failed.json");
+    let path = if failed { &failed_path } else { &path };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("creating `{}`", parent.display()))?;
     }
     let raw = serde_json::to_vec_pretty(&manifest).context("serializing test manifest")?;
-    std::fs::write(&path, raw).with_context(|| format!("writing `{}`", path.display()))?;
+    std::fs::write(path, raw).with_context(|| format!("writing `{}`", path.display()))?;
+    if !failed && failed_path.is_file() {
+        std::fs::remove_file(failed_path)?;
+    }
     Ok(())
 }
 
@@ -1216,12 +1248,18 @@ fn derive_test_manifest_from_graph(
     graph: &[struo_frontend::GraphTarget],
 ) -> Result<TestManifest> {
     let target = crate::commands::suggest::find_graph_target(graph, target_id)?;
-    derive_test_manifest_for_target(workspace, target)
+    let results = workspace
+        .join(test_results_path(target_id)?)
+        .is_file()
+        .then(|| test_results_value(workspace, target_id))
+        .transpose()?;
+    derive_test_manifest_for_target(workspace, target, results.as_ref())
 }
 
 fn derive_test_manifest_for_target(
     workspace: &Path,
     target: &struo_frontend::GraphTarget,
+    results: Option<&serde_json::Value>,
 ) -> Result<TestManifest> {
     let target_id = &target.label.id;
     if !has_verb(target, "test") {
@@ -1261,9 +1299,11 @@ fn derive_test_manifest_for_target(
             .unwrap_or("target")
             .to_string(),
     };
-    let path = workspace.join(test_results_path(target_id)?);
-    let (source, units) = if path.is_file() {
-        let results = test_results_value(workspace, target_id)?;
+    let (source, units) = if let Some(results) = results {
+        // Early termination can leave a partial list fit for reruns only.
+        if !super::graph::test_results_passed(results, true) {
+            sharding = struo_core::TestSharding::default();
+        }
         if results
             .get("selection_supported")
             .and_then(serde_json::Value::as_bool)
@@ -1275,7 +1315,7 @@ fn derive_test_manifest_for_target(
         }
         (
             "normalized_results",
-            test_units_from_results(target_id, &results)?,
+            test_units_from_results(target_id, results)?,
         )
     } else {
         ("whole_target_fallback", Vec::new())
@@ -1505,7 +1545,7 @@ pub(crate) fn test_results_written_since(
 ) -> Option<serde_json::Value> {
     let path = workspace.join(test_results_path(target_id).ok()?);
     let written = std::fs::metadata(path).ok()?.modified().ok()?;
-    (written >= since)
+    (written >= since && written <= std::time::SystemTime::now())
         .then(|| test_results_value(workspace, target_id).ok())
         .flatten()
 }
@@ -1851,7 +1891,7 @@ fn metadata_provider(
     Some(analysis.provider)
 }
 
-fn test_results_path(target_id: &str) -> Result<PathBuf> {
+pub(super) fn test_results_path(target_id: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(".struo")
         .join("out")
         .join(target_id_path(target_id)?)
