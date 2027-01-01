@@ -6,18 +6,27 @@ export const random = () => randomBytes(32).toString("base64url");
 export const challenge = verifier => createHash("sha256").update(verifier).digest("base64url");
 export const client = "struo-local";
 
-export function store() {
+export function store(dispose) {
   const entries = new Map();
+  function remove(id) {
+    const entry = entries.get(id);
+    if (!entry) return;
+    entries.delete(id);
+    clearTimeout(entry.timer);
+    dispose?.(entry.value);
+  }
   return {
+    clear() { for (const id of entries.keys()) remove(id); },
     add(value, seconds) {
-      if (entries.size >= 128) entries.delete(entries.keys().next().value);
+      if (entries.size >= 128) remove(entries.keys().next().value);
       const id = random();
-      entries.set(id, { value, expires: Date.now() + seconds * 1000 });
+      const timer = setTimeout(remove, seconds * 1000, id).unref();
+      entries.set(id, { value, timer, expires: Date.now() + seconds * 1000 });
       return id;
     },
     get(id, consume = false) {
       const entry = entries.get(id);
-      if (consume || entry?.expires <= Date.now()) entries.delete(id);
+      if (consume || entry?.expires <= Date.now()) remove(id);
       if (entry?.expires > Date.now()) return entry.value;
     },
   };

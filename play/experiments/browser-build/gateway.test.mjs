@@ -39,13 +39,94 @@ async function socket(t, origin) {
   return client;
 }
 
-async function gateway(t) {
+async function gateway(t, options) {
   const server = createServer((req, res) => handle(req, res).catch(() => res.writeHead(400).end()));
   const origin = await listen(t, server);
-  const { handle, close } = await createGateway(server.address().port);
+  const { handle, close } = await createGateway(server.address().port, options);
   t.after(close);
   return origin;
 }
+
+test("device sign-in binds approval and both gRPC services to one browser and project", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const token = `test.${Buffer.from(JSON.stringify({ exp: Math.floor(now / 1000) + 90 })).toString("base64url")}.test`;
+  const action = encode([[6, encode([[1, 20]])]]);
+  const key = encodeDigest(await digestOf(action));
+  const destinations = [];
+  const blocked = Promise.withResolvers();
+  const upstream = await listen(t, grpcServer(async (req, res) => {
+    assert.equal(req.headers.authorization, `Bearer ${token}`);
+    assert.equal(req.headers["x-tuist-account-handle"], "team");
+    assert.equal(req.headers.cookie, undefined);
+    const message = decode(unframe(await new Response(req).bytes()).messages[0]);
+    assert.equal(text(first(message, 1)), "sample");
+    if (req.url === read && destinations.length === 3) return blocked.resolve();
+    if (req.url === read) return res.end(frame([encode([[1, encode([[1, key], [2, action]])]])]));
+    assert.equal(req.url, execute);
+    res.end(frame([encode([[3, true]])]));
+  }));
+  let storage = "grpcs://demo.kura.tuist.dev";
+  let pending = true;
+  const origin = await gateway(t, { project: "team/sample", dial(address) {
+    destinations.push(address);
+    return connect(upstream);
+  }, async fetch(url, options) {
+    assert.equal(options.redirect, "error");
+    if (url === "https://tuist.dev/api/auth/device_codes") return Response.json({ device_code: "private", user_code: "TEST-CODE",
+      verification_uri: "https://tuist.dev/auth/device", expires_in: 300, interval: 1 });
+    if (url === "https://tuist.dev/api/auth/device_code/private") {
+      if (pending) { pending = false; return new Response(null, { status: 202 }); }
+      return Response.json({ access_token: token, refresh_token: "unused" });
+    }
+    assert.equal(url, "https://tuist.dev/api/remote-execution/team/sample/capabilities");
+    assert.equal(options.headers.authorization, `Bearer ${token}`);
+    return Response.json({ endpoint: "grpcs://execution.tuist.dev", client_cas_endpoint: storage });
+  } });
+  const post = (path, cookie, headers, body) => fetch(origin + path, { method: "POST", body,
+    headers: { origin, "sec-fetch-site": "same-origin", cookie, ...headers } });
+  const start = async () => {
+    const response = await post("/device/start", "");
+    assert.deepEqual(await response.json(), { code: "TEST-CODE", url: "https://tuist.dev/auth/device", delay: 1000 });
+    return response.headers.get("set-cookie").split(";")[0];
+  };
+  const poll = cookie => { now += 1100; return post("/device/poll", cookie); };
+  const flow = await start();
+  assert.equal((await poll("")).status, 410);
+  assert.equal((await poll(flow)).status, 202);
+  const approved = await poll(flow);
+  assert.equal(approved.status, 204);
+  assert.equal((await poll(flow)).status, 410);
+  const cookie = approved.headers.getSetCookie()[0].split(";")[0];
+  const current = async cookie => fetch(origin + "/session", { headers: { cookie } });
+  const info = await (await current(cookie)).json();
+  assert.deepEqual(Object.keys(info).sort(), ["csrf", "project"]);
+  const headers = { "x-csrf-token": info.csrf, "x-project": "team/sample", "content-type": "application/grpc-web+proto" };
+  const path = `/executor/${crypto.randomUUID()}${execute}`;
+  const body = frame([encode([[6, key]])]);
+  assert.equal((await post(path, "", headers, body)).status, 401);
+  assert.equal((await post(path, cookie, { ...headers, "x-project": "team/other" }, body)).status, 403);
+  assert.equal((await post(path, cookie, headers, frame([encode([[1, "other"], [6, key]])]))).status, 400);
+  assert.equal((await post("/api/projects", cookie, headers)).status, 403);
+  assert.deepEqual(destinations, []);
+  const result = await post(path, cookie, headers, body);
+  assert.equal(first(decode(unframe(await result.bytes()).messages[0]), 3), 1);
+  assert.deepEqual(destinations, ["https://demo.kura.tuist.dev", "https://execution.tuist.dev"]);
+  const interrupted = assert.rejects(post(path, cookie, headers, body), /fetch failed/);
+  await within(blocked.promise);
+  assert.equal((await post("/logout", cookie, headers)).status, 204);
+  await within(interrupted);
+  assert.equal(destinations.length, 3);
+  assert.equal((await current(cookie)).status, 401);
+  const cancelled = await start();
+  await post("/device/cancel", cancelled);
+  assert.equal((await poll(cancelled)).status, 410);
+  const again = (await poll(await start())).headers.getSetCookie()[0].split(";")[0];
+  storage = "grpcs://demo.kura.tuist.dev.example.org";
+  assert.equal((await poll(await start())).status, 502);
+  now += 91000;
+  assert.equal((await current(again)).status, 401);
+});
 
 async function authorize(origin, change = () => {}) {
   const login = await fetch(`${origin}/login`, { redirect: "manual" });

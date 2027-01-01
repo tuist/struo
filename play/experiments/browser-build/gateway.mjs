@@ -1,16 +1,18 @@
 import { challenge, client, random, startIssuer, store } from "./issuer.mjs";
 import { forward } from "./native.mjs";
+import { deviceLogin } from "./device.mjs";
 
 const cookie = (key, value, seconds, path = "/") =>
   `${key}=${value}; Path=${path}; Max-Age=${seconds}; HttpOnly; SameSite=Strict`;
 
-export async function createGateway(port) {
+export async function createGateway(port, { project: target, fetch, dial } = {}) {
   const host = `127.0.0.1:${port}`;
   const origin = `http://${host}`;
   const registration = { client_id: client, redirect_uri: `${origin}/callback` };
-  const issuer = await startIssuer(registration.redirect_uri);
-  const base = `http://127.0.0.1:${issuer.address().port}`;
-  const request = (path, options) => fetch(base + path, {
+  const device = target && deviceLogin(target, fetch);
+  const issuer = !device && await startIssuer(registration.redirect_uri);
+  const base = issuer && `http://127.0.0.1:${issuer.address().port}`;
+  const request = (path, options) => globalThis.fetch(base + path, {
     ...options, redirect: "error", signal: AbortSignal.timeout(3000),
   });
   const pending = store();
@@ -30,7 +32,7 @@ export async function createGateway(port) {
     const value = key => cookies.find(c => c.startsWith(`${key}=`))?.slice(key.length + 1);
     const id = value("struo_session");
     const site = h["sec-fetch-site"];
-    if (get && req.url === "/login") {
+    if (!device && get && req.url === "/login") {
       if (site && site !== "none" && site !== "same-origin") return deny();
       const verifier = random();
       const state = random();
@@ -40,7 +42,7 @@ export async function createGateway(port) {
       return res.writeHead(302, { location: `${base}/authorize?${params}`,
         "set-cookie": cookie("struo_flow", flow, 120, "/callback") }).end();
     }
-    if (get && req.url.startsWith("/callback?")) {
+    if (!device && get && req.url.startsWith("/callback?")) {
       const p = new URL(req.url, origin).searchParams;
       const flow = pending.get(value("struo_flow"), true);
       if (!flow || p.getAll("state").length !== 1 || p.get("state") !== flow.state ||
@@ -58,6 +60,11 @@ export async function createGateway(port) {
     if (get && req.url !== "/session") return; // Static preview files.
     if (site !== "same-origin" && (!get || site !== undefined)) return deny();
     if (!get && (req.method !== "POST" || h.origin !== origin)) return deny();
+    if (device) {
+      const remote = await device.handle(req, res, value);
+      if (res.writableEnded) return;
+      return dispatch(req, res, remote);
+    }
     const session = sessions.get(id);
     if (!session) return deny(401);
     const headers = { authorization: `Bearer ${session.token}` };
@@ -72,10 +79,14 @@ export async function createGateway(port) {
       await request("/revoke", { method: "POST", headers });
       return res.writeHead(204, { "set-cookie": cookie("struo_session", "", 0) }).end();
     }
-    const route = /^\/executor\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(\/[^?]+)$/.exec(req.url)?.[1];
-    if (!route || h["content-type"] !== "application/grpc-web+proto" || h["x-upstream"] !== undefined) return deny();
-    if (!(Number(h["content-length"]) <= 65536)) return deny(413);
-    return forward(req, res, route);
+    return dispatch(req, res);
   }
-  return { handle, close: () => issuer.close() };
+  function dispatch(req, res, remote) {
+    const h = req.headers;
+    const route = /^\/executor\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(\/[^?]+)$/.exec(req.url)?.[1];
+    if (!route || h["content-type"] !== "application/grpc-web+proto" || h["x-upstream"] !== undefined) return res.writeHead(403).end();
+    if (!(Number(h["content-length"]) <= 65536)) return res.writeHead(413).end();
+    return forward(req, res, route, dial, remote);
+  }
+  return { handle, close: () => device ? device.close() : issuer.close() };
 }

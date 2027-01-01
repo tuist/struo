@@ -65,6 +65,26 @@ the built-in `c_library` implementation with the worker's compiler metadata.
 The adapter covers a private generated header, compilation and archiving,
 not arbitrary attributes, public headers or cross-compilation.
 
+## Private Tuist device sign-in
+
+Use a trusted, isolated machine and browser profile. Keep this server on
+loopback, without a portal or proxy. Prepare the static files and Linenoise
+fixture as above. With a disposable project that has remote execution enabled,
+run `TUIST_BUILD_PROJECT=account/project PORT=8083 node serve.mjs` and open
+`http://127.0.0.1:8083/` on that machine. Never set `LOCAL_NATIVELINK` for this mode.
+
+Choose **Sign in with Tuist**, open Tuist, enter the displayed code and approve
+only your own request. Return to the tab, check the project and commands, then
+choose **Build program**. This can consume remote compute and write cache entries.
+Use **Sign out** when finished. A running remote action may still finish.
+
+The device credential has your user permissions. The gateway keeps the access
+token in memory for at most ten minutes and discards the refresh token. It
+checks the configured project's capabilities and adds the account and project
+to each allowed build RPC. The browser gets an opaque HttpOnly session cookie.
+Use a dedicated test project: the gateway allows editable commands, does not
+isolate builds from that project's cache and supports only small batch transfers.
+
 ## Local NativeLink test
 
 Use a disposable, trusted Linux environment with GCC, binutils and Python 3.

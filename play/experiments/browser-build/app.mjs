@@ -3,10 +3,12 @@ import { Compute, workerFetch } from "./compute.mjs";
 import { digestOf } from "./reapi.mjs";
 
 const pinned = document.documentElement.hasAttribute("data-pinned");
+const device = document.documentElement.hasAttribute("data-device");
 const native = pinned || document.documentElement.hasAttribute("data-native");
 const remote = native || document.documentElement.hasAttribute("data-remote");
 const library = native && location.search === "?library" && await fetch("./library.json").then(r => r.json());
-const session = native && !pinned && await fetch("/session").then(r => r.ok && r.json());
+const info = native && !pinned && await fetch("/session").then(r => (r.ok || device && r.status === 401) && r.json());
+const session = info?.csrf && info;
 const headers = session ? { "x-csrf-token": session.csrf, "x-project": session.project } : {};
 const compute = new Compute(remote ? { headers, url: new URL(`./executor/${crypto.randomUUID()}`, location.href).href }
   : { url: "https://worker.invalid", fetch: workerFetch(new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" })) });
@@ -45,11 +47,52 @@ function loadPlan(signal) {
 }
 const sources = library ? ["src/answer.c", "config.h.in"] : native ? ["src/example.c", "src/linenoise.c", "src/linenoise.h"] : ["data/north.txt", "data/south.txt"];
 const download = $("#download");
+async function signIn(event) {
+  event.preventDefault();
+  const account = event.currentTarget;
+  account.hidden = true;
+  status.textContent = "Requesting a code…";
+  const post = path => fetch(`/device/${path}`, { method: "POST", signal: AbortSignal.timeout(15000) });
+  let cancelled = false;
+  try {
+    const start = await post("start");
+    if (!start.ok) throw Error();
+    const { code, url, delay } = await start.json();
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Open Tuist";
+    status.replaceChildren(link, ` and enter ${code}. Approve only this request.`);
+    account.textContent = "Cancel sign-in";
+    account.hidden = false;
+    account.onclick = async e => {
+      e.preventDefault();
+      cancelled = true;
+      try { await post("cancel"); } finally { location.reload(); }
+    };
+    while (!cancelled) {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (cancelled) return;
+      const poll = await post("poll");
+      if (poll.status === 202) continue;
+      if (poll.status === 204) return location.reload();
+      if (poll.status === 403) throw Error("Check project write access and remote execution.");
+      if (poll.status === 410) throw Error("Code expired or already used.");
+      throw Error();
+    }
+  } catch (error) {
+    status.textContent = error.message || "Could not sign in. Try again.";
+    account.hidden = false;
+    account.textContent = "Retry sign-in";
+    account.onclick = signIn;
+  }
+}
 if (native) {
   const account = $("#account");
   account.hidden = pinned;
   if (session) {
-    account.textContent = `Sign out · ${session.project}`;
+    account.textContent = device ? "Sign out" : `Sign out · ${session.project}`;
     account.onclick = async event => {
       event.preventDefault();
       active?.abort();
@@ -95,6 +138,16 @@ if (native) {
     link.href = library ? "./" : "?library";
     link.textContent = library ? "Try Linenoise" : "Try c_library";
     $("header").append(link);
+  }
+  if (device) {
+    $("#host").textContent = `Tuist · ${info.project}`;
+    $("p").textContent = "Your tab plans the build. Tuist runs the commands on Linux. Review the files and commands before building.";
+    $("#note").textContent = "Device sign-in gives the local gateway your Tuist permissions for up to 10 minutes. Sign out when done.";
+    if (!session) {
+      account.textContent = "Sign in with Tuist";
+      account.href = "#signin";
+      account.onclick = signIn;
+    }
   }
 }
 function state(index, value) {
@@ -215,4 +268,4 @@ function measure() {
 measure();
 button.onclick = build;
 button.disabled = native && !pinned && !session;
-status.textContent = button.disabled ? "Sign in with the test account to build" : "Ready to build";
+status.textContent = button.disabled ? (device ? "Sign in to build" : "Sign in with the test account to build") : "Ready to build";
