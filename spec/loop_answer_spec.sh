@@ -4,13 +4,49 @@ Describe 'keyed loop prompts'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'rejects an invalid loop input before starting the run'
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+def confirm(inputs):
+    ask_person("confirm", question = "Proceed?")
+loop(name = "release", inputs = {"version": "schemas/version.json"}, run = confirm)
+EOF
+    mkdir "$WORKSPACE/schemas"
+    echo '{"type":"string"}' > "$WORKSPACE/schemas/version.json"
+    git -C "$WORKSPACE" init -q -b main
+    git -C "$WORKSPACE" add struo.star schemas/version.json
+    git -C "$WORKSPACE" -c user.name=test -c user.email=test@example.com commit -qm initial
+    When call struo --format json run release --input 'version={"a":1}'
+    The status should be failure
+    The stderr should include 'version'
+    The stderr should include 'schema'
+    The stderr should include 'string'
+    The stdout should be blank
+  End
+
+  It 'accepts an unquoted number for a text input and continues the same run'
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+def confirm(inputs):
+    ask_person("confirm", question = "Release %s?" % inputs["version"])
+loop(name = "release", key = "version", inputs = {"version": "version.json"}, run = confirm)
+EOF
+    echo '{"type":"string"}' > "$WORKSPACE/version.json"
+    git -C "$WORKSPACE" init -q -b main
+    git -C "$WORKSPACE" add struo.star version.json
+    git -C "$WORKSPACE" -c user.name=test -c user.email=test@example.com commit -qm initial
+    struo run release --input version=2.1 > /dev/null
+    struo loop answer release confirm yes --input version=2.1 > /dev/null
+    When call struo --format json run release --input version=2.1
+    The status should be success
+    The stdout should include '"status":"passed"'
+  End
+
   follow_prompt() {
     cat > "$WORKSPACE/struo.star" <<'EOF'
 def confirm(inputs):
     ask_person("confirm", question = "Proceed?")
 loop(name = "fix-issue", key = "issue.number", inputs = {"issue": "issue.json"}, run = confirm)
 EOF
-    echo '{}' > "$WORKSPACE/issue.json"
+    echo '{"type":"object","required":["number","body"]}' > "$WORKSPACE/issue.json"
     git -C "$WORKSPACE" init -q -b main || return
     git -C "$WORKSPACE" add struo.star issue.json || return
     git -C "$WORKSPACE" -c user.name=test -c user.email=test@example.com commit -qm initial || return
