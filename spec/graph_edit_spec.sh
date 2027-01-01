@@ -469,6 +469,7 @@ STAR
     write_genrule genrule outs
     When call struo build
     The status should be failure
+    The stderr should include 'only `struo.star` declares'
     The stderr should include 'struo build copy'
   End
 End
