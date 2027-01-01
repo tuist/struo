@@ -900,6 +900,9 @@ def _apple_sources_import_xctest(sources):
         contents = host_file_read(path)
         if "import XCTest" in contents or "<XCTest/XCTest.h>" in contents:
             return True
+        if source.endswith(".swift") and "XCTest" in contents:
+            if "import XCTest" in " ".join(contents.replace("`", "").split()):
+                return True
     return False
 
 def _apple_swift_testing_filter(selector):

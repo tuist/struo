@@ -308,6 +308,9 @@ fn a_bundle_holding_xctest_cases_stays_with_the_xctest_host() {
 sources = {
     "/ws/Suite.swift": "import Testing\n@Test func a() {}\n",
     "/ws/Legacy.swift": "import XCTest\nclass Legacy: XCTestCase {}\n",
+    "/ws/Escaped.swift": "import Testing; import `XCTest`\n",
+    "/ws/Split.swift": "import Testing\nimport\nXCTest\n",
+    "/ws/Overlay.swift": "import XCTestSupport\n",
     "/ws/Bridge.m": "#import <XCTest/XCTest.h>\n",
 }
 def workspace_root():
@@ -319,6 +322,9 @@ def host_file_read(path):
 result = repr([
     _apple_sources_import_xctest(["Suite.swift"]),
     _apple_sources_import_xctest(["Suite.swift", "Legacy.swift"]),
+    _apple_sources_import_xctest(["Escaped.swift"]),
+    _apple_sources_import_xctest(["Split.swift"]),
+    _apple_sources_import_xctest(["Overlay.swift"]),
     _apple_sources_import_xctest(["Bridge.m"]),
     _apple_sources_import_xctest(["Missing.swift"]),
     _apple_swift_testing_filter("MathSuite/addsNumbers"),
@@ -330,7 +336,7 @@ result = repr([
 
     assert_eq!(
         result,
-        r#"[False, True, True, False, "MathSuite/addsNumbers\\(", ""]"#
+        r#"[False, True, True, True, True, True, False, "MathSuite/addsNumbers\\(", ""]"#
     );
 }
 
