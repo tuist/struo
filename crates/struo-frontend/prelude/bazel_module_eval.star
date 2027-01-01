@@ -108,6 +108,9 @@ def _bazel_evaluate_module(source, evaluator, bazel_version, is_root = False, ig
         preamble = _BAZEL_MODULE_PREAMBLE,
         modules = {},
         recording = True,
+        # A warm graph can leave large reusable arena chunks on this thread.
+        # Starlark counts their capacity toward the next module's heap limit.
+        limits = {"heap_bytes": 256 << 20},
     )
     calls = []
     for call in evaluated["records"]:
