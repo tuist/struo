@@ -93,9 +93,12 @@ impl KnownChanges {
     }
 }
 
+type Projection = Arc<tokio::sync::OnceCell<struo_core::KeyedSources>>;
+
 #[derive(Clone)]
 pub struct SourceDigestCache {
     inner: Arc<Inner>,
+    pub(super) projections: Arc<RwLock<HashMap<Digest, Projection>>>,
 }
 
 struct Inner {
@@ -254,6 +257,7 @@ impl SourceDigestCache {
             |cache| (cache.entries, cache.output_entries, cache.position),
         );
         let cache = Self {
+            projections: Default::default(),
             inner: Arc::new(Inner {
                 path,
                 entries: RwLock::new(entries),
