@@ -272,8 +272,10 @@ impl Run {
             )
         } else {
             format!(
-                "grant it with `struo loop grant {} {}`",
-                self.record.loop_target, wanted.name
+                "grant it with `struo loop grant {} {}{}`",
+                super::shell_word(&self.record.loop_target),
+                super::shell_word(&wanted.name),
+                super::input_hint(&self.spec, &self.record)
             )
         };
         Ok(Verdict::Pending(format!(
