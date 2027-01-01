@@ -26,7 +26,10 @@ pub use struo_foundation::local_state::{
     inherit_workspace_execution_lease, WorkspaceExecutionLease,
 };
 pub(crate) use struo_foundation::local_state::{lease, LeaseInheritance};
-pub use warm_up::{interrupt_warm_up, request_warm_up, warm_up_pending, WarmUp};
+pub use warm_up::{
+    expect_warm_up, interrupt_warm_up, request_warm_up, warm_up_pending, StoreRequest, WarmUp,
+};
+pub(crate) use warm_up::{request_store, warm_up_follows};
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
