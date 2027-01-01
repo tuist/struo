@@ -628,7 +628,12 @@ impl DeferredState {
         let context = scheduler.context.clone();
         let engine = scheduler.context.analyzer.clone();
         let memo = scheduler.context.analysis_memo.clone();
-        let cache = scheduler.context.cache.clone();
+        // A callback can copy private bytes into this and later requests.
+        let cache = if scheduler.context.producers.has_private_targets() {
+            scheduler.context.cache.local_tier()
+        } else {
+            scheduler.context.cache.clone()
+        };
         let workspace = scheduler.context.workspace.clone();
         let deferred_target = target.clone();
         let resources = scheduler.context.resources.clone();

@@ -720,12 +720,24 @@ run_action(
 
 The action must run locally and must have:
 
-- `cacheable = False` and `network` set to `"deny"` or `"bind-only"`
+- `cacheable = False` unless caching deterministic stdout as described below,
+  and `network` set to `"deny"` or `"bind-only"`
 - outputs under `.struo/out/`
 - no `inherit_parent_env`, `clean_paths`, `create_dirs`, `intermediate` or
   argument files
 - `stdout` and `stderr`, when set, as separate declared outputs that do not
   overlap another output
+
+Struo keeps deterministic stdout captures in the local cache for this checkout only.
+To opt in, explicitly set `cacheable = True`, set
+`network = "deny"`, supply nonempty `inputs` and `toolchain_identity`, and
+declare `stdout` as the only output. Leave `track_reads` off, omit `local_state`
+and leave `rewritten_inputs` empty. The sandbox still allows reads outside the inputs. Opt in only when the
+inputs, command, toolchain and environment fully determine the result and cache
+readers may see it. Declare these captures during target analysis, outside
+`expand_actions`. Local caching applies to the capture itself. A `defer_graph`
+callback that copies the text into another target can publish it through that
+target's outputs. Never capture secrets this way.
 
 Pass `private_path(output)` so the command writes where Struo collects the output.
 `TMPDIR`, `TMP` and `TEMP` name the private directory, and `HOME` does too unless
@@ -2636,7 +2648,8 @@ first build, or after a change, they report `deferred_graph_incomplete`.
 
 They also report it when Struo cannot check what the graph was built from. That
 happens when a target that feeds a callback uses `cacheable = False` or
-`inherit_parent_env = True`, or when a resolver runs `host_command`. A
+`inherit_parent_env = True`, caches stdout at the original workspace path,
+or when a resolver runs `host_command`. A
 [read-only command](#read-only-commands) whose reads Struo records avoids this.
 
 Checkouts that use the same cache directory share finished graphs. A target that
@@ -2735,6 +2748,17 @@ parallel. The solver still applies each dependency's constraints in order.
 If a batch fails, including when its combined inputs exceed the graph limits,
 Struo retries one pin at a time. `swift_package_metadata(speculative = True)` limits a
 manifest command in that batch to one minute. Serial retries have no such limit.
+
+For a remote Git dependency pinned to a commit, Struo can reuse the Swift tools
+version and the result of `swift package dump-package` across builds. Only
+`Package.swift` files that declare a package with literals and recognized
+`PackageDescription` members qualify for manifest reuse. Struo reruns manifests
+that read files or environment variables, use alternate Swift versions, or come
+from local packages during workspace resolution. A custom `swift` executable
+also disables workspace reuse. Direct `swift_package_metadata` declarations
+that supply a revision must identify the evaluator in `toolchain_identity`.
+The cache distinguishes the source, revision, toolchain, host platform,
+environment and SwiftPM configuration.
 
 On macOS, a `swift_package_workspace` with `Package.resolved` and Xcode's
 default Swift compiler can look up SDK and tool paths once during resolution.

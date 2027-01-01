@@ -2,7 +2,7 @@
 //! including argument files, archive entries, and the input digest and
 //! fingerprint that key each action.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::path::Path;
 
@@ -143,11 +143,23 @@ pub(super) fn prepare_declared_action_with_inputs(
     if effective_sandbox(declared.sandbox.as_deref(), sandbox_override)?
         == SandboxMode::ReadOnlyWorkspace
     {
+        let capture = declared.sandbox.as_deref() == Some("read-only-workspace")
+            && declared.network.as_deref() == Some("deny")
+            && !declared.inputs.is_empty()
+            && declared
+                .toolchain_identity
+                .as_deref()
+                .is_some_and(|id| !id.is_empty())
+            && declared.stdout.is_some()
+            && declared.outputs.as_slice() == declared.stdout.as_slice()
+            && declared.local_state.is_none()
+            && declared.rewritten_inputs.is_empty()
+            && !declared.track_reads;
         anyhow::ensure!(
-            declared.operation.is_none() && !declared.cacheable && !declared.inherit_parent_env
+            declared.operation.is_none() && (!declared.cacheable || capture) && !declared.inherit_parent_env
                 && !declared.intermediate && declared.clean_paths.is_empty()
                 && declared.create_dirs.is_empty() && declared.arg_files.is_empty(),
-            "read-only-workspace requires an uncached local command without setup, inherited environment, or intermediate outputs"
+            "read-only-workspace requires an uncached command or deterministic stdout capture without setup, inherited environment, or intermediate outputs"
         );
     }
     let inherited = with_inherited_env(workspace, declared, sandbox_override)?;
@@ -912,6 +924,28 @@ pub(super) fn compose_input_fingerprint_with_available(
 ) -> Result<InputFingerprintManifest> {
     let mut builder = InputDigestBuilder::new(b"struo.declared_action.input.v6\0");
     push_declared_action_metadata(&mut builder, declared, workspace)?;
+    // Read-only captures see original paths. A producer's blob digest cannot
+    // tell SourceCheck whether someone edited the checkout during the command.
+    if declared.is_workspace_capture() {
+        builder.push_bytes_component(
+            "command",
+            "workspace",
+            workspace.as_os_str().as_encoded_bytes(),
+        );
+        for value in declared.argv.iter().chain(declared.env.values()) {
+            let resolved = struo_core::resolve_execution_value(value, workspace);
+            builder.push_bytes(resolved.as_bytes());
+        }
+        for input in declared.inputs.iter().collect::<BTreeSet<_>>() {
+            if resolve_available_input(available_inputs, input).is_none() {
+                continue;
+            }
+            let digest = struo_core::digest_source_path(workspace, input);
+            // A pending restore has no stable preimage to publish against.
+            let digest = digest.unwrap_or_else(|_| struo_core::unrepeatable_digest());
+            builder.push_keyed_component("source", input, input.as_bytes(), &digest);
+        }
+    }
     super::input_sets::compose(&declared.inputs, &mut builder, |input| {
         if let Some(available) = resolve_available_input(available_inputs, input) {
             let digest = generated_input_digest(available_inputs, input, available);

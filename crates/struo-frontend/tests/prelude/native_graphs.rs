@@ -2768,6 +2768,38 @@ result = repr(accepted["lib"][0]["manifest"] == manifest)
 }
 
 #[test]
+fn swift_package_resolution_only_offers_remote_pins_to_the_default_evaluator() {
+    let source = package_source(
+        r#"
+def replay(kind, swift = "swift"):
+    pin = {"kind": kind, "location": "https://example.invalid/lib" if kind == "remoteSourceControl" else "/repos/lib", "version": "1.0.0", "revision": "a" * 40}
+    state = {"roots": [{"identity": "lib", "requirement": {"exact": "1.0.0"}}], "packages": {"lib": [pin]}, "tools_version": "6.4.2", "swift": "/tools/swift", "toolchain_identity": "swift-6.4.2", "selection_name": "selection"}
+    state["attrs"] = {"swift": swift}
+    ctx = {"args": state, "label": {"package": ""}, "after": [], "inputs": {}}
+    acquire = swift_package_resolution_round(ctx)
+    producer = acquire["targets"][0]["name"]
+    request = acquire["deferred"][0]
+    if request["read"]["./" + producer]:
+        fail("eligibility must not require a deferred read of the base manifest")
+    tree = {"kind": "tree", "output": ".struo/out/source/tree"}
+    tools = swift_package_resolution_round(dict(ctx, args = request["args"], after = [producer], inputs = {producer: [tree]}))
+    probe = tools["targets"][0]["name"]
+    manifest = swift_package_resolution_round(dict(ctx, args = tools["deferred"][0]["args"], after = [probe], inputs = {probe: [{"files": {"tools-version.txt": "6.4.0"}}]}))
+    return [step["targets"][0]["attrs"].get("revision") == pin["revision"] for step in [tools, manifest]]
+result = repr([
+    replay("remoteSourceControl"),
+    replay("remoteSourceControl", "/tools/wrapper"),
+    replay("localSourceControl"),
+])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        "[[True, True], [False, False], [False, False]]"
+    );
+}
+
+#[test]
 fn swift_package_manifest_actions_require_original_path_confinement() {
     let workspace = TempDir::new().unwrap();
     let source = package_source(
