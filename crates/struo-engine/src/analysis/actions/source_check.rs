@@ -10,7 +10,7 @@ use struo_cas::{ActionResult, CacheProvider, Digest};
 use struo_core::{ExecutionPermit, KeyedSources, SourceCheck};
 use struo_frontend::analysis::DeclaredAction;
 
-use super::super::source_digest_cache::SourceDigestCache;
+use super::super::source_digest_cache::{ProjectedSources, SourceDigestCache};
 use super::recovery::Producer;
 use super::DeclaredActionContext;
 
@@ -197,7 +197,7 @@ async fn start(
             .get_or_try_init(|| projected_sources(cache, outputs, modes, &group, lease))
             .await
         {
-            Ok(expected) => projected.extend_from_slice(expected),
+            Ok(expected) => projected.extend_from_slice(&expected.sources),
             Err(error) => {
                 tracing::debug!(%error, "cannot verify generated inputs; bypassing cache");
                 projected.extend(
@@ -249,7 +249,7 @@ async fn projected_sources(
     modes: BTreeMap<String, u32>,
     paths: &BTreeSet<String>,
     lease: &ExecutionPermit,
-) -> Result<KeyedSources> {
+) -> Result<ProjectedSources> {
     let tree = tempfile::tempdir()?;
     let result = ActionResult {
         exit_code: 0,
@@ -275,13 +275,13 @@ async fn projected_sources(
             }
             #[cfg(not(unix))]
             drop(modes);
-            paths
-                .into_iter()
-                .map(|path| {
-                    let digest = struo_core::digest_source_path(tree.path(), &path)?;
-                    Ok((path, digest))
-                })
-                .collect()
+            let mut projected = ProjectedSources::default();
+            for path in paths {
+                let source = struo_core::digest_source(tree.path(), &path)?;
+                projected.follows_links |= source.follows_links;
+                projected.sources.push((path, source.digest));
+            }
+            Ok(projected)
         })
         .await?
 }

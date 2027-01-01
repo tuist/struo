@@ -798,3 +798,39 @@ fn changes_match_requires_observed_inputs_to_retain_their_digest() {
 
     assert!(!cache.changes_match(workspace.path(), Some(&["source.rs".to_string()])));
 }
+
+#[tokio::test]
+async fn projections_last_across_builds_unless_they_cover_files_elsewhere() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir(workspace.path().join(".struo")).unwrap();
+    let digest = |text: &str| struo_cas::Digest::of_bytes(text.as_bytes());
+    let keys = ["inside", "outside", "huge", "late"];
+    let stored = |cache: &SourceDigestCache| {
+        keys.map(|key| cache.projection(digest(key)).get().map(|p| p.sources.len()))
+    };
+    let cache = SourceDigestCache::open(workspace.path());
+    for (key, follows_links, paths) in [
+        ("inside", false, 2),
+        ("outside", true, 2),
+        ("huge", false, super::MAX_PROJECTED_PATHS + 1),
+    ] {
+        let sources = (0..paths).map(|i| (format!("out/{i}"), digest(key)));
+        let projected = super::ProjectedSources {
+            sources: sources.collect(),
+            follows_links,
+        };
+        assert!(cache.projection(digest(key)).set(projected).is_ok());
+    }
+    assert_eq!(
+        stored(&cache),
+        [Some(2), Some(2), Some(super::MAX_PROJECTED_PATHS + 1), None]
+    );
+    drop(cache);
+
+    // A build that uses none of them keeps them for the next one.
+    let unused = SourceDigestCache::open(workspace.path());
+    unused.inner.dirty.store(true, Ordering::Relaxed);
+    drop(unused);
+    let cache = SourceDigestCache::open(workspace.path());
+    assert_eq!(stored(&cache), [Some(2), None, None, None]);
+}
