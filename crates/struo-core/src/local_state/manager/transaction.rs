@@ -139,9 +139,18 @@ impl LocalStateTransaction {
 #[cfg(target_os = "linux")]
 impl StagedOutputs {
     /// Swap what the command wrote with what was there. A file is always the old
-    /// one or the new one, also when this process is killed.
-    pub fn publish(&self) -> Result<()> {
+    /// one or the new one, also when this process is killed. What the command
+    /// left out of `outputs` goes away, so it can't pass for a new output.
+    pub fn publish(&self, outputs: &[String]) -> Result<()> {
         use rustix::fs::{renameat_with, RenameFlags, CWD};
+        for name in outputs
+            .iter()
+            .filter_map(|output| std::path::Path::new(output).file_name())
+        {
+            if self.staging.join(name).symlink_metadata().is_err() {
+                let _ = std::fs::remove_file(self.directory.join(name));
+            }
+        }
         for entry in std::fs::read_dir(&self.staging)? {
             let from = entry?.path();
             let to = self.directory.join(from.file_name().unwrap_or_default());

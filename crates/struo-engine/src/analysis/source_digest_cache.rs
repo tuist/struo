@@ -16,7 +16,7 @@ use persistence::CacheFileRef;
 
 const SCHEMA: &str = "struo.source-digests.v7";
 /// Beyond this many, only what the last build used is kept.
-const MAX_PROJECTIONS: usize = 4096;
+const MAX_PROJECTED_PATHS: usize = 65_536;
 
 /// What a filesystem watcher can say about the window since this cache was
 /// written.
@@ -96,7 +96,14 @@ impl KnownChanges {
 }
 
 /// What the sources inside some cached outputs hold, which their digests decide.
-type Projection = Arc<tokio::sync::OnceCell<struo_core::KeyedSources>>;
+#[derive(Debug, Default)]
+pub(super) struct ProjectedSources {
+    pub(super) sources: struo_core::KeyedSources,
+    /// The digests cover files elsewhere, which can change on their own.
+    pub(super) follows_links: bool,
+}
+
+type Projection = Arc<tokio::sync::OnceCell<ProjectedSources>>;
 
 #[derive(Default)]
 struct StoredProjection {
@@ -285,6 +292,10 @@ impl SourceDigestCache {
                     projections
                         .into_iter()
                         .map(|(key, sources)| {
+                            let sources = ProjectedSources {
+                                sources,
+                                follows_links: false,
+                            };
                             let sources = Arc::new(tokio::sync::OnceCell::new_with(Some(sources)));
                             (
                                 key,
@@ -1142,11 +1153,21 @@ impl Inner {
             self.dirty.store(true, Ordering::Release);
             return;
         };
-        let full = projections.len() > MAX_PROJECTIONS;
-        let projections = projections
+        let mut kept = projections
             .iter()
-            .filter(|(_, stored)| stored.used || !full)
-            .filter_map(|(key, stored)| Some((*key, stored.sources.get()?)))
+            .filter_map(|(key, stored)| {
+                let projected = stored.sources.get()?;
+                (!projected.follows_links).then_some((stored.used, *key, &projected.sources))
+            })
+            .collect::<Vec<_>>();
+        kept.sort_by_key(|(used, ..)| !used);
+        let mut room = MAX_PROJECTED_PATHS;
+        let projections = kept
+            .into_iter()
+            .filter_map(|(_, key, sources)| {
+                room = room.checked_sub(sources.len().max(1))?;
+                Some((key, sources))
+            })
             .collect();
         let cache = CacheFileRef {
             schema: SCHEMA,
