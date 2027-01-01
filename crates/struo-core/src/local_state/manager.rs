@@ -312,6 +312,10 @@ pub struct LocalStateTransaction {
     lease: Option<Arc<KernelLease>>,
 }
 
+/// Files a command is about to write, moved out of its way, with where they
+/// were. Dropping this puts back those the command did not write.
+pub struct ReplacedOutputs(Vec<(PathBuf, PathBuf)>);
+
 impl LocalStateTransaction {
     pub(crate) fn kernel_lease(&self) -> Option<Weak<KernelLease>> {
         self.lease.as_ref().map(Arc::downgrade)
@@ -459,6 +463,10 @@ impl LocalExecutionState {
         ] {
             records::directory(directory)?;
         }
+        // A build that was killed leaves the files it had set aside.
+        let replaced = root.join("replaced");
+        records::remove_data(&replaced)?;
+        records::directory(&replaced)?;
         records::directory(&workspace.join(".struo/locks/local-execution-state"))?;
         let boot = records::boot()?;
         let root_identity = root_identity(&workspace)?;

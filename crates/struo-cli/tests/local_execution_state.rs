@@ -1354,6 +1354,7 @@ fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
 /// With the source `daemon`, it leaves a process outside its group that also waits.
 /// A source that starts with `large` makes the output large, and one that starts
 /// with `large-random` makes it different each time.
+/// With the source `fail`, it says whether its output existed and writes none.
 /// With the source `late`, a build interrupts the warm-up as the compiler exits.
 const WARM_MODULE: &str = r#"
 def _impl(ctx):
@@ -1364,6 +1365,10 @@ def _impl(ctx):
     script = """
 source=$(cat "$1"); out="$2"; state="$3"
 touch "$out.temporary"; rm "$out.temporary"
+if [ "$source" = fail ]; then
+    [ -e "$out" ] && echo present > before || echo absent > before
+    exit 1
+fi
 if [ -n "$state" ]; then
     history=empty; [ ! -f "$state/history" ] || history=$(cat "$state/history")
     echo "$$" > pid
@@ -1581,6 +1586,37 @@ fn a_large_output_is_stored_after_the_build() {
         build("large-off"),
         ("large-lost/large-off".to_owned(), false)
     );
+}
+
+/// Replacing a large file can be much slower than creating one, so the compiler
+/// finds no old output. A failed edit must not cost the last one that worked.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_failed_edit_keeps_the_output_it_would_have_replaced() {
+    let fixture = WarmFixture::new("A");
+    let off = [("STRUO_WARM_UP", "0")];
+    fixture.build(&off);
+    fixture.write("source", "B");
+    assert_eq!(fixture.build(&off), "empty/B");
+
+    fixture.write("source", "fail");
+    let failed = command(fixture.root.path(), fixture.home.path(), "app")
+        .envs(off)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    let before = std::fs::read_to_string(fixture.root.path().join("before")).unwrap();
+    assert_eq!(before, "absent\n");
+    assert_eq!(fixture.value(), "empty/B");
+
+    let replaced = fixture
+        .root
+        .path()
+        .join(".struo/local-execution-state/replaced");
+    std::fs::write(replaced.join("killed"), "").unwrap();
+    fixture.write("source", "C");
+    fixture.build(&off);
+    assert_eq!(std::fs::read_dir(replaced).unwrap().count(), 0);
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -39,8 +39,8 @@ pub use struo_foundation::wait_bounded_command;
 mod local_state;
 pub use local_state::{
     expect_warm_up, inherit_workspace_execution_lease, interrupt_warm_up, request_warm_up,
-    warm_up_pending, LocalExecutionState, LocalStateTransaction, StoreRequest, WarmUp,
-    WorkspaceExecutionLease,
+    warm_up_pending, LocalExecutionState, LocalStateTransaction, ReplacedOutputs, StoreRequest,
+    WarmUp, WorkspaceExecutionLease,
 };
 pub use struo_foundation::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_RUNS_FEATURE};
 #[cfg(target_os = "linux")]

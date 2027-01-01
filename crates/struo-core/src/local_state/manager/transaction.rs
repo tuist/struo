@@ -2,7 +2,7 @@ use anyhow::Result;
 
 use super::super::lease::{lock_file, try_lock};
 use super::super::records;
-use super::{now, LocalStateTransaction};
+use super::{now, LocalStateTransaction, ReplacedOutputs};
 
 impl LocalStateTransaction {
     /// Discard retained compiler data before starting any writers in this attempt.
@@ -32,6 +32,29 @@ impl LocalStateTransaction {
     #[cfg(not(unix))]
     pub fn link_outputs(&self, _directory: &std::path::Path) -> Result<()> {
         anyhow::bail!("local execution state requires Linux or macOS")
+    }
+
+    /// Move the files the command is about to write out of its way.
+    ///
+    /// Replacing a file makes ext4 write the new contents to disk before the
+    /// rename returns, which takes seconds for a large library. Creating one
+    /// does not. A file that can't be moved stays where it is.
+    pub fn set_outputs_aside(
+        &self,
+        outputs: impl IntoIterator<Item = std::path::PathBuf>,
+    ) -> ReplacedOutputs {
+        let directory = self.state.0.root.join("replaced");
+        ReplacedOutputs(
+            outputs
+                .into_iter()
+                .filter(|output| output.symlink_metadata().is_ok_and(|file| file.is_file()))
+                .filter_map(|output| {
+                    let aside = directory.join(uuid::Uuid::new_v4().to_string());
+                    std::fs::rename(&output, &aside).ok()?;
+                    Some((output, aside))
+                })
+                .collect(),
+        )
     }
 
     /// Poll while writers run. Require free filesystem space for all outstanding
@@ -105,6 +128,33 @@ impl LocalStateTransaction {
             }
             Ok(())
         })
+    }
+}
+
+impl ReplacedOutputs {
+    /// Put back what the command did not write, then remove the rest without
+    /// waiting for it.
+    pub fn settle(mut self) {
+        self.put_back();
+        tokio::task::spawn_blocking(move || drop(self));
+    }
+
+    fn put_back(&mut self) {
+        self.0.retain(|(output, aside)| {
+            let missing = output
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+            !(missing && std::fs::rename(aside, output).is_ok())
+        });
+    }
+}
+
+impl Drop for ReplacedOutputs {
+    fn drop(&mut self) {
+        self.put_back();
+        for (_, aside) in &self.0 {
+            let _ = std::fs::remove_file(aside);
+        }
     }
 }
 

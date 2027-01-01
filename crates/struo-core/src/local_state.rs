@@ -21,7 +21,7 @@ mod manager;
 mod records;
 mod warm_up;
 
-pub use manager::{LocalExecutionState, LocalStateTransaction};
+pub use manager::{LocalExecutionState, LocalStateTransaction, ReplacedOutputs};
 pub use struo_foundation::local_state::{
     inherit_workspace_execution_lease, WorkspaceExecutionLease,
 };

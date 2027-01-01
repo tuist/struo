@@ -117,11 +117,26 @@ pub(super) async fn execute(
     state: Option<&struo_core::LocalStateTransaction>,
 ) -> Result<struo_cas::ActionResult> {
     let lease = lease.with_local_state_lease(state);
+    let replaced = match (state, &declared.local_state) {
+        (Some(state), Some(declared_state)) if declared_state.output_dir.is_some() => {
+            let outputs = declared
+                .outputs
+                .iter()
+                .filter(|output| !declared.inputs.contains(output))
+                .map(|output| context.workspace.join(output));
+            Some(state.set_outputs_aside(outputs))
+        }
+        _ => None,
+    };
     let mut execute: futures::future::BoxFuture<'_, Result<struo_cas::ActionResult>> =
         Box::pin(readiness::execute(context, action, declared, lease));
     // On a full disk, a command that can do without its state keeps running.
     let Some(state) = state.filter(|_| requires_state(declared)) else {
-        return execute.await;
+        let result = execute.await;
+        if let Some(replaced) = replaced {
+            replaced.settle();
+        }
+        return result;
     };
     let mut interval = tokio::time::interval(std::time::Duration::from_millis(200));
     loop {
