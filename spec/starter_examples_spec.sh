@@ -158,6 +158,25 @@ Describe 'portable starter examples'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'validates the lint starter without writing Python bytecode beside imported files'
+    mkdir -p "$WORKSPACE/modules" "$WORKSPACE/tools" "$WORKSPACE/src"
+    struo --format json query module-contract > "$SPEC_ROOT/contract"
+    jq -r .lint_starter "$SPEC_ROOT/contract" > "$WORKSPACE/modules/lint.star"
+    echo 'import helper' > "$WORKSPACE/tools/lint_adapter.py"
+    jq -r .lint_adapter_starter "$SPEC_ROOT/contract" >> "$WORKSPACE/tools/lint_adapter.py"
+    touch "$WORKSPACE/tools/helper.py" "$WORKSPACE/src/example.txt"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$SPEC_PYTHON3" > "$WORKSPACE/python.sh"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+load("modules/lint.star", "scripted_lint")
+genrule(name = "python", srcs = ["python.sh"], outs = ["python"], cmd = "cp $< $@", executable = True)
+scripted_lint(name = "lint", srcs = ["src/*.txt"], dependencies = {"python": ["python"]}, analyzer = "TODO checker", program = "tools/lint_adapter.py", data = ["tools/helper.py"])
+EOF
+    When call struo --format json query validate-actions lint --verb lint
+    The status should be success
+    The stdout should include '"valid":true'
+    The stdout should include '"actions_run":1'
+  End
+
   It 'writes and executes every portable starter'
     When call verify_portable_starter_examples
     The status should be success
