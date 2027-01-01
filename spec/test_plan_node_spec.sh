@@ -25,6 +25,46 @@ EOF
     The output should equal '[[],["local"]]'
   End
 
+  declare_docs() {
+    touch "$WORKSPACE/README"
+    echo 'filegroup(name = "docs", srcs = ["README"])' >> "$WORKSPACE/struo.star"
+  }
+
+  It 'succeeds without running batches when the changed file affects no tests'
+    declare_docs
+
+    When call struo --format json test --changed-path README
+    The status should be success
+    The stdout should include '"changed_paths":["README"]'
+    The stdout should include '"batches":[]'
+    The stdout should include '"attempts":[]'
+    The stdout should include '"runs":[]'
+  End
+
+  It 'fails when only incompatible tests are affected despite unrelated compatible tests'
+    add_arguments control 'target_compatible_with = ["incompatible"]'
+
+    When call struo test --changed-path test/control.test.mjs
+    The status should equal 2
+    The stderr should include 'skipping `control`'
+    The stderr should include 'no tests to run'
+  End
+
+  It 'distinguishes unaffected from incompatible tests through MCP'
+    declare_docs
+    add_arguments control 'target_compatible_with = ["incompatible"]'
+    When call /bin/sh -c '
+      printf "%s\n" "$3" "$4" | "$1" -C "$2" mcp --allow-run | jq -es '\''
+        .[0].result.structuredContent.result.runs == [] and .[1].result.isError == true
+      '\''
+    ' sh "$STRUO_BIN" "$WORKSPACE" \
+      '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_run_tests","arguments":{"changed_paths":["README"]}}}' \
+      '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"struo_run_tests","arguments":{"changed_paths":["test/control.test.mjs"]}}}'
+    The status should be success
+    The stdout should equal 'true'
+    The stderr should include 'skipping `control`'
+  End
+
   It 'keeps the whole test scope for an additional unknown path'
     When call plan '--changed-path=test/local example.test.mjs' --changed-path=test/unknown.mjs
     The status should be success

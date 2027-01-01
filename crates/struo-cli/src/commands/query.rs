@@ -1011,7 +1011,7 @@ pub(crate) fn test_plan_for_paths_with_graph(
     graph: &[struo_frontend::GraphTarget],
     changed_paths: &[String],
 ) -> Result<test_plan::TestPlan> {
-    test_plan::plan(workspace, graph, changed_paths)
+    test_plan::plan_for_execution(workspace, graph, changed_paths)
 }
 
 pub(crate) fn default_test_plan_with_graph(
