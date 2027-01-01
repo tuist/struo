@@ -220,6 +220,12 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             icon: "containers"
           },
           %Item{
+            label: "Dart",
+            slug: "/docs/guide/graph/dart",
+            icon: "dart",
+            status: :experimental
+          },
+          %Item{
             label: "Elixir",
             slug: "/docs/guide/graph/elixir",
             icon: "elixir"
@@ -491,6 +497,10 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           target_group("Containers", ~w(dockerfile_image oci_layer oci_image oci_index
                 oci_pull oci_import oci_load oci_push)),
           target_group("Cross-platform", ~w(swift_android_library kotlin_apple_framework)),
+          target_group(
+            "Dart",
+            ~w(pub_workspace pub_dependencies dart_package dart_binary dart_test)
+          ),
           target_group("Elixir", ~w(mix_workspace mix_dependencies mix_package mix_project
                 mix_release elixir_library elixir_test mix_hex_metadata mix_hex_source
                 mix_repository_metadata mix_resolved_dependencies mix_source_metadata)),

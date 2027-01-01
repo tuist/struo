@@ -336,6 +336,16 @@ A `workspace.blood` or `package.blood` needs no declaration. See the
 - [`cmake_target`](/reference/prelude/cmake_target): resolver-generated
   logical CMake target metadata
 
+## Dart target kinds
+
+Start with the [Dart guide](/guide/graph/dart).
+
+- [`pub_workspace`](/reference/prelude/pub_workspace) reads packages and workspace members.
+- [`pub_dependencies`](/reference/prelude/pub_dependencies) verifies locked pub.dev archives.
+- [`dart_package`](/reference/prelude/dart_package) runs the analyzer.
+- [`dart_binary`](/reference/prelude/dart_binary) builds and runs a host executable.
+- [`dart_test`](/reference/prelude/dart_test) runs a package test suite.
+
 ## Zig target kinds
 
 Compiled Zig targets select LLVM by default and require a compiler with LLVM

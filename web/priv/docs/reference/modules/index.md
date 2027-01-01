@@ -2416,6 +2416,19 @@ call `struo_lock_stale` when they don't satisfy the manifests.
 
 ## Native Project Discovery Contract
 
+For example, the built-in [pub workspace](/reference/prelude/pub_workspace)
+recognizes `pubspec.yaml`. During `struo lock` it runs Pub on staged manifests
+and converts the result into one proposal for `struo.lock/pub/`. The generated
+dependency target carries the request identity in `_refresh`, the starting
+resolution in `_seed`, and the packages to upgrade in `_update`. During builds,
+`_local` holds local dependency paths. If discovery skips a malformed project,
+`_problem` explains why an explicit build of the workspace fails.
+The resolver connects the package checks, binaries
+and test suites to one [locked dependency set](/reference/prelude/pub_dependencies).
+That provider supplies `pub_cache`, the staged cache location, `pub_inputs`,
+the verified source directories and checksum files consumers declare as inputs,
+and `pub_lock`, the private lockfile contents when Struo supplies the pins.
+
 `native_project(...)` recognizes a project by its own files, so people do not need a
 `struo.star`. For example, `pyproject.toml` creates a [`python_dependencies`](/reference/prelude/python_dependencies)
 seed whose resolver expands local extras and adds a test suite for an active

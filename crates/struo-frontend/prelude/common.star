@@ -803,6 +803,25 @@ def _test_output_dir(ctx):
         return ctx["build_dir"] + "/test/batches/" + batch_id
     return ctx["build_dir"] + "/test"
 
+def _suite_info(ctx, suite, files, command):
+    target = ctx["label"]["id"]
+    test_dir = _test_output_dir(ctx)
+    return {
+        "label_id": target, "target_kind": suite + "_test", "affected_inputs": files,
+        "test_info": {
+            "schema": "struo.test_info.v1", "target": target,
+            "runner": {"type": suite, "display_name": suite, "metadata": {"unit": "suite"}},
+            "command": command,
+            "outputs": {"results": test_dir + "/test_results.json", "logs": [test_dir + "/" + suite + ".log"], "native_results": [], "coverage": []},
+            "listing": {"supported": False, "strategy": "unsupported"},
+            "filtering": {"case_filtering": "unsupported"},
+            "sharding": {"supported": False, "granularity": "target"},
+            "retries": {"supported": False, "default_attempts": 1},
+            "execution": {"cacheable": True, "run_from_workspace_root": True},
+            "labels": [], "metadata": {},
+        },
+    }
+
 def _basename(path):
     normalized = path.replace("\\", "/")
     parts = normalized.split("/")

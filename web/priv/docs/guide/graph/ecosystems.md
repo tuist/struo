@@ -23,6 +23,7 @@ says that it found no project, look for your language in the second table.
 | `pyproject.toml` | [Python dependencies and pytest](/reference/prelude/python_dependencies) |
 | `go.mod` or `go.work` | [Go](/guide/graph/go) |
 | `mix.exs` | [Elixir](/guide/graph/elixir) |
+| `pubspec.yaml` | [Dart](/guide/graph/dart) |
 | `.xcodeproj` or `.xcworkspace` | [Xcode Projects](/guide/graph/apple/xcode) |
 | `Package.swift` | [Swift Packages](/guide/graph/swift-packages) |
 | `CMakeLists.txt` | [CMake](/guide/graph/cmake) |

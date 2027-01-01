@@ -122,6 +122,9 @@ html[data-pointer] .noora-menu[data-trigger="split"]:has(:focus-visible) {
 #docs-sidebar [data-part="nav-item-icon"][data-icon="cplusplus"] {
   --nav-icon-mask: url("/images/languages/cplusplus.svg");
 }
+#docs-sidebar [data-part="nav-item-icon"][data-icon="dart"] {
+  --nav-icon-mask: url("/images/languages/dart.svg");
+}
 #docs-sidebar [data-part="nav-item-icon"][data-icon="go"] {
   --nav-icon-mask: url("/images/languages/go.svg");
 }

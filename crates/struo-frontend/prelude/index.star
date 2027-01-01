@@ -130,6 +130,7 @@ PRELUDE_SOURCES = [
     "elixir_git.star",
     "elixir_acquisition.star",
     "elixir.star",
+    "dart.star",
     "python_markers.star",
     "python_resolution.star",
     "pyproject.star",
@@ -189,6 +190,7 @@ PRELUDE_DEPENDENCIES = {
     "script_environment.star": ["javascript_dependencies.star"],
     "nix.star": ["rust_distribution.star"],
     "release_file.star": ["struo_lock.star"],
+    "dart.star": ["struo_lock.star"],
     "github_release.star": ["release_file.star", "struo_lock.star"],
     "http_release.star": ["release_file.star", "struo_lock.star"],
     "github_actions.star": ["github_jobs.star"],
@@ -404,6 +406,7 @@ PRELUDE_TARGET_KINDS = {
         "elixir_library",
         "elixir_test",
     ],
+    "dart.star": ["pub_workspace", "pub_dependencies", "dart_package", "dart_binary", "dart_test"],
     "python.star": ["python_dependencies", "pytest_test"],
     "ruby.star": [
         "rspec_test",

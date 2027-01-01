@@ -1,0 +1,113 @@
+# Dart packages
+
+Struo discovers Dart packages and pub workspaces from `pubspec.yaml`.
+It can resolve dependencies, analyze packages,
+build native command-line programs and run tests. It doesn't build Flutter apps.
+
+## Build a package
+
+Install the [Dart SDK](https://dart.dev/get-dart) and put `dart` on `PATH`.
+Without the SDK, `struo build` skips automatically selected Dart targets.
+If discovery finds an invalid manifest, a missing or nested workspace member,
+an unsupported lockfile or a symlink in the sources, Struo warns and skips
+the Dart project. Declare `pub_workspace` explicitly to treat these as errors.
+Run these commands at the package or workspace root:
+
+```sh
+struo lock
+struo query targets
+struo build
+struo test
+```
+
+`struo lock` runs Pub in a private copy of the project. It uses an existing
+`pubspec.lock` as a starting point when there are no Struo pins. Commit
+`struo.lock/pub/`, which records the version and SHA-256 of each pub.dev
+package. Struo leaves your `pubspec.lock` and `.dart_tool` alone.
+
+Once Struo has pins, they take precedence over `pubspec.lock`. Builds fetch
+and verify the pinned archives, then ask Pub to check the resolution offline.
+Run `struo lock` after changing dependencies. It keeps compatible pins and
+removes unused ones. Use `struo lock --check` in CI to detect changes without
+writing them. Both commands use the Dart SDK and can contact pub.dev.
+
+To upgrade a package, run `struo lock --update path` or request a specific
+version with `struo lock --update path@1.9.1`. Omit the package name to
+upgrade everything the manifests allow.
+
+For a package named `greeting` with `bin/greeting.dart`, try:
+
+```sh
+struo build greeting.check
+struo run greeting.greeting -- Ada
+struo test greeting.test
+```
+
+`greeting.check` runs the analyzer. Struo names programs after the package
+and the file under `bin/`. `greeting.greeting` compiles the program for this
+computer and runs it with `Ada` as the first argument. A second entry point
+such as `bin/send.dart` gets the name `greeting.send`.
+
+## What a change rebuilds
+
+Struo always caches analysis results and whole executables. It doesn't track
+reads outside the declared inputs. If the analyzer or compiler reads an
+undeclared file, changing that file can leave you with a stale result.
+Editing a test doesn't recompile the program.
+Editing a workspace library invalidates programs and tests that depend on it.
+When a package uses a hosted dependency, Struo includes all workspace libraries
+because the hosted dependency might use one of them. This can rebuild unrelated
+packages. All members also share the manifests and lockfile.
+
+If `analysis_options.yaml` includes local files, list those files in `test_data`
+in the root `pub_workspace`. Struo stages these extra inputs for analysis and
+tests. It doesn't follow analyzer includes automatically.
+
+## Test caching
+
+Each package with a `test/` file ending in `_test.dart` gets one suite.
+**Tests run every time by default.** Struo stages `lib/`, `bin/`, `test/`,
+`test_data/`, `test_fixes/`, Dart files and the manifest in `example/`, and the analyzer
+and test configuration. It doesn't sandbox
+file reads or track external changes. With `cache_tests` enabled, a test that
+reads an undeclared file can reuse an outdated pass. Leave packages that use live services,
+the clock or files outside the workspace out of `cache_tests`.
+
+If every input is known, list the package name in `cache_tests` in the root
+`struo.star`. For example, these tests also read fixture files and a language
+setting:
+
+```starlark
+pub_workspace(
+    name = "pub",
+    cache_tests = ["greeting"],
+    test_data = ["fixtures/**/*"],
+    test_env_inherit = ["GREETING_LANGUAGE"],
+)
+```
+
+The extra files and environment variables apply to every suite in this
+workspace. Their values affect cache reuse. Use only non-secret settings.
+Remove a package from `cache_tests` to turn off reuse for that suite.
+
+For tests that launch Node or Chrome, you may need to list `PATH` or
+`CHROME_EXECUTABLE` in `test_env_inherit`. Tests use a private temporary
+directory by default. If Chrome reports that its socket path is too long,
+set `TMPDIR` to a short, writable directory and list it in `test_env_inherit`.
+Leave caching off for these suites: replacing a browser at the same path
+doesn't change the value of the environment variable.
+
+## Migration limits
+
+- Struo pins public pub.dev archives. It doesn't support Git or private
+  registries. Direct relative path dependencies must stay under the pub root.
+  Struo stages their manifests and libraries as source inputs. Use
+  [pub workspace members](https://dart.dev/tools/pub/workspaces) for nested
+  path dependencies.
+- List members in the root manifest. Struo doesn't support nested workspaces,
+  symlinked inputs or fixtures under `.dart_tool/`.
+- A Flutter SDK dependency excludes the whole pub workspace. Pub resolves
+  all members together, even when you select a single Dart package.
+- Run code generators before Struo. The analyzer checks staged sources,
+  not every file in the checkout. Run `dart analyze` directly to check
+  additional directories such as `tool/` and `example/`.
