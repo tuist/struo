@@ -2802,6 +2802,11 @@ kinds that use these functions,
 [`swift_package_workspace`](/reference/prelude/swift_package_workspace) and
 [`xcode_workspace`](/reference/prelude/xcode_workspace), suit most projects.
 
+Like SwiftPM, Struo suppresses Swift compiler warnings in dependencies fetched
+from Git or a package registry, including macros. A local Git repository pinned
+to a revision counts as a Git dependency. The root package and dependencies
+declared with `.package(path:)` keep their own warning settings.
+
 For Swift package targets in batch mode, Struo defaults to one compiler job per
 ten Swift source files, rounded up, with a maximum of eight. An explicit `-j`
 setting takes precedence. The default depends on the sources rather than the
