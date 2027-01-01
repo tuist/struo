@@ -125,6 +125,104 @@ pub(crate) fn digest_file_blob(
     Ok(writer.finish())
 }
 
+/// [`digest_file_blob`] of a large file, hashed by up to `workers` threads that
+/// each read their own parts of it.
+#[cfg(unix)]
+pub(crate) fn digest_large_file_blob(
+    path: &Path,
+    metadata: &std::fs::Metadata,
+    workers: usize,
+) -> std::io::Result<Digest> {
+    use blake3::hazmat::{merge_subtrees_non_root, merge_subtrees_root, HasherExt, Mode};
+    use std::os::unix::fs::FileExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // BLAKE3 hashes a tree, so parts of a power of two bytes can be hashed on
+    // their own and merged.
+    const PART: u64 = 8 * 1024 * 1024;
+    const BUFFER: usize = 256 * 1024;
+
+    fn merge(parts: &[blake3::hazmat::ChainingValue]) -> blake3::hazmat::ChainingValue {
+        if let [only] = parts {
+            return *only;
+        }
+        let (left, right) = parts.split_at(parts.len().next_power_of_two() / 2);
+        merge_subtrees_non_root(&merge(left), &merge(right), Mode::Hash)
+    }
+
+    let header = file_blob_header(metadata);
+    let header_len = header.len() as u64;
+    let total = header_len + metadata.len();
+    let parts = usize::try_from(total.div_ceil(PART)).map_err(std::io::Error::other)?;
+    if parts < 2 {
+        return digest_file_blob(path, metadata);
+    }
+    let file = std::fs::File::open(path)?;
+    let hash_part = |index: usize, buffer: &mut [u8]| {
+        let mut offset = index as u64 * PART;
+        let end = (offset + PART).min(total);
+        let mut hasher = blake3::Hasher::new();
+        hasher.set_input_offset(offset);
+        if index == 0 {
+            hasher.update(&header);
+            offset = header_len;
+        }
+        while offset < end {
+            let wanted = usize::try_from(end - offset).map_or(BUFFER, |left| left.min(BUFFER));
+            file.read_exact_at(&mut buffer[..wanted], offset - header_len)?;
+            hasher.update(&buffer[..wanted]);
+            offset += wanted as u64;
+        }
+        Ok::<_, std::io::Error>(hasher.finalize_non_root())
+    };
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut buffer = vec![0; BUFFER];
+        let mut hashed = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            if index >= parts {
+                return Ok::<_, std::io::Error>(hashed);
+            }
+            hashed.push((index, hash_part(index, &mut buffer)?));
+        }
+    };
+    let mut hashed = std::thread::scope(|scope| {
+        let helpers = (1..workers.min(parts))
+            .map(|_| scope.spawn(work))
+            .collect::<Vec<_>>();
+        let mut hashed = work()?;
+        for helper in helpers {
+            hashed.extend(
+                helper
+                    .join()
+                    .map_err(|_| std::io::Error::other("hasher thread panicked"))??,
+            );
+        }
+        Ok::<_, std::io::Error>(hashed)
+    })?;
+    if file.metadata()?.len() != metadata.len() {
+        return Err(std::io::Error::other("file changed while it was hashed"));
+    }
+    hashed.sort_unstable_by_key(|(index, _)| *index);
+    let values = hashed
+        .into_iter()
+        .map(|(_, value)| value)
+        .collect::<Vec<_>>();
+    let (left, right) = values.split_at(parts.next_power_of_two() / 2);
+    let root = merge_subtrees_root(&merge(left), &merge(right), Mode::Hash);
+    Ok(Digest::from_bytes(*root.as_bytes()))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn digest_large_file_blob(
+    path: &Path,
+    metadata: &std::fs::Metadata,
+    _workers: usize,
+) -> std::io::Result<Digest> {
+    digest_file_blob(path, metadata)
+}
+
 pub(crate) fn digest_raw_file(
     path: &Path,
     metadata: &std::fs::Metadata,
@@ -380,6 +478,28 @@ mod tests {
                 digest_file_blob(&path, &metadata).unwrap(),
                 Digest::of_bytes(&capture_file_blob(&path).unwrap())
             );
+        }
+    }
+
+    #[test]
+    fn hashing_a_file_in_parts_matches_hashing_it_whole() {
+        const PART: usize = 8 * 1024 * 1024;
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("source");
+        let bytes = (0..5 * PART + 7)
+            .map(|index| (index % 251) as u8)
+            .collect::<Vec<_>>();
+        for blob_len in [PART, PART + 1, 2 * PART, 3 * PART - 1, 5 * PART + 7] {
+            std::fs::write(&path, &bytes[..blob_len - FILE_BLOB_HEADER_LEN]).unwrap();
+            let metadata = std::fs::metadata(&path).unwrap();
+            let whole = digest_file_blob(&path, &metadata).unwrap();
+            for workers in [1, 3, 8] {
+                assert_eq!(
+                    digest_large_file_blob(&path, &metadata, workers).unwrap(),
+                    whole,
+                    "{blob_len} bytes, {workers} workers"
+                );
+            }
         }
     }
 

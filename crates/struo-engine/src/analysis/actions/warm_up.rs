@@ -207,11 +207,14 @@ pub fn run<'a>(
         if quiet.wait(&limits).await == Some(Stop::Interrupted) {
             return Ok(());
         }
+        let resources =
+            struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
+        if store_outputs(workspace, cache, &session, &resources, &limits).await? {
+            return Ok(());
+        }
         let Some(manager) = LocalExecutionState::open_if_idle(workspace, config.max_size)? else {
             return Ok(());
         };
-        let resources =
-            struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
         let mut filled = 0;
         let mut stopped = None;
         for path in session.requests()? {
@@ -252,6 +255,41 @@ pub fn run<'a>(
         drop(session);
         Ok(())
     })
+}
+
+/// Store the outputs builds only hashed. Returns whether something stopped it.
+async fn store_outputs(
+    workspace: &Path,
+    cache: &CacheProvider,
+    session: &WarmUp,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+) -> Result<bool> {
+    for (request, store) in session.stores()? {
+        if store.is_current(workspace) {
+            let output = struo_core::WorkspacePath::try_from(store.output.as_str())?;
+            let lease = resources
+                .acquire(
+                    struo_core::Executor::Local,
+                    &struo_core::ResourceRequest::default(),
+                )
+                .await;
+            let stored = tokio::select! {
+                stored = struo_core::capture_output_file_uncompressed(
+                    &output, workspace, cache, &lease,
+                ) => stored,
+                _ = limits.reached() => return Ok(true),
+            };
+            match stored {
+                Ok(_) => tracing::debug!(output = %store.output, "stored a build's output"),
+                Err(error) => {
+                    tracing::debug!(output = %store.output, error = %format!("{error:#}"), "could not store a build's output");
+                }
+            }
+        }
+        let _ = tokio::fs::remove_file(&request).await;
+    }
+    Ok(false)
 }
 
 /// A directory with room for `outputs`, laid out as they are in `output_dir`.

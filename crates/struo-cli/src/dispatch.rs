@@ -94,6 +94,9 @@ pub(crate) async fn dispatch(cli: Cli) -> Result<ExitCode> {
             "resolved local resource limits"
         );
         let runs_actions = command_runs_actions(&command);
+        if runs_actions && warm_up::enabled() {
+            struo_core::expect_warm_up();
+        }
         let result = resources::scope(
             resources,
             resource_limits.clone(),

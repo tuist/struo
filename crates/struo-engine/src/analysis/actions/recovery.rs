@@ -438,6 +438,11 @@ impl Producers {
         }));
     }
 
+    /// Whether builds of this workspace keep state the way a warm-up does.
+    pub(super) fn state_is_optional(&self) -> bool {
+        self.inner.optional_state.get().is_some()
+    }
+
     /// State for a command that also builds without it. `None` when another
     /// process has it or it can't be opened, so the command runs without.
     pub(super) fn optional_state(&self) -> Option<&struo_core::LocalExecutionState> {
