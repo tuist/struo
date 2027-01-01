@@ -20,10 +20,18 @@ struo build
 struo test
 ```
 
-`struo lock` chooses one version per package from pub.dev metadata. It checks
-the constraints of all workspace members against the installed Dart version.
-Without `dart` on `PATH`, it looks up the latest stable Dart version instead.
-Use the same SDK as your build machines if you target an older release.
+`struo lock` chooses one version per package from pub.dev metadata. The first
+lock records the version of `dart` on `PATH` in `struo.lock/pub/dart-sdk.toml`,
+or the latest stable version if Dart is absent. Later locks check all workspace
+members against that pin, even on machines with a different SDK. Run `struo
+lock` once to add the SDK to older locks.
+
+Builds and tests require that exact SDK on `PATH`. Struo doesn't install it.
+Run `struo lock --update dart-sdk` to select again, or `struo lock --update
+dart-sdk@3.9.2` to pick a version. A full `struo lock --update` also selects
+the SDK again. To keep a particular version across updates, declare
+`pub_workspace(name = "pub", sdk_version = "3.9.2")` in `struo.star` and
+run `struo lock`. The declaration takes precedence over the automatic pin.
 
 Struo starts from `pubspec.lock` when there are no Struo pins. Commit
 `struo.lock/pub/`, which records the version and SHA-256 of each pub.dev

@@ -16,6 +16,8 @@ pub_workspace(
 )
 ```
 
+Set `sdk_version` to an exact version such as `"3.9.2"` to override the
+automatic SDK pin, including during updates. Run `struo lock` after changing it.
 `build` selects the package checks and binaries when `dart` is on `PATH`.
 `struo test` runs suites afresh unless listed in `cache_tests`. It selects the
 discovered suites. A package with `resolution: workspace` belongs to the

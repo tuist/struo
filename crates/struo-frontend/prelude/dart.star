@@ -255,12 +255,15 @@ def _pub_resolve(ctx):
             manifests.remove("pubspec.lock")
     if locking != None:
         return _pub_lock(ctx, manifests, previous, locking, members, local_manifests, overridden)
+    declared = ctx["attr"].get("sdk_version")
+    if declared and declared != _pub_sdk_pin(ctx, pins or {}):
+        struo_lock_stale(ctx, _PUB_LOCK, "expected Dart SDK " + declared)
+    hosted = _pub_locked_packages(ctx, pins or {})
     if pins:
-        _pub_locked_packages(ctx, pins)
         for child in local:
             if child in pins:
                 struo_lock_stale(ctx, _PUB_LOCK, child + " now uses a local path")
-    if not pins and "pubspec.lock" not in manifests:
+    if not hosted and "pubspec.lock" not in manifests:
         if external:
             return _pub_problem(ctx, "pub.lock_required", "No dependency pins.", "Run `struo lock`.")
         if not root.get("environment"):
@@ -342,9 +345,25 @@ def _pub_validate(lock, local = {}, importing = False):
             return None, ("pub.invalid_pin", "Invalid pub.dev pin for `" + str(name) + "`.", "Regenerate pubspec.lock with `dart pub get`.")
     return {name: pin for name, pin in packages.items() if pin["source"] == "hosted"}, None
 
+def _pub_sdk_pin(ctx, pins):
+    if "dart-sdk" not in pins:
+        return ""
+    tables = pins["dart-sdk"]
+    if len(tables) != 1 or tables.values()[0] or not _pub_version(tables.keys()[0]):
+        _diagnostic_fail("lock.stale", "lock", "Expected one Dart SDK version in " + struo_lock_path(ctx, _PUB_LOCK) + "/dart-sdk.toml.", "Run `struo lock --update dart-sdk`.")
+    return tables.keys()[0]
+
+def _dart_version(output):
+    version = output.partition("Dart SDK version: ")[2].partition(" ")[0]
+    if not _pub_version(version):
+        _diagnostic_fail("dart.sdk", None, "Cannot read the Dart SDK version.", "Check `dart --version` on PATH.")
+    return version
+
 def _pub_locked_packages(ctx, pins):
     packages = {}
     for name, tables in pins.items():
+        if name == "dart-sdk":
+            continue
         if len(tables) != 1:
             struo_lock_stale(ctx, _PUB_LOCK, "expected one version of " + name)
         for version, fields in tables.items():
@@ -393,9 +412,16 @@ def _pub_lock(ctx, manifests, pins, locking, members, paths, overrides):
                     if child in paths and not (type(spec) == "dict" and "path" in spec):
                         _pub_error(child + " is required from both pub.dev and a local path")
                     roots.setdefault(child, []).append(_pub_constraint(spec))
-    dart = host_which_optional("dart")
-    sdk = host_command([dart, "--version"], merge_stderr = True).strip().split(" ")[3] if dart else ""
     updates = {item.partition("@")[0]: item.partition("@")[2] for item in locking["update"]}
+    requested = updates.pop("dart-sdk", None)
+    sdk = ctx["attr"].get("sdk_version") or requested
+    if requested and requested != sdk:
+        _diagnostic_fail("dart.sdk", "sdk_version", "Dart " + requested + " conflicts with sdk_version = " + sdk + ".", "Change sdk_version in struo.star and run `struo lock`.")
+    if not sdk and requested == None and "*" not in updates:
+        sdk = _pub_sdk_pin(ctx, pins)
+    if not sdk:
+        dart = host_which_optional("dart")
+        sdk = _dart_version(host_command([dart, "--version"], merge_stderr = True).strip()) if dart else ""
     args = {
         "name": proposal, "pins": pins, "update": updates, "imported": "pubspec.lock" in manifests,
         "roots": roots, "local": local, "paths": paths.keys(), "overrides": overrides.keys(),
@@ -441,6 +467,8 @@ def _pub_propose(args, registry):
     if not args["sdk"]:
         return _pub_fetch(args, registry, [""])
     sdk = _pub_version(args["sdk"])
+    if not sdk:
+        _pub_error("Expected an exact Dart SDK version, got " + args["sdk"])
     for name, constraint in args["environments"].items():
         if not _pub_matches(sdk, _pub_range(constraint, sdk = True)):
             _pub_error(name + " requires SDK " + str(constraint) + ", resolving for Dart " + args["sdk"])
@@ -448,7 +476,7 @@ def _pub_propose(args, registry):
     args["peak_retries"] = max(args["peak_retries"], retries)
     if missing:
         return _pub_fetch(args, registry, missing)
-    entries = []
+    entries = [("dart-sdk", args["sdk"], {})]
     for name, version in sorted(selected.items()):
         sha = registry[name]["releases"][version][0]
         if type(sha) != "string" or len(sha) != 64 or not all([c in "0123456789abcdef" for c in sha.elems()]):
@@ -495,7 +523,7 @@ def _pub_dependencies_impl(ctx):
         data = _pub_yaml(_package_relative(ctx, path + "/pubspec.yaml"))
         packages[name] = {"source": "path", "version": data.get("version", "0.0.0"), "dependency": "transitive", "description": {"path": path, "relative": True}}
     lock = json_encode({"packages": packages}) if pins or "pubspec.lock" not in ctx["srcs"] else None
-    return {"label_id": ctx["label"]["id"], "target_kind": "pub_dependencies", "pub_cache": cache, "pub_inputs": inputs, "pub_lock": lock}
+    return {"label_id": ctx["label"]["id"], "target_kind": "pub_dependencies", "pub_cache": cache, "pub_inputs": inputs, "pub_lock": lock, "dart_sdk": _pub_sdk_pin(ctx, pins or {})}
 
 # Pub writes absolute paths. Generate them in the same action that consumes them.
 _DART_RUNNER = '''
@@ -582,6 +610,10 @@ def _dart_impl(ctx, kind):
         _diagnostic_fail("dart.sdk", None, "Dart SDK not found.", "Install the Dart SDK and put dart on PATH.")
     version = host_command([dart, "--version"], merge_stderr = True).strip()
     deps = ctx["deps"][0]
+    expected = deps.get("dart_sdk")
+    installed = _dart_version(version) if expected else None
+    if expected and installed != expected:
+        _diagnostic_fail("dart.sdk", None, "Expected Dart SDK " + expected + ", found " + installed + ".", "Put Dart " + expected + " on PATH. To change the pin, adjust sdk_version in struo.star if declared, then run `struo lock --update dart-sdk`.")
     stage = ctx["scratch_dir"] + "/project"
     package = ctx["label"]["package"]
     layout = {path: path.removeprefix(package + "/" if package else "") for path in files}
@@ -648,6 +680,7 @@ pub_workspace = target_kind(
     lock = _PUB_LOCK,
     attrs = [
         attr("resolver_inputs", "list<string>", default = json_encode(_DART_MANIFESTS), docs = "Pub manifests and lockfile.", configurable = False),
+        attr("sdk_version", "string", default = '""', docs = "Exact Dart SDK version to pin instead of selecting one automatically.", configurable = False),
         attr("_problem", "string", default = '""', docs = "Why discovery skipped this project.", configurable = False),
         attr("test_data", "list<string>", default = "[]", docs = "Additional workspace-relative test inputs.", configurable = False),
         attr("cache_tests", "list<string>", default = "[]", docs = "Package names whose tests depend only on declared inputs. Others always run.", configurable = False),

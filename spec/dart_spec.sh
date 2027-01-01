@@ -102,10 +102,41 @@ Describe 'Dart packages'
     The status should be success
   End
 
+  check_sdk_pin() {
+    sdk="$WORKSPACE/struo.lock/pub/dart-sdk.toml"
+    printf 'name: sample\nenvironment: {sdk: ^3.6.0}\n' > "$WORKSPACE/pubspec.yaml"
+    printf '#!/bin/sh\necho "Dart SDK version: 3.8.1 (stable)"\n' > "$SPEC_ROOT/dart"
+    chmod +x "$SPEC_ROOT/dart"
+    PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/first.log" 2>&1 || return
+    grep -Fq '["3.8.1"]' "$sdk" || return
+    printf '#!/bin/sh\necho "Dart SDK version: 3.9.2 (stable)"\n' > "$SPEC_ROOT/dart"
+    PATH="$SPEC_ROOT" struo lock --check > "$SPEC_ROOT/check.log" 2>&1 || return
+    if PATH="$SPEC_ROOT" struo build sample.check > "$SPEC_ROOT/mismatch.log" 2>&1; then return 1; fi
+    grep -q 'Expected Dart SDK 3.8.1, found 3.9.2' "$SPEC_ROOT/mismatch.log" || return
+    printf '["3.7.0"]\n' >> "$sdk"
+    if PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/conflict.log" 2>&1; then return 1; fi
+    grep -q 'struo lock --update dart-sdk' "$SPEC_ROOT/conflict.log" || return
+    PATH="$SPEC_ROOT" struo lock --update dart-sdk > "$SPEC_ROOT/update.log" 2>&1 || return
+    grep -Fq '["3.9.2"]' "$sdk" || return
+    printf 'dependencies: {path: ^1.9.0}\n' >> "$WORKSPACE/pubspec.yaml"
+    PATH="$SPEC_ROOT" struo query targets > "$SPEC_ROOT/query.log" 2>&1 || return
+    grep -q 'No dependency pins' "$SPEC_ROOT/query.log" || return
+    printf 'name: sample\nenvironment: {sdk: ^3.6.0}\n' > "$WORKSPACE/pubspec.yaml"
+    printf 'pub_workspace(name = "pub", sdk_version = "3.7.1")\n' > "$WORKSPACE/struo.star"
+    PATH="$SPEC_ROOT" struo lock --update > "$SPEC_ROOT/declared.log" 2>&1 || return
+    grep -Fq '["3.7.1"]' "$sdk"
+  }
+
+  It 'reuses the SDK pin across hosts until updated or overridden'
+    When call check_sdk_pin
+    The status should be success
+  End
+
   check_transitive_pin() {
     pin="$WORKSPACE/struo.lock/pub/file.toml"
     printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {package_config: 2.1.0, path: 1.8.2}\n' > "$WORKSPACE/pubspec.yaml"
     PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/seed.log" 2>&1 || return
+    test -s "$WORKSPACE/struo.lock/pub/dart-sdk.toml" || return
     printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {package_config: 2.1.0, file: ">=6.0.0 <8.0.0"}\n' > "$WORKSPACE/pubspec.yaml"
     PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/retain.log" 2>&1 || return
     grep -Fq '["1.8.2"]' "$WORKSPACE/struo.lock/pub/path.toml" || return
@@ -166,6 +197,11 @@ Describe 'Dart packages'
     struo lock > "$SPEC_ROOT/import.log" 2>&1 || return
     grep -Fq '["1.9.0"]' "$pin" || return
     cp "$pin" "$SPEC_ROOT/old-pin"
+    rm "$WORKSPACE/struo.lock/pub/dart-sdk.toml"
+    if struo lock --check > "$SPEC_ROOT/legacy.log" 2>&1; then return 1; fi
+    struo lock > "$SPEC_ROOT/migrate.log" 2>&1 || return
+    test -s "$WORKSPACE/struo.lock/pub/dart-sdk.toml" || return
+    cmp "$pin" "$SPEC_ROOT/old-pin" || return
     printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {path: ^1.9.0}\n' > "$WORKSPACE/pubspec.yaml"
     struo lock --update path@1.9.1 > "$SPEC_ROOT/update.log" 2>&1 || return
     grep -Fq '["1.9.1"]' "$pin" || return

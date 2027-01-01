@@ -2418,7 +2418,9 @@ call `struo_lock_stale` when they don't satisfy the manifests.
 
 For example, the built-in [pub workspace](/reference/prelude/pub_workspace)
 recognizes `pubspec.yaml`. During `struo lock` it selects versions from pub.dev
-metadata and emits one proposal for `struo.lock/pub/`. Each generated metadata
+metadata and emits one proposal for `struo.lock/pub/`. `sdk_version` overrides
+the automatic `dart-sdk.toml` pin. The `dart_sdk` provider field carries the
+expected SDK version, or an empty string for an unpinned SDK. Each generated metadata
 target carries the request identity in `_refresh` and the package name in
 `_registry` (empty for the latest stable SDK version). During builds,
 `_local` holds local dependency paths. If discovery skips a malformed project,
