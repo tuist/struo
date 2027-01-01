@@ -980,7 +980,34 @@ pub async fn test_with_filters(
             let build_record = build_target(workspace, cache, target, &session, sandbox).await?;
             record_verb_run(workspace, &build_record).await;
         }
-        let mut record = if let Some(outcome) = session.run_with_analysis(target, "test").await? {
+        let report_path = workspace.join(crate::commands::query::test_results_path(target_id)?);
+        let modified = || report_path.metadata().and_then(|m| m.modified()).ok();
+        let before = modified();
+        let test_started = std::time::SystemTime::now();
+        let outcome = session.run_with_analysis(target, "test").await;
+        if let Err(failure) = outcome {
+            let failed_here = discovery_before.is_some() && test_filters.is_empty()
+                && failure.downcast_ref::<analysis::ActionExecutionFailure>()
+                    .is_some_and(|action| action.target == target_id)
+                && modified() != before;
+            let report = failed_here.then(|| {
+                crate::commands::query::test_results_written_since(workspace, target_id, test_started)
+            }).flatten();
+            if let Some(results) = report.filter(|results| {
+                results["status"] == "failed"
+                    && results["summary"]["failed"].as_u64().is_some_and(|count| count > 0)
+            }) {
+                let _execution_lease = session.execution_lease();
+                drop(session);
+                if let Err(error) = crate::commands::query::refresh_test_manifest_for_target(
+                    workspace, target, discovery_before.as_deref(), Some(&results),
+                ) {
+                    tracing::debug!(target_id, %error, "could not retain failed test discovery");
+                }
+            }
+            return Err(failure);
+        }
+        let mut record = if let Some(outcome) = outcome? {
             let analysis::BuildOutcome {
                 provider,
                 action_digest,
@@ -1022,14 +1049,6 @@ pub async fn test_with_filters(
         // Release analysis reservations before fresh discovery, but keep the outputs guarded.
         let _execution_lease = session.execution_lease();
         drop(session);
-        if test_filters.is_empty() {
-            crate::commands::query::refresh_test_manifest_for_target(
-                workspace,
-                target,
-                discovery_before.as_deref(),
-            )
-            .context("persisting test manifest")?;
-        }
         let test_results = apply_test_results(workspace, &mut record)?.or_else(|| {
             crate::commands::query::test_results_value(workspace, target_id)
                 .inspect_err(|error| {
@@ -1037,6 +1056,15 @@ pub async fn test_with_filters(
                 })
                 .ok()
         });
+        if test_filters.is_empty() {
+            crate::commands::query::refresh_test_manifest_for_target(
+                workspace,
+                target,
+                discovery_before.as_deref(),
+                test_results.as_ref(),
+            )
+            .context("persisting test manifest")?;
+        }
         record_verb_run(workspace, &record).await;
         // Fan the normalized test-results blob out as
         // `TestSuiteStarted` / `TestCaseCompleted` / `TestSuiteCompleted`
