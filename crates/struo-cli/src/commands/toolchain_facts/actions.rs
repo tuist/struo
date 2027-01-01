@@ -20,12 +20,18 @@ const TIMEOUT_MS: u64 = 10 * 60 * 1000;
 /// The most output one producer action may return to the producer.
 const OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
 
+#[derive(Clone, Copy)]
+pub(super) enum ProducerCache {
+    Reuse,
+    Refresh,
+    Bypass,
+}
+
 pub(super) struct ActionRunner {
     runner: Runner,
     cache: CacheProvider,
     remote: Option<RemoteExecution>,
-    /// Run without reading or writing the action cache, for verification.
-    fresh: bool,
+    policy: ProducerCache,
     /// Names this source's output directory, so two sources of one
     /// verification never write the same file.
     label: String,
@@ -35,12 +41,11 @@ pub(super) struct ActionRunner {
 }
 
 impl ActionRunner {
-    /// Run on this host, or on the executor `remote` binds. A `fresh`
-    /// runner bypasses the action cache.
+    /// Run on this host, or on the executor `remote` binds.
     pub(super) fn new(
         workspace: &Path,
         remote: Option<RemoteExecution>,
-        fresh: bool,
+        policy: ProducerCache,
     ) -> Result<Self> {
         let cache = crate::cache_provider::resolve(workspace, &Xdg::from_env())
             .context("resolving the cache for producer actions")?;
@@ -55,7 +60,7 @@ impl ActionRunner {
             runner: Runner::with_cache(cache.clone(), workspace, RunOpts::default()),
             cache,
             remote,
-            fresh,
+            policy,
             label,
             runtime: Some(runtime),
         })
@@ -94,10 +99,10 @@ impl ActionRunner {
 
     async fn run_one(&self, declared: &ProducerAction) -> Result<String, FamilyFailure> {
         let (action, output) = self.action(declared)?;
-        let result = if self.fresh {
-            self.runner.run_fresh(&action, false).await
-        } else {
-            self.runner.run(&action).await.map(|outcome| outcome.result)
+        let result = match self.policy {
+            ProducerCache::Bypass => self.runner.run_fresh(&action, false).await,
+            ProducerCache::Refresh => self.runner.run_refresh(&action).await,
+            ProducerCache::Reuse => self.runner.run(&action).await.map(|outcome| outcome.result),
         };
         let result = result.map_err(|error| {
             let code = match &error {
