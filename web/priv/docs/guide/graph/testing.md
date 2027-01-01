@@ -2,18 +2,6 @@
 
 Struo runs your existing test suite and saves the results so you can inspect failures later. For a test target named `tests`, run `struo test tests`. To read the last report without running the suite again, use `struo query test-results tests`.
 
-::: cards
-- checkup_list [Run and inspect one test target](/reference/cli/test): Read the saved report and check whether your runner can rerun a single test.
-
-  Help me run one safe local test target with Struo and inspect its results. Read https://struo.run/docs-markdown/guide/graph/testing for the exact steps. Prefer discovered tests; otherwise declare one target for the installed runner with all source and test inputs.
-
-  Review tests for external side effects before execution. Run the target, inspect retained results, and report test totals and failures. Repeat it and report whether results were cached or why the kind runs again. If supported, list its test manifest and rerun one exact ID from that list.
-
-  Keep changes local and don't weaken assertions or skip failures. Do not push, publish, deploy, or change shared infrastructure. Show the diff, commands, and verification gaps.
-:::
-
-<!-- reference -->
-
 Struo starts your existing runner, such as Jest, pytest, or Go's own; it doesn't replace it.
 
 ## Run your first tests

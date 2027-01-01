@@ -4,14 +4,6 @@ Share build results through storage you own without running a cache server. Try 
 
 Before you rely on a cloud storage bucket, repeat the check there. We've tested shared directories and simulated storage services, not live cloud services.
 
-::: cards
-- checkup_list [Try a shared directory](/guide/infrastructure/object-storage#usage): Verify reuse without a cloud account.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure/object-storage for the exact steps. Help me try an object-storage cache using only a disposable local file:// directory. Inspect a small build for side effects before running it, isolate its configuration and local cache from my normal setup, and keep changes local and reversible. Use no real secrets, remote writes, or provisioning, and do not alter shared storage. Verify a second isolated local cache restores the same result from the directory-backed cache. Show the cache-hit evidence and explain why a repeat in the original local cache alone would not prove sharing. Report any check you could not run.
-:::
-
-<!-- reference -->
-
 Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo checks the bucket before doing the work, and uploads what it finishes.
 
 ## Capabilities

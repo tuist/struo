@@ -4,18 +4,6 @@ A shared build cache lets a continuous integration (CI) job reuse work from earl
 
 For example, if you change only the app, CI can download its unchanged libraries and build the app on the CI machine. To move that work to another machine too, use [remote execution](/guide/infrastructure/remote-execution).
 
-::: cards prompt
-- checkup_list [Cache provider reference](/reference/infrastructure/cache): Check which jobs can share results.
-
-  Help CI reuse builds from earlier jobs. Inspect this project's workflow and Struo settings. Draft a local diff that keeps the existing build and test checks. Reuse the pinned installer and tool setup. If you can't verify them, ask me instead of guessing.
-
-  Only trusted jobs may publish results. Use placeholders for the endpoint and secret names. Keep write credentials out of pull requests and all secrets out of fork jobs. Check the workflow syntax locally and explain how I'd verify reuse on a fresh runner. Don't run project code, access secrets, contact a cache, change CI settings, push or start a job.
-
-  Read https://struo.run/docs-markdown/guide/ci for the setup and permissions.
-:::
-
-<!-- reference -->
-
 ## Run Struo in a workflow
 
 Pin the same Struo release in your team's tool setup for CI and developers. Add your CI service's checkout and tool-installation steps, then run:

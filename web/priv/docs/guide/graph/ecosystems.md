@@ -6,18 +6,6 @@ See [which projects Struo reads](#projects-struo-reads-without-new-files) and
 [which ones you describe yourself](#projects-you-describe-in-struostar).
 You can always start with [one script](/guide/scripted/).
 
-::: cards
-- checkup_list [Find a starting point](/reference/cli/query/targets): List what you can build now and what you need to set up first.
-
-  Find the smallest safe way to try Struo in this repository. Read https://struo.run/docs-markdown/guide/graph/ecosystems for the exact steps and supported project files. Inspect the root and any explicitly declared project directories without adding configuration yet.
-
-  Identify the project type and check its guide for prerequisites and how to list targets. Review project scripts and plugins before running project code. Ask before running Swift build-tool plugins, which can read my environment variables. Build only if discovery requires it. Report target names and supported commands, or the exact reason discovery failed. If declarations are needed, propose one small target before editing.
-
-  Keep changes local and preserve the native build. Ask before installations, downloads, or running scripts with external side effects. Do not push, publish, deploy, or change shared infrastructure.
-:::
-
-<!-- reference -->
-
 ## Try your project first
 
 To see what you can build or test without writing a `struo.star`, find your

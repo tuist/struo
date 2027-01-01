@@ -6,14 +6,6 @@ You can also [run work on another machine](#run-actions-on-another-machine)
 or [publish files for others to download](/guide/infrastructure/artifacts).
 [Compare providers](#available-providers) to see which services you need.
 
-::: cards
-- checkup_list [Plan shared infrastructure](/guide/infrastructure/#available-providers): Choose a cache, workers, or publication without creating resources.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure for the exact steps. Inspect this project's build setup and recommend whether to start with shared caching, remote execution, or artifact publication. Draft only the necessary local configuration using placeholder endpoints and credential variable names. Keep changes local and reversible; use no real secrets, remote writes, provisioning, sign-ins, or connection commands. Verify that each selected capability exists in the documented contract and that the example configuration selects the intended named infrastructure. Report platform compatibility limits and a concrete future verification procedure, without claiming an unrun remote check passed.
-:::
-
-<!-- reference -->
-
 Struo works on one computer without any setup. Most teams start with a shared cache and stop there until builds get slow for another reason.
 
 | You want to | Use |

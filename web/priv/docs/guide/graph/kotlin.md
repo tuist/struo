@@ -2,18 +2,6 @@
 
 Change a Kotlin program without recompiling the library it uses. Describe the program and library separately in `struo.star` for the Java Virtual Machine (JVM). You can keep your Gradle build alongside them.
 
-::: cards
-- checkup_list [Build one JVM program](/reference/prelude/kotlin_jvm_binary): Check the compiler and see which steps a second build skips.
-
-  Help me declare one Kotlin JVM library and program with Struo. Read https://struo.run/docs-markdown/guide/graph/kotlin for the exact steps. Check kotlinc, the JDK, and JAVA_HOME, and preserve any existing Gradle workflow.
-
-  Use a small local target and existing sources where possible. Build it twice, run the program only if it has no external side effects, and run its local tests if available. Report output paths, observed program output, test totals, and cache results.
-
-  Keep changes local. Do not install tools, update dependencies, publish, deploy, push, or change shared infrastructure without approval. Show the manifest diff and verification gaps.
-:::
-
-<!-- reference -->
-
 For Android code, use [Explore Android](/guide/graph/android). Struo can't read a
 Gradle build that uses the Kotlin plugin. See
 [Use Struo next to Gradle](#use-struo-next-to-gradle) if you have one.

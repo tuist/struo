@@ -7,7 +7,7 @@ limitations and a copyable declaration when one is available.
 
 Use [`struo query schema`](/reference/cli/query/schema) to inspect the same
 contract from the command line. [Find your project type](/guide/graph/ecosystems)
-or [print a starter](/examples#find-an-example-for-your-project) before writing a declaration.
+or [print a starter](/examples#starters-for-other-project-types) before writing a declaration.
 
 Each schema reports whether an attribute is required, configurable, and
 implemented, plus any fixed set of allowed values. An attribute marked as not

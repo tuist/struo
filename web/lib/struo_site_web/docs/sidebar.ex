@@ -85,14 +85,47 @@ defmodule StruoSiteWeb.Docs.Sidebar do
 
   def tree_for_tab(:examples) do
     [
+      %Group{label: "All examples", icon: "bulb", slug: "/docs/examples"},
       %Group{
-        label: "Examples",
-        icon: "bulb",
-        slug: "/docs/examples",
+        label: "Scripts",
+        icon: "file_text",
         items: [
           %Item{label: "Restore a cached file", slug: "/docs/examples/restore-a-file"},
           %Item{label: "Trace a script dependency", slug: "/docs/examples/script-dependency"},
-          %Item{label: "Preview affected tests", slug: "/docs/examples/affected-tests"}
+          %Item{label: "Find a missing input", slug: "/docs/examples/missing-input"},
+          %Item{label: "Pin a script's tool", slug: "/docs/examples/pin-a-tool"}
+        ]
+      },
+      %Group{
+        label: "Builds",
+        icon: "package",
+        items: [
+          %Item{label: "Cargo workspace", slug: "/docs/examples/cargo-workspace"},
+          %Item{label: "Go module", slug: "/docs/examples/go-module"},
+          %Item{label: "Generated file", slug: "/docs/examples/generated-header"}
+        ]
+      },
+      %Group{
+        label: "Tests",
+        icon: "circle_check",
+        items: [
+          %Item{label: "Preview affected tests", slug: "/docs/examples/affected-tests"},
+          %Item{label: "Two languages", slug: "/docs/examples/test-suite"}
+        ]
+      },
+      %Group{
+        label: "Workflows",
+        icon: "reload",
+        items: [
+          %Item{label: "Wait for a person", slug: "/docs/examples/wait-for-a-person"},
+          %Item{label: "Branch trigger", slug: "/docs/examples/branch-trigger"}
+        ]
+      },
+      %Group{
+        label: "Sharing",
+        icon: "users",
+        items: [
+          %Item{label: "Two checkouts", slug: "/docs/examples/shared-cache"}
         ]
       }
     ]

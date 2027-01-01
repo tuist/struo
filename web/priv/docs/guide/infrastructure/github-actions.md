@@ -4,14 +4,6 @@ Keep one required `struo` check on pull requests even as you change which tests 
 
 Triggers are experimental. Their runs don't use a shared cache.
 
-::: cards
-- checkup_list [Review a trigger workflow](/reference/cli/run): Check event selection and failure handling without starting CI.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure/github-actions and draft a local workflow for my existing triggers. List which tests each event and branch would run. Flag gaps before suggesting a required check. Use synthetic events to verify the approved definition, pull request target and merge base, and runner selection. Show that an unsupported platform, no matching trigger, and a failing test each fail the check. Include a passing control. Keep changes local and reversible. Don't use secrets, provision resources, push, dispatch workflows or change repository settings. Report what you ran, what you stubbed and what needs real CI.
-:::
-
-<!-- reference -->
-
 To run `struo build` and `struo test` in GitHub Actions, you don't need triggers. Follow [Use Struo in CI](/guide/ci) instead for a normal workflow that can use a shared cache.
 
 ::: warning Example to copy and maintain

@@ -4,14 +4,6 @@ Change which tests run without editing your CI workflow each time. A trigger is 
 
 Triggers are experimental. You maintain the CI job that passes events to Struo, and trigger runs don't use your shared cache.
 
-::: cards
-- checkup_list [Draft and inspect a trigger](/reference/cli/run): Check event matching and approved definitions locally.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure/triggers for the exact steps. Draft a trigger for an existing local test target and a synthetic event file outside the repository. Keep changes local and reversible; use no real secrets, remote writes, provisioning, commits, CI dispatches, or trigger execution. Verify the draft with the documented validation command. If an approved trigger is already active, inspect matching and nonmatching events with trigger-plan; do not change activation state without asking. Confirm the target supports the selected verb and explain how base affects affected-test selection. Report command outputs and any checks blocked by the uncommitted draft.
-:::
-
-<!-- reference -->
-
 You don't need triggers to use Struo in CI. A normal workflow that runs `struo build` and `struo test` is simpler and can use a shared cache. [Use Struo in CI](/guide/ci) shows one, and most projects should start there.
 
 Compared with a normal workflow:

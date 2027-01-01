@@ -13,8 +13,6 @@ defmodule StruoSiteWeb.Docs.Markdown do
   alias StruoSiteWeb.Docs.Containers
   alias StruoSiteWeb.Docs.HTML
 
-  @reference_break "<!-- reference -->"
-
   @type heading :: %{level: pos_integer(), id: String.t(), text: String.t()}
   @type t :: %{
           title: String.t() | nil,
@@ -108,20 +106,17 @@ defmodule StruoSiteWeb.Docs.Markdown do
   @doc """
   The source of a page for reading outside the site, such as by an agent.
 
-  Links point at the Markdown of other pages under `site_url`, and cards and
-  drawings become plain text.
+  Links point at the Markdown of other pages under `site_url`. Drawings become
+  plain text, and a prompt becomes the link below it.
   """
   @spec portable(String.t(), String.t()) :: String.t()
   def portable(markdown, site_url) do
     markdown
-    |> String.replace(@reference_break, "")
-    |> String.replace(~r/^::: cards(?: setup| prompt)?\n.*?^:::(?:\n|\z)/ms, fn block ->
-      block
-      |> String.replace(~r/^:::.*\n?/m, "")
-      |> String.replace(~r/^  .*\n?/m, "")
-      |> String.replace(~r/^- \w+ \[/m, "- [")
-    end)
-    |> String.replace(~r/^::: (?:actions|illustration [\w-]+)\n(.*?)^:::(?:\n|\z)/ms, "\\1")
+    |> String.replace(~r/^::: prompt (\[.*?\]\(.*?\))\n.*?^:::(?:\n|\z)/ms, "\\1\n")
+    |> String.replace(
+      ~r/^::: (?:actions|examples|illustration [\w-]+)\n(.*?)^:::(?:\n|\z)/ms,
+      "\\1"
+    )
     |> String.replace(
       ~r{\]\(/(?:docs/)?((?:guide|examples|reference)[^)]*)\)},
       "](#{site_url}/docs-markdown/\\1)"

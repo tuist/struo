@@ -4,18 +4,6 @@ Save the result of a slow JavaScript calculation so you can reuse it in Node.js 
 
 Keep browser results small. Each one has to fit in memory.
 
-::: cards
-- checkup_list [Check JavaScript caching](/reference/sdk#misses-failures-and-integrity): Verify a cache round trip in the runtime you use.
-
-  Add a focused JavaScript cache test for this project's runtime. Read https://struo.run/docs-markdown/guide/sdk/javascript for exact steps and runtime-specific limits.
-
-  For Node.js, use a new temporary localCacheRoot. For a browser, initialize Wasm and use a new databaseName. Store hello, retrieve it, and assert that decoding gives hello; also verify that a missing action result is null. Close the browser cache if used. Run the focused test and report the command, runtime, and assertions, or the missing dependency that blocked verification.
-
-  Keep changes local. Do not start pipelines or remote execution, change credentials, clear existing caches, or commit.
-:::
-
-<!-- reference -->
-
 Use `@tuist/struo` with a local cache in Node.js or IndexedDB in a browser. Node.js methods return promises. You can build graphs in Node.js and run commands on an execution provider. Browsers can't build graphs.
 
 In a browser, start from the [browser cache](#browser-cache). The browser can also run commands on a

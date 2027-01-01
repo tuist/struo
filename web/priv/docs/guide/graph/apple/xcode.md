@@ -2,18 +2,6 @@
 
 Keep editing your project in Xcode without maintaining a second build description. On a Mac with Xcode, Struo can read your `.xcodeproj` or `.xcworkspace` and reuse unchanged parts of the build.
 
-::: cards
-- checkup_list [Compare an Xcode target](/reference/prelude/xcode_workspace): Build one app or library and compare the result with Xcode's output.
-
-  Help me try Struo on one Xcode project target. Read https://struo.run/docs-markdown/guide/graph/apple/xcode for the exact steps and compatibility caveats. Check Xcode selection and existing package-manager setup, and review Run Script phases before execution.
-
-  Build a safe local target and run its tests on a supported destination. If Swift packages prevent target queries, use the documented graph inventory. Repeat the build and report cache reuse, test results, and the app or library path. Compare relevant bundle contents with an Xcode build if available; state any missing comparison.
-
-  Keep changes local and preserve the project and package pins. Ask before downloads, setup scripts, or simulator changes. Do not change signing credentials, archive for distribution, publish, deploy, push, or change shared infrastructure. Show any diff and verification gaps.
-:::
-
-<!-- reference -->
-
 ## Prerequisites
 
 You need a Mac with Xcode. Check that its Swift compiler is selected:

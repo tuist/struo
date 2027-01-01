@@ -2,18 +2,6 @@
 
 Keep development and release builds side by side without copying your build settings. In `struo.star`, describe what changes between them, such as compiler options. Choose a configuration for one build without changing the project defaults.
 
-::: cards
-- checkup_list [Add one build variant](/reference/manifest): Try a different setting and check what Struo reuses when you switch back.
-
-  Help me add one useful configuration variant to an existing target. Read https://struo.run/docs-markdown/guide/graph/configuration for the exact steps. Check the target kind's supported settings and ask which variant I need if the project doesn't make that clear.
-
-  Prefer a per-invocation override for the trial. Show the resolved configuration, build the default and chosen variant on a compatible host, then switch back and report cache reuse. Do not run a cross-compiled result on the wrong platform. Show any manifest diff and commands you couldn't verify.
-
-  Keep changes local and preserve existing defaults unless I approve changing them. Do not install toolchains, publish, deploy, push, or change shared infrastructure without approval.
-:::
-
-<!-- reference -->
-
 Everything on this page goes in `struo.star`. Defaults, flags, config settings, and
 platforms are calls of their own, and the rest are arguments of a target.
 

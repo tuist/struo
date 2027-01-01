@@ -2,18 +2,6 @@
 
 To test the same `math` module your Zig program imports, give the program and its tests a shared dependency in `struo.star`. Keep `build.zig` for your usual Zig build. By default, Struo recompiles debug builds.
 
-::: cards
-- checkup_list [Connect a Zig module and test](/reference/prelude/zig_binary): Build the program and run its tests before deciding whether to remove debug information for caching.
-
-  Help me declare a small Zig module, binary, and test with Struo. Read https://struo.run/docs-markdown/guide/graph/zig for the exact steps. Check the Zig version and LLVM support, and preserve build.zig for the existing workflow.
-
-  Build the named binary, run its tests, and report output paths and test totals. Explain that default debug builds compile again; ask before setting strip = True for a cache trial, then build twice and report the observed cache result. Don't run cross-compiled output on the wrong host.
-
-  Keep changes local. Do not push, publish, deploy, or change shared infrastructure. Show the diff and checks you couldn't run.
-:::
-
-<!-- reference -->
-
 Keep `build.zig` for `zig build`. Describe the parts you want Struo to build in a `struo.star` beside it.
 
 ## Prerequisites

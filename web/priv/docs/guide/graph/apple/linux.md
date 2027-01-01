@@ -2,18 +2,6 @@
 
 If your build jobs run on Linux, you can compile an iOS app there and inspect the resulting `.app` bundle. You'll need your own copy of Apple's SDK and a matching Swift compiler. Keep a Mac for running and testing the app.
 
-::: cards
-- checkup_list [Check a Linux iOS build](/reference/prelude/apple_application): Check the tools on your Linux machine and try a build for an iPhone.
-
-  Help me check whether this Linux host can build one iOS app with Struo. Read https://struo.run/docs-markdown/guide/graph/apple/linux for the exact steps. Inspect the installed Swift toolchain, Darwin SDK, signing tool, and any resource tools before making changes.
-
-  Use existing sources or the small local example, with device variants on the app and its libraries. Build twice, report the app bundle path and cache reuse, and distinguish build verification from running or testing, which needs a Mac. Report missing tools instead of installing them without approval.
-
-  Keep changes local. Do not download or upload Apple SDKs, access signing secrets, change provisioning, install on devices, publish, deploy, push, or change shared infrastructure without approval. Show the diff and verification gaps.
-:::
-
-<!-- reference -->
-
 ## Prerequisites
 
 You need a Linux computer, on ARM64 or x86_64, and a copy of Xcode downloaded from

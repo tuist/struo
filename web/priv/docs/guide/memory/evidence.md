@@ -4,18 +4,6 @@ A cache miss means Struo couldn't reuse a saved result. If a step ran again afte
 
 For example, a build can use the same source files but a different compiler. Struo can often point to the tool that changed. For scripts, the records may show only that the inputs differ.
 
-::: cards prompt
-- checkup_list [Evidence command reference](/reference/cli/query/evidence): Compare saved results for the same step.
-
-  Why did this step run again? Ask which step I mean if I haven't named it. Use Struo's saved records to compare two runs of that step. Show the commands, cache results and any inputs you can prove changed.
-
-  Compare action_digest and input_digest, then input_fingerprint entries when available. If you can't match both records to the step or identify a particular input, say what's missing. Don't rerun anything or change files.
-
-  Read https://struo.run/docs-markdown/guide/memory/evidence for the queries and field meanings.
-:::
-
-<!-- reference -->
-
 ## Run and query an action
 
 To investigate an existing build, [filter by target](#filter-evidence-by-subject). To try a cache miss yourself, copy `sort.sh` from [Scripts](/guide/scripted/) into an empty directory. Run only this script there so the newest records belong to it. The queries use [`jq`](https://jqlang.org/) to read JSON.

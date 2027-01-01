@@ -1,22 +1,58 @@
 # Examples
 
-Try one change in a temporary directory and check the result before you change your project. These examples use [Struo](/guide/getting-started#installation) and a shell on macOS or Linux. You don't need an account or a remote worker.
+Each example is a small project you create in a temporary directory, run, and then change to see what Struo does about it. They take a few minutes, and none needs an account. You need [Struo](/guide/getting-started#installation) and a shell on macOS or Linux, plus whatever the row lists.
 
-## Build caching
+## Scripts
 
-- [Restore a cached file](/examples/restore-a-file). Delete an output and check that Struo can bring it back without running the script again.
-- [Trace a script dependency](/examples/script-dependency). Change the input to one script and see why the next script can still reuse its result.
+Tell Struo what a script reads and writes, and it can skip the run when nothing changed.
 
-## Testing
+::: examples
+- [Restore a cached file](/examples/restore-a-file) (Shell): Delete an output and get it back without running the script.
+- [Trace a script dependency](/examples/script-dependency) (Shell): Chain two scripts and change the first one's input.
+- [Find a missing input](/examples/missing-input) (Shell): See a stale result happen, then find the file the script forgot to declare.
+- [Pin a script's tool](/examples/pin-a-tool) (Shell, network): Run a script with a version of jq that everyone shares.
+:::
 
-- [Preview affected tests](/examples/affected-tests). Compare a change to one component with a change to a shared file, without running tests.
+## Builds
 
-## Find an example for your project
+Build projects from the files they already have, or connect steps yourself.
 
-For a complete starter, look up your [target kind](/reference/prelude/) and run the `struo query example` command on its page. For instance, to print the files for a Node.js test without writing them into your project:
+::: examples
+- [Build a Cargo workspace](/examples/cargo-workspace) (Rust): Edit a program and leave its library alone.
+- [Build a Go module](/examples/go-module) (Go): Find the packages, programs and tests of an ordinary Go project.
+- [Generate a file for a build](/examples/generated-header) (C compiler): Write a header from a template before compiling the code that includes it.
+:::
+
+## Tests
+
+Run the tests a change needs, across languages.
+
+::: examples
+- [Preview affected tests](/examples/affected-tests) (Shell): Compare a change to one component with a change to a shared file.
+- [Run tests in two languages](/examples/test-suite) (Node.js, pytest): Check a web app and its service with one command.
+:::
+
+## Workflows
+
+Combine checks with decisions and events.
+
+::: examples
+- [Wait for a person](/examples/wait-for-a-person) (Node.js, Git): Pause after the tests for a yes or no, then continue.
+- [Run tests when a branch changes](/examples/branch-trigger) (Node.js, Git): Try a CI rule on your computer.
+:::
+
+## Sharing
+
+Use results that another computer already produced.
+
+::: examples
+- [Share results between two checkouts](/examples/shared-cache) (Shell): Run a cache server and reuse work done somewhere else.
+:::
+
+## Starters for other project types
+
+Struo also carries a starter for most [target kinds](/reference/prelude/). To print the files of one for Swift, Kotlin, Elixir or another stack, run the `struo query example` command on its page:
 
 ```sh
 struo query example node_test node-test-minimal
 ```
-
-An agent can fetch the same files with [struo_query_example](/reference/mcp/tools#struo_query_example). To run this starter, save `greeting.test.mjs` and `struo.star` in a new directory and run `struo test tests` there with [Node.js 24 or later](/reference/prelude/node_test). Expect one passing test.

@@ -4,18 +4,6 @@ Remote execution runs build steps, tests or scripts on another computer, called 
 
 For example, from Linux you can ask a Mac worker to compile an app and get the binary back. A [shared cache](/guide/ci) can save you the compilation next time, but it can't run the compiler for you.
 
-::: cards prompt
-- checkup_list [Remote build options](/reference/cli/build): Check what a worker needs before sending files.
-
-  Could this step run on a remote worker? Ask which target or script I mean if I haven't named one. Compare the files it reads and writes with its declarations. Check the tools, platform, environment and timeout it needs. Flag anything unsafe to repeat or send to another machine.
-
-  Show the smallest local diff for missing declarations. Separate what you verified from what still needs a worker. Don't run project code, read secrets, upload files, provision machines or start remote work.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure/remote-execution for the worker and file transfer rules.
-:::
-
-<!-- reference -->
-
 ## Select a provider for execution
 
 Choose an [infrastructure provider](/guide/infrastructure/#available-providers) that supplies workers with the tools your commands need. Choose steps that are safe to repeat, since a worker service may run a command more than once.

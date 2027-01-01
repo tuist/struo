@@ -4,14 +4,6 @@ You keep a token in your laptop's keychain, but CI reads it from a password mana
 
 Struo skips unavailable sources. If it finds the password manager but the vault is locked, it stops with an error instead of trying another credential.
 
-::: cards
-- checkup_list [Check secret source ordering](/reference/manifest#secret-providers): Make fallback rules explicit before using real credentials.
-
-  Read https://struo.run/docs-markdown/guide/security/secret-sources for the exact steps. Review the sources of an already declared secret without reading real values or invoking password managers. Draft local, reversible changes using placeholder references. Use no real secrets, remote writes, provisioning, sign-ins, or production credential commands. In an isolated local fixture with dummy values only, verify an unavailable first source selects the next one and an available but failing command stops resolution rather than falling back. Keep the fixture off shared cache and reporting infrastructure. Show the declared source order, commands, and sanitized outcomes; report checks you could not run.
-:::
-
-<!-- reference -->
-
 This page assumes you have [declared a secret](/guide/security/secrets). You can read its value from a password manager, environment variable, command, or file.
 
 ## Recommended setup

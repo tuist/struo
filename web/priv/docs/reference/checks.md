@@ -1,9 +1,8 @@
 # Checks
 
 Commands that find what a script or build forgot to declare. They suit a coding
-agent, which can run them and fix what they find.
-[Script verification](/guide/scripted/verification)
-has a prompt to copy.
+agent, which can run them and fix what they find. To see one catch a mistake, try
+[Find a missing input](/examples/missing-input).
 
 ## Find an input you forgot
 

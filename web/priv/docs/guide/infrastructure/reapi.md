@@ -4,14 +4,6 @@ You can use a Bazel remote cache without moving your project to Bazel. If your s
 
 Caching reuses finished work. [Remote execution](/guide/infrastructure/remote-execution) sends new work to other machines and needs a service with workers. An HTTP-only cache can't run build steps.
 
-::: cards
-- checkup_list [Review a REAPI connection](/reference/infrastructure/cache#existing-reapi-transport): Check your settings without contacting the service.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure/reapi for the exact steps. Review or draft local REAPI configuration with placeholder endpoints and credential variable names. Keep changes local and reversible; use no real secrets, remote writes, provisioning, authentication exchanges, or remote execution. Verify transport and TLS requirements, ensure cache and execution select the same server, and check worker platform settings and read-only policy. Confirm custom workload audiences and token exchanges stay in user configuration rather than the repository. Report exact local findings and the small cache-sharing and execution checks an authorized operator must run later.
-:::
-
-<!-- reference -->
-
 Struo doesn't support client certificates or a custom certificate authority.
 
 These servers share the [Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which is why the settings below say `reapi`. If you don't have such a server, pick from the [available providers](/guide/infrastructure/#available-providers) instead.

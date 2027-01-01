@@ -4,14 +4,6 @@ A script can pass on your computer because it finds a configuration file you for
 
 You can also compare two fresh runs. A timestamp in a generated file, for example, can give you different results from the same inputs.
 
-::: cards
-- checkup_list [Verify a script](/reference/checks): Ask your agent to look for missing inputs and compare two fresh runs.
-
-  Find a cached script in this project. Read https://struo.run/docs-markdown/reference/checks and https://struo.run/docs-markdown/guide/scripted/caching. Check that the script and its dependencies are safe to repeat before running them. Test with only declared inputs, then compare two fresh runs. Show me missing declarations, any differences in outputs, and what the checks couldn't establish. Ask before changing behavior.
-:::
-
-<!-- reference -->
-
 ## What to check
 
 - **Can the script run with just the inputs you listed?** Struo runs it in a

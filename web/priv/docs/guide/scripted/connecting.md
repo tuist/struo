@@ -13,14 +13,6 @@ Add this line to a script that removes duplicate names from a sorted list.
 If you rearrange the original names, the input to `sort.sh` changes. The sorted list stays
 the same, so Struo can skip the second script. [Try it in a temporary directory](/examples/script-dependency).
 
-::: cards
-- reload [Connect two scripts](/reference/prelude/script): Run the last script and let Struo handle the order.
-
-  Find two scripts where one reads the other's output. Use https://struo.run/docs-markdown/guide/scripted/connecting to connect them locally. If either is unsafe to repeat or you can't establish the dependency, stop and tell me. Inspect the graph, then test in a disposable copy with the generated file missing. Show that the final script gets the right input and that unchanged work is reused.
-:::
-
-<!-- reference -->
-
 ## Connect two scripts
 
 For example, `uniq` only removes duplicates that appear next to each other.

@@ -4,18 +4,6 @@ If two apps share a library, you can build it once for both. Edit one app and yo
 
 Struo calls each app or library a **target**. The **graph** shows which targets depend on each other. Struo reads those connections from [project files it recognizes](/guide/graph/ecosystems), so you only need to describe what's missing.
 
-::: cards
-- checkup_list [Try one graph target](/reference/cli/query/targets): Build and test one part of your project, then check what Struo reuses.
-
-  Help me try Struo on one part of this project. Read https://struo.run/docs-markdown/guide/graph for the exact steps. Inspect native project files first and avoid adding declarations for targets Struo can discover.
-
-  Choose a safe local build and test target after reviewing project scripts. Build, list target names and commands, and test the chosen target. Repeat the build and show which results were reused. If a declaration is needed, keep it to one target and validate it before building.
-
-  Keep changes local and preserve the native build. Ask before downloads, installations, or scripts that affect anything outside the project. Do not push, publish, deploy, or change shared infrastructure. Report the diff, commands, and verification gaps.
-:::
-
-<!-- reference -->
-
 For example, Struo can read a `Cargo.toml` or an Xcode project. Build targets
 you declare yourself by name or with `struo build --all`.
 

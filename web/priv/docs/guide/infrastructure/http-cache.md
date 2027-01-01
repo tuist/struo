@@ -4,14 +4,6 @@ If your laptop keeps rebuilding what CI just built, share the results through an
 
 Anyone with the built-in server's token can write to the cache. Use separate servers or a server with finer permissions if some users should only read results.
 
-::: cards
-- checkup_list [Review an HTTP cache setup](/reference/infrastructure/cache#http-cache-layout): Check authentication, isolation, and failure behavior locally.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure/http-cache for the exact steps. Review this project's HTTP cache configuration and draft local-only corrections. Use a loopback placeholder URL and dummy credentials, keep changes local and reversible, and do not use real secrets, make remote writes, or provision infrastructure. Verify the declared URL, authentication variable names, and read-only policy against the documented contract. If a safe local server test is possible, use a disposable data directory and show authenticated access and a rejected request without its dummy token; otherwise report those checks as unverified. Do not contact an existing cache.
-:::
-
-<!-- reference -->
-
 Run the server built into Struo, or use a WebDAV or HTTP file server you already have. Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo asks the server before doing the work, and uploads what it finishes.
 
 ## Capabilities

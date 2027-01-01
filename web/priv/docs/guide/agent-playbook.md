@@ -4,16 +4,6 @@ To verify an agent's fix, ask for the results of the same test before and after 
 
 First, [connect the agent to Struo](/guide/harness). Look for `success: true` from the requested build or test. A successful lookup or an old run doesn't prove the fix worked.
 
-::: cards
-- checkup_list [Fix one failing test](/reference/mcp/tools): Ask for a reproduced failure and a verified fix, not just an edit.
-
-  Read https://struo.run/docs-markdown/guide/agent-playbook for the exact steps and linked references. Ask me which failing test to fix. Find its target through Struo, reproduce the failure, make the smallest local fix, and rerun the same test. Keep the project's existing test runner.
-
-  Inspect commands for side effects before executing them. Use only safe local tests; stop before deployments, external writes, or shared infrastructure changes. Validate any graph edits, require `success: true` from the final test call, and report the target, before-and-after failures, changed files, and output evidence. Do not weaken tests, invent review findings, commit, or push. If MCP lacks execution tools, ask for permission rather than changing access settings yourself.
-:::
-
-<!-- reference -->
-
 The steps name [MCP tools](/reference/mcp/tools). The ones that build, test, run,
 or edit exist only when the server was started with `--allow-run`, as the setup
 page shows. Each tool has a matching command, so you can repeat what an agent did.

@@ -2,18 +2,6 @@
 
 If two programs use the same C or C++ code, you can compile it once for both. Put the compiled code in a static library, a file you link into each program. The programs can use another language, such as Rust or Zig.
 
-::: cards
-- checkup_list [Cache a native library](/reference/prelude/c_library): Check whether a second build can reuse the library without recompiling it.
-
-  Help me declare one C or C++ static library with Struo. Read https://struo.run/docs-markdown/guide/graph/c for the exact steps. If CMakeLists.txt already describes it, explain that option first; preserve any Makefile workflow.
-
-  Check the compiler and archiver, declare sources and headers, and build the library twice. Show the archive path and the second build's cache result. If a local consuming target exists, verify that it links and runs its existing tests.
-
-  Keep changes local. Do not install tools, alter public library behavior, push, publish, deploy, or change shared infrastructure without approval. Report the diff and any verification gaps.
-:::
-
-<!-- reference -->
-
 ## Prerequisites
 
 [Install Struo](/guide/getting-started#installation).

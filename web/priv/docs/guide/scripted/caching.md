@@ -13,14 +13,6 @@ If a script reads a file Struo doesn't know about, you can get an old result aft
 If the script only reads `src/`, editing a file there triggers a new run.
 Editing a README outside `src/` leaves the saved result usable.
 
-::: cards
-- checkup_list [Check inputs and outputs](/reference/checks): Find missing files before a teammate gets an outdated result.
-
-  Inspect a script in this project and compare what it reads and writes with its Struo headers. Use https://struo.run/docs-markdown/guide/scripted/caching and https://struo.run/docs-markdown/reference/checks. Only run work that is safe to repeat locally. Fix missing declarations, test with only the declared inputs, and show which files a cache hit restores. Report any dependencies you couldn't check.
-:::
-
-<!-- reference -->
-
 The same answers let the script run on another computer: the inputs are the files to
 send there, and the outputs are the files to bring back.
 

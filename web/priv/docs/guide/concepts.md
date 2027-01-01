@@ -6,14 +6,6 @@ Struo calls each step an [action](#action). The files and settings it reads are
 its inputs. Struo compares those inputs to decide whether it can reuse the
 result, so a missing input can lead to an outdated result.
 
-::: cards
-- checkup_list [Map one target to its actions](/reference/mcp/tools): Connect the vocabulary to a build in your own project.
-
-  Run `struo query targets` as described at https://struo.run/docs-markdown/reference/cli/query/targets and pick one target from the output. Show me its dependencies and the steps that produce its outputs. If it's safe to build locally without external writes, build it twice without editing any files. Use the terms in https://struo.run/docs-markdown/guide/concepts to explain which steps ran again, which reused results and what evidence you found. Flag anything you couldn't verify.
-:::
-
-<!-- reference -->
-
 ## Action
 
 Every project starts small. Yours has a few source files, and you want an app out of

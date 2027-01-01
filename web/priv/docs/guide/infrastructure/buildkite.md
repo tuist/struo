@@ -4,14 +4,6 @@ Choose which tests run on a branch push in `struo.star` without keeping a Buildk
 
 You'll need isolated Buildkite agents for this experimental setup. Trigger runs don't use a shared cache.
 
-::: cards
-- checkup_list [Review generated Buildkite jobs](/reference/cli/run): Simulate a push without uploading a pipeline.
-
-  Read https://struo.run/docs-markdown/guide/infrastructure/buildkite for the exact steps. Draft this adapter in a disposable local directory and inspect its generated jobs using synthetic branch-push metadata and an existing approved trigger revision. Keep changes local and reversible. Use no real secrets, remote writes, provisioning, pipeline uploads, pushes, or changes to agent settings. Verify the generated jobs use the approved definition, the intended queue, and the tested commit; check that unsupported events and unmatched refs fail. Stub external commands when needed rather than starting jobs. Report which checks were static or stubbed and what would still need an isolated test pipeline.
-:::
-
-<!-- reference -->
-
 To run `struo build` and `struo test` in a Buildkite step, you don't need triggers. [Use Struo in CI](/guide/ci) shows the commands, which also work in a normal pipeline and can use a shared cache.
 
 ::: warning Example to copy and maintain

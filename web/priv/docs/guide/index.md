@@ -10,14 +10,6 @@ Want to try Struo outside your project? [Run an example](/examples) in a tempora
 
 If you run a service that other teams will connect to Struo, start with [Building a Provider](/reference/infrastructure/providers).
 
-::: cards
-- folders [Explore my project](/reference/cli/query): Ask your agent what Struo recognizes and where you could reuse work.
-
-  Inspect this project without changing files or running builds. Read https://struo.run/docs-markdown/guide/graph/ecosystems and the entry for this project type. Use `struo_query_workspace` through MCP if connected, or `struo query workspace --format json` if the CLI is available. Check the workspace path before comparing what Struo found with the project's own configuration. Show me one task worth caching and the smallest next step. Report any loading errors and distinguish what you verified from what you inferred.
-:::
-
-<!-- reference -->
-
 ## What that looks like
 
 To reuse an archive, tell Struo which files the script

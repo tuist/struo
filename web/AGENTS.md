@@ -3,7 +3,7 @@ This is a Phoenix application that serves the Struo marketing site and the docum
 ## Documentation Evals
 
 - Run evals and retests on the same subscription as the parent thread. If you can't verify the route, ask before starting the eval.
-- Whenever you change a documentation page, give a fresh agent the rendered prompt and a representative disposable project. If there is no prompt, give it the page and a reader's task. Use the preview for links to unpublished changes. Don't supply the solution.
+- Whenever you change a documentation page, give a fresh agent the page, a reader's task and a representative disposable project. Use the preview for links to unpublished changes. Don't supply the solution.
 - Check the agent's commands, results and diff against what the page promises. Include a case where it should stop or ask for approval when applicable. Fix misleading instructions and rerun failed cases with a fresh agent. Report what worked, where the agent stopped and what remains unverified.
 
 ## CSS And Styling

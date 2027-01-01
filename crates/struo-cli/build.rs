@@ -25,22 +25,14 @@ fn main() -> io::Result<()> {
             let id = id.strip_suffix("/index").unwrap_or(&id);
             let source = fs::read_to_string(path)?;
             let mut markdown = String::new();
-            let mut cards = false;
             for line in source.lines() {
-                if line.starts_with("::: cards") {
-                    cards = true;
-                } else if line == ":::" {
-                    cards = false;
-                } else if cards {
-                    if let Some((_, link)) = line.strip_prefix("- ").and_then(|s| s.split_once(' '))
-                    {
-                        writeln!(markdown, "- {link}\n\n  Example prompt (ask before installing tools or dependencies):").unwrap();
-                    } else if let Some(prompt) = line.strip_prefix("  ") {
-                        writeln!(markdown, "  > {prompt}").unwrap();
-                    } else if line.is_empty() {
-                        markdown.push('\n');
-                    }
-                } else if !line.starts_with("::: ") && line != "<!-- reference -->" {
+                if let Some(link) = line.strip_prefix("::: prompt ") {
+                    writeln!(
+                        markdown,
+                        "{link}\n\nExample prompt (ask before installing tools or dependencies):\n"
+                    )
+                    .unwrap();
+                } else if line != ":::" && !line.starts_with("::: ") {
                     markdown.push_str(line);
                     markdown.push('\n');
                 }

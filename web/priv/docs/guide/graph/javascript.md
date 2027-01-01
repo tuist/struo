@@ -2,18 +2,6 @@
 
 Skip a repeat test run when the files your suite reads haven't changed. For example, tell Struo which source files and tests Vitest uses so you can reuse a previous result. You can also [cache a build script](/guide/scripted/) without changing package managers.
 
-::: cards
-- checkup_list [Cache a JavaScript test target](/reference/prelude/vitest_test): Run one suite twice and check whether your runner supports reuse.
-
-  Help me run this project's JavaScript or TypeScript tests with Struo. Read https://struo.run/docs-markdown/guide/graph/javascript for the exact steps. Check for Nx, Turborepo, or a pnpm workspace before adding manual targets.
-
-  Use the existing test runner and installed packages. If needed, declare one test target with its sources and tests. Run it twice, show test totals and whether the second run used cached results, and explain any runner-specific limit. Preserve package scripts and the lockfile.
-
-  Keep changes local. Inspect scripts before running them. Do not publish packages, deploy, push, or change shared infrastructure. Show the diff and anything unverified.
-:::
-
-<!-- reference -->
-
 If your repository uses [Nx](/guide/graph/nx) or
 [Turborepo](/guide/graph/turborepo), Struo reads it as it is, so start with that
 page. For a pnpm workspace, go to [Read a pnpm workspace](#read-a-pnpm-workspace).

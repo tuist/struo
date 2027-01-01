@@ -2,18 +2,6 @@
 
 Focus on one package in a Cargo workspace. Struo reads `Cargo.toml` so you can build that package and run its unit tests separately from the code examples in its documentation.
 
-::: cards
-- checkup_list [Try a Cargo package](/reference/prelude/cargo_workspace): Run both sets of tests and see what a second build reuses.
-
-  Help me try Struo on one Cargo package. Read https://struo.run/docs-markdown/guide/graph/rust for the exact steps. Use Cargo.toml and the existing lockfile, check the Rust compiler and linker, and inspect build scripts before execution.
-
-  Build before querying target names. Run the selected package's unit and documentation tests, repeat the build, and report test totals, output paths, and cache reuse. Do not add the unrelated struo crate from crates.io.
-
-  Keep changes local and preserve the Cargo workflow. Ask before downloads, installations, or dependency updates. Do not push, publish, deploy, or change shared infrastructure. Show any diff and checks you couldn't run.
-:::
-
-<!-- reference -->
-
 ## Prerequisites
 
 [Install Struo](/guide/getting-started#installation),

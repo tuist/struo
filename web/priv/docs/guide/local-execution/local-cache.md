@@ -4,18 +4,6 @@ The local cache saves results on your computer so you can [skip work you've done
 
 Your projects share one local cache. Lowering the limit for one project can remove results from others, so their next builds may take longer.
 
-::: cards prompt
-- checkup_list [Cache command reference](/reference/cli/cache): Check usage before changing the limit.
-
-  How much disk space does Struo use on this computer? Run struo cache stats and explain where the current limit comes from. Check local_cache in struo.star and only the STRUO_CACHE_MAX_SIZE environment variable.
-
-  Ask how much space I want to keep for cached results. Once I give you a budget, preview it with struo cache gc --max-size SIZE --dry-run. Report how much space I'd recover and which projects could be affected. Don't delete anything, run cleanup without --dry-run, or change settings.
-
-  Read https://struo.run/docs-markdown/guide/local-execution/local-cache for the cleanup rules.
-:::
-
-<!-- reference -->
-
 ## See how much space it uses
 
 Run this from your project directory. The `used` line shows the space your projects use together and the limit that applies here.

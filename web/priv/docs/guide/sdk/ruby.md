@@ -2,18 +2,6 @@
 
 Skip a slow step in your Ruby tool when its inputs haven't changed. Save the result under a key, an identifier you build from the inputs. For a compile step, include the compiler and source file. Edit the source and the new key should no longer find the old result.
 
-::: cards
-- checkup_list [Cache a result from Ruby](/reference/sdk#design-action-keys): Test a reusable result and a changed input.
-
-  Add a small Ruby test for storing an action result with the Struo gem. Read https://struo.run/docs-markdown/guide/sdk/ruby for exact steps.
-
-  Use a new temporary local_cache_root and disposable source file. Build a key from labeled tool bytes and the source digest in a fixed order, save a result, and assert that the same key retrieves it. Change only the disposable source and verify that the new key misses. Run the focused test and show its command and results.
-
-  Keep changes local. Do not configure remote services, delete existing cache data, or commit.
-:::
-
-<!-- reference -->
-
 The `struo` gem also stores files, builds graphs, and runs commands on an execution provider. Methods wait for their result while other threads run. Input order matters when you construct a key with `Struo::ActionKey`.
 
 ## Installation

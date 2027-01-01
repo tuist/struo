@@ -4,16 +4,6 @@ If you need a teammate's approval after the tests pass, you can pause the work a
 
 You decide what must pass. Agent answers can differ between attempts, and a passing test does not grant permission to publish or merge a change.
 
-::: cards
-- reload [Draft a test-and-confirm loop](/reference/prelude/loop): Stop on failure and wait for a person to confirm on success.
-
-  Read https://struo.run/docs-markdown/guide/loops for the exact steps and linked references. Draft the smallest test-and-confirm loop using an existing test target in this repository. Keep it local: no agent calls, credentials, pull requests, merges, or shared infrastructure changes.
-
-  Inspect the test target for side effects and confirm its name with `struo query targets`. Validate the manifest and run only the chosen safe tests. Report the commands and test results, and show how the loop fails on unsuccessful tests and waits for a person's answer after successful tests. The loop runs committed code, so do not claim an uncommitted draft ran. Do not commit or push; leave the draft for my review and say which runtime behavior remains unverified.
-:::
-
-<!-- reference -->
-
 ## What a loop is
 
 A loop is a function you write in a `struo.star` file. It calls steps, looks at

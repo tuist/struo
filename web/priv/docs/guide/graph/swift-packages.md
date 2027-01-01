@@ -4,20 +4,6 @@ When you edit a Swift test, you can reuse the unchanged modules it needs. Struo 
 
 SwiftPM can be faster on a clean build or after a local edit. Compare both on your project, including a fresh checkout that can reuse results from CI.
 
-::: cards
-- checkup_list [Try a Swift package](/reference/prelude/swift_package_workspace): Run the package's tests and compare the build with your usual Swift workflow.
-
-  Help me try Struo on a Swift package. Read https://struo.run/docs-markdown/guide/graph/swift-packages for the exact steps and experimental limits. Check Xcode and swift-tools-version compatibility first.
-
-  Build-tool plugins run without a sandbox and can read my environment variables. Ask before downloading dependencies. Review plugins in the package and its dependencies and get my approval before running them, including through a build or test. If you can't inspect a plugin, stop and tell me why.
-
-  Build and run the package's own tests. Use the documented graph inventory to get target names rather than assuming query targets works for Swift packages. Repeat the build and report cache reuse, test totals, and executable bundle paths if present. Compare with the existing Swift workflow where safe.
-
-  Keep changes local and preserve Package.swift and dependency pins. Do not update packages, publish, deploy, push, or change shared infrastructure without approval. Show any diff and verification gaps.
-:::
-
-<!-- reference -->
-
 ## Prerequisites
 
 You need a Mac with Xcode. Check which Swift it uses:

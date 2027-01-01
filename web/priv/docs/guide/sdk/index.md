@@ -5,18 +5,6 @@ If your tool needs a build result that another tool already saved, you can read 
 [Choose a language](#choose-a-language) to try the SDK in your project.
 If you already have a [script](/guide/scripted/), you can cache it without adding a library.
 
-::: cards
-- checkup_list [Choose an SDK integration](/reference/sdk): Match one local caching task to your project's language.
-
-  Help me add one small Struo SDK integration in this project. Read https://struo.run/docs-markdown/guide/sdk for exact steps and follow the linked page for the project's existing language.
-
-  Identify a step whose result could be reused and explain what its action key must include. Start with a focused test using a new temporary local cache: store and retrieve a result, verify an identical key hits, and verify a changed declared input misses. Report the chosen SDK, test command, and results. If header comments or the CLI fit better, explain that before adding a dependency.
-
-  Keep changes local. Do not configure remote services, delete existing cache data, or commit.
-:::
-
-<!-- reference -->
-
 Your program can use an SDK to:
 
 - **Skip work that is already done.** Save the result of a slow step, and restore it the next time

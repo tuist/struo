@@ -8,20 +8,6 @@ With an empty cache, Struo builds both libraries and the app. Edit only the app 
 
 Undo an edit or switch branches and Struo can reuse an earlier result if the inputs still match. A [shared cache](/guide/ci#share-a-cache) lets you reuse results from CI, too.
 
-::: cards prompt
-- checkup_list [Build command reference](/reference/cli/build): Compare builds before and after a source edit.
-
-  Show me what Struo rebuilds when I change one file in this project. Work in a disposable copy so my files stay untouched.
-
-  Choose a safe local target with dependencies and inspect its actions before running them. Build it twice without changes, edit one source file and build again. Undo only your edit and repeat the build. Show the commands and which targets were built or cached on each run. Explain any unexpected rebuilds or results you couldn't verify.
-
-  Read https://struo.run/docs-markdown/guide/local-execution/incremental-builds for the steps and cache controls.
-
-  Keep the experiment local. Do not delete caches, change shared infrastructure, run deployment actions, overwrite my edits, or commit.
-:::
-
-<!-- reference -->
-
 ## What runs after an edit
 
 In a disposable copy of a [supported project](/guide/graph/ecosystems), run

@@ -7,9 +7,10 @@ defmodule StruoSiteWeb.Docs.Containers do
       turns it into a real Noora alert.
     * `::: code-group` becomes the Noora code-group markup (tabbed panels), each
       panel holding a `<pre><code>` that the code-window wrapper picks up.
-    * `::: cards` turns each `- icon_name [Title](/path): Description.` line into a
-      card that links to the path, with a Noora icon. Lines indented by two spaces
-      below it are a prompt for a coding agent, which the card has a button to copy.
+    * `::: prompt [Title](/path)` shows a prompt for a coding agent in a box with a
+      copy button, and links to the path below it.
+    * `::: examples` turns each `- [Title](/path) (Needs): Description.` line into a
+      row of a panel. `Needs` names what the reader must have installed.
     * `::: actions` draws each ``- `struo verb target`: first → second`` line as a
       command followed by the actions it leads to.
     * `::: illustration name` shows `priv/docs/illustrations/name.svg`. The Markdown
@@ -22,7 +23,7 @@ defmodule StruoSiteWeb.Docs.Containers do
   @copy_icon @icons_path |> Path.join("copy.svg") |> File.read!() |> String.trim()
   @copy_check_icon @icons_path |> Path.join("check.svg") |> File.read!() |> String.trim()
 
-  @card_regex ~r/^- (\w+) \[([^\]]+)\]\(([^)]+)\): (.+)$/
+  @example_regex ~r/^- \[([^\]]+)\]\(([^)]+)\) \(([^)]+)\): (.+)$/
 
   @actions_regex ~r/^- `struo (\S+) (\S+)`: (.+)$/
 
@@ -55,8 +56,12 @@ defmodule StruoSiteWeb.Docs.Containers do
       trimmed == "::: code-group" ->
         walk(rest, {:code_group, []}, out)
 
-      trimmed in ["::: cards", "::: cards setup", "::: cards prompt"] ->
-        walk(rest, {:cards, trimmed, []}, out)
+      trimmed == "::: examples" ->
+        walk(rest, {:examples, []}, out)
+
+      captures = Regex.run(~r/^::: prompt \[([^\]]+)\]\(([^)]+)\)$/, trimmed) ->
+        [_, title, href] = captures
+        walk(rest, {:prompt, title, href, []}, out)
 
       trimmed == "::: actions" ->
         walk(rest, {:actions, []}, out)
@@ -94,11 +99,21 @@ defmodule StruoSiteWeb.Docs.Containers do
     end
   end
 
-  defp walk([line | rest], {:cards, style, acc}, out) do
+  defp walk([line | rest], {:examples, acc}, out) do
     if String.trim_trailing(line) == ":::" do
-      walk(rest, :normal, [render_cards(Enum.reverse(acc), style) | out])
+      walk(rest, :normal, [render_examples(Enum.reverse(acc)) | out])
     else
-      walk(rest, {:cards, style, [line | acc]}, out)
+      walk(rest, {:examples, [line | acc]}, out)
+    end
+  end
+
+  defp walk([line | rest], {:prompt, title, href, acc}, out) do
+    if String.trim_trailing(line) == ":::" do
+      prompt = acc |> Enum.reverse() |> Enum.join("\n")
+      html = html_block(&prompt/1, %{title: title, href: href, prompt: prompt})
+      walk(rest, :normal, [html | out])
+    else
+      walk(rest, {:prompt, title, href, [line | acc]}, out)
     end
   end
 
@@ -118,72 +133,45 @@ defmodule StruoSiteWeb.Docs.Containers do
     end
   end
 
-  @doc """
-  Linked cards, each with a title, a description, and a large faded Noora icon.
-  """
-  def cards(%{style: "::: cards", cards: [%{prompt: prompt}]} = assigns) when is_binary(prompt) do
-    cards(%{assigns | style: "::: cards prompt"})
-  end
-
-  def cards(%{style: style} = assigns) when style in ["::: cards setup", "::: cards prompt"] do
-    label = if style == "::: cards setup", do: "Setup prompt", else: "Agent prompt"
-    assigns = Map.put(assigns, :label, label)
-
+  defp prompt(assigns) do
     ~H"""
-    <div :for={card <- @cards} data-part="prompt-preview">
+    <div data-part="prompt-preview">
       <div data-part="code-window">
         <div data-part="bar">
-          <div data-part="language">{@label}</div>
+          <div data-part="language">Setup prompt</div>
           <button
             type="button"
             class="noora-ghost-button"
             data-part="copy"
             data-variant="secondary"
             data-size="large"
-            aria-label={"Copy " <> String.downcase(@label)}
+            aria-label="Copy setup prompt"
           >
             <span data-part="copy-icon"><Noora.Icon.icon name="copy" /></span>
             <span data-part="copy-check-icon"><Noora.Icon.icon name="check" /></span>
           </button>
         </div>
-        <div data-part="code">{prompt_source(card.prompt, true)}</div>
+        <div data-part="code">{prompt_source(@prompt)}</div>
         <details data-part="prompt-expansion">
           <summary><span>Show full prompt</span><span>Show less</span></summary>
         </details>
       </div>
-      <.link {destination(card.href)}>{card.title}</.link>
+      <.link {destination(@href)}>{@title}</.link>
     </div>
     """
   end
 
-  def cards(assigns) do
+  defp examples(assigns) do
     ~H"""
-    <div data-part="feature-cards">
-      <div :for={card <- @cards} data-part="feature-card">
-        <.link {destination(card.href)} data-part="card-link">
-          <div data-part="image">
-            <div data-part="title">{card.title}</div>
-            <span data-part="icon" aria-hidden="true"><Noora.Icon.icon name={card.icon} /></span>
-          </div>
-          <div data-part="body">{card.description}</div>
+    <ul data-part="examples">
+      <li :for={example <- @examples}>
+        <.link {destination(example.href)} data-part="card-link">
+          <span data-part="title">{example.title}</span>
+          <span data-part="needs">{example.needs}</span>
+          <span data-part="description">{example.description}</span>
         </.link>
-        <details :if={card[:prompt]} data-part="prompt-preview">
-          <summary>Preview prompt</summary>
-          <div data-part="prompt-text">{prompt_source(card.prompt, false)}</div>
-        </details>
-        <Noora.Button.button
-          :if={card[:prompt]}
-          type="button"
-          label="Copy prompt"
-          variant="secondary"
-          size="large"
-          data-part="copy-prompt"
-          aria-label={"Copy prompt: " <> card.title}
-        >
-          <:icon_left><Noora.Icon.icon name="copy" /></:icon_left>
-        </Noora.Button.button>
-      </div>
-    </div>
+      </li>
+    </ul>
     """
   end
 
@@ -191,17 +179,12 @@ defmodule StruoSiteWeb.Docs.Containers do
   defp destination(href), do: [href: href]
 
   # Line breaks as entities, so the prompt doesn't end the HTML block early.
-  defp prompt_source(prompt, task_first) do
-    rule =
+  defp prompt_source(prompt) do
+    [
+      String.trim(prompt),
+      "If struo_read_docs is available, use it for Struo links. Pass the path after /docs-markdown/ as page. Otherwise use the links.",
       "Stop and ask me before downloading or installing tools or dependencies. If setup fails, wait for my approval before trying another installer."
-
-    source =
-      "If struo_read_docs is available, use it for Struo links. Pass the path after /docs-markdown/ as page. Otherwise use the links."
-
-    prompt = String.trim(prompt)
-    paragraphs = if task_first, do: [prompt, source, rule], else: [source, prompt, rule]
-
-    paragraphs
+    ]
     |> Enum.join("\n\n")
     |> escape()
     |> String.replace("\n", "&#10;")
@@ -210,12 +193,11 @@ defmodule StruoSiteWeb.Docs.Containers do
 
   # Development builds add comments and line breaks that would end the HTML
   # block early in Markdown.
-  defp render_cards(lines, style) do
-    cards = lines |> Enum.reduce([], &parse_card_line/2) |> Enum.reverse()
-
+  defp html_block(component, assigns) do
     html =
-      %{cards: cards, style: style, __changed__: nil}
-      |> cards()
+      assigns
+      |> Map.put(:__changed__, nil)
+      |> component.()
       |> Phoenix.HTML.Safe.to_iodata()
       |> IO.iodata_to_binary()
       |> String.replace(~r/<!--.*?-->/s, "")
@@ -225,29 +207,20 @@ defmodule StruoSiteWeb.Docs.Containers do
     "\n" <> html <> "\n"
   end
 
-  defp parse_card_line(line, cards) do
-    line = String.trim_trailing(line)
+  defp render_examples(lines) do
+    examples =
+      for line <- lines, String.trim(line) != "" do
+        case Regex.run(@example_regex, String.trim_trailing(line)) do
+          [_, title, href, needs, description] ->
+            %{title: title, href: href, needs: needs, description: description}
 
-    case {line, Regex.run(@card_regex, line), cards} do
-      {_, [_, icon, title, href, description], _} ->
-        [%{icon: icon, title: title, href: href, description: description, prompt: nil} | cards]
+          nil ->
+            raise ArgumentError,
+                  "expected `- [Title](/path) (Needs): Description.` in `::: examples`, got: #{line}"
+        end
+      end
 
-      {"", _, [%{prompt: prompt} = card | rest]} when prompt != nil ->
-        [%{card | prompt: prompt <> "\n"} | rest]
-
-      {"", _, _} ->
-        cards
-
-      {"  " <> text, _, [%{prompt: nil} = card | rest]} ->
-        [%{card | prompt: text} | rest]
-
-      {"  " <> text, _, [card | rest]} ->
-        [%{card | prompt: card.prompt <> "\n" <> text} | rest]
-
-      _ ->
-        raise ArgumentError,
-              "expected `- icon_name [Title](/path): Description.` in `::: cards`, got: #{line}"
-    end
+    html_block(&examples/1, %{examples: examples})
   end
 
   defp render_actions(lines) do

@@ -2,18 +2,6 @@
 
 If one long test job holds up your build, split the suite across jobs that run at the same time. This is **test sharding**. Save a plan that groups tests into batches, then give each job a different set of batches from that plan.
 
-::: cards
-- checkup_list [Rehearse a split test plan](/reference/cli/test): Check on your machine that each batch runs once before changing CI.
-
-  Help me rehearse splitting one test target using a saved plan. Read https://struo.run/docs-markdown/guide/graph/test-sharding for the exact steps. Use the provider-free saved-plan workflow and keep the plan in a Git-ignored local directory.
-
-  Review the target's tests for side effects, run discovery, and save a plan. Assign each batch ID to exactly one local replay group and run the groups without changing the commit, tools, or settings. Check exit statuses and require complete: true and success: true. Report batch coverage, test totals, and any missing or repeated batches.
-
-  Keep changes local; propose CI edits instead of applying them. Do not upload plans, configure providers, push, publish, deploy, or change shared infrastructure. Report checks you couldn't complete.
-:::
-
-<!-- reference -->
-
 One job creates a plan of test groups, called batches. Other jobs run their assigned parts. You can distribute those parts yourself or use an infrastructure provider.
 
 ## Replay saved plans on CI workers

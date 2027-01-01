@@ -4,18 +4,6 @@ After a small edit, you can run just the tests that depend on the files you chan
 
 Struo can miss a test if it doesn't know about a file the test reads. Compare the selection with a full run before relying on it in CI.
 
-::: cards
-- checkup_list [Inspect affected tests](/reference/cli/query/test-plan): Check why Struo chose each test for your changes.
-
-  Help me inspect affected-test selection for a local change. Read https://struo.run/docs-markdown/guide/graph/test-selection for the exact steps. Start with graph-based selection and use the complete changed-file list, including uncommitted edits.
-
-  First preview the test plan and explain why Struo selected each target, including any conservative fallback. Then inspect the selected tests for side effects. If they're safe to run locally, run them with the same changed paths. Otherwise explain why you stopped. Report selected targets, executed test totals, and the exit status. Identify where a full test run remains necessary; don't claim selection proves all tests pass.
-
-  Keep changes local. Do not commit just to enable coverage selection or configure a provider. Do not push, publish, deploy, or change shared infrastructure. Report unavailable coverage checks rather than substituting unsupported commands.
-:::
-
-<!-- reference -->
-
 Struo already skips a test whose files haven't changed when it can find an earlier result. Selection also helps with tests that can't be cached, and avoids checking each target. Graph-based selection needs no additional setup.
 
 ## Plan affected tests before running

@@ -78,7 +78,7 @@ defmodule StruoSiteWeb.Docs.Reading do
     end
   end
 
-  defp related("examples"), do: [:project, :start]
+  defp related("examples"), do: [:project, :kinds]
   defp related("examples/restore-a-file"), do: [:chain, :scripts]
   defp related("examples/script-dependency"), do: [:checks, :graph]
   defp related("examples/affected-tests"), do: [:selection, :tests]

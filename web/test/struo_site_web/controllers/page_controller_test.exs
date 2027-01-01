@@ -15,7 +15,7 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert response =~ "Start with supported project definitions or existing scripts."
     assert response =~ "eligible actions on compatible remote workers."
     assert response =~ "Languages, project adapters, and SDKs"
-    assert response =~ "/compare/bazel-alternatives#compare-struo-with-bazel-and-buck2"
+    assert response =~ "/compare/bazel-alternatives"
     assert response =~ "Built with"
     assert response =~ "Help us find the gaps"
     assert response =~ "Build Struo from the latest sources"

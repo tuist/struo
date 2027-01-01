@@ -76,38 +76,44 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
     assert html =~ "Ruby"
   end
 
-  test "renders ::: cards as links, with a button that copies a card's prompt" do
+  test "renders ::: prompt with its text ready to copy" do
     %{html: html} =
       Markdown.render("""
-      ::: cards
-      - copy [Rust & <b>](/guide/graph/rust): With a prompt.
+      ::: prompt [Rust & <b>](/guide/graph/rust)
+      Run `struo build` && read <page>.
 
-        Run `struo build` && read <page>.
-
-        Prove that it works.
-
-      - check [Loops](/guide/loops): Without one.
+      Prove that it works.
       :::
 
-      After **the** cards.
+      After **the** prompt.
       """)
 
     tree = Floki.parse_fragment!(html)
 
-    assert tree |> Floki.find("a[data-part=card-link]") |> Floki.attribute("href") ==
-             ["/docs/guide/graph/rust", "/docs/guide/loops"]
+    assert [_] = Floki.find(tree, "a[href='/docs/guide/graph/rust']")
+    assert [_] = Floki.find(tree, "button[data-part=copy]")
 
-    assert tree |> Floki.find("[data-part=title]") |> Enum.map(&String.trim(Floki.text(&1))) ==
-             ["Rust & <b>", "Loops"]
+    prompt = tree |> Floki.find("[data-part=code]") |> Floki.text()
+    assert prompt =~ "Run `struo build` && read <page>.\n\nProve that it works."
+    assert prompt =~ "Stop and ask me before downloading or installing"
 
-    assert [_] = Floki.find(tree, "[data-part=copy-prompt]")
-    assert [prompt] = Floki.find(tree, "details [data-part=prompt-text]")
+    assert html =~ "After <strong>the</strong> prompt."
+  end
 
-    assert Floki.text(prompt) =~ "Run `struo build` && read <page>.\n\nProve that it works."
-    assert Floki.text(prompt) =~ "Stop and ask me before downloading or installing"
-    assert Floki.text(prompt) =~ "wait for my approval before trying another installer"
+  test "renders ::: examples as linked rows that say what they need" do
+    markdown = """
+    ::: examples
+    - [Build a module](/examples/go) (Go): Edit one package.
+    :::
+    """
 
-    assert html =~ "After <strong>the</strong> cards."
+    row = markdown |> Markdown.render() |> Map.fetch!(:html) |> Floki.parse_fragment!()
+
+    assert [_] = Floki.find(row, "[data-part=examples] a[href='/docs/examples/go']")
+    assert row |> Floki.find("[data-part=needs]") |> Floki.text() == "Go"
+
+    assert Markdown.portable(markdown, "https://example.com") =~
+             "- [Build a module](https://example.com/docs-markdown/examples/go) (Go): Edit one package."
   end
 
   test "renders ::: actions as a command with its actions in order" do
@@ -158,50 +164,22 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
              "1. Run the **tests**.\n\nAfter **the** drawing.\n\n[Documentation index](https://example.com/llms.txt)\n"
   end
 
-  test "portable gives agents links they can open and cards as a list" do
+  test "portable gives agents links they can open and leaves prompts out" do
     markdown = """
-    ::: cards
-    - copy [Rust](/guide/graph/rust#build): Build it.
-    - check [Loops](#loops): Run it.
+    ::: prompt [Rust](/guide/graph/rust#build)
+    Edit a script for me.
     :::
 
     See [the CLI](/docs/reference/cli) and [mise](https://mise.jdx.dev/).
     """
 
     assert Markdown.portable(markdown, "https://example.com") == """
-           - [Rust](https://example.com/docs-markdown/guide/graph/rust#build): Build it.
-           - [Loops](#loops): Run it.
+           [Rust](https://example.com/docs-markdown/guide/graph/rust#build)
 
            See [the CLI](https://example.com/docs-markdown/reference/cli) and [mise](https://mise.jdx.dev/).
 
            [Documentation index](https://example.com/llms.txt)
            """
-  end
-
-  test "technical sections stay addressable and agents get the details without prompt instructions" do
-    source = """
-    # Scripts
-
-    ::: cards
-    - copy [Check inputs](/reference/checks): Find missing inputs.
-
-      Edit a script for me.
-    :::
-
-    <!-- reference -->
-
-    ## Inputs
-
-    Declare files with `input`.
-    """
-
-    page = Markdown.render(source)
-    assert [_] = Floki.find(Floki.parse_fragment!(page.html), "h2#inputs")
-    refute page.html =~ "Technical reference"
-    markdown = Markdown.portable(source, "https://example.com")
-    assert markdown =~ "https://example.com/docs-markdown/reference/checks"
-    assert markdown =~ "## Inputs\n\nDeclare files with `input`."
-    refute markdown =~ "Edit a script for me."
   end
 
   test "wraps tables for the NooraTable hook" do
