@@ -3748,6 +3748,7 @@ def _apple_library_impl(ctx):
         "hmap": hmap_path,
         "transitive_swiftmodule_dirs": transitive_swiftmodule_dirs,
         "transitive_swiftmodule_inputs": transitive_swiftmodule_inputs,
+        "_exports_swift_modules": bool(swiftmodule_outputs) or _apple_exports_swift_modules(exported_deps_records),
         "transitive_exported_headers": transitive_exported_headers,
         "transitive_generated_headers": transitive_generated_headers,
         "transitive_framework_search_dirs": transitive_framework_search_dirs,
@@ -3916,13 +3917,15 @@ def _apple_xcframework_archive_modulemaps(files, headers_dir):
 
 def _apple_prebuilt_library_provider(ctx, deps, library, module_name, files, header_dirs, modulemaps, archives):
     transitive_framework_bundles = _apple_collect_runtime_framework_bundles(deps)
+    modules = [path for path in files if path.endswith(".swiftmodule")]
     return {
         "label_id": ctx["label"]["id"],
         "framework_path": library,
         "framework_module_name": module_name,
         "framework_files": files,
         "transitive_swiftmodule_dirs": _collect_transitive(deps, "transitive_swiftmodule_dirs", []),
-        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", [path for path in files if path.endswith(".swiftmodule")]),
+        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", modules),
+        "_exports_swift_modules": bool(modules) or _apple_exports_swift_modules(deps),
         "transitive_exported_header_dirs": _collect_transitive(deps, "transitive_exported_header_dirs", header_dirs),
         "transitive_modulemaps": _collect_transitive(deps, "transitive_modulemaps", modulemaps),
         "transitive_archives": archives,
@@ -4060,13 +4063,15 @@ def _apple_xcframework_import_impl(ctx):
     own_bundle["linkage"] = linkage
     own_bundle["xcframework"] = True
     transitive_framework_bundles = _apple_collect_runtime_framework_bundles(deps, [] if linkage == "static" else [own_bundle])
+    modules = [path for path in files if path.endswith(".swiftmodule")]
     return {
         "label_id": ctx["label"]["id"],
         "framework_path": library,
         "framework_module_name": module_name,
         "framework_files": files,
         "transitive_swiftmodule_dirs": _collect_transitive(deps, "transitive_swiftmodule_dirs", []),
-        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", [path for path in files if path.endswith(".swiftmodule")]),
+        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", modules),
+        "_exports_swift_modules": bool(modules) or _apple_exports_swift_modules(deps),
         "transitive_exported_header_dirs": _collect_transitive(deps, "transitive_exported_header_dirs", []),
         "transitive_modulemaps": _collect_transitive(deps, "transitive_modulemaps", []),
         "transitive_archives": [binary] if linkage == "static" else [],
@@ -5268,6 +5273,9 @@ def _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables):
             inputs.append(path)
     return inputs
 
+def _apple_exports_swift_modules(deps):
+    return any([dep.get("_exports_swift_modules", bool(dep.get("transitive_swiftmodule_inputs"))) for dep in deps])
+
 def _apple_collect_swiftmodule_inputs(deps):
     inputs = []
     for dep in deps:
@@ -5745,7 +5753,9 @@ def _apple_mixed_framework_impl(ctx):
         "framework_files": framework_files,
         "swiftmodule_dir": framework_path + "/Modules",
         "transitive_swiftmodule_dirs": transitive_swiftmodule_dirs,
-        "transitive_swiftmodule_inputs": _collect_transitive([library], "transitive_swiftmodule_inputs", framework_swiftmodules),
+        "transitive_swiftmodule_inputs": _collect_transitive([library] + framework_deps, "transitive_swiftmodule_inputs", framework_swiftmodules),
+        # The framework already linked its private archives. Their modules are compile inputs only.
+        "_exports_swift_modules": library["_exports_swift_modules"],
         "transitive_exported_header_dirs": _unique(dep_header_dirs + (library.get("transitive_exported_header_dirs") or [])),
         "transitive_exported_headers": library.get("transitive_exported_headers") or [],
         "transitive_generated_headers": [header for header in library.get("transitive_generated_headers") or [] if not swift_only_interface or header != library["objc_header"]],
@@ -7596,7 +7606,7 @@ def _apple_application_impl(ctx):
             break
 
     swift_linker = swiftc
-    if not swift_linker and any([dep.get("transitive_archives") and dep.get("transitive_swiftmodule_inputs") for dep in deps]):
+    if not swift_linker and _apple_exports_swift_modules([dep for dep in deps if dep.get("transitive_archives")]):
         swift_linker = _resolve_swiftc(platform, sdk_variant, xcode_developer_dir)
     link_tool = swift_linker or clang
     swift_identity = list(swift_linker["argv"]) + ["-module-name", module_name] if swift_linker else [clang["clang_path"], "-isysroot", clang["sdk_path"]]

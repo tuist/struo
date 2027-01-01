@@ -9099,6 +9099,8 @@ ctx = {{
     }},
     "deps": [{{
         "label_id": "static/Static",
+        "transitive_swiftmodule_dirs": [".struo/out/static"],
+        "transitive_swiftmodule_inputs": [".struo/out/static/Static.swiftmodule"],
         "transitive_archives": [".struo/out/static/Static.a", ".struo/vendor/Binary.framework/Binary"],
         "transitive_alwayslink_archives": [".struo/out/static/Static.a"],
         "transitive_link_framework_bundles": [support, binary],
@@ -9115,6 +9117,11 @@ result = repr([
     [bundle["path"] for bundle in provider["transitive_link_framework_bundles"]],
     [bundle["path"] for bundle in provider["transitive_framework_bundles"]],
     provider["transitive_vfs_overlays"],
+    # A consumer searches this directory, so it has to declare the module in it.
+    [
+        provider["transitive_swiftmodule_dirs"],
+        ".struo/out/static/Static.swiftmodule" in provider["transitive_swiftmodule_inputs"],
+    ],
 ])
 "#
     );
@@ -9124,7 +9131,7 @@ result = repr([
 
     assert_eq!(
         out.unwrap(),
-        "[[], [\".struo/out/framework/Plugin.a\", \".struo/out/static/Static.a\", \".struo/vendor/Binary.framework/Binary\"], [\".struo/out/framework/Plugin/Plugin.framework\"], [\".struo/out/framework/Plugin/Plugin.framework\", \".struo/out/support/Support.framework\", \".struo/out/runtime/Runtime.framework\"], [\".struo/out/framework/framework-headers-overlay.yaml\"]]"
+        "[[], [\".struo/out/framework/Plugin.a\", \".struo/out/static/Static.a\", \".struo/vendor/Binary.framework/Binary\"], [\".struo/out/framework/Plugin/Plugin.framework\"], [\".struo/out/framework/Plugin/Plugin.framework\", \".struo/out/support/Support.framework\", \".struo/out/runtime/Runtime.framework\"], [\".struo/out/framework/framework-headers-overlay.yaml\"], [[\".struo/out/static\"], True]]"
     );
     let link = action_by_identifier(&store, "apple_framework_link_Plugin");
     assert!(link.argv.windows(4).any(|args| {
