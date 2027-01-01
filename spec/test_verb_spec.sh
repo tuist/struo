@@ -596,6 +596,29 @@ KOTLIN
     The stdout should include 'changed test input `spec/cli_surface_spec.sh`'
   End
 
+  It 'runs declared tests by default alongside discovered workflows'
+    create_shellspec_test_workspace
+    mkdir -p "$WORKSPACE/.github/workflows"
+    cat > "$WORKSPACE/.github/workflows/ci.yml" <<'YAML'
+name: CI
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo Hello
+YAML
+
+    When call /bin/sh -c '
+      "$1" -C "$2" --format json query targets &&
+      "$1" -C "$2" --format json test
+    ' sh "$STRUO_BIN" "$WORKSPACE"
+    The status should be success
+    The stdout should include '"id":"ci.yml.check"'
+    The stdout should include '"target":"cli_e2e"'
+    The stdout should include '"status":"passed"'
+  End
+
   It 'creates a stable test plan independently from runner placement'
     create_shellspec_test_workspace
 
