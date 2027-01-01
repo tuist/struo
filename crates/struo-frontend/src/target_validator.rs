@@ -271,26 +271,37 @@ fn validate_target_view<'a, V: AttrLike + 'a>(
     validate_required_attrs(target, &has_attr, schema, diagnostics);
 
     for (attr_name, attr_value) in attrs {
-        if attr_name == crate::SOURCES_ORDER_ATTR || attr_name == crate::COMPATIBILITY_REPAIR_ATTR {
-            continue;
+        if let Some(attr_schema) = declared_attr(target.target_id, attr_name, schema, diagnostics) {
+            validate_attr(target, attr_name, attr_value, attr_schema, diagnostics);
         }
-        let Some(attr_schema) = schema.attrs.iter().find(|a| a.name == attr_name) else {
-            diagnostics.push(
-                Diagnostic::new(
-                    "unknown_attr",
-                    format!(
-                        "target kind `{}` does not declare attribute `{}`",
-                        schema.kind, attr_name
-                    ),
-                )
-                .with_target(target.target_id)
-                .with_attribute(attr_name)
-                .with_repair(suggest_known_attrs(attr_name, schema)),
-            );
-            continue;
-        };
-        validate_attr(target, attr_name, attr_value, attr_schema, diagnostics);
     }
+}
+
+pub(crate) fn declared_attr<'a>(
+    target_id: &str,
+    name: &str,
+    schema: &'a TargetKindSchema,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<&'a AttrSchema> {
+    if name == crate::SOURCES_ORDER_ATTR || name == crate::COMPATIBILITY_REPAIR_ATTR {
+        return None;
+    }
+    let attr = schema.attrs.iter().find(|a| a.name == name);
+    if attr.is_none() {
+        diagnostics.push(
+            Diagnostic::new(
+                "unknown_attr",
+                format!(
+                    "target kind `{}` does not declare attribute `{name}`",
+                    schema.kind
+                ),
+            )
+            .with_target(target_id)
+            .with_attribute(name)
+            .with_repair(suggest_known_attrs(name, schema)),
+        );
+    }
+    attr
 }
 
 fn validate_target_identity(target: &TargetView<'_>, diagnostics: &mut Vec<Diagnostic>) -> bool {
