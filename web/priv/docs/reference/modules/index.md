@@ -608,7 +608,7 @@ Options that control caching and scheduling:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `cacheable` | `True` | Reuse the result. Set `False` for commands with side effects |
+| `cacheable` | `True` | Reuse the result. Set `False` for commands with side effects. An uncached command can run a second time in one build when the cache has lost a result the build needs, so put commands that must run only once in a `run` verb |
 | `toolchain_identity` | `None` | Text added to the cache key, such as a tool's version |
 | `depends_on_prior_actions` | `True` | Run after the target's earlier actions and include them in the cache key. With `False`, `inputs` and `outputs` decide the order |
 | `resources` | one CPU slot, 250 MiB | Estimated use; see [Reserve memory and CPU](#reserve-memory-and-cpu) |
