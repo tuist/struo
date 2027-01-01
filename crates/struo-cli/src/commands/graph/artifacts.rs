@@ -92,13 +92,9 @@ fn provider_error(target: &struo_frontend::GraphTarget, message: &str) -> anyhow
 }
 
 pub fn query(workspace: &Path, target_id: &str) -> Result<Value> {
-    let graph = struo_frontend::load_graph_workspace(workspace)?;
     let target_id = struo_frontend::normalize_cli_target_from(workspace, workspace, target_id)?;
-    let target = graph.iter().find(|target| target.label.id == target_id)
-        .with_context(|| {
-            let nearby = graph.iter().take(5).map(|target| format!("`{}`", target.label.id)).collect::<Vec<_>>().join(", ");
-            format!("target `{target_id}` not found; use a valid target selector: {nearby}. Run `struo query targets` to list targets")
-        })?;
+    let (_, graph) = crate::native_invocation::query_target_graph(workspace, &target_id)?;
+    let target = crate::commands::suggest::find_graph_target(&graph, &target_id)?;
     Ok(json!({
         "schema": "struo.artifact_contract.v1",
         "target": target.label.id,

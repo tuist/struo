@@ -37,11 +37,14 @@ pub async fn validate_action_contracts(
     verb: &str,
     selected_index: Option<usize>,
 ) -> Result<ActionContractValidation> {
-    let graph = struo_frontend::load_graph_workspace(workspace).context("loading graph")?;
-    let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
-    let forwarded = struo_frontend::forwarded_in_graph(&graph, &schemas, &[target_id.to_owned()]);
-    let session = BuildSession::new(workspace, cache, graph, SandboxMode::Off).await?;
-    let requested = session.target(target_id)?;
+    let (workspace, graph) = crate::native_invocation::query_target_graph(workspace, target_id)
+        .context("loading graph")?;
+    let target_id = struo_frontend::normalize_cli_target(&workspace, target_id)?;
+    let schemas = struo_frontend::target_kind_schemas_for_workspace(&workspace)?;
+    let forwarded =
+        struo_frontend::forwarded_in_graph(&graph, &schemas, std::slice::from_ref(&target_id));
+    let session = BuildSession::new(&workspace, cache, graph, SandboxMode::Off).await?;
+    let requested = session.target(&target_id)?;
     // Analyzing the wrapper would build its dependencies outside the validation sandbox.
     let [owner] = forwarded.as_slice() else {
         anyhow::bail!(

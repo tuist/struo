@@ -102,4 +102,66 @@ EOF
     The status should be success
     The stdout should include '"identifier":"scripts/bundle.sh:script"'
   End
+
+  It 'reports the artifact contract for a standalone script without building it'
+    prepare_script
+    rm "$WORKSPACE/struo.star"
+    When call struo --format json query artifacts scripts/bundle.sh
+    The status should be success
+    The stdout should include '"target":"scripts/bundle.sh"'
+    The stdout should include '"supported":false'
+    The path "$WORKSPACE/dist/bundle.txt" should not be exist
+  End
+
+  It 'validates a standalone script by path'
+    prepare_script
+    rm "$WORKSPACE/struo.star"
+    When call struo --format json query validate-actions scripts/bundle.sh
+    The status should be success
+    The stdout should include '"actions_run":1'
+    The stdout should include '"identifier":"scripts/bundle.sh:script"'
+  End
+
+  prepare_collision() {
+    echo 'genrule(name = "bundle", cmd = "echo ok > $@", outs = ["ok.txt"])' > "$WORKSPACE/struo.star"
+    printf '#!/bin/sh\n# struo needs "missing.sh"\n' > "$WORKSPACE/bundle"
+  }
+
+  It 'validates the declared target despite a malformed script with the same name'
+    prepare_collision
+    When call struo --format json query validate-actions bundle
+    The status should be success
+    The stdout should include '"identifier":"bundle:genrule"'
+  End
+
+  It 'queries the declared target despite a malformed script with the same name'
+    prepare_collision
+    When call struo --format json query artifacts bundle
+    The status should be success
+    The stdout should include '"target":"bundle"'
+  End
+
+  It 'still reports malformed scripts when no target owns their name'
+    prepare_collision
+    rm "$WORKSPACE/struo.star"
+    When call struo --format json query artifacts bundle
+    The status should be failure
+    The stderr should include 'missing.sh'
+  End
+
+  standalone_mcp_queries() {
+    struo mcp --allow-run <<'EOF'
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_query_artifacts","arguments":{"target":"scripts/bundle.sh"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"struo_validate_actions","arguments":{"target":"scripts/bundle.sh"}}}
+EOF
+  }
+
+  It 'resolves the same standalone script for both MCP queries'
+    prepare_script
+    rm "$WORKSPACE/struo.star"
+    When call standalone_mcp_queries
+    The status should be success
+    The stdout should include '"supported":false'
+    The stdout should include '"identifier":"scripts/bundle.sh:script"'
+  End
 End

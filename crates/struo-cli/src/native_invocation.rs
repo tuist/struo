@@ -63,27 +63,30 @@ pub(crate) fn select_script(
         return Ok(false);
     };
     let mut loading = resolved.loading.clone();
-    let Some(script) = struo_frontend::script_target(workspace, &id, &mut loading)? else {
+    // Report parse errors only if the file wins over a workspace target.
+    let Some(script) = struo_frontend::script_target(workspace, &id, &mut loading).transpose()
+    else {
         return Ok(false);
     };
     // A name without an extension may be a target that the workspace has not
     // loaded yet or could not load, so leave that to the caller. `./` says it
     // is a file.
-    let could_be_unloaded = !target.starts_with("./") && !script.name.contains('.');
+    let (package, name) = id.rsplit_once('/').unwrap_or(("", &id));
+    let could_be_unloaded = !target.starts_with("./") && !name.contains('.');
     let named_by_workspace = match resolved.load_graph(workspace) {
         Ok(graph) => graph.iter().any(|target| {
             target.label.id == id
                 || (could_be_unloaded
-                    && target.label.package == script.package
+                    && target.label.package == package
                     && (target.deferred.is_some() || !target.diagnostics.is_empty()))
         }),
-        Err(_) => could_be_unloaded && script.package.is_empty(),
+        Err(_) => could_be_unloaded && package.is_empty(),
     };
     if named_by_workspace {
         return Ok(false);
     }
     // Only a `# struo tool` line names targets that the manifest declares.
-    let mut seeds = vec![script];
+    let mut seeds = vec![script?];
     let mut index = 0;
     while index < seeds.len() {
         for need in seeds[index].deps.clone() {
