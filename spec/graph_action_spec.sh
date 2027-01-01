@@ -256,6 +256,10 @@ EOF
 
   exercise_cached_environment() {
     create_declared_action_workspace
+    struo --format json query module-contract | jq -e '
+      .action_primitives[] | select(.signature | startswith("run_action(")) |
+      .purpose | contains("inherit_parent_env") and contains("cache key")
+    ' >/dev/null || return 1
     cat > "$WORKSPACE/modules/demo.star" <<'EOF'
 def _demo_impl(ctx):
     out = declare_output("environment.txt")
