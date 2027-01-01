@@ -13,6 +13,7 @@ use struo_core::{
 use struo_frontend::analysis::DeclaredAction;
 
 use super::{local_reuse, lowering};
+use crate::analysis::source_digest_cache::SourceDigestCache;
 
 /// A warm-up is a bet that the checkout gets edited. This bounds the stake on
 /// a machine that only ever builds once.
@@ -212,6 +213,7 @@ pub fn run<'a>(
         if store_outputs(workspace, cache, &session, &resources, &limits).await? {
             return Ok(());
         }
+        settle_outputs(workspace, &resources, &limits).await?;
         let Some(manager) = LocalExecutionState::open_if_idle(workspace, config.max_size)? else {
             return Ok(());
         };
@@ -290,6 +292,33 @@ async fn store_outputs(
         let _ = tokio::fs::remove_file(&request).await;
     }
     Ok(false)
+}
+
+/// Read the outputs the next build would otherwise read before it starts.
+async fn settle_outputs(
+    workspace: &Path,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+) -> Result<()> {
+    let lease = resources
+        .acquire(
+            struo_core::Executor::Local,
+            &struo_core::ResourceRequest::default(),
+        )
+        .await;
+    let marker = limits.session.marker();
+    let workspace = workspace.to_path_buf();
+    lease
+        .run_blocking(move || {
+            let started = Instant::now();
+            SourceDigestCache::open(&workspace).settle_outputs(&workspace, || !marker.exists());
+            tracing::debug!(
+                duration_ms = started.elapsed().as_millis(),
+                "checked the outputs of the last build"
+            );
+        })
+        .await?;
+    Ok(())
 }
 
 /// A directory with room for `outputs`, laid out as they are in `output_dir`.

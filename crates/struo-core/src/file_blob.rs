@@ -487,7 +487,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("source");
         let bytes = (0..5 * PART + 7)
-            .map(|index| (index % 251) as u8)
+            .map(|index| u8::try_from(index % 251).unwrap())
             .collect::<Vec<_>>();
         for blob_len in [PART, PART + 1, 2 * PART, 3 * PART - 1, 5 * PART + 7] {
             std::fs::write(&path, &bytes[..blob_len - FILE_BLOB_HEADER_LEN]).unwrap();

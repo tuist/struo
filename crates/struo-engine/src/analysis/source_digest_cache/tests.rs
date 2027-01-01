@@ -298,6 +298,41 @@ async fn an_output_overwritten_by_a_copy_with_identical_metadata_does_not_match(
 }
 
 #[test]
+#[cfg(unix)]
+fn settling_outputs_spares_the_next_build_from_reading_them() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let record = |cache: &SourceDigestCache, name: &str| {
+        std::fs::write(root.join(name), "built").unwrap();
+        let digest = struo_core::digest_output_file(&root.join(name))
+            .unwrap()
+            .unwrap();
+        cache.record_output(root, name, digest);
+        digest
+    };
+    let built = SourceDigestCache::open(root);
+    let kept = record(&built, "kept");
+    let edited = record(&built, "edited");
+    drop(built);
+    std::fs::write(root.join("edited"), "other").unwrap();
+    std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+    // A build that has to read the output records what it found.
+    let reads = |name: &str, digest| {
+        let cache = SourceDigestCache::open(root);
+        let matches = cache.verify_output(root, name, digest);
+        let read = cache.inner.dirty.swap(false, Ordering::Relaxed);
+        (matches, read)
+    };
+
+    SourceDigestCache::open(root).settle_outputs(root, || true);
+    assert_eq!(reads("kept", kept), (true, true));
+
+    SourceDigestCache::open(root).settle_outputs(root, || false);
+    assert_eq!(reads("kept", kept), (true, false));
+    assert_eq!(reads("edited", edited), (false, false));
+}
+
+#[test]
 fn unchanged_files_reuse_the_persisted_digest() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("source.rs"), "one").unwrap();

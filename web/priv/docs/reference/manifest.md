@@ -277,6 +277,10 @@ runs low. It never runs in CI. Set the `STRUO_WARM_UP` environment variable to `
 it off and keep the state. On macOS it can't pause, so it is off unless you set
 `STRUO_WARM_UP` to `1`.
 
+The same process stores outputs of 64 MiB or more in the local cache, so the build doesn't
+wait for that. If you build again before it has stored one, undoing your edit runs the
+command again instead of restoring that output.
+
 Struo retains mutable compiler state within the workspace under `.struo/`.
 This budget is separate from the machine-wide local cache budget. Growth
 estimates and retention cleanup do not provide a hard filesystem quota;
