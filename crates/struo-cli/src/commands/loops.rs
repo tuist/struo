@@ -21,6 +21,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+use jsonschema::error::ValidationErrorKind;
 use serde_json::{json, Value};
 use struo_core::{ResourceLimits, Xdg};
 use struo_frontend::loops::{LoopFunction, LoopSpec};
@@ -74,7 +75,14 @@ pub(crate) fn parse_inputs(pairs: &[String]) -> Result<Value> {
             let bytes = std::fs::read(path).with_context(|| format!("reading `{path}`"))?;
             serde_json::from_slice(&bytes).with_context(|| format!("`{path}` is not JSON"))?
         } else {
-            serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_string()))
+            match serde_json::from_str(value) {
+                // `12e4567` can be a commit, and JSON would rewrite it.
+                Ok(Value::Number(number)) if number.to_string() != value => {
+                    Value::String(value.to_string())
+                }
+                Ok(parsed) => parsed,
+                Err(_) => Value::String(value.to_string()),
+            }
         };
         inputs.insert(name.to_string(), value);
     }
@@ -160,6 +168,71 @@ fn check_inputs(spec: &LoopSpec, inputs: &Value, id: &str) -> Result<()> {
     Ok(())
 }
 
+fn input_schemas(
+    workspace: &Path,
+    revision: &str,
+    package: &str,
+    spec: &LoopSpec,
+) -> Result<Value> {
+    let mut schemas = serde_json::Map::new();
+    for (name, path) in &spec.inputs {
+        let file = if package.is_empty() {
+            path.clone()
+        } else {
+            format!("{package}/{path}")
+        };
+        let text = git::git(
+            workspace,
+            &["cat-file", "blob", &format!("{revision}:{file}")],
+        )
+        .with_context(|| format!("reading the schema `{file}` for input `{name}`"))?;
+        let schema = serde_json::from_str(&text)
+            .with_context(|| format!("the schema `{file}` is not JSON"))?;
+        schemas.insert(name.clone(), schema);
+    }
+    Ok(Value::Object(schemas))
+}
+
+fn validate_inputs(
+    workspace: &Path,
+    revision: &str,
+    target: &GraphTarget,
+    spec: &LoopSpec,
+    inputs: &Value,
+) -> Result<()> {
+    let id = &target.label.id;
+    check_inputs(spec, inputs, id)?;
+    let schemas = input_schemas(workspace, revision, &target.label.package, spec)?;
+    for (name, path) in &spec.inputs {
+        let validator = jsonschema::validator_for(&schemas[name]).map_err(|error| {
+            anyhow::anyhow!("loop `{id}` input `{name}` has an invalid schema `{path}`: {error}")
+        })?;
+        let value = &inputs[name];
+        if let Err(error) = validator.validate(value) {
+            // `--input version=2.1` reads as a number, and the saved run and
+            // its key hold it as one, so a schema for the text accepts it too.
+            let scalar = value.is_number() || value.is_boolean() || value.is_null();
+            let wants_text = matches!(
+                error.kind(),
+                ValidationErrorKind::Type { .. }
+                    | ValidationErrorKind::Enum { .. }
+                    | ValidationErrorKind::Constant { .. }
+                    | ValidationErrorKind::AnyOf { .. }
+                    | ValidationErrorKind::OneOfNotValid { .. }
+            );
+            if scalar && wants_text && validator.is_valid(&Value::String(value.to_string())) {
+                continue;
+            }
+            bail!(
+                "loop `{id}` input `{name}{}` does not match schema `{path}`: {}",
+                error.instance_path(),
+                error.masked()
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The digest of a loop's definition at `revision`: the spec, the loop's
 /// package files, and the root manifest. A loop function also depends on the
 /// files it loads and on the step helpers it calls.
@@ -175,6 +248,9 @@ fn definition_digest(
     }
     let files = function_files(workspace, spec)?;
     args.extend(files.iter().map(String::as_str));
+    if package.is_empty() {
+        args.extend(spec.inputs.values().map(String::as_str));
+    }
     let listing = git::git(workspace, &args)?;
     let mut hasher = blake3::Hasher::new();
     hasher.update(serde_json::to_string(spec)?.as_bytes());
@@ -235,11 +311,11 @@ pub(crate) async fn advance(
         .context("another process is advancing this run")?;
     let existing = store.load(&id, &key)?;
     if !existing.as_ref().is_some_and(|record| {
-        !record.status.is_final()
+        (!record.status.is_final() || spec.key.is_some())
             && record.definition_digest == digest
             && inputs == key_input(&spec, record)
     }) {
-        check_inputs(&spec, &inputs, &id)?;
+        validate_inputs(workspace, &head, &target, &spec, &inputs)?;
     }
     if let Some(record) = existing.as_ref().filter(|record| record.server) {
         bail!(
@@ -250,6 +326,13 @@ pub(crate) async fn advance(
     let mut record = match existing {
         Some(mut record) if !record.status.is_final() => {
             if record.definition_digest == digest {
+                validate_inputs(
+                    workspace,
+                    &record.definition_revision,
+                    &target,
+                    &spec,
+                    &record.inputs,
+                )?;
                 if branch_keyed && head != record.latest && head != record.start {
                     // A commit the person made is checked from the first
                     // step, like any other new commit, and is a candidate
