@@ -237,6 +237,7 @@ struct ProducersInner {
     /// stands for it in the keys of later actions.
     unkeyed: Mutex<HashMap<Digest, Digest>>,
     verified_outputs: Mutex<BTreeMap<String, Digest>>,
+    raw_files: Mutex<HashMap<(String, Digest), u32>>,
     fingerprints: Mutex<HashMap<(String, Digest), FingerprintEvidence>>,
     /// One repair per producer action, kept after it finishes so its answer
     /// is the answer for the rest of the invocation.
@@ -342,6 +343,7 @@ impl Producers {
                 written: Mutex::new(HashMap::new()),
                 unkeyed: Mutex::new(HashMap::new()),
                 verified_outputs: Mutex::new(BTreeMap::new()),
+                raw_files: Mutex::new(HashMap::new()),
                 fingerprints: Mutex::new(HashMap::new()),
                 repairs: Mutex::new(HashMap::new()),
                 waits: Mutex::new(WaitGraph::default()),
@@ -793,6 +795,21 @@ impl Producers {
             .flat_map(|producer| producer.action.log_paths.iter().cloned())
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
+            .collect()
+    }
+
+    pub(super) fn record_raw_file(&self, path: &str, digest: Digest, mode: u32) {
+        lock(&self.inner.raw_files).insert((path.to_owned(), digest), mode);
+    }
+
+    pub(super) fn raw_files(&self, generated: &BTreeMap<String, Digest>) -> BTreeMap<String, u32> {
+        let raw = lock(&self.inner.raw_files);
+        if raw.is_empty() {
+            return BTreeMap::new();
+        }
+        generated
+            .iter()
+            .filter_map(|(path, digest)| Some((path.clone(), *raw.get(&(path.clone(), *digest))?)))
             .collect()
     }
 
@@ -1379,6 +1396,7 @@ impl Repair<'_> {
                     let digests = self.source_digest_cache;
                     let check = super::source_check::begin_again(
                         self.workspace,
+                        self.cache,
                         digests,
                         producer,
                         sources,

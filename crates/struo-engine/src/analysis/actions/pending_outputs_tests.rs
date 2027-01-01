@@ -505,7 +505,10 @@ async fn arg_file_mutation_restores_its_cached_tree_before_execution() {
 
 #[tokio::test]
 async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
-    for later_reader in [false, true] {
+    for (later_reader, raw) in [(false, false), (true, false), (false, true)] {
+        if raw && cfg!(windows) {
+            continue;
+        }
         let workspace = tempfile::tempdir().unwrap();
         let cache_root = tempfile::tempdir().unwrap();
         let cache = CacheProvider::Local(struo_cas::Cas::open(cache_root.path()));
@@ -515,7 +518,16 @@ async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
             "inputs": ["seed"], "outputs": ["tree"], "identifier": "tree",
             "operation": {"kind": "copy_path", "sources": ["seed"], "destination": "tree", "mode": "tree"}
         })).unwrap();
-        let overlay = write("tree/item.txt", b"overlay bytes", true);
+        let overlay = if raw {
+            std::fs::write(workspace.path().join("replacement"), b"overlay bytes").unwrap();
+            serde_json::from_value(serde_json::json!({
+                "argv": ["/bin/cp", "replacement", "tree/item.txt"], "inputs": ["replacement"],
+                "outputs": ["tree/item.txt"], "identifier": "overlay", "cacheable": false
+            }))
+            .unwrap()
+        } else {
+            write("tree/item.txt", b"overlay bytes", true)
+        };
         let prefix = vec![tree, overlay];
         run(workspace.path(), &cache, prefix.clone()).await;
         std::fs::remove_dir_all(workspace.path().join("tree")).unwrap();
@@ -528,7 +540,7 @@ async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
         if later_reader {
             actions.push(copy("tree/item.txt", "read.txt", true));
         }
-        let outcome = run(workspace.path(), &cache, actions).await;
+        let outcome = run(workspace.path(), &cache, actions.clone()).await;
         assert_eq!(
             std::fs::read(workspace.path().join("copy/item.txt")).unwrap(),
             b"overlay bytes"
@@ -548,6 +560,15 @@ async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
             std::fs::read(workspace.path().join("tree/item.txt")).unwrap(),
             b"overlay bytes"
         );
+        let unchanged = run(workspace.path(), &cache, actions).await;
+        if raw {
+            assert!(unchanged
+                .cached_results
+                .iter()
+                .any(|result| result.outputs.contains_key("copy")));
+        } else {
+            assert_eq!(unchanged.cache_state, EvidenceCacheState::Hit);
+        }
     }
 }
 

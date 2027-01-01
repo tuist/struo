@@ -1622,14 +1622,8 @@ fn record_producer(
     if result.outputs.is_empty() {
         return;
     }
-    let sources = context
-        .input_fingerprint
-        .components
-        .iter()
-        .filter(|component| component.category == "source")
-        .map(|component| (component.label.as_str(), component.digest))
-        .collect::<Vec<_>>();
-    let action = match context.producers.store_action(action, digest, &sources) {
+    let inputs = source_check::keyed(context);
+    let action = match context.producers.store_action(action, digest, &inputs) {
         Ok(action) => action,
         Err(error) => {
             tracing::warn!(%digest, error = %error, "could not keep action for recovery");

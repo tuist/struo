@@ -2877,15 +2877,17 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
             execution_path(package_priv_stage),
             execution_path(compiled_priv_dir),
         ] + argv
+    # Bare compile writes the compiler DAG under the project even with REBAR_BUILD_DIR.
+    compiler_state = project_stage + "/_build"
     run_action(
         display_name = "Compile Rebar dependency · " + ctx["label"]["name"],
         presentation = _mix_action_metadata(ctx, mix_env, app_name),
         source_files = _action_source_files(_unique(_elixir_app_inputs(apps) + [config_file, source_stage] + resource_inputs)),
         argv = argv,
         inputs = _unique(_elixir_app_inputs(apps) + [config_file, source_stage] + resource_inputs),
-        outputs = [compiled_ebin_dir, compiled_priv_dir, compile_log, compile_warnings],
-        clean_paths = [build_home, compiled_priv_dir, compile_log, compile_warnings],
-        create_dirs = [compiled_ebin_dir, compiled_priv_dir, build_home],
+        outputs = [compiled_ebin_dir, compiled_priv_dir, compile_log, compile_warnings, compiler_state],
+        clean_paths = [build_home, compiled_priv_dir, compile_log, compile_warnings, compiler_state],
+        create_dirs = [compiled_ebin_dir, compiled_priv_dir, build_home, compiler_state],
         cwd = _package_relative(ctx, cwd),
         env = _mix_dependency_action_env(ctx, toolchain, {
             "ERL_LIBS": ":".join(erlang_libraries),
