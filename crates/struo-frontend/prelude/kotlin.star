@@ -854,7 +854,7 @@ def _kotlin_jvm_binary_impl(ctx):
         argv = [tools["java"]] + _kotlin_jvm_attr(ctx, "jvm_flags", []) + [
             "-cp", _kotlin_jvm_classpath_separator().join(runtime_jars),
             _kotlin_jvm_attr(ctx, "main_class", ""),
-        ] + _kotlin_jvm_attr(ctx, "args", []),
+        ] + _kotlin_jvm_attr(ctx, "args", []) + ((ctx.get("run") or {}).get("args") or []),
         inputs = _unique(_kotlin_jvm_workspace_inputs(runtime_jars) + data),
         outputs = [run_dir, log],
         stdout = log,

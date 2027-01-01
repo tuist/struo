@@ -1159,7 +1159,7 @@ def _zig_binary_impl(ctx):
         run_action(
             display_name = "Run Zig executable · " + ctx["label"]["name"],
             source_files = _action_source_files(_unique([binary] + _zig_data_inputs(ctx) + _zig_collect_dep_data(ctx["deps"]))),
-            argv = [binary] + _zig_attr(ctx, "args", []),
+            argv = [binary] + _zig_attr(ctx, "args", []) + ((ctx.get("run") or {}).get("args") or []),
             inputs = _unique([binary] + _zig_data_inputs(ctx) + _zig_collect_dep_data(ctx["deps"])),
             outputs = [run_dir, log],
             stdout = log,

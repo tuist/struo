@@ -4,6 +4,20 @@ Describe 'Kotlin JVM tests'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'appends CLI arguments after declared Kotlin arguments'
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+kotlin_jvm_binary(name = "App", srcs = ["Main.kt"], main_class = "MainKt", args = ["declared"])
+EOF
+    cat > "$WORKSPACE/Main.kt" <<'EOF'
+fun main(args: Array<String>) = println(args.joinToString("|"))
+EOF
+
+    When call struo --format json run App -- --flag 'two words'
+    The status should be success
+    The stdout should be present
+    The contents of file "$WORKSPACE/.struo/out/App/run/stdout.log" should equal 'declared|--flag|two words'
+  End
+
   java_test_result() {
     struo --quiet test Tests >/dev/null || return
     jq -r '[.summary.total, .summary.passed, .cases[0].id] | @tsv' \
