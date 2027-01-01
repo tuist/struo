@@ -9,7 +9,10 @@ use struo_cas::CacheProvider;
 use struo_frontend::analysis::DeclaredAction;
 
 use super::super::materialization::PendingFootprint;
-use super::{available_outputs_of, AvailableInput, DeclaredActionsState, PendingResults, Repair};
+use super::{
+    available_outputs_of, generated_input_children, AvailableInput, DeclaredActionsState,
+    PendingResults, Repair,
+};
 
 #[cfg(test)]
 #[path = "pending_reuse_tests.rs"]
@@ -22,6 +25,62 @@ mod tests;
 pub(super) struct Restoration {
     pub(super) paths: BTreeSet<String>,
     ready: BTreeSet<String>,
+}
+
+/// The outputs to have on disk before `action` runs: the ones it declares, and
+/// those of other targets at or under a path its command names.
+pub(super) fn outputs_read_by<'a>(
+    action: &'a DeclaredAction,
+    available: &'a BTreeMap<String, AvailableInput>,
+) -> BTreeMap<&'a String, &'a AvailableInput> {
+    let mut read = named_outputs(action, available);
+    read.extend(
+        action
+            .inputs
+            .iter()
+            .flat_map(|input| available_outputs_of(available, input)),
+    );
+    read
+}
+
+/// Outputs of other targets at or under a path the command names. A search path
+/// such as `-I .struo/out/lib` lets a compiler read files that the action never
+/// declared, and it finds them whenever the target was built here.
+fn named_outputs<'a>(
+    action: &'a DeclaredAction,
+    available: &'a BTreeMap<String, AvailableInput>,
+) -> BTreeMap<&'a String, &'a AvailableInput> {
+    // These sandboxes hide what the action does not declare.
+    if matches!(action.sandbox.as_deref(), Some("inputs" | "copied-inputs")) {
+        return BTreeMap::new();
+    }
+    action
+        .argv
+        .iter()
+        .chain(action.arg_files.iter().flat_map(|file| file.args.iter()))
+        .chain(action.env.values())
+        .flat_map(|arg| named_output_paths(arg))
+        .flat_map(|path| {
+            available_outputs_of(available, path).chain(generated_input_children(available, path))
+        })
+        .filter(|(_, input)| !input.same_target)
+        .collect()
+}
+
+/// Every path in `arg` that could be an output. A path can contain the
+/// characters that separate it from what follows, so each place it could end
+/// counts, up to a limit that keeps long scripts and path lists cheap.
+fn named_output_paths(arg: &str) -> impl Iterator<Item = &str> {
+    const ENDS_PER_PATH: usize = 8;
+    arg.match_indices(".struo/out/").flat_map(|(start, root)| {
+        let rest = &arg[start..];
+        rest.match_indices(|c: char| c.is_whitespace() || ":;,=\"'()<>|&#`[]{}".contains(c))
+            .map(|(end, _)| end)
+            .chain([rest.len()])
+            .take(ENDS_PER_PATH)
+            .map(|end| rest[..end].trim_end_matches('/'))
+            .filter(|path| path.len() > root.len())
+    })
 }
 
 fn overlaps_set(set: &BTreeSet<String>, candidate: &str) -> bool {
@@ -193,13 +252,8 @@ fn needs_restore(
     action: &DeclaredAction,
     footprint: &mut Option<PendingFootprint>,
 ) -> bool {
-    let required = || {
-        action
-            .inputs
-            .iter()
-            .flat_map(|input| available_outputs_of(available, input))
-    };
-    if required().any(|(_, input)| !input.materialized) {
+    let required = outputs_read_by(action, available);
+    if required.values().any(|input| !input.materialized) {
         return true;
     }
     if pending.all().next().is_none() {
@@ -216,7 +270,9 @@ fn needs_restore(
                 .flat_map(|result| result.outputs.keys().map(String::as_str)),
         )
     });
-    required().any(|(path, _)| !footprint.is_disjoint(workspace, path))
+    required
+        .keys()
+        .any(|path| !footprint.is_disjoint(workspace, path))
         || super::touched_paths(action)
             .into_iter()
             .any(|path| match path {
@@ -238,12 +294,24 @@ where
     F: Fn(Cow<'a, ActionResult>) -> W,
     W: std::future::Future<Output = Result<Cow<'a, ActionResult>>>,
 {
-    let required = declared
-        .inputs
-        .iter()
-        .flat_map(|input| available_outputs_of(available, input))
-        .map(|(path, _)| path.clone())
+    let required = outputs_read_by(declared, available)
+        .into_keys()
+        .cloned()
         .collect::<BTreeSet<_>>();
+    for (path, input) in named_outputs(declared, available) {
+        if !input.materialized
+            && !declared
+                .inputs
+                .iter()
+                .any(|declared| Path::new(path).starts_with(declared))
+        {
+            tracing::debug!(
+                action = declared.identifier.as_deref(),
+                path,
+                "restoring a dependency output that the action names but does not declare"
+            );
+        }
+    }
     let prior = pending
         .all()
         .flat_map(|result| result.outputs.keys().cloned())
