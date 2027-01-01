@@ -125,6 +125,7 @@ pub(super) async fn begin_again(
     start(workspace, cache, digests, inputs, written, rewritten, lease).await
 }
 
+#[allow(clippy::too_many_lines)]
 async fn start(
     workspace: &Path,
     cache: &CacheProvider,
@@ -186,13 +187,7 @@ async fn start(
             for path in &group {
                 key.push_bytes(path.as_bytes());
             }
-            cache
-                .projections
-                .write()
-                .expect("projection lock poisoned")
-                .entry(key.finish())
-                .or_default()
-                .clone()
+            cache.projection(key.finish())
         } else {
             Arc::default()
         };
@@ -215,7 +210,7 @@ async fn start(
     }
     Ok(lease
         .run_blocking(move || {
-            match digests {
+            match &digests {
                 Some(digests) => {
                     SourceCheck::begin_with(&workspace, sources, &written, |path, digest| {
                         digests.stamp_source(&workspace, path, *digest)
@@ -223,7 +218,16 @@ async fn start(
                 }
                 None => SourceCheck::begin(&workspace, sources, &written),
             }
-            .with_outputs(files, raw, projected, &written)
+            .with_outputs(
+                files,
+                raw,
+                projected,
+                &written,
+                |path, digest| match &digests {
+                    Some(digests) => digests.stamp_generated(&workspace, path, *digest),
+                    None => SourceCheck::stamp_file(&workspace, path, *digest),
+                },
+            )
             .with_fingerprints(
                 fingerprints,
                 fingerprint_children,

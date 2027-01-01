@@ -15,6 +15,8 @@ pub use persistence::stored_position;
 use persistence::CacheFileRef;
 
 const SCHEMA: &str = "struo.source-digests.v7";
+/// Beyond this many, only what the last build used is kept.
+const MAX_PROJECTIONS: usize = 4096;
 
 /// What a filesystem watcher can say about the window since this cache was
 /// written.
@@ -93,18 +95,29 @@ impl KnownChanges {
     }
 }
 
+/// What the sources inside some cached outputs hold, which their digests decide.
 type Projection = Arc<tokio::sync::OnceCell<struo_core::KeyedSources>>;
+
+#[derive(Default)]
+struct StoredProjection {
+    sources: Projection,
+    used: bool,
+}
 
 #[derive(Clone)]
 pub struct SourceDigestCache {
     inner: Arc<Inner>,
-    pub(super) projections: Arc<RwLock<HashMap<Digest, Projection>>>,
 }
 
 struct Inner {
     path: PathBuf,
     entries: RwLock<BTreeMap<String, Entry>>,
     output_entries: RwLock<BTreeMap<String, Entry>>,
+    /// Generated files whose whole content was compared with the digest after
+    /// they were described. `output_entries` can hold a description taken later,
+    /// which an edit made in between would already be part of.
+    checked_outputs: RwLock<BTreeMap<String, Entry>>,
+    projections: RwLock<HashMap<Digest, StoredProjection>>,
     /// In-memory-only regular-file stamps produced by this process, never
     /// persisted across invocations. Lets post-action validation under an
     /// exclusive workspace lease avoid re-hashing gigabytes of freshly built
@@ -252,16 +265,37 @@ impl SourceDigestCache {
 
     pub(super) fn open_with_position(workspace: &Path) -> (Self, Option<ChangePosition>) {
         let path = workspace.join(".struo").join("source-digests.json");
-        let (entries, output_entries, position) = persistence::load(&path).map_or_else(
-            || (BTreeMap::new(), BTreeMap::new(), None),
-            |cache| (cache.entries, cache.output_entries, cache.position),
-        );
+        let (entries, output_entries, checked_outputs, projections, position) =
+            persistence::load(&path).map_or_else(Default::default, |cache| {
+                (
+                    cache.entries,
+                    cache.output_entries,
+                    cache.checked_outputs,
+                    cache.projections,
+                    cache.position,
+                )
+            });
         let cache = Self {
-            projections: Arc::default(),
             inner: Arc::new(Inner {
                 path,
                 entries: RwLock::new(entries),
                 output_entries: RwLock::new(output_entries),
+                checked_outputs: RwLock::new(checked_outputs),
+                projections: RwLock::new(
+                    projections
+                        .into_iter()
+                        .map(|(key, sources)| {
+                            let sources = Arc::new(tokio::sync::OnceCell::new_with(Some(sources)));
+                            (
+                                key,
+                                StoredProjection {
+                                    sources,
+                                    used: false,
+                                },
+                            )
+                        })
+                        .collect(),
+                ),
                 session_outputs: RwLock::new(std::collections::HashMap::new()),
                 seen_outputs: RwLock::new(BTreeSet::new()),
                 observed_digests: RwLock::new(BTreeMap::new()),
@@ -488,6 +522,73 @@ impl SourceDigestCache {
                 .insert(relative.to_owned(), (expected, Arc::clone(&stamp)));
             stamp
         })
+    }
+
+    /// The metadata the generated file `relative` had while it was the output
+    /// `expected` names, or `None` when it is not. Reads the file only when its
+    /// metadata moved since an earlier check.
+    pub(super) fn stamp_generated(
+        &self,
+        workspace: &Path,
+        relative: &str,
+        expected: Digest,
+    ) -> Option<Arc<struo_core::SourceStamp>> {
+        let stamp = struo_core::SourceStamp::of(workspace, relative).ok()?;
+        let fingerprint = std::fs::symlink_metadata(workspace.join(relative))
+            .and_then(|metadata| Fingerprint::from_metadata(&metadata))
+            .ok()
+            .filter(|now| Fingerprint::can_reuse() && now.has_rested());
+        let checked = fingerprint.as_ref().is_some_and(|now| {
+            self.inner
+                .checked_outputs
+                .read()
+                .expect("checked output lock poisoned")
+                .get(relative)
+                .is_some_and(|entry| entry.digest == expected && entry.fingerprint == *now)
+        });
+        if checked {
+            return Some(Arc::new(stamp));
+        }
+        let fingerprint = fingerprint.filter(|now| {
+            let path = workspace.join(relative);
+            (cfg!(test) || struo_core::writes_move_metadata(&path))
+                && std::fs::File::open(&path).is_ok_and(|file| file.sync_data().is_ok())
+                && path
+                    .symlink_metadata()
+                    .and_then(|metadata| Fingerprint::from_metadata(&metadata))
+                    .is_ok_and(|synced| synced == *now)
+        });
+        let stamp = struo_core::SourceCheck::stamp_file(workspace, relative, expected)?;
+        if let Some(fingerprint) = fingerprint {
+            let entry = Entry {
+                fingerprint,
+                digest: expected,
+                tree: None,
+                linked: false,
+            };
+            self.inner
+                .checked_outputs
+                .write()
+                .expect("checked output lock poisoned")
+                .insert(relative.to_owned(), entry);
+            self.inner.dirty.store(true, Ordering::Relaxed);
+        }
+        Some(stamp)
+    }
+
+    /// Where the sources that `key` names are kept, across builds.
+    pub(super) fn projection(&self, key: Digest) -> Projection {
+        let mut projections = self
+            .inner
+            .projections
+            .write()
+            .expect("projection lock poisoned");
+        let stored = projections.entry(key).or_default();
+        stored.used = true;
+        if !stored.sources.initialized() {
+            self.inner.dirty.store(true, Ordering::Relaxed);
+        }
+        Arc::clone(&stored.sources)
     }
 
     /// Look at `relative` again the next time an action reads it.
@@ -842,7 +943,10 @@ impl SourceDigestCache {
             };
             // Keep the description from before the read. This process can be held
             // up for any time, and a build may replace the output meanwhile.
-            if content_matches(&workspace.join(&relative), digest) && !stopped() {
+            let same = (described.tree.is_none()
+                && self.stamp_generated(workspace, &relative, digest).is_some())
+                || content_matches(&workspace.join(&relative), digest);
+            if same && !stopped() {
                 let entry = Entry {
                     fingerprint: described.fingerprint,
                     digest,
@@ -854,6 +958,18 @@ impl SourceDigestCache {
                     .write()
                     .expect("output digest cache lock poisoned")
                     .insert(relative, entry);
+                self.inner.dirty.store(true, Ordering::Relaxed);
+            }
+        }
+        {
+            let mut checked = self
+                .inner
+                .checked_outputs
+                .write()
+                .expect("checked output lock poisoned");
+            let before = checked.len();
+            checked.retain(|relative, _| workspace.join(relative).symlink_metadata().is_ok());
+            if checked.len() != before {
                 self.inner.dirty.store(true, Ordering::Relaxed);
             }
         }
@@ -1011,6 +1127,10 @@ impl Inner {
             self.dirty.store(true, Ordering::Release);
             return;
         };
+        let Ok(checked_outputs) = self.checked_outputs.read() else {
+            self.dirty.store(true, Ordering::Release);
+            return;
+        };
         let Some(parent) = self.path.parent() else {
             return;
         };
@@ -1018,10 +1138,22 @@ impl Inner {
             self.dirty.store(true, Ordering::Release);
             return;
         };
+        let Ok(projections) = self.projections.read() else {
+            self.dirty.store(true, Ordering::Release);
+            return;
+        };
+        let full = projections.len() > MAX_PROJECTIONS;
+        let projections = projections
+            .iter()
+            .filter(|(_, stored)| stored.used || !full)
+            .filter_map(|(key, stored)| Some((*key, stored.sources.get()?)))
+            .collect();
         let cache = CacheFileRef {
             schema: SCHEMA,
             entries: &entries,
             output_entries: &output_entries,
+            checked_outputs: &checked_outputs,
+            projections,
             position: &position,
         };
         let Ok(temporary) = super::cache_record::stage_json(parent, &cache) else {
@@ -1037,7 +1169,27 @@ impl Drop for Inner {
     }
 }
 
+/// By then Linux has normally written the file to disk, so asking for that
+/// before trusting its metadata costs nothing.
+const MAPPED_WRITE_WINDOW: std::time::Duration =
+    std::time::Duration::from_secs(if cfg!(test) { 1 } else { 60 });
+
 impl Fingerprint {
+    /// Whether the file last changed long enough ago that any write since then
+    /// shows in its metadata.
+    fn has_rested(&self) -> bool {
+        #[cfg(unix)]
+        let changed = self.changed_seconds;
+        #[cfg(not(unix))]
+        let changed = self.modified_seconds.cast_signed();
+        let now = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |now| now.as_secs());
+        self.unsettled.is_none()
+            && u64::try_from(changed)
+                .is_ok_and(|changed| now.saturating_sub(changed) > MAPPED_WRITE_WINDOW.as_secs())
+    }
+
     fn from_metadata(metadata: &std::fs::Metadata) -> std::io::Result<Self> {
         let modified = metadata
             .modified()?
