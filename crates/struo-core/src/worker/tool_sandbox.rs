@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::local::tools;
 use crate::remote::PreparedCommand;
 
-const VERB: &str = "__struo-tool-sandbox-v3";
+const VERB: &str = "__struo-tool-sandbox-v4";
 pub(crate) const MANAGED: &str = "/run/struo-tool-sandbox";
 
 // Keep the action environment out of the launcher and any provider shell.
@@ -107,7 +107,7 @@ fn run() -> io::Result<()> {
         }
         helpers = serde_json::to_string(&files)?;
     }
-    let command = tools::command(root, program, rest, &helpers, network, &mut env)?;
+    let command = tools::command(root, &[], program, rest, &helpers, network, &mut env)?;
     let mut command = command.into_std();
     command.env_clear();
     command.envs(env);
