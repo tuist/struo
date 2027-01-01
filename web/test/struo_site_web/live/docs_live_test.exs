@@ -122,7 +122,6 @@ defmodule StruoSiteWeb.DocsLiveTest do
     for {path, title} <- [
           {"/docs/reference/infrastructure/providers", "Building a Provider"},
           {"/docs/guide/infrastructure/http-cache", "HTTP Cache"},
-          {"/docs/reference/infrastructure", "Infrastructure Provider Contracts"},
           {"/docs/reference/infrastructure/cache", "Cache Provider Contract"},
           {"/docs/reference/infrastructure/execution", "Execution Provider Contract"}
         ] do

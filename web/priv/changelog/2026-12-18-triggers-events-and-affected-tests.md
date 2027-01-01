@@ -13,7 +13,7 @@ An invocation can set `affected = True` with the `test` capability to run only
 the tests the change from the event's `base` to its `revision` reaches through
 declared inputs and dependencies. Without a `base`, every test runs.
 
-A [GitHub Actions workflow](/docs/guide/infrastructure/github-actions) maps
+A [GitHub Actions workflow](/docs/guide/ci#run-triggers-from-github-actions) maps
 pushes, pull requests, schedules, and manual runs to these events and runs one
 job per matching trigger, so adding or changing a trigger never edits the
 workflow. The Buildkite example now matches ref patterns too.

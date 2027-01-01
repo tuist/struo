@@ -40,8 +40,6 @@ defmodule StruoSiteWeb.Docs.Reading do
     loops: "[Loops](/guide/loops): define steps, decisions and stopping conditions.",
     triggers:
       "[Triggers](/guide/infrastructure/triggers): choose which workflows respond to an event.",
-    provider:
-      "[Provider contracts](/reference/infrastructure): choose the contracts your service needs.",
     walkthrough:
       "[Building a provider](/reference/infrastructure/providers): verify cache reuse with a second client.",
     artifacts:
@@ -86,12 +84,10 @@ defmodule StruoSiteWeb.Docs.Reading do
   defp related("guide/sdk"), do: [:graph, :remote]
   defp related("reference/sdk"), do: [:sdk, :shared]
   defp related("reference/manifest"), do: [:graph, :loops]
-  defp related("reference/memory"), do: [:miss, :agent]
   defp related("reference/events"), do: [:access, :progress]
-  defp related("reference/infrastructure"), do: [:walkthrough, :shared]
   defp related("reference/infrastructure/cache"), do: [:walkthrough, :shared]
-  defp related("reference/infrastructure/execution"), do: [:remote, :provider]
-  defp related("reference/infrastructure/artifacts"), do: [:artifacts, :provider]
+  defp related("reference/infrastructure/execution"), do: [:walkthrough, :remote]
+  defp related("reference/infrastructure/artifacts"), do: [:walkthrough, :artifacts]
   defp related("reference/mcp"), do: [:agent, :tools]
   defp related("reference/mcp/tools"), do: [:agent, :loops]
   defp related("reference/modules/linting"), do: [:lint, :modules]

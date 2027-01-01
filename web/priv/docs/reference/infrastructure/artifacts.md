@@ -6,7 +6,7 @@ of the packages it receives.
 This page is for people who operate a publication service. To package and publish
 your own builds, see [Artifacts](/guide/infrastructure/artifacts). Adding a
 service also needs an adapter in Struo; see
-[integration status](/reference/infrastructure/#integration-status).
+[integration status](/reference/infrastructure/providers#integration-status).
 
 ## Artifact Format
 

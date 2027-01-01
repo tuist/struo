@@ -199,9 +199,9 @@ Your CI job must do three things on a clean checkout of the commit to test:
 
 Copy a complete example and adapt it:
 
-- [GitHub Actions](/guide/infrastructure/github-actions) uses one workflow file
+- [GitHub Actions](/guide/ci#run-triggers-from-github-actions) uses one workflow file
   for pushes, pull requests, schedules, and manual runs.
-- [Buildkite](/guide/infrastructure/buildkite) adds one job per trigger to a
+- [Buildkite](/guide/ci#run-triggers-from-buildkite) adds one job per trigger to a
   running build.
 
 Other services can work the same way, but Struo has no example for them. Consult their workflow-generation features:
@@ -229,8 +229,7 @@ Protect the setup before you require it for merging:
 
 ## Next steps
 
-- [Use Struo in CI](/guide/ci): set up a normal workflow with a shared cache.
-- [GitHub Actions](/guide/infrastructure/github-actions) and
-  [Buildkite](/guide/infrastructure/buildkite): copy a complete setup.
+- [CI](/guide/ci): set up a normal workflow with a shared cache, or copy a complete
+  trigger setup for GitHub Actions or Buildkite.
 - [Run Tests](/guide/graph/testing): define the tests a trigger runs.
 - [`struo run` reference](/reference/cli/run): see the trigger and event options.

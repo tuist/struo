@@ -1,18 +1,31 @@
 # Building a Provider
 
-If you operate a cache, you can let teams reuse builds across machines without
-changing their build scripts. Start by checking whether Struo already speaks
-[your service's protocol](/reference/infrastructure#integration-status).
+If you run a cache, a fleet of machines or a place to publish files, Struo can use it. Teams choose a provider in their `struo.star`, and their targets and scripts stay the same whichever one they pick. Your service never has to understand those targets. Struo decides what to run and when a result can be reused, and asks you to store bytes or run a command.
 
-If it does, follow the [setup guide](/guide/infrastructure#available-providers).
-If it doesn't, you'll need an adapter, the part of Struo that translates cache
-requests into calls to your service. This guide walks you through that work
-and shows how to verify that a second machine can reuse a result.
+You can supply any of these on its own:
 
-Use the [cache provider contract](/reference/infrastructure/cache) for the
-exact operations, formats, and acceptance checks, and the
-[execution provider contract](/reference/infrastructure/execution) if your
-service runs actions.
+| What you supply | Needed? | Work for you |
+| --- | --- | --- |
+| [A cache](/reference/infrastructure/cache) that stores results and returns them unchanged | Start here | None with a protocol below, else an adapter |
+| [Execution](/reference/infrastructure/execution) of one command at a time, in isolation | Optional | None with the Bazel Remote Execution API, else an adapter |
+| [Artifacts](/reference/infrastructure/artifacts), finished builds that people download | Optional | An adapter and the service |
+| [Live run events](/reference/events/), the progress of a run | Optional | A service that receives them |
+| [An orchestrator](#supply-an-orchestrator), a machine near the workers that runs Struo | Optional | An adapter |
+| [Project setup](#make-onboarding-optional-and-explicit) with `struo connect` | Optional | An integration with your sign-in |
+
+## Integration status
+
+Check first whether Struo already speaks your protocol. Three kinds need no work in Struo:
+
+- `kind = "reapi"` works with any service that speaks the Bazel Remote Execution API (REAPI), for caching and, where the service supports it, execution.
+- `kind = "object_store"` works with any service that speaks the S3 or Azure Blob Storage API.
+- `kind = "http_cache"` works with any HTTP server that supports `GET`, `HEAD` and `PUT` on a path. Some builds, such as native Cargo and Go projects, also store [dependency answers](/reference/infrastructure/cache#retained-answers), which need the server to create a record only when none exists.
+
+If one of them fits, your customers can follow the [setup guide](/guide/infrastructure#available-providers) today, and you can go straight to [testing it](#validate-a-cache-without-a-local-false-positive).
+
+Anything else needs an **adapter**, the part of Struo that turns its requests into calls to your service. Adapters are compiled into Struo, so you add yours to the [Struo repository](https://github.com/tuist/struo). Keep your transport, sign-in and service behavior in the adapter, and use Struo's own caching and scheduling for the rest.
+
+The rest of this page builds a cache adapter and then adds the optional parts.
 
 ## Define the cache service
 
@@ -48,9 +61,7 @@ Before implementing the integration, decide:
 
 Implement the [provider-neutral cache operations](/reference/infrastructure/cache#provider-neutral-operations)
 and register your provider kind with Struo's manifest parsing and provider
-resolution in the [Struo repository](https://github.com/tuist/struo). See
-[integration status](/reference/infrastructure/#integration-status) for what
-Struo supports without an adapter.
+resolution.
 
 Preserve these behaviors in the adapter:
 

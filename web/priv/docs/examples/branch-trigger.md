@@ -62,4 +62,4 @@ This one fails, because the trigger only listens to `main`. The message lists th
 ## Read next
 
 - [Triggers](/guide/infrastructure/triggers): schedules, pull requests and affected tests.
-- [GitHub Actions](/guide/infrastructure/github-actions): send real events from a workflow.
+- [CI](/guide/ci#run-triggers-from-github-actions): send real events from a workflow.

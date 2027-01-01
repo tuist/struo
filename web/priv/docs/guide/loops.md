@@ -378,5 +378,5 @@ struo query loop-audit <run>
 
 - [Loop reference](/reference/prelude/loop): every setting of a loop.
 - [Loop steps](/reference/modules/#loops): every step a loop can call.
-- [Reviews](/guide/memory/reviews): find out whether a review still applies after
+- [Reviews](/guide/memory/evidence#keep-track-of-reviews): find out whether a review still applies after
   the code changes.

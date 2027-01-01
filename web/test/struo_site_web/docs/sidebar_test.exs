@@ -66,7 +66,6 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     end
 
     assert labels.("Infrastructure") == ["Remote cache", "Remote execution", "Artifacts"]
-    assert labels.("CI") == ["GitHub Actions", "Buildkite"]
 
     assert labels.("Integrations") ==
              ["Tuist", "Bazel Remote APIs", "HTTP Cache", "Object Storage"]

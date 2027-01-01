@@ -17,4 +17,4 @@ merge. `struo evidence export` and `struo evidence import` move reviews from CI
 to a developer's checkout, and import checks every record before storing any.
 
 Action evidence is unchanged: `struo query evidence` without the new options
-lists action results as before. See [Reviews](/docs/guide/memory/reviews).
+lists action results as before. See [Reviews](/docs/guide/memory/evidence#keep-track-of-reviews).

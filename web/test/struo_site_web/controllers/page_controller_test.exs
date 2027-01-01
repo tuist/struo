@@ -124,7 +124,10 @@ defmodule StruoSiteWeb.PageControllerTest do
           {"guide/graph/system-dependencies", "guide/tools"},
           {"guide/scripted/connecting", "guide/scripted"},
           {"reference/checks", "guide/scripted"},
-          {"guide/security/access-records", "guide/security/secrets"}
+          {"guide/security/access-records", "guide/security/secrets"},
+          {"guide/infrastructure/github-actions", "guide/ci"},
+          {"guide/memory/reviews", "guide/memory/evidence"},
+          {"reference/infrastructure", "reference/infrastructure/providers"}
         ] do
       assert redirected_to(get(conn, "#{prefix}/#{from}"), 301) == "#{prefix}/#{to}"
     end

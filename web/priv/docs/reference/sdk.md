@@ -111,7 +111,7 @@ that cache find its providers too.
 
 | Field | Use |
 | --- | --- |
-| `providers` | Declares providers by name, with the arguments of [`infrastructure`](/reference/infrastructure/), such as `kind` and `url`. |
+| `providers` | Declares providers by name, with the arguments of [`infrastructure`](/reference/infrastructure/providers), such as `kind` and `url`. |
 | `cache` | Chooses the shared cache: a provider's name, or `local` for none. |
 | `execution` | Chooses where commands run, by a provider's name. |
 | `credentials` | Gives values for the environment variables that providers read, such as the one `token_env` names. |

@@ -51,7 +51,12 @@ defmodule StruoSiteWeb.PageController do
     "guide/security/access-records" => "guide/security/secrets",
     "guide/local-execution/terminal-controls" => "reference",
     "guide/local-execution/sound" => "reference",
-    "reference/checks" => "guide/scripted"
+    "guide/infrastructure/github-actions" => "guide/ci",
+    "guide/infrastructure/buildkite" => "guide/ci",
+    "guide/memory/reviews" => "guide/memory/evidence",
+    "reference/checks" => "guide/scripted",
+    "reference/memory" => "guide/memory/evidence",
+    "reference/infrastructure" => "reference/infrastructure/providers"
   }
 
   @moved_pages Map.merge(

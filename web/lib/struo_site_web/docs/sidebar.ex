@@ -344,8 +344,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Test selection", slug: "/docs/guide/graph/test-selection"},
           %Item{label: "Test sharding", slug: "/docs/guide/graph/test-sharding"},
           %Item{label: "Linting", slug: "/docs/guide/graph/linting"},
-          %Item{label: "Reviews", slug: "/docs/guide/memory/reviews"},
-          %Item{label: "What ran", slug: "/docs/guide/memory/evidence"}
+          %Item{label: "What ran", slug: "/docs/guide/memory/evidence"},
+          %Item{label: "CI", slug: "/docs/guide/ci"}
         ]
       },
       %Group{
@@ -363,23 +363,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Remote cache", slug: "/docs/guide/infrastructure"},
           %Item{label: "Remote execution", slug: "/docs/guide/infrastructure/remote-execution"},
           %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"}
-        ]
-      },
-      %Group{
-        label: "CI",
-        icon: "webhook",
-        slug: "/docs/guide/ci",
-        items: [
-          %Item{
-            label: "GitHub Actions",
-            slug: "/docs/guide/infrastructure/github-actions",
-            icon: "github"
-          },
-          %Item{
-            label: "Buildkite",
-            slug: "/docs/guide/infrastructure/buildkite",
-            icon: "buildkite"
-          }
         ]
       },
       %Group{
@@ -424,7 +407,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
     %Group{
       label: "Provider contracts",
       icon: "server",
-      slug: "/docs/reference/infrastructure",
       items: [
         %Item{label: "Cache contract", slug: "/docs/reference/infrastructure/cache"},
         %Item{label: "Execution contract", slug: "/docs/reference/infrastructure/execution"},
@@ -455,7 +437,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
               }
             ]
           },
-          %Item{label: "Memory", slug: "/docs/reference/memory"},
           %Item{label: "Cache operations", slug: "/docs/reference/cache-cli"},
           %Item{label: "Progress File", slug: "/docs/reference/progress"},
           %Item{label: "SDKs", slug: "/docs/reference/sdk"}
