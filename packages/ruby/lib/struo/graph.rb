@@ -26,10 +26,18 @@ module Struo
   # cache key as the same one in `struo.star`, so programs and the command line
   # reuse each other's results.
   class Graph
-    # The graph `struo build` loads in the directory `root`. Name what to build
-    # in the `targets` of #build.
+    # The graph `struo build` loads from a workspace directory or its struo.star
+    # file. Name what to build in the `targets` of #build.
     def self.from_workspace(root)
       new(root, targets: nil)
+    end
+
+    # Evaluates `source` as struo.star, with named modules and inputs from `files`.
+    def self.from_starlark(source, files = {})
+      raise ArgumentError, "expected Starlark source text" unless source.is_a?(String)
+      raise ArgumentError, "supply struo.star only once" if files.key?("struo.star")
+
+      from_files(files.merge("struo.star" => source))
     end
 
     # A trusted snapshot. Loads struo.star if present, otherwise accepts targets.

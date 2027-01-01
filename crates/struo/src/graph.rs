@@ -90,14 +90,26 @@ impl Graph {
         }
     }
 
-    /// The graph `struo build` loads in `root`, from its `struo.star` and the
-    /// native projects it finds.
+    /// The graph `struo build` loads from a workspace directory or its `struo.star` path.
     pub fn from_workspace(root: impl Into<PathBuf>) -> Self {
         Self {
             root: Some(root.into()),
             hosted: None,
             targets: None,
         }
+    }
+
+    /// Evaluate `source` as the root `struo.star`. Supply loaded modules and inputs
+    /// by their workspace-relative paths. A second root manifest is an error.
+    pub fn from_starlark(
+        source: impl Into<String>,
+        files: BTreeMap<String, GraphFile>,
+    ) -> Result<Self> {
+        let mut snapshot = Snapshot { version: 1, files };
+        snapshot
+            .set_manifest(source.into())
+            .map_err(|message| Error::Configuration(message.into()))?;
+        Ok(Self::from_files(snapshot.files))
     }
 
     /// Build a complete snapshot of trusted files in a private temporary directory.
@@ -383,6 +395,17 @@ impl Build {
 
     async fn load(&self) -> anyhow::Result<Loaded> {
         let (path, scratch) = match (&self.graph.root, &self.graph.hosted) {
+            (Some(root), None) if self.graph.targets.is_none() && root.is_file() => {
+                anyhow::ensure!(
+                    root.file_name().is_some_and(|name| name == "struo.star"),
+                    "a workspace file must be named struo.star"
+                );
+                let parent = root
+                    .parent()
+                    .filter(|path| !path.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."));
+                (parent.to_owned(), None)
+            }
             (Some(root), None) => (root.clone(), None),
             (None, Some(snapshot)) => {
                 let cache = self

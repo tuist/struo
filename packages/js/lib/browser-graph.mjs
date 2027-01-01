@@ -27,20 +27,50 @@ function diagnostic(error, target) {
   return new BuildError(message, { target, cause: error });
 }
 
+function validatePath(path) {
+  if (!path || path.length > 512 || /[\\:\0]/.test(path) || path.split("/").some(part =>
+    !part || /[. ]$/.test(part) || part.toLowerCase() === ".struo")) {
+    throw new BuildError(`Invalid snapshot path: ${path}`);
+  }
+}
+
+function checkFiles(files) {
+  if (files == null || typeof files !== "object" || Array.isArray(files)) {
+    throw new TypeError("files must be an object mapping paths to files");
+  }
+}
+
+const exhausted = message => new BuildError(message, { kind: "exhausted" });
+
 export class Graph {
   #files;
   #declarations;
 
+  static fromWorkspace(path, files) {
+    if (typeof path !== "string" || !path) throw new TypeError("expected a workspace path");
+    checkFiles(files);
+    if (path.startsWith("/")) throw new BuildError(`Invalid workspace path: ${path}`);
+    const root = path.replace(/^(\.\/)+/, "").replace(/\/$/, "").replace(/(^|\/)struo\.star$/, "");
+    const prefix = root && root !== "." ? `${root}/` : "";
+    if (prefix) validatePath(root);
+    if (Object.hasOwn(files, root) && files[root]?.directory !== true) throw new BuildError("a workspace file must be named struo.star");
+    if (!Object.hasOwn(files, `${prefix}struo.star`)) throw new BuildError(`Missing module: ${prefix}struo.star`);
+    return Graph.fromFiles(Object.fromEntries(Object.entries(files)
+      .filter(([name]) => name.startsWith(prefix))
+      .map(([name, value]) => [name.slice(prefix.length), value])));
+  }
+
+  static fromStarlark(source, files = {}) {
+    if (typeof source !== "string") throw new TypeError("expected Starlark source text");
+    if (Object.hasOwn(files, "struo.star")) throw new TypeError("supply struo.star only once");
+    return Graph.fromFiles({ ...files, "struo.star": source });
+  }
+
   static fromFiles(files) {
-    if (files == null || typeof files !== "object" || Array.isArray(files)) {
-      throw new TypeError("files must be an object mapping paths to files");
-    }
+    checkFiles(files);
     const graph = new Graph();
     graph.#files = new Map(Object.entries(files).map(([path, file]) => {
-      if (!path || path.length > 512 || /[\\:\0]/.test(path) || path.split("/").some(part =>
-        !part || /[. ]$/.test(part) || part.toLowerCase() === ".struo")) {
-        throw new BuildError(`Invalid snapshot path: ${path}`);
-      }
+      validatePath(path);
       return [path, typeof file === "function" ? file : structuredClone(file)];
     }));
     if (!graph.#files.has("struo.star")) graph.#declarations = [];
@@ -110,10 +140,13 @@ class Snapshot {
   digests = new Map();
 
   constructor(files, remote, signal, limit) {
-    Object.assign(this, { files: new Map(files), remote, signal, limit });
+    Object.assign(this, { files: new Map(files), remote, signal, limit, moduleLimit: Math.min(128 * 1024, limit) });
   }
 
   async read(path, limit, module = false) {
+    const tooLarge = () => exhausted(module
+      ? `Starlark modules exceed their combined limit of ${this.moduleLimit} bytes at ${path}`
+      : `${path} exceeds the input limit`);
     this.signal.throwIfAborted();
     let value = this.files.get(path);
     if (typeof value === "function") {
@@ -127,35 +160,41 @@ class Snapshot {
     }
     this.signal.throwIfAborted();
     if (validDigest(value) && !module) return value;
-    if (typeof value === "string" && value.length > limit) throw new BuildError(`${path} exceeds the input limit`, { kind: "exhausted" });
+    if (typeof value === "string" && value.length > limit) throw tooLarge();
     if (value?.base64 != null) {
-      if (value.base64.length > 4 * Math.ceil(limit / 3)) throw new BuildError(`${path} exceeds the input limit`, { kind: "exhausted" });
+      if (value.base64.length > 4 * Math.ceil(limit / 3)) throw tooLarge();
       value = Uint8Array.from(atob(value.base64), char => char.charCodeAt(0));
     }
     if (typeof value === "string") value = new TextEncoder().encode(value);
     if (value instanceof ArrayBuffer) value = new Uint8Array(value);
     if (!(value instanceof Uint8Array) && !validDigest(value)) throw new BuildError(`Missing or invalid file: ${path}`, { attribute: "srcs" });
-    if ((value.byteLength ?? value.sizeBytes) > limit) throw new BuildError(`${path} exceeds the input limit`, { kind: "exhausted" });
+    if ((value.byteLength ?? value.sizeBytes) > limit) throw tooLarge();
     return value;
   }
 
   async evaluate(wasm, declarations, tokens) {
     const paths = [], modules = Object.create(null);
-    if (this.files.size > 288) throw new BuildError("Browser graphs support 32 modules and 256 paths");
-    let remaining = Math.min(128 * 1024, this.limit);
-    for (const [path, file] of this.files) {
-      if (file?.directory === true) paths.push(`${path}/`);
-      else if (path.endsWith(".star")) {
-        const value = await this.read(path, remaining, true);
-        const bytes = validDigest(value) ? await this.remote.getBlob(value, { signal: this.signal }) : value;
-        if (validDigest(value) && (bytes.length !== value.sizeBytes || (await digestOf(bytes)).hash !== value.hash)) {
-          throw new BuildError(`Digest mismatch for ${path}`);
-        }
-        this.files.set(path, value);
-        remaining -= bytes.length;
-        modules[path] = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } else paths.push(path);
+    let remaining = this.moduleLimit;
+    const imports = new Set(declarations ? [] : ["struo.star"]);
+    for (const path of imports) {
+      if (!this.files.has(path)) throw new BuildError(`Missing module: ${path}`);
+      const value = await this.read(path, remaining, true);
+      const bytes = validDigest(value) ? await this.remote.getBlob(value, { signal: this.signal }) : value;
+      if (validDigest(value) && (bytes.length !== value.sizeBytes || (await digestOf(bytes)).hash !== value.hash)) {
+        throw new BuildError(`Digest mismatch for ${path}`);
+      }
+      this.files.set(path, value);
+      remaining -= bytes.length;
+      modules[path] = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      for (const dependency of wasm.module_paths(path, modules[path])) {
+        imports.add(dependency);
+        if (imports.size > 32) throw exhausted("Browser graphs support 32 modules");
+      }
     }
+    for (const [path, file] of this.files) {
+      if (!imports.has(path)) paths.push(file?.directory === true ? `${path}/` : path);
+    }
+    if (paths.length > 256) throw exhausted("Browser graphs support 256 input paths");
     return JSON.parse(wasm.evaluate(modules["struo.star"] ?? "", paths, JSON.stringify(modules), JSON.stringify(declarations), JSON.stringify(tokens)));
   }
 

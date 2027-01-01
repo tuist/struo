@@ -173,6 +173,10 @@ The result has the requested `targets` by name. Each has its `kind`, whether it 
 
 ### Build from a file snapshot
 
+`Struo.Graph.from_workspace(path)` accepts a directory or its `struo.star` file. For inline source,
+use `Struo.Graph.from_starlark(source, files)`. Supply modules and inputs in a map keyed by
+relative path. Omit `files` for a self-contained manifest.
+
 `Struo.Graph.from_files/1` takes workspace-relative paths instead of a directory. With a `struo.star`
 entry, it loads that workspace and you name the targets to build. Without one, add targets yourself:
 

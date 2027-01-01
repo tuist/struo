@@ -215,6 +215,10 @@ directory, with the digest `cache.get_tree` restores each from.
 
 ### Build from a file snapshot
 
+`Graph::from_workspace(path)` accepts a directory or its `struo.star` file. For inline source,
+use `Graph::from_starlark(source, files)?`. Supply modules and inputs as `GraphFile` values
+keyed by relative path, or pass `BTreeMap::new()` for a self-contained manifest.
+
 Use `Graph::from_files` with a [trusted snapshot](/reference/sdk#file-snapshots) and a cache.
 When `struo.star` is present, select targets with `.targets(["words"])` instead of adding them.
 

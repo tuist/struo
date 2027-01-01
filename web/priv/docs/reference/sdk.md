@@ -51,6 +51,19 @@ out `.` and `..`, absolute paths, `.struo`, symlinks and paths below a file. Par
 are implicit. Include `struo.star` and name what to build, or omit it and add targets in code.
 To rename a file, pass a new snapshot with the new path and omit the old one. Reuse the cache.
 
+You can also pass the root Starlark source separately. Supply `struo.star` only once. The SDK
+resolves `load()` before it schedules any actions. For example, this root loads a named module:
+
+```starlark
+load("rules/list.star", "declare")
+declare()
+```
+
+Supply `rules/list.star` in the file map. Inside that module, `load("./opts.star", "ext")`
+reads `rules/opts.star`. Both `load("../opts.star", "ext")` and `load("opts.star", "ext")`
+read `opts.star` at the workspace root. Imports cannot leave the workspace. Use the same paths
+on disk when you pass a workspace directory or its `struo.star` path instead.
+
 Native SDKs accept UTF-8 strings, `{ "base64": "..." }` with optional `"executable": true` on Unix,
 `{ "directory": true }`, and `{ "digest": "..." }` for a BLAKE3 blob already in the cache. Keep
 inline contents within 64 MiB. Struo stages all entries in a fresh temporary directory and checks

@@ -37,9 +37,20 @@ defmodule Struo.Graph do
   @spec new(Path.t()) :: t()
   def new(root), do: %__MODULE__{root: Path.expand(root), targets: []}
 
-  @doc "Uses the graph `struo build` loads in the directory `root`."
+  @doc "Loads a workspace directory or its struo.star file. `root` in the graph is the directory."
   @spec from_workspace(Path.t()) :: t()
-  def from_workspace(root), do: %__MODULE__{root: Path.expand(root)}
+  def from_workspace(path) do
+    path = Path.expand(path)
+    manifest? = Path.basename(path) == "struo.star" and File.regular?(path)
+    %__MODULE__{root: if(manifest?, do: Path.dirname(path), else: path)}
+  end
+
+  @doc "Evaluates source as struo.star with named modules and inputs from files."
+  @spec from_starlark(String.t(), map()) :: t()
+  def from_starlark(source, files \\ %{}) when is_binary(source) and is_map(files) do
+    if Map.has_key?(files, "struo.star"), do: raise(ArgumentError, "supply struo.star only once")
+    from_files(Map.put(files, "struo.star", source))
+  end
 
   @doc "Loads a trusted snapshot's struo.star, or starts an empty graph if absent. Requires a cache."
   @spec from_files(%{optional(String.t()) => binary() | map()}) :: t()

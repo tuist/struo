@@ -63,6 +63,56 @@ genrule(name="unused",srcs=["other.txt"],outs=["x"],cmd="unused")`,
   assert.equal(requests.filter(url => url.endsWith("browser_build_bg.wasm")).length, 1);
 });
 
+test("inline and scoped workspaces load only referenced modules and list real files", async t => {
+  const fixture = await browserFixture();
+  t.after(() => fixture.close());
+  const page = await fixture.browser.newPage();
+  await page.goto(fixture.origin);
+  const result = await page.evaluate(async () => {
+    const { Graph } = await import("/lib/browser.mjs");
+    const { Compute, createExecutor } = await import("/lib/compute.mjs");
+    const remote = new Compute({ url: location.origin, fetch: createExecutor({ commands: {} }).fetch });
+    const source = 'load("rules/list.star", "declare")\ndeclare()';
+    const files = {
+      "rules/list.star": 'load("../opts.star", "input")\ndef declare():\n    filegroup(name="all", srcs=[input])',
+      "opts.star": () => 'input = "input.txt"',
+      "unused.star": () => { throw Error("unreferenced module read"); },
+      "input.txt": "ok",
+    };
+    const tree = { "opts.star": "fail()", "app/struo.star": source };
+    for (const [name, value] of Object.entries(files)) tree[`app/${name}`] = value;
+    const tooMany = { "struo.star": "" };
+    for (let i = 0; i < 32; i++) { tooMany["struo.star"] += `load("m${i}.star", "x")\n`; tooMany[`m${i}.star`] = "x = 1"; }
+    const tooLarge = { "struo.star": 'load("a.star", "x")\nload("b.star", "y")' };
+    for (const name of ["a", "b"]) tooLarge[`${name}.star`] = "#".repeat(70000);
+    const manyInputs = { "struo.star": 'filegroup(name="all", srcs=[])' };
+    for (let i = 0; i < 257; i++) manyInputs[`f${i}`] = "";
+    const limits = [];
+    for (const files of [tooMany, tooLarge, manyInputs]) {
+      limits.push(await Graph.fromFiles(files).build({ remote, targets: ["all"] }).then(() => "built", e => [e.kind, e.message]));
+    }
+    const rejected = [["app/opts.star", tree], ["app", null], ["../app", tree]].map(args => {
+      try { Graph.fromWorkspace(...args); return "accepted"; } catch (e) { return [e.name, e.message]; }
+    });
+    const outputs = async graph => Object.keys((await graph.build({ remote, targets: ["all"] })).targets.all.outputs);
+    return { limits, rejected, outputs: [await outputs(Graph.fromStarlark(source, files)),
+      await outputs(Graph.fromWorkspace("app/struo.star", tree)),
+      await outputs(Graph.fromWorkspace("./app", tree)),
+      await outputs(Graph.fromFiles({ "input.txt": "ok" }).target("filegroup", "all", { srcs: ["*"] }))] };
+  });
+  assert.deepEqual(result.outputs, Array(4).fill(["input.txt"]));
+  assert.deepEqual(result.limits, [
+    ["exhausted", "Browser graphs support 32 modules"],
+    ["exhausted", "Starlark modules exceed their combined limit of 131072 bytes at b.star"],
+    ["exhausted", "Browser graphs support 256 input paths"],
+  ]);
+  assert.deepEqual(result.rejected, [
+    ["BuildError", "a workspace file must be named struo.star"],
+    ["TypeError", "files must be an object mapping paths to files"],
+    ["BuildError", "Invalid snapshot path: ../app"],
+  ]);
+});
+
 test("graph errors, cancellation, and memory admission stop downstream work", async t => {
   const fixture = await browserFixture();
   t.after(() => fixture.close());

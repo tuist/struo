@@ -172,6 +172,10 @@ restores each from.
 
 ### Build from a file snapshot
 
+In Node.js, `Graph.fromWorkspace(path)` accepts a directory or its `struo.star` file.
+Use `Graph.fromStarlark(source, files)` for inline source. Put the modules it loads and
+the build inputs in `files`. Omit `files` for a self-contained manifest.
+
 In Node.js, `Graph.fromFiles` takes workspace-relative paths instead of a directory. With a
 `struo.star` entry, it loads that workspace and you name the targets to build. Without one, add
 targets yourself:
@@ -286,8 +290,9 @@ import { Graph } from "@tuist/struo/browser";
 import { Compute } from "@tuist/struo/browser/compute";
 
 const remote = new Compute({ url: new URL("/compute", location.origin).href });
-const graph = Graph.fromFiles({
-  "struo.star": `genrule(name="words", srcs=["words.txt"], outs=["sorted.txt"], cmd="sort $< > $@")`,
+const graph = Graph.fromStarlark('load("rules.star", "declare")\ndeclare()', {
+  "rules.star": `def declare():
+    genrule(name="words", srcs=["words.txt"], outs=["sorted.txt"], cmd="sort $< > $@")`,
   "words.txt": "pear\nfig\n",
 });
 const { targets } = await graph.build({ remote, targets: ["words"], timeoutMs: 30000, onEvent: console.log });
@@ -295,7 +300,10 @@ const output = targets.words.outputs[".struo/out/words/sorted.txt"];
 console.log(new TextDecoder().decode(await remote.getBlob(output)));
 ```
 
-Omit `struo.star` to use `.target()` as in Node. Supply text, `Uint8Array`, `ArrayBuffer`,
+Use `Graph.fromWorkspace("app/struo.star", files)` to select a directory inside the supplied
+map. Its modules and inputs must also have the `app/` prefix. No disk access is needed.
+Use `Graph.fromFiles(files)` with a `struo.star` entry or omit that entry to use `.target()`
+as in Node. Supply text, `Uint8Array`, `ArrayBuffer`,
 `{ base64: encoded }`, an executor digest from `remote.putBlob`, or `{ directory: true }`.
 A file may also be a function of an `AbortSignal` returning contents or a promise. Struo reads
 Starlark modules during loading and requests source bytes when needed. Keep each snapshot stable

@@ -246,6 +246,12 @@ class Graph {
     return graph;
   }
 
+  static fromStarlark(source, files = {}) {
+    if (typeof source !== "string") throw new TypeError("expected Starlark source text");
+    if (Object.hasOwn(files, "struo.star")) throw new TypeError("supply struo.star only once");
+    return Graph.fromFiles({ ...files, "struo.star": source });
+  }
+
   static fromFiles(files) {
     if (files == null || typeof files !== "object" || Array.isArray(files)) {
       throw new TypeError("files must be an object mapping paths to files");

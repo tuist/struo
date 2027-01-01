@@ -15,6 +15,9 @@ export type GraphFile = FileContent | { directory: true } | ((signal: AbortSigna
 
 export class Graph {
   private constructor();
+  /** Select a directory or struo.star path inside the supplied files. */
+  static fromWorkspace(path: string, files: Record<string, GraphFile>): Graph;
+  static fromStarlark(source: string, files?: Record<string, GraphFile>): Graph;
   /** A trusted workspace snapshot. Loads struo.star when present, otherwise accepts targets. */
   static fromFiles(files: Record<string, GraphFile>): Graph;
   target(kind: string, name: string, args?: Record<string, TargetArgument>): this;

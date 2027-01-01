@@ -159,8 +159,8 @@ progress and the outcome. `build` takes these fields:
 
 | Field | Use |
 | --- | --- |
-| `root` | The directory targets read their files below. Supply either `root` or `hosted`. |
-| `hosted` | A [file snapshot](/reference/sdk#file-snapshots). Use `version: 1` and a `files` object. |
+| `root` | The workspace directory or its `struo.star` file when loading a manifest. Supply either `root` or `hosted`. |
+| `hosted` | A [file snapshot](/reference/sdk#file-snapshots). Use `version: 1` and a `files` object. For inline source, set `hosted.starlark` instead of `files["struo.star"]`. Put modules and inputs in `files`. |
 | `targets` | The targets of the graph. Leave it out to use the graph the command line loads in `root`. |
 | `select` | Names what to build, with its dependencies. By default, everything in `targets`. A workspace needs at least one name. |
 | `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) `infrastructure` or the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |

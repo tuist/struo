@@ -116,8 +116,14 @@ defmodule Struo.BuildTest do
     directory("app", app)
     """)
 
+    graph = Graph.from_workspace(Path.join(root, "struo.star"))
+    assert graph == Graph.from_workspace(root)
+
     assert {:ok, %{targets: %{"app/words" => %{cached: false} = declared}}} =
-             Build.run(Graph.from_workspace(root), cache: cache, targets: ["app/words"])
+             Build.run(graph, cache: cache, targets: ["app/words"])
+
+    [output] = Map.keys(declared.outputs)
+    assert File.exists?(Path.join(graph.root, output))
 
     assert {:ok, %{targets: %{"app/words" => %{cached: true} = described}}} =
              Build.run(graph(sources(dir, "elixir")), cache: cache, targets: ["app/words"])

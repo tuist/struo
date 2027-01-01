@@ -94,6 +94,8 @@ char *struo_compute_submit_json(const char *request_json);
 // state "failed" and "failure" (kind, message, code, target, attribute,
 // repairs).
 // Instead of root, pass "hosted":{"version":1,"files":{"path":"text"}}.
+// root can name a directory or its struo.star. For inline source, set
+// hosted.starlark instead of files["struo.star"]. Keep loaded modules in files.
 // Values may also be {"digest":"BLAKE3 hex"}, {"directory":true}, or
 // {"base64":"...","executable":true}. Omit targets when supplying struo.star.
 // With no cache fields this uses the default cache. Restore output trees by

@@ -16,6 +16,7 @@ host_env = unavailable
 host_file_exists = unavailable
 host_file_read = unavailable
 host_path_canonicalize = unavailable
+host_path_exists = unavailable
 host_symlink_target = unavailable
 prepare_path = unavailable
 workspace_root = unavailable

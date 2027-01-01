@@ -42,13 +42,46 @@ fn decode_bytes<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<u8>, D::Error> {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "SnapshotRequest")]
 pub(super) struct Snapshot {
     pub version: u32,
     pub files: BTreeMap<String, GraphFile>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SnapshotRequest {
+    version: u32,
+    starlark: Option<String>,
+    #[serde(default)]
+    files: BTreeMap<String, GraphFile>,
+}
+
+impl TryFrom<SnapshotRequest> for Snapshot {
+    type Error = &'static str;
+
+    fn try_from(request: SnapshotRequest) -> Result<Self, Self::Error> {
+        let mut snapshot = Self {
+            version: request.version,
+            files: request.files,
+        };
+        if let Some(source) = request.starlark {
+            snapshot.set_manifest(source)?;
+        }
+        Ok(snapshot)
+    }
+}
+
 impl Snapshot {
+    pub fn set_manifest(&mut self, source: String) -> Result<(), &'static str> {
+        if self.files.contains_key("struo.star") {
+            return Err("supply struo.star only once");
+        }
+        self.files
+            .insert("struo.star".into(), GraphFile::Text(source));
+        Ok(())
+    }
+
     pub async fn stage(&self, cache: &Cache) -> anyhow::Result<tempfile::TempDir> {
         ensure!(
             self.version == 1,

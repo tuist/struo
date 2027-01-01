@@ -95,6 +95,24 @@ pub(crate) mod analysis {
     }
 }
 
+fn parse(file: &str, source: String) -> Result<AstModule, String> {
+    let dialect = Dialect {
+        enable_top_level_stmt: true,
+        enable_f_strings: true,
+        ..Dialect::Standard
+    };
+    AstModule::parse(file, source, &dialect).map_err(|e| e.to_string())
+}
+
+#[wasm_bindgen]
+pub fn module_paths(file: &str, source: String) -> Result<Vec<String>, JsValue> {
+    parse(file, source)?
+        .loads()
+        .into_iter()
+        .map(|import| load_path::resolve(file, import.module_id).map_err(JsValue::from))
+        .collect()
+}
+
 fn load(
     file: &str,
     sources: &HashMap<String, String>,
@@ -114,12 +132,7 @@ fn load(
     let source = sources
         .get(file)
         .ok_or_else(|| format!("Missing module: {file}"))?;
-    let dialect = Dialect {
-        enable_top_level_stmt: true,
-        enable_f_strings: true,
-        ..Dialect::Standard
-    };
-    let ast = AstModule::parse(file, source.clone(), &dialect).map_err(|e| e.to_string())?;
+    let ast = parse(file, source.clone())?;
     stack.push(file.to_owned());
     let mut dependencies = HashMap::new();
     for import in ast.loads() {
@@ -176,7 +189,9 @@ pub fn evaluate(
             "Browser graphs support 32 modules, 128 KiB of declarations and 256 paths".into(),
         );
     }
-    paths.extend(sources.keys().cloned());
+    if declarations.is_none() {
+        paths.extend(sources.keys().cloned());
+    }
     let mut dirs = BTreeSet::new();
     for path in &paths {
         let clean = path.strip_suffix('/').unwrap_or(path);

@@ -374,11 +374,19 @@ public struct StruoGraph: Sendable {
         self.targets = []
     }
 
-    /// The graph `struo build` loads in `workspaceRoot`. Name what to build when you build it.
+    /// A workspace directory or its struo.star file. Name what to build when you build it.
     public init(workspaceRoot: URL) {
         self.root = workspaceRoot
         self.hosted = nil
         self.targets = nil
+    }
+
+    /// Evaluate source as struo.star with named modules and inputs from files.
+    public init(starlark source: String, files: [String: StruoValue] = [:]) throws {
+        guard files["struo.star"] == nil else { throw StruoError.api("supply struo.star only once") }
+        var entries = files
+        entries["struo.star"] = .string(source)
+        self.init(files: entries)
     }
 
     /// A trusted snapshot. Loads struo.star if present, otherwise accepts targets. Requires a cache.

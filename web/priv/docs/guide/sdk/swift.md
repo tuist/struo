@@ -187,6 +187,10 @@ directory, with the digest `getTree` restores each from.
 
 ### Build from a file snapshot
 
+`StruoGraph(workspaceRoot: url)` accepts a directory or its `struo.star` file. For inline source,
+use `try StruoGraph(starlark: source, files: files)`. Supply modules and inputs as `StruoValue`
+entries keyed by relative path. Omit `files` for a self-contained manifest.
+
 `StruoGraph(files:)` takes workspace-relative paths instead of a directory. With a `struo.star`
 entry, it loads that workspace and you name the targets to build. Without one, add targets yourself:
 
