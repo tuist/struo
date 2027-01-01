@@ -127,7 +127,7 @@ struct Inner {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-struct SessionStamp {
+pub(crate) struct SessionStamp {
     len: u64,
     modified_seconds: u64,
     modified_nanos: u32,
@@ -166,7 +166,7 @@ impl SessionStamp {
         })
     }
 
-    fn of_path(path: &Path) -> Option<Self> {
+    pub(crate) fn of_path(path: &Path) -> Option<Self> {
         let metadata = std::fs::symlink_metadata(path).ok()?;
         Self::from_metadata(&metadata)
     }
@@ -717,8 +717,15 @@ impl SourceDigestCache {
         self.check_output(workspace, relative, expected, true)
     }
 
-    pub(crate) fn record_session_output(&self, workspace: &Path, relative: &str, digest: Digest) {
-        if let Some(stamp) = SessionStamp::of_path(&workspace.join(relative)) {
+    /// Take `stamp` before reading the output for `digest`, so that a change in
+    /// between is noticed.
+    pub(crate) fn record_session_output(
+        &self,
+        relative: &str,
+        stamp: Option<SessionStamp>,
+        digest: Digest,
+    ) {
+        if let Some(stamp) = stamp {
             self.inner
                 .session_outputs
                 .write()
