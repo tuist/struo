@@ -466,11 +466,15 @@ pub(super) fn prior(
 }
 
 /// Whether the workspace stores partial progress of a derivation other than
-/// `key`, which this derivation's progress must not replace.
+/// `key`, which this derivation's progress must not replace. What another
+/// version of Struo stored is of no use to this one, and would otherwise keep
+/// every build after an upgrade from storing its own.
 pub(super) fn stores_other(workspace: &Path, key: &str) -> bool {
     #[derive(serde::Deserialize)]
     struct Key {
         key: String,
+        #[serde(default)]
+        executable: Option<String>,
     }
     let resources = struo_frontend::analysis::analysis_resource_pool();
     let Some(_permit) = resources.try_reserve_memory(MEMORY_BYTES) else {
@@ -483,7 +487,9 @@ pub(super) fn stores_other(workspace: &Path, key: &str) -> bool {
     if file.take(MAX_BYTES + 1).read_to_end(&mut text).is_err() {
         return true;
     }
-    serde_json::from_slice::<Key>(&text).map_or(true, |stored| stored.key != key)
+    serde_json::from_slice::<Key>(&text).map_or(true, |stored| {
+        stored.key != key && stored.executable == super::current_executable_identity()
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
