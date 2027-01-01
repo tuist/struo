@@ -1,17 +1,21 @@
 //! Fills state in the background, so the first rebuild of a step already has
 //! some.
 //!
-//! A build leaves a request for each step it resolved for the first time. When
-//! it ends, one process per workspace works through them. That process owns a
+//! A build leaves a request for each step it resolved for the first time, and
+//! for each large output it only hashed. When it ends, one process per
+//! workspace stores those outputs and then fills the state. That process owns a
 //! marker file and stops as soon as the marker is gone, so a build that needs
 //! the machine, or whoever deletes the checkout, stops it by removing the file.
 
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use struo_cas::Digest;
 
 use super::lease::{lock_file, try_lock};
 use super::records;
@@ -19,6 +23,68 @@ use super::records;
 const ROOT: &str = ".struo/local-execution-state/warm-up";
 const LOCK: &str = ".struo/locks/local-state-warm-up.lock";
 const STOP_TIMEOUT: Duration = Duration::from_secs(1);
+
+static FOLLOWS: AtomicBool = AtomicBool::new(false);
+
+/// Promise that a warm-up starts after each build of this process, so builds
+/// can leave work to it.
+pub fn expect_warm_up() {
+    FOLLOWS.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn warm_up_follows() -> bool {
+    FOLLOWS.load(Ordering::Relaxed)
+}
+
+/// An output whose contents the cache does not hold yet.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct StoreRequest {
+    pub output: String,
+    bytes: u64,
+    modified: SystemTime,
+}
+
+impl StoreRequest {
+    /// Whether the file is still the one the build hashed.
+    #[must_use]
+    pub fn is_current(&self, workspace: &Path) -> bool {
+        fs::symlink_metadata(workspace.join(&self.output)).is_ok_and(|metadata| {
+            metadata.is_file()
+                && metadata.len() == self.bytes
+                && metadata.modified().ok() == Some(self.modified)
+        })
+    }
+}
+
+fn stores(workspace: &Path) -> PathBuf {
+    workspace.join(ROOT).join("stores")
+}
+
+/// Ask for `output` to be stored once this build is over. A later version of
+/// the same output takes the place of this one.
+pub(crate) fn request_store(workspace: &Path, output: &str, metadata: &fs::Metadata) -> Result<()> {
+    let request = serde_json::to_vec(&StoreRequest {
+        output: output.to_owned(),
+        bytes: metadata.len(),
+        modified: metadata.modified()?,
+    })?;
+    let directory = stores(workspace);
+    write_request(
+        workspace,
+        &directory,
+        &Digest::of_bytes(output.as_bytes()).to_hex(),
+        &request,
+    )
+}
+
+fn write_request(workspace: &Path, directory: &Path, name: &str, request: &[u8]) -> Result<()> {
+    records::directory(&workspace.join(ROOT))?;
+    records::directory(directory)?;
+    let mut file = tempfile::NamedTempFile::new_in(workspace.join(ROOT))?;
+    std::io::Write::write_all(&mut file, request)?;
+    file.persist(directory.join(name))?;
+    Ok(())
+}
 
 fn requests(workspace: &Path) -> PathBuf {
     workspace.join(ROOT).join("requests")
@@ -37,19 +103,15 @@ fn marker(workspace: &Path) -> PathBuf {
 /// `request` is whatever the process that fills it needs to know.
 pub fn request_warm_up(workspace: &Path, state_path: &str, request: &[u8]) -> Result<()> {
     let name = super::manager::family(state_path)?;
-    let directory = requests(workspace);
-    records::directory(&workspace.join(ROOT))?;
-    records::directory(&directory)?;
-    let mut file = tempfile::NamedTempFile::new_in(workspace.join(ROOT))?;
-    std::io::Write::write_all(&mut file, request)?;
-    file.persist(directory.join(name))?;
-    Ok(())
+    write_request(workspace, &requests(workspace), name, request)
 }
 
 /// Whether a build left requests nobody has worked through.
 #[must_use]
 pub fn warm_up_pending(workspace: &Path) -> bool {
-    fs::read_dir(requests(workspace)).is_ok_and(|mut entries| entries.next().is_some())
+    [requests(workspace), stores(workspace)]
+        .iter()
+        .any(|directory| fs::read_dir(directory).is_ok_and(|mut found| found.next().is_some()))
 }
 
 /// Stop a warm-up of this workspace and wait for it to let go of the state.
@@ -116,12 +178,34 @@ impl WarmUp {
     /// depends on, so the steps that most edits rebuild come first.
     pub fn requests(&self) -> Result<Vec<PathBuf>> {
         let mut found = Vec::new();
-        for entry in fs::read_dir(requests(&self.workspace))? {
+        let entries = match fs::read_dir(requests(&self.workspace)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        for entry in entries {
             let entry = entry?;
             found.push((entry.metadata()?.modified()?, entry.path()));
         }
         found.sort();
         Ok(found.into_iter().rev().map(|(_, path)| path).collect())
+    }
+
+    /// Outputs to store, and the file each request is in. One that can't be
+    /// read is dropped.
+    pub fn stores(&self) -> Result<Vec<(PathBuf, StoreRequest)>> {
+        let entries = match fs::read_dir(stores(&self.workspace)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            match serde_json::from_slice(&fs::read(&path)?) {
+                Ok(request) => found.push((path, request)),
+                Err(_) => fs::remove_file(path)?,
+            }
+        }
+        Ok(found)
     }
 
     /// An empty directory for outputs nobody reads.

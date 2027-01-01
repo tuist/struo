@@ -945,6 +945,7 @@ impl CacheProvider {
             if cap_bytes == 0 {
                 return Ok(None);
             }
+            self.local().remove_abandoned().await;
             let stats = self.stats().await?;
             let used = stats.blob_bytes.saturating_add(stats.action_bytes);
             if used <= cap_bytes {
