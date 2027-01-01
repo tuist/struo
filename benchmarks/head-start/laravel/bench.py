@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Build Laravel Rust from a fresh clone with Cargo, cached Cargo and Struo.
+"""Build a Laravel Rust project from a fresh clone with Cargo, cached Cargo and Struo.
 
   bench.py OUT --struo NAME=/path/to/struo [--struo NAME=...] [--rounds 6]
+           [--project laravel]
            [--cases cargo:same,cargo:leaf,...] [--cpus 0-3] [--pause 60]
 
 A case is TOOL:EDIT. EDIT says what changed since the commit that filled the
-caches: `same` nothing, `leaf` a constant in the facade crate, which no other
-library uses, `http` a new public function in the crate commits change most,
-`core` the same in a crate most others depend on.
+caches: `same` nothing, `leaf` a constant in a crate that no other library
+uses, and the project's other names a new public function in a shared crate.
+
+  laravel     the framework's library. `leaf` is its facade crate, `http` the
+              crate commits change most, `core` one most others depend on
+  halogen     the demo application of an admin panel built on the framework.
+              `leaf` is the application, `engine` the panel's main crate
+  halogen-shop  the same with its smaller shop application
 
   cargo       Cargo's defaults, no cache
   cargo-ci    the same with CARGO_INCREMENTAL=0, as the project's CI sets it
@@ -30,10 +36,28 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 proxy_script = here.parent / 'proxy.mjs'
-REVISION = 'ae98a69b4e90fe634950b6e7e59cb7366fa7c67a'
 RUST = '1.100.1'
-SHARED = {'http': 'crates/http/src/lib.rs', 'core': 'crates/core/src/lib.rs'}
-TARGET = 'cargo_laravel_rust'
+# `root` holds the Cargo workspace. `plain` is a version the unedited library contains, if it has one.
+PROJECTS = {
+    'laravel': {
+        'url': 'https://github.com/laravel/rust-framework.git', 'revision': 'ae98a69b4e90fe634950b6e7e59cb7366fa7c67a', 'root': '.',
+        'build': ['-p', 'laravel-rust', '--lib', '--features', 'database-sqlite'], 'target': 'cargo_laravel_rust',
+        'rlib': 'liblaravel.rlib', 'struo_rlib': 'liblaravel-CARGO_LARAVEL_RUST.rlib', 'plain': '0.7.0',
+        'leaf': ('src/lib.rs', 'pub const VERSION: &str = env!("CARGO_PKG_VERSION");', 'pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-leaf");'),
+        'shared': {'http': 'crates/http/src/lib.rs', 'core': 'crates/core/src/lib.rs'},
+    },
+    'halogen': {
+        'url': 'https://github.com/halogenhq/halogen.git', 'revision': 'fbb94d783ddd0dfadc26b4eb65c974466eca2d30', 'root': 'rust',
+        'build': ['-p', 'halogen-demo', '--lib'], 'target': 'cargo_halogen_demo',
+        'rlib': 'libapp.rlib', 'struo_rlib': 'libapp-CARGO_HALOGEN_DEMO.rlib', 'plain': '',
+        'leaf': ('rust/examples/demo/src/lib.rs', 'pub use app::{configure, create};', 'pub use app::{configure, create};\n\n/// Added by the benchmark.\npub const BENCHMARK: &str = "benchmark-leaf";'),
+        'shared': {'engine': 'rust/halogen/src/lib.rs'},
+    },
+}
+PROJECTS['halogen-shop'] = PROJECTS['halogen'] | {
+    'build': ['-p', 'halogen-shop', '--lib'], 'target': 'cargo_halogen_shop', 'struo_rlib': 'libapp-CARGO_HALOGEN_SHOP.rlib',
+    'leaf': ('rust/examples/shop/src/lib.rs', 'pub use app::{configure, configure_with, create};', 'pub use app::{configure, configure_with, create};\n\n/// Added by the benchmark.\npub const BENCHMARK: &str = "benchmark-leaf";'),
+}
 DOWNLOADS = {
     'rustfs': ('https://github.com/rustfs/rustfs/releases/download/1.1.0/rustfs-linux-x86_64-gnu-v1.1.0.zip',
                '09ff3c593fea638645f071605716335203fc10c4fa6ee7b3855dc3be14819068'),
@@ -47,6 +71,7 @@ ARCHIVE = {'cargo-deps': 'deps.tar.zst', 'sccache-deps': 'cache/deps.tar.zst'}
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument('out', type=lambda p: Path(p).resolve())
 ap.add_argument('--struo', action='append', default=[], metavar='NAME=PATH')
+ap.add_argument('--project', choices=PROJECTS, default='laravel')
 ap.add_argument('--rounds', type=int, default=6)
 ap.add_argument('--first-round', type=int, default=1)
 ap.add_argument('--cases')
@@ -58,9 +83,12 @@ ap.add_argument('--mbit', type=float, default=200)
 ap.add_argument('--server', type=lambda p: Path(p).resolve(), help='where the cache server keeps its data, by default OUT')
 args = ap.parse_args()
 args.server = args.server or args.out
+project = PROJECTS[args.project]
 struos = dict(item.split('=', 1) for item in args.struo)
+fixture = here.parent / args.project.split('-')[0] / 'fixture.star'
 out, results = args.out, args.out / 'results'
 work, client, store = out / 'work', out / 'client', args.server / 'store'
+cargo_root = work / project['root']
 key, secret = 'benchmark', secrets.token_hex(24)
 
 
@@ -105,11 +133,11 @@ def setup():
     results.mkdir(exist_ok=True)
     if not (out / 'source').exists():
         run('git', 'init', '-q', out / 'source')
-        run('git', '-C', out / 'source', 'fetch', '-q', '--depth=1', 'https://github.com/laravel/rust-framework.git', REVISION)
+        run('git', '-C', out / 'source', 'fetch', '-q', '--depth=1', project['url'], project['revision'])
         run('git', '-C', out / 'source', 'checkout', '-qb', 'bench', 'FETCH_HEAD')
         for name in DOWNLOADS:
             fetch(name)
-    if capture('git', '-C', out / 'source', 'rev-parse', 'HEAD') != REVISION:
+    if capture('git', '-C', out / 'source', 'rev-parse', 'HEAD') != project['revision']:
         sys.exit('the source is not at the pinned revision')
     for name, path in struos.items():
         folder = out / 'tools' / f'struo-{name}'
@@ -119,14 +147,14 @@ def setup():
                 if file.name == Path(path).name or file.name == 'struo-toolchain-guard':
                     shutil.copy2(file, folder / ('struo' if file.name == Path(path).name else file.name))
     meta = {
-        'started': time.strftime('%FT%TZ', time.gmtime()), 'argv': sys.argv[1:], 'revision': REVISION,
+        'started': time.strftime('%FT%TZ', time.gmtime()), 'argv': sys.argv[1:], 'project': args.project, 'revision': project['revision'],
         'platform': platform.platform(), 'os': dict(platform.freedesktop_os_release())['PRETTY_NAME'],
         'cpu': next(l.split(':')[1].strip() for l in open('/proc/cpuinfo') if l.startswith('model name')),
         'cpus': sorted(cpu_set(args.cpus)), 'memory_kib': int(open('/proc/meminfo').readline().split()[1]),
         'filesystem': capture('stat', '-f', '-c', '%T', out), 'server_filesystem': capture('stat', '-f', '-c', '%T', args.server), 'rustc': capture(rust('rustc'), '-vV'), 'cargo': capture(rust('cargo'), '-V'),
         'node': capture(node(), '--version'), 'sccache': capture(tool('sccache'), '--version'),
         'struo': {n: {'version': capture(struo(n), '--version'), 'sha256': sha256(struo(n))} for n in struos},
-        'harness': {f.name: sha256(f) for f in [*sorted(here.iterdir()), proxy_script] if f.is_file()}, 'network': {'rtt_ms': args.rtt_ms, 'mbit': args.mbit},
+        'harness': {f.name: sha256(f) for f in [*sorted(here.iterdir()), fixture, proxy_script] if f.is_file()}, 'network': {'rtt_ms': args.rtt_ms, 'mbit': args.mbit},
         'pause': args.pause, 'sccache_jobs': args.sccache_jobs, 'cases': [':'.join(c) for c in cases],
         'rounds': list(range(args.first_round, args.first_round + args.rounds)),
     }
@@ -256,7 +284,7 @@ def fresh():
     for name in ('tmp', 'runtime'):
         (client / name).mkdir(parents=True, mode=0o700)
     run('git', 'clone', '-q', '--no-hardlinks', out / 'source', work)
-    shutil.copy(here / 'fixture.star', work / 'struo.star')
+    shutil.copy(fixture, work / 'struo.star')
 
 
 def substitute(path, old, new):
@@ -267,21 +295,24 @@ def substitute(path, old, new):
 
 
 def edit(kind):
-    """Change the source and return the version the facade must then contain."""
+    """Change the source and return the text the library must then contain."""
     if kind == 'leaf':
-        substitute('src/lib.rs', 'pub const VERSION: &str = env!("CARGO_PKG_VERSION");',
-                   'pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-leaf");')
-        return '0.7.0-leaf'
-    if kind in SHARED:
-        with open(work / SHARED[kind], 'a') as f:
+        substitute(*project['leaf'])
+        return leaf_text()
+    if kind in project['shared']:
+        with open(work / project['shared'][kind], 'a') as f:
             f.write('\n/// Added by the benchmark.\npub fn benchmark_edit() -> u32 {\n    1\n}\n')
-    return '0.7.0'
+    return project['plain']
+
+
+def leaf_text():
+    return f"{project['plain'] or 'benchmark'}-leaf"
 
 
 def edit_again(kind):
     if kind == 'leaf':
-        substitute('src/lib.rs', '"-leaf"', '"-leaf2"')
-        return '0.7.0-leaf2'
+        substitute(project['leaf'][0], '-leaf"', '-leaf2"')
+        return leaf_text() + '2'
     return edit('leaf')
 
 
@@ -294,9 +325,9 @@ def ticks():
 
 def command(name, env):
     if name.removesuffix('-cold') in struos:
-        return [struo(name.removesuffix('-cold')), 'build', TARGET, '--format', 'json']
-    build = [rust('cargo'), 'build', '--locked', '-p', 'laravel-rust', '--lib', '--features', 'database-sqlite']
-    if name.endswith('-deps') and not (work / 'target').exists():
+        return [struo(name.removesuffix('-cold')), 'build', project['target'], '--format', 'json']
+    build = [rust('cargo'), 'build', '--locked', *project['build']]
+    if name.endswith('-deps') and not (cargo_root / 'target').exists():
         # What a CI job does before it builds: download the archive and unpack it.
         script = 'set -euo pipefail; curl -fsS --aws-sigv4 aws:amz:us-east-1:s3 -u "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" "$1" | zstd -dcq --long=30 | tar -x -C "$2"; shift 2; exec "$@"'
         return ['/bin/bash', '-c', script, 'restore', f'http://127.0.0.1:{PROXY}/{ARCHIVE[name]}', out, *build]
@@ -312,14 +343,14 @@ def build(label, name, version, env, remote=None, counted=0):
     before, wall = ticks(), time.time()
     start = time.monotonic_ns()
     with open(results / f'{label}.out', 'x') as stdout, open(results / f'{label}.err', 'x') as stderr:
-        status = subprocess.run([str(c) for c in command(name, env)], cwd=work, env=env, stdout=stdout, stderr=stderr).returncode
+        status = subprocess.run([str(c) for c in command(name, env)], cwd=work if name.removesuffix('-cold') in struos else cargo_root, env=env, stdout=stdout, stderr=stderr).returncode
     ms = (time.monotonic_ns() - start) // 1_000_000
     spent = [b - a for a, b in zip(before, ticks())]
     row = {'label': label, 'tool': name, 'ms': ms, 'status': status, 'steal_pct': round(100 * spent[7] / max(1, sum(spent)), 2),
            'started': time.strftime('%FT%TZ', time.gmtime(wall))}
     errors = (results / f'{label}.err').read_text()
     if name.removesuffix('-cold') in struos:
-        lib = work / f'.struo/out/{TARGET}/liblaravel-CARGO_LARAVEL_RUST.rlib'
+        lib = work / '.struo/out' / project['target'] / project['struo_rlib']
         logs = [p for p in (client / 'state/struo/logs').glob('*.log') if p.stat().st_mtime >= wall - 1]
         log = max(logs, key=lambda p: p.stat().st_size)
         shutil.copy(log, results / f'{label}.log')
@@ -327,7 +358,7 @@ def build(label, name, version, env, remote=None, counted=0):
         actions = [f for f in fields if f.get('message') == 'completed cacheable declared graph action']
         row |= {'hits': sum(a['cache'] == 'hit' for a in actions), 'misses': sum(a['cache'] == 'miss' for a in actions), 'actions': len(actions)}
     else:
-        lib = work / 'target/debug/liblaravel.rlib'
+        lib = cargo_root / 'target/debug' / project['rlib']
         row |= {'compiled': len(re.findall(r'^\s*Compiling ', errors, re.M)), 'crates_downloaded': len(re.findall(r'^\s*Downloaded \S+ v', errors, re.M))}
         if name in SCCACHE:
             stats = json.loads(capture(tool('sccache'), '--show-stats', '--stats-format', 'json', env=env))['stats']
@@ -340,8 +371,9 @@ def build(label, name, version, env, remote=None, counted=0):
                 'up_bytes': sum(r['up'] for r in new), 'server_errors': sum(r['status'] >= 500 for r in new)}
     if status == 0:
         archive = subprocess.run(['ar', 'p', str(lib), 'lib.rmeta'], capture_output=True, check=True).stdout
-        versions = set(re.findall(rb'0\.7\.0-leaf2|0\.7\.0-leaf|0\.7\.0(?=[^-])', archive))
-        row |= {'version': version, 'version_ok': version.encode() in versions and not any(v.startswith(version.encode() + b'-') for v in versions), 'sha256': sha256(lib)}
+        plain, leaf = project['plain'], leaf_text()
+        found = set(re.findall(rf'{re.escape(leaf)}2?'.encode() + (rf'|{re.escape(plain)}(?=[^-])'.encode() if plain else b''), archive))
+        row |= {'version': version, 'version_ok': (version.encode() in found or not version) and not any(f != version.encode() and f.startswith((version or leaf).encode()) for f in found), 'sha256': sha256(lib)}
     with open(results / 'samples.jsonl', 'a') as f:
         f.write(json.dumps(row) + '\n')
     print(json.dumps({k: v for k, v in row.items() if k not in ('sha256', 'started')}), flush=True)
@@ -359,7 +391,7 @@ def seed(name):
     remote = None if name == 'cargo-deps' else Remote('seed', results / f'seed-{name}.http', shaped=False)
     tool_name = {'cargo-deps': 'cargo-ci', 'sccache-deps': 'sccache'}.get(name, name)
     env = environment(tool_name, True)
-    build(f'seed-{name}', tool_name, '0.7.0', env, remote)
+    build(f'seed-{name}', tool_name, project['plain'], env, remote)
     if name in SCCACHE:
         run(tool('sccache'), '--stop-server', env=env, capture_output=True)
     archive = args.server / 'deps.tar.zst'
@@ -379,11 +411,11 @@ def seed(name):
 
 def pack_dependencies(archive, env):
     """Keep dependencies only, as rust-cache does."""
-    members = [p['name'] for p in json.loads(capture(rust('cargo'), 'metadata', '--locked', '--no-deps', '--format-version', '1', cwd=work, env=env))['packages']]
-    run(rust('cargo'), 'clean', '--locked', *[a for m in members for a in ('-p', m)], cwd=work, env=env, capture_output=True)
+    members = [p['name'] for p in json.loads(capture(rust('cargo'), 'metadata', '--locked', '--no-deps', '--format-version', '1', cwd=cargo_root, env=env))['packages']]
+    run(rust('cargo'), 'clean', '--locked', *[a for m in members for a in ('-p', m)], cwd=cargo_root, env=env, capture_output=True)
     # rust-cache keeps the downloaded archives and drops the unpacked sources.
     # The compression is the one GitHub's cache action uses.
-    paths = [p for p in ('client/cargo/registry/index', 'client/cargo/registry/cache', 'client/cargo/git/db', 'work/target') if (out / p).exists()]
+    paths = [p for p in ('client/cargo/registry/index', 'client/cargo/registry/cache', 'client/cargo/git/db', cargo_root.relative_to(out) / 'target') if (out / p).exists()]
     run('tar', '--use-compress-program', 'zstd -T0 --long=30', '-cf', archive, '-C', out, *paths)
 
 
@@ -399,7 +431,7 @@ def sample(number, name, kind):
     elif name == 'cargo-deps':
         remote = Remote(name, results / f'{label}.http', files=args.server / 'seed-cargo-deps')
     env = environment(name, True)
-    for path in ('work/target', 'work/.struo', 'client/cargo', 'client/cache', 'client/state'):
+    for path in (cargo_root / 'target', 'work/.struo', 'client/cargo', 'client/cache', 'client/state'):
         if (out / path).exists():
             sys.exit(f'{path} exists before {label}')
     version = edit(kind)
@@ -427,7 +459,7 @@ if __name__ == '__main__':
     cases = [c.split(':') for c in (args.cases.split(',') if args.cases else default)]
     known = {'cargo', 'cargo-ci', 'cargo-deps', *SCCACHE, *struos, *(f'{n}-cold' for n in struos)}
     for name, kind in cases:
-        if name not in known or kind not in ('same', 'leaf', *SHARED):
+        if name not in known or kind not in ('same', 'leaf', *project['shared']):
             sys.exit(f'unknown case {name}:{kind}')
     setup()
     for name in dict.fromkeys(n for n, _ in cases):
