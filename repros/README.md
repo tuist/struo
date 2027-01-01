@@ -8,6 +8,14 @@ Run each with `python3 -I`.
   Struo can pair an output's current description with an older digest when the file
   is replaced during a build. Planned fix: record the description taken before
   hashing, and nothing if the file changed. Not started.
+  `hole.py SHAPE REPS LABEL=BIN ...` overwrites an output at set times and counts wrong
+  saved results. Shapes are `one` (one 600 MB output) and `two` (70 MB, then 600 MB).
+  It was recovered from the thread's history and only checked for syntax since. It
+  needs Linux, CPUs 0 to 3 and a file of about 600 MB at `/workspace/hole/body`.
+  On 1 January, 5 repeats at 18 delays gave, for `one` and `two`, 27 and 33 wrong
+  results of 90 on main (`ec937becc`) and 0 of 90 for both with the three speed
+  commits (`c4f1dfa4a`). The race is narrower with them, not closed: an earlier
+  branch run of `record_hole.py` hit it once in three tries.
 - Turborepo reads an older `dist`, also in 4.12.0: `poison.py OLDBIN NEWBIN`.
   Draft fix on `draft/turbo-stale-dist`. Still open: two independent tasks that
   write one `dist` can leave the older file. The last symlink changes are not reviewed.
