@@ -115,6 +115,51 @@ BZL
     The stdout should include 'bz_calc'
   End
 
+  It 'selects only the affected test again after restoring a deferred graph'
+    setup_poison_bazel
+    mkdir "$SPEC_ROOT/support"
+    printf 'cc_library(name = "support", srcs = ["support.cc"])\n' > "$SPEC_ROOT/support/BUILD.bazel"
+    printf 'int expected() { return 41; }\n' > "$SPEC_ROOT/support/support.cc"
+    tar -czf "$SPEC_ROOT/support.tar.gz" -C "$SPEC_ROOT/support" BUILD.bazel support.cc
+    sha=$(openssl dgst -sha256 -binary "$SPEC_ROOT/support.tar.gz" | openssl base64 -A)
+    cat > "$WORKSPACE/MODULE.bazel" <<MOD
+module(name = "affected", version = "0.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.14")
+bazel_dep(name = "rules_python", version = "1.0.0")
+bazel_dep(name = "support", version = "1.0.0")
+archive_override(module_name = "support", urls = ["file://$SPEC_ROOT/support.tar.gz"], integrity = "sha256-$sha")
+MOD
+    cat > "$WORKSPACE/BUILD.bazel" <<'BZL'
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:py_test.bzl", "py_test")
+cc_library(name = "product", srcs = ["product.cc"], hdrs = ["product.h"])
+cc_test(name = "product_test", srcs = ["product_test.cc"], deps = [":product", "@support//:support"])
+py_test(name = "smoke_test", srcs = ["smoke_test.py"])
+BZL
+    printf 'int product();\n' > "$WORKSPACE/product.h"
+    printf '#include "product.h"\nint product() { return 41; }\n' > "$WORKSPACE/product.cc"
+    printf '#include "product.h"\nint expected(); int main() { return product() != expected(); }\n' > "$WORKSPACE/product_test.cc"
+    printf 'print("smoke")\n' > "$WORKSPACE/smoke_test.py"
+
+    run_affected() {
+      for state in cold warm; do
+        "$STRUO_BIN" -C "$WORKSPACE" --format json test --changed-path product.cc > "$SPEC_ROOT/$state.json" || return 1
+        "$SPEC_PYTHON3" - "$SPEC_ROOT/$state.json" <<'PY' || return 1
+import json, sys
+report = json.load(open(sys.argv[1]))
+test, = report["plan"]["selection"]["tests"]
+assert test["id"] == "bz_product_test"
+assert "changed dependency `bz_product` input `product.cc`" in test["reasons"]
+run, = report["runs"]
+assert run["target"] == test["id"] and run["success"]
+PY
+      done
+    }
+    When call run_affected
+    The status should be success
+  End
+
   It 'loads and builds a WORKSPACE.bazel-only repo with .bazelrc try-import and --config without bazel'
     setup_poison_bazel
     printf 'workspace(name = "legacy_ws")\n' > "$WORKSPACE/WORKSPACE.bazel"
