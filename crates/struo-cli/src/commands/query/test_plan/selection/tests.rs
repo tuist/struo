@@ -505,6 +505,21 @@ fn absent_seed_catalog_preserves_legacy_dependency_selection() {
 }
 
 #[test]
+fn roots_without_tests_fall_back_only_to_declared_tests() {
+    let mut dependency = target("dependency_test", "check", &[], &[], true);
+    dependency.generated_by = Some("seed".to_string());
+    let graph = vec![
+        target("seed", "workspace", &[], &["job"], false),
+        target("job", "task", &[], &[], false),
+        target("unit", "check", &[], &[], true),
+        dependency,
+    ];
+    let report = default_report(&graph).unwrap();
+    assert_eq!(report.tests.len(), 1);
+    assert_eq!(report.tests[0].id, "unit");
+}
+
+#[test]
 fn explicit_catalog_scope_does_not_include_legacy_seed_dependents() {
     let graph = vec![
         catalog("explicit_seed", "workspace", &["unit"]),
