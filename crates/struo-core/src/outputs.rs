@@ -13,7 +13,7 @@ use crate::directory_blob::{
     restore_directory_blob_from_reader, write_directory_blob_with_publication,
 };
 use crate::file_blob::{
-    digest_file_blob, digest_raw_file, file_blob_header, file_blob_len,
+    digest_file_blob, digest_large_file_blob, digest_raw_file, file_blob_header, file_blob_len,
     restore_file_blob_from_reader, write_file_blob, FILE_BLOB_MAGIC,
 };
 use crate::{Error, OutputSymlinkMode, Result, WorkspacePath};
@@ -543,23 +543,13 @@ pub fn capture_output_file_uncompressed_with_workers<'a>(
                 return Ok(None);
             }
             let guard = crate::resource_scope::current();
-            let mut extra_workers = Vec::new();
-            let mut slots = lease.host_request().cpu_slots;
-            if cap > 1 && metadata.len() >= 2 * 1024 * 1024 {
-                if let Some(base) = &guard {
-                    // Keep one slot for the reader/hash pipeline alongside the codec.
-                    while slots < cap.saturating_add(1) {
-                        let Some(extra) = base
-                            .try_additional_default_without_eviction()
-                            .filter(|extra| extra.request().memory_bytes >= 32 * 1024 * 1024)
-                        else {
-                            break;
-                        };
-                        slots += extra.request().cpu_slots;
-                        extra_workers.push(extra);
-                    }
-                }
-            }
+            // Keep one slot for the reader/hash pipeline alongside the codec.
+            let wanted = if cap > 1 && metadata.len() >= 2 * 1024 * 1024 {
+                cap.saturating_add(1)
+            } else {
+                0
+            };
+            let (slots, extra_workers) = borrow_slots(guard.as_deref(), lease, wanted);
             let workers = u32::try_from(slots.saturating_sub(1).clamp(1, cap)).unwrap_or(1);
             tracing::debug!(
                 output_bytes = metadata.len(),
@@ -580,6 +570,92 @@ pub fn capture_output_file_uncompressed_with_workers<'a>(
             Ok(Some(digest))
         };
         crate::with_execution_permit(lease.clone(), work).await
+    })
+}
+
+/// The processor slots `lease` holds, topped up to `wanted` with reservations
+/// that are free right now.
+fn borrow_slots(
+    base: Option<&crate::ResourcePermit>,
+    lease: &crate::ExecutionPermit,
+    wanted: usize,
+) -> (usize, Vec<crate::ResourcePermit>) {
+    let mut slots = lease.host_request().cpu_slots;
+    let mut extra = Vec::new();
+    while slots < wanted {
+        let Some(more) = base
+            .and_then(crate::ResourcePermit::try_additional_default_without_eviction)
+            .filter(|more| more.request().memory_bytes >= 32 * 1024 * 1024)
+        else {
+            break;
+        };
+        slots += more.request().cpu_slots;
+        extra.push(more);
+    }
+    (slots, extra)
+}
+
+/// Digest a large regular-file output and leave storing it to the warm-up that
+/// follows this build. Until then only the workspace holds the file, so losing
+/// it there means producing it again.
+///
+/// Returns `None` when the caller has to store the output itself.
+pub fn store_output_later<'a>(
+    output: &'a WorkspacePath,
+    workspace_root: &'a Path,
+    cache: &'a CacheProvider,
+    lease: &'a crate::ExecutionPermit,
+) -> futures::future::BoxFuture<'a, Result<Option<Digest>>> {
+    // Storing a smaller file takes too little time to notice.
+    const LARGE: u64 = 64 * 1024 * 1024;
+    const MAX_WORKERS: usize = 8;
+
+    Box::pin(async move {
+        if !crate::local_state::warm_up_follows() {
+            return Ok(None);
+        }
+        let path = output.resolve(workspace_root);
+        let metadata = tokio::fs::symlink_metadata(&path)
+            .await
+            .map_err(|source| output_metadata_error(output, source))?;
+        if !metadata.is_file() || metadata.len() < LARGE {
+            return Ok(None);
+        }
+        let started = std::time::Instant::now();
+        let hashed = metadata.clone();
+        let hash = async {
+            let guard = crate::resource_scope::current();
+            let (slots, extra) = borrow_slots(guard.as_deref(), lease, MAX_WORKERS);
+            lease
+                .run_blocking(move || {
+                    let _extra = extra;
+                    digest_large_file_blob(&path, &hashed, slots.min(MAX_WORKERS))
+                })
+                .await
+        };
+        let digest = crate::with_execution_permit(lease.clone(), hash)
+            .await
+            .map_err(std::io::Error::other)
+            .and_then(|digest| digest)
+            .map_err(|source| output_metadata_error(output, source))?;
+        if !matches!(cache.has_local_blob(&digest).await, Ok(true)) {
+            if let Err(error) = crate::local_state::request_store(
+                workspace_root,
+                output.as_str(),
+                digest,
+                &metadata,
+            ) {
+                tracing::debug!(error = %format!("{error:#}"), "could not leave an output to store");
+                return Ok(None);
+            }
+        }
+        tracing::debug!(
+            path = output.as_str(),
+            output_bytes = metadata.len(),
+            duration_ms = started.elapsed().as_millis(),
+            "left a local output to store later"
+        );
+        Ok(Some(digest))
     })
 }
 

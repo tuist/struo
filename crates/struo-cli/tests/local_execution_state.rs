@@ -1352,6 +1352,7 @@ fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
 /// A compiler whose output names the state it started from, and which waits
 /// for `released` when its source starts with `slow` and it has state to fill.
 /// With the source `daemon`, it leaves a process outside its group that also waits.
+/// A source that starts with `large` makes the output large.
 /// With the source `late`, a build interrupts the warm-up as the compiler exits.
 const WARM_MODULE: &str = r#"
 def _impl(ctx):
@@ -1375,6 +1376,7 @@ else
     history=clean
 fi
 printf %s/%s "$history" "$source" > "$out"
+case "$source" in large*) head -c 67108864 /dev/zero >> "$out" ;; esac
 if [ "$source" = late ] && [ -n "$state" ]; then
     exec rm -f .struo/local-execution-state/warm-up/active
 fi
@@ -1499,6 +1501,58 @@ fn a_build_fills_state_in_the_background_for_the_first_edit() {
         std::thread::sleep(std::time::Duration::from_secs(4));
         assert!(cold.compiler().is_none(), "{off:?} must not warm up");
     }
+}
+
+/// A build only hashes a large output. Undoing an edit restores one the warm-up
+/// stored, and produces one again that it never got to.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_large_output_is_stored_after_the_build() {
+    let fixture = WarmFixture::new("A");
+    let waiting = |root: &Path| {
+        std::fs::read_dir(root.join(".struo/local-execution-state/warm-up/stores"))
+            .map_or(0, Iterator::count)
+    };
+    let build = |source: &str| {
+        fixture.write("source", source);
+        let _ = std::fs::remove_file(fixture.root.path().join("pid"));
+        let value = fixture.build(&[]);
+        (
+            value.trim_end_matches('\0').to_owned(),
+            fixture.compiler().is_some(),
+        )
+    };
+    fixture.demand("0");
+    assert_eq!(build("A").0, "clean/A");
+    fixture.wait_until("the warm-up never finished", warm_up_idle);
+
+    assert_eq!(build("large-stored"), ("A/large-stored".to_owned(), true));
+    fixture.wait_until("the output was never stored", |root| waiting(root) == 0);
+    fixture.demand("2");
+    assert_eq!(
+        build("large-lost"),
+        ("large-stored/large-lost".to_owned(), true)
+    );
+    assert_eq!(waiting(fixture.root.path()), 1);
+    assert_eq!(build("B"), ("large-lost/B".to_owned(), true));
+
+    assert_eq!(build("large-stored"), ("A/large-stored".to_owned(), false));
+    assert_eq!(build("large-lost"), ("B/large-lost".to_owned(), true));
+    std::fs::remove_file(fixture.root.path().join(".struo/out/app/value")).unwrap();
+    assert_eq!(
+        build("large-lost"),
+        ("large-lost/large-lost".to_owned(), true)
+    );
+
+    let off = [("STRUO_WARM_UP", "0")];
+    fixture.write("source", "large-off");
+    fixture.build(&off);
+    fixture.write("source", "B");
+    fixture.build(&off);
+    assert_eq!(
+        build("large-off"),
+        ("large-lost/large-off".to_owned(), false)
+    );
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
