@@ -4,6 +4,13 @@ Describe 'Kotlin JVM targets'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'accepts resource directories on binaries that package them'
+    echo 'kotlin_jvm_binary(name = "App", main_class = "App", resource_dirs = ["res"])' > "$WORKSPACE/struo.star"
+    When call struo --format json query validate-workspace
+    The status should be success
+    The stdout should include '"valid":true'
+  End
+
   java_only_test() {
     cat > "$WORKSPACE/struo.star" <<'EOF'
 kotlin_jvm_library(name = "test-helpers", srcs = ["helpers/*.java"])
