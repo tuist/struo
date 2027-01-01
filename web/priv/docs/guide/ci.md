@@ -80,6 +80,11 @@ to sign in.
 Commit the file. From now on, a computer that doesn't have a result checks the
 shared cache before doing the work, and uploads what it finishes.
 
+A restored result holds only the outputs a target declares. A target that
+installs a tool on the computer leaves nothing on the next one, so
+[make the tool an output](/reference/prelude/genrule#install-a-tool) or install
+it in a workflow step before Struo runs.
+
 ## Give CI access
 
 Pass the credentials to the job as environment variables. For this bucket:

@@ -91,6 +91,7 @@ def _script_file_impl(ctx):
     provider = {
         "label_id": ctx["label"]["id"],
         "target_kind": "script_file",
+        "user_command": True,
         "files": outputs,
         "affected_inputs": inputs + lockfiles,
     }

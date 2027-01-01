@@ -53,6 +53,40 @@ path that contains a space or a character the shell interprets, such as `;`
 or `$`, fails analysis with `genrule_unsafe_path` instead of reaching the
 shell.
 
+## Install a tool
+
+Struo keeps only the files in `outs`. When the result comes from the
+[shared cache](/guide/ci#share-a-cache), the command doesn't run, so anything
+it wrote elsewhere, such as a tool in the home directory, is missing on that
+machine. A later target that needs the tool then fails.
+
+Install the tool into an output, and use it from there. An output can be a
+directory:
+
+```starlark
+genrule(
+    name = "prettier",
+    srcs = ["prettier-version.txt"],
+    outs = ["prettier"],
+    cmd_bash = "npm install --global --prefix $@ prettier@$$(cat $<)",
+)
+
+genrule(
+    name = "format",
+    srcs = glob(["src/**/*.js"]),
+    tools = ["prettier"],
+    outs = ["format.log"],
+    cmd_bash = "$(location prettier)/bin/prettier --check $(SRCS) > $@",
+)
+```
+
+To download a released program, use [`github_release`](/reference/prelude/github_release)
+or [`http_release`](/reference/prelude/http_release). A tool that only works
+where its installer puts it belongs in a CI step that runs before Struo.
+
+When a target fails after commands that came from the shared cache, Struo names
+them in a hint.
+
 ## Dependency Edges
 
 | Edge | Accepts | Description |

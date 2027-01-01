@@ -43,6 +43,7 @@ mod provider;
 mod readiness;
 mod recovery;
 mod remote_lookup;
+mod restored;
 mod runner;
 
 use self::legacy_outputs::capture_step;
@@ -1542,6 +1543,7 @@ async fn run_cacheable_declared_action(
         .await;
         if matches!(outcome.cache, struo_core::CacheState::Miss) {
             append_redirected_output(context.workspace, &mut message, declared).await;
+            restored::explain(&context, &mut message);
         }
         return Err(ActionExecutionFailure {
             message,
@@ -1935,6 +1937,7 @@ async fn probe_cached_action(
             continue;
         };
         next += 1;
+        let elsewhere = restored::unknown_here(context, &key).await;
         let lookup_started = std::time::Instant::now();
         let result = match reusable_result(context, &key).await {
             Err(error) if error.is_unavailable() => {
@@ -1963,6 +1966,9 @@ async fn probe_cached_action(
         };
         if valid && lint_report::check(context, &result).await.is_ok() {
             context.cache.prefetch_validated_outputs(&result);
+            if elsewhere {
+                context.producers.note_restored(context.target_id);
+            }
             // A reused earlier variant is the most recent one again, so the
             // edits that follow push out older results before this one.
             if let Some(discovery) = context.input_discovery.filter(|_| key != action_digest) {
@@ -2623,6 +2629,7 @@ async fn uncacheable_action_failure(
             ),
         };
     }
+    restored::explain(context, &mut message);
     ActionExecutionFailure {
         message,
         target: context.target_id.to_owned(),

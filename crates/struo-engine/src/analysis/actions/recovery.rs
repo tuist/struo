@@ -214,6 +214,8 @@ struct ProducersInner {
     /// declares secrets starts, or why it could not be built.
     secrets: OnceLock<std::result::Result<Arc<struo_core::SecretBroker>, String>>,
     machines: struo_core::Machines,
+    /// What each target's `restored::Commands` found, by target.
+    restored: Mutex<HashMap<String, super::restored::Commands>>,
 }
 
 impl Default for Producers {
@@ -306,6 +308,7 @@ impl Producers {
                 placed: Mutex::new(HashMap::new()),
                 remote_concurrency: OnceLock::new(),
                 uncached: Mutex::new(HashMap::new()),
+                restored: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -436,6 +439,12 @@ impl Producers {
         self.mark_workspace_target(target);
         lock(&self.inner.private_targets).insert(target.to_string());
         lock(&self.inner.private_outputs).extend(outputs.into_iter().cloned());
+    }
+
+    pub(super) fn restored(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, super::restored::Commands>> {
+        lock(&self.inner.restored)
     }
 
     pub(in crate::analysis) fn private_target(&self, target: &str) -> bool {

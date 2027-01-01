@@ -212,6 +212,8 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
             .filter(|_| verb == "lint")
             .map(str::to_owned);
         let lint_report = lint_report.as_deref();
+        let user_command = provider.get("user_command") == Some(&serde_json::Value::Bool(true));
+        producers.follow_restored(target, user_command);
         let provider = SharedProvider::from(provider);
         if let Some(pipeline) = pipeline {
             pipeline.register(
