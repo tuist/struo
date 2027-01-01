@@ -60,7 +60,13 @@ pub(crate) async fn run(
         storage::atomic_write(&path, &serde_json::to_vec(&record)?)?;
         return Ok(record);
     }
-    let prepared = TriggerBatch::prepare(workspace, &cache, &invocations).await;
+    let prepared = TriggerBatch::prepare(
+        workspace,
+        &cache,
+        &invocations,
+        struo_core::SandboxMode::Inputs,
+    )
+    .await;
     let batch = match prepared.and_then(|batch| {
         verify_checkout(workspace, &selection.observation.revision)?;
         Ok(batch)
