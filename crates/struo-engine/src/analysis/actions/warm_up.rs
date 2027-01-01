@@ -2,6 +2,7 @@
 //! a time nobody waits for them, and keeps nothing but the state.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use struo_core::{
 use struo_frontend::analysis::DeclaredAction;
 
 use super::{local_reuse, lowering};
+use crate::analysis::source_digest_cache::SourceDigestCache;
 
 /// A warm-up is a bet that the checkout gets edited. This bounds the stake on
 /// a machine that only ever builds once.
@@ -209,9 +211,8 @@ pub fn run<'a>(
         }
         let resources =
             struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
-        if store_outputs(workspace, cache, &session, &resources, &limits).await? {
-            return Ok(());
-        }
+        store_outputs(workspace, cache, &session, &resources, &limits).await?;
+        settle_outputs(workspace, &resources, &limits).await?;
         let Some(manager) = LocalExecutionState::open_if_idle(workspace, config.max_size)? else {
             return Ok(());
         };
@@ -240,7 +241,8 @@ pub fn run<'a>(
         }
         // What did not fit in the time limit is not worth a second one.
         if stopped == Some(Stop::TimeLimit) {
-            for path in session.requests()? {
+            let stores = session.stores()?.into_iter().map(|(path, _)| path);
+            for path in session.requests()?.into_iter().chain(stores) {
                 let _ = tokio::fs::remove_file(&path).await;
             }
         }
@@ -257,14 +259,14 @@ pub fn run<'a>(
     })
 }
 
-/// Store the outputs builds only hashed. Returns whether something stopped it.
+/// Store the outputs builds only hashed.
 async fn store_outputs(
     workspace: &Path,
     cache: &CacheProvider,
     session: &WarmUp,
     resources: &struo_core::ExecutorResources,
     limits: &Limits<'_>,
-) -> Result<bool> {
+) -> Result<()> {
     for (request, store) in session.stores()? {
         if store.is_current(workspace) {
             let output = struo_core::WorkspacePath::try_from(store.output.as_str())?;
@@ -278,7 +280,7 @@ async fn store_outputs(
                 stored = struo_core::capture_output_file_uncompressed(
                     &output, workspace, cache, &lease,
                 ) => stored,
-                _ = limits.reached() => return Ok(true),
+                _ = limits.reached() => return Ok(()),
             };
             match stored {
                 Ok(_) => tracing::debug!(output = %store.output, "stored a build's output"),
@@ -289,7 +291,40 @@ async fn store_outputs(
         }
         let _ = tokio::fs::remove_file(&request).await;
     }
-    Ok(false)
+    Ok(())
+}
+
+/// Read the outputs the next build would otherwise read before it starts.
+async fn settle_outputs(
+    workspace: &Path,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+) -> Result<()> {
+    let lease = resources
+        .acquire(
+            struo_core::Executor::Local,
+            &struo_core::ResourceRequest::default(),
+        )
+        .await;
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (workspace, stop) = (workspace.to_path_buf(), Arc::clone(&stopped));
+    let settle = lease.run_blocking(move || {
+        let started = Instant::now();
+        SourceDigestCache::open(&workspace)
+            .settle_outputs(&workspace, || stop.load(Ordering::Acquire));
+        tracing::debug!(
+            duration_ms = started.elapsed().as_millis(),
+            "checked the outputs of the last build"
+        );
+    });
+    tokio::select! {
+        biased;
+        // A build waits for this process, and a large output takes a while to
+        // read. The thread saves nothing once it is told to stop.
+        _ = limits.reached() => stopped.store(true, Ordering::Release),
+        settled = settle => settled?,
+    }
+    Ok(())
 }
 
 /// A directory with room for `outputs`, laid out as they are in `output_dir`.

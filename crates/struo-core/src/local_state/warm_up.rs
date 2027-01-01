@@ -37,10 +37,9 @@ pub(crate) fn warm_up_follows() -> bool {
 }
 
 /// An output whose contents the cache does not hold yet.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StoreRequest {
     pub output: String,
-    pub digest: Digest,
     bytes: u64,
     modified: SystemTime,
 }
@@ -63,15 +62,9 @@ fn stores(workspace: &Path) -> PathBuf {
 
 /// Ask for `output` to be stored once this build is over. A later version of
 /// the same output takes the place of this one.
-pub(crate) fn request_store(
-    workspace: &Path,
-    output: &str,
-    digest: Digest,
-    metadata: &fs::Metadata,
-) -> Result<()> {
+pub(crate) fn request_store(workspace: &Path, output: &str, metadata: &fs::Metadata) -> Result<()> {
     let request = serde_json::to_vec(&StoreRequest {
         output: output.to_owned(),
-        digest,
         bytes: metadata.len(),
         modified: metadata.modified()?,
     })?;

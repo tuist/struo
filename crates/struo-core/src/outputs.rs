@@ -639,12 +639,9 @@ pub fn store_output_later<'a>(
             .and_then(|digest| digest)
             .map_err(|source| output_metadata_error(output, source))?;
         if !matches!(cache.has_local_blob(&digest).await, Ok(true)) {
-            if let Err(error) = crate::local_state::request_store(
-                workspace_root,
-                output.as_str(),
-                digest,
-                &metadata,
-            ) {
+            if let Err(error) =
+                crate::local_state::request_store(workspace_root, output.as_str(), &metadata)
+            {
                 tracing::debug!(error = %format!("{error:#}"), "could not leave an output to store");
                 return Ok(None);
             }
