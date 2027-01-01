@@ -223,7 +223,14 @@ defmodule StruoSiteWeb.Docs.Sidebar do
               %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"}
             ]
           },
-          %Item{label: "Loops", slug: "/docs/guide/loops"},
+          %Item{
+            label: "Loops",
+            slug: "/docs/guide/loops",
+            items: [
+              %Item{label: "Agents in loops", slug: "/docs/guide/loops/agents"},
+              %Item{label: "Loop runs", slug: "/docs/guide/loops/runs"}
+            ]
+          },
           %Item{
             label: "Triggers",
             slug: "/docs/guide/infrastructure/triggers",

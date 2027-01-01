@@ -59,6 +59,6 @@ These are commands for the terminal, so they also work for an agent without MCP.
 
 ## Read next
 
-- [Loops](/guide/loops): have Struo run the agent, test its work and decide whether it tries again.
+- [Agents in Loops](/guide/loops/agents): have Struo run the agent, test its work and decide whether it tries again.
 - [CI](/guide/ci#share-a-cache): let agents on different computers reuse each other's results.
 - [MCP reference](/reference/mcp): the protocol, the errors and [every tool](/reference/mcp/tools).

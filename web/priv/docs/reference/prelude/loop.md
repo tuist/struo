@@ -2,7 +2,7 @@
 
 A `loop` runs a Starlark function that changes code with agents, checks the result with builds,
 tests, and reviews, and acts on it, for example by opening a pull request. Declare one for each
-kind of change you want to repeat. The [Loops](/guide/loops) guide builds one step by step.
+kind of change you want to repeat. The [Loops](/guide/loops) guide starts with a small one, and [Agents in Loops](/guide/loops/agents) builds the one below.
 
 ## Example
 
@@ -51,8 +51,8 @@ struo query example loop loop-fix-issue
 | --- | --- | --- | --- | --- |
 | `run` | function | this or `steps` | | The function that runs the loop, without parentheses. Only a `struo.star` can declare it |
 | `steps` | list | this or `run` | | The steps in order, for a loop written as a list |
-| `inputs` | map&lt;string, string&gt; | no | `{}` | Input name to a package-relative JSON Schema file, such as `{"issue": "schemas/issue.json"}` |
-| `key` | string | no | the current branch | A dot path into the inputs that names the run, such as `issue.number` |
+| `inputs` | map&lt;string, string&gt; | no | `{}` | Input name to a package-relative JSON Schema file, such as `{"issue": "schemas/issue.json"}`. A run needs every input, but its value isn't checked against the schema |
+| `key` | string | no | the current branch | A dot path into the inputs that names the run, such as `issue.number`. A run with a key [stays at the commit it started from](/guide/loops/runs#what-a-key-changes) |
 | `max_retries` | int | no | `3` | Only with `steps`: how many times `require` steps may send the run back, in total |
 | `base_branch` | string | no | the remote's default branch | The branch whose merge base with the run is the run's base |
 | `on_failure` | list | no | `[]` | Only with `steps`: actions that run once when the run fails |

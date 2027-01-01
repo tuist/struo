@@ -56,7 +56,7 @@ def check(inputs):
 loop(name = "check", run = check)
 ```
 
-Steps can be tests, commands, coding agents or people. The loop uses the same `cart_tests` as everyone else, so there's no second description of your tests to keep up to date. [Loops](/guide/loops) builds one up step by step.
+Steps can be tests, commands, coding agents or people. The loop uses the same `cart_tests` as everyone else, so there's no second description of your tests to keep up to date. [Loops](/guide/loops) follows one from its first run to its answer.
 
 ## Say when it should run
 
