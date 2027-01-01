@@ -756,6 +756,13 @@ async fn capture_outputs(
         } else {
             cache.put_stream(tokio::fs::File::from_std(file)).await?
         };
+        if let Some((producers, _)) = producers {
+            #[cfg(unix)]
+            let mode = std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o777;
+            #[cfg(not(unix))]
+            let mode = 0;
+            producers.record_raw_file(output.as_str(), digest, mode);
+        }
         captured.insert(output.as_str().to_string(), digest);
     }
     Ok(captured)
