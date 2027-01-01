@@ -48,6 +48,7 @@ def _scripted_lint_impl(ctx):
     python = ctx["deps_by_role"]["python"][0]["executable"]
     argv = [
         execution_path(python["path"]),
+        "-B",
         program,
         "--report", execution_path(report),
         "--analyzer", ctx["attr"]["analyzer"],
