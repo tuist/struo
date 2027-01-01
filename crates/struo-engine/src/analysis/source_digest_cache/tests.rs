@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
-use super::{KnownChanges, SourceDigestCache};
+use super::{KnownChanges, SourceDigestCache, MAPPED_WRITE_WINDOW};
 
 #[tokio::test]
 async fn reconciling_outputs_preserves_the_source_history_window() {
@@ -330,6 +330,49 @@ fn settling_outputs_spares_the_next_build_from_reading_them() {
     SourceDigestCache::open(root).settle_outputs(root, || false);
     assert_eq!(reads("kept", kept), (true, false));
     assert_eq!(reads("edited", edited), (false, false));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_generated_input_is_read_again_only_after_it_moved() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let path = root.join("library");
+    std::fs::write(&path, "one").unwrap();
+    let digest = struo_core::digest_output_file(&path).unwrap().unwrap();
+    let check = || {
+        let cache = SourceDigestCache::open(root);
+        let same = cache.stamp_generated(root, "library", digest).is_some();
+        (same, cache.inner.dirty.load(Ordering::Relaxed))
+    };
+    assert_eq!(
+        check(),
+        (true, false),
+        "too new to tell a later write apart"
+    );
+    std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+    assert_eq!(check(), (true, false), "may not be on disk yet");
+    std::thread::sleep(MAPPED_WRITE_WINDOW * 2);
+    assert_eq!(check(), (true, true));
+    assert_eq!(check(), (true, false));
+
+    // A description recorded after an edit must not vouch for the old digest.
+    let modified = path.metadata().unwrap().modified().unwrap();
+    std::fs::write(&path, "two").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    std::thread::sleep(MAPPED_WRITE_WINDOW * 2);
+    let cache = SourceDigestCache::open(root);
+    cache.record_output(root, "library", digest);
+    drop(cache);
+    assert_eq!(check(), (false, false));
+
+    #[cfg(target_os = "linux")]
+    assert!(!struo_core::writes_move_metadata("/proc".as_ref()));
 }
 
 /// The process that settles outputs can be frozen at any point while builds go on.
