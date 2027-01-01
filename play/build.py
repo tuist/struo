@@ -176,7 +176,7 @@ def assemble(root, origin=None):
         "fonts/GeistPixel-Line.woff2",
     ):
         shutil.copy(STATIC / file, dist)
-    for file in ("tv.css", "channels.js"):
+    for file in ("tv.css", "channels.js", "struo-play.jpg"):
         shutil.copy(ROOT / file, dist)
     (dist / "index.html").write_text(
         (ROOT / "index.html").read_text().replace("<!-- experiments -->", "\n".join(entries))
