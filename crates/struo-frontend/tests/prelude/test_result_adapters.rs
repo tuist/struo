@@ -661,19 +661,27 @@ def main(args, plugins):
     );
 }
 
-#[test]
-fn pytest_adapter_preserves_native_ignores_source_boundaries_and_exact_selection() {
-    let dir = tempfile::TempDir::new().unwrap();
+fn check_pytest_collection(dir: &std::path::Path, cases: &str) {
     std::fs::write(
-        dir.path().join("native.py"),
-        runner_source("_python_native_runner"),
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("adapter.py"),
+        dir.join("adapter.py"),
         runner_source("_python_pytest_adapter"),
     )
     .unwrap();
+    std::fs::write(
+        dir.join("check_collection.py"),
+        format!("import json\nimport subprocess\nimport sys\n{cases}"),
+    )
+    .unwrap();
+    let output = run(Command::new("pytest")
+        .args(["-q", "check_collection.py"])
+        .env("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+        .current_dir(dir));
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn pytest_adapter_preserves_native_ignores_source_boundaries_and_exact_selection() {
+    let dir = tempfile::TempDir::new().unwrap();
     std::fs::create_dir(dir.path().join("tests")).unwrap();
     std::fs::create_dir(dir.path().join("tests/ignored_dir")).unwrap();
     std::fs::write(
@@ -697,10 +705,9 @@ fn pytest_adapter_preserves_native_ignores_source_boundaries_and_exact_selection
     )
     .unwrap();
     std::fs::write(dir.path().join("tests/test_kept.py"), "def test_pass():\n    assert True\ndef test_fail():\n    assert False, 'intentional failure'\n").unwrap();
-    std::fs::write(dir.path().join("check_collection.py"), r"import json
-import subprocess
-import sys
-
+    check_pytest_collection(
+        dir.path(),
+        r"
 def test_collection():
     native = subprocess.run([sys.executable, '-m', 'pytest', '-q', 'tests', '--ignore=tests/test_outside.py'], capture_output=True, text=True)
     assert native.returncode == 1, native.stdout + native.stderr
@@ -766,7 +773,21 @@ def test_package_configuration():
         assert result.returncode == 0, result.stdout + result.stderr
         report = json.load(open('out/package.json'))
         assert [case['name'] for case in report['cases']] == ['test_import']
+",
+    );
+}
 
+#[test]
+fn pytest_adapter_collects_staged_projects_with_native_configuration() {
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("native.py"),
+        runner_source("_python_native_runner"),
+    )
+    .unwrap();
+    check_pytest_collection(
+        dir.path(),
+        r"
 def test_staged_project():
     from pathlib import Path
     import os, pytest
@@ -809,12 +830,8 @@ def test_cli():
     Path('project.json').write_text(json.dumps(project))
     result = subprocess.run(command + ['--struo-test-unit', 'nested/tests::nested/test_cli.py::test_cli'], env=dict(os.environ, PATH=os.defpath), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
-").unwrap();
-    let output = run(Command::new("pytest")
-        .args(["-q", "check_collection.py"])
-        .env("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
-        .current_dir(dir.path()));
-    assert!(output.status.success(), "{output:?}");
+",
+    );
 }
 
 #[test]
