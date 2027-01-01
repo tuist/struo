@@ -310,7 +310,12 @@ sources = {
     "/ws/Legacy.swift": "import XCTest\nclass Legacy: XCTestCase {}\n",
     "/ws/Escaped.swift": "import Testing; import `XCTest`\n",
     "/ws/Split.swift": "import Testing\nimport\nXCTest\n",
+    "/ws/Scoped.swift": "import class XCTest.XCTestCase\n",
+    "/ws/Comment.swift": "import /* tests */ XCTest\n",
+    "/ws/Display.swift": "import Testing\n@Test(\"import `XCTest`\") func example() {}\n",
     "/ws/Overlay.swift": "import XCTestSupport\n",
+    "/ws/EscapedOverlay.swift": "\ufeffimport `XCTestSupport`\n",
+    "/ws/SplitOverlay.swift": "// header\rimport\rXCTestSupport\r",
     "/ws/Bridge.m": "#import <XCTest/XCTest.h>\n",
 }
 def workspace_root():
@@ -324,7 +329,12 @@ result = repr([
     _apple_sources_import_xctest(["Suite.swift", "Legacy.swift"]),
     _apple_sources_import_xctest(["Escaped.swift"]),
     _apple_sources_import_xctest(["Split.swift"]),
+    _apple_sources_import_xctest(["Scoped.swift"]),
+    _apple_sources_import_xctest(["Comment.swift"]),
+    _apple_sources_import_xctest(["Display.swift"]),
     _apple_sources_import_xctest(["Overlay.swift"]),
+    _apple_sources_import_xctest(["EscapedOverlay.swift"]),
+    _apple_sources_import_xctest(["SplitOverlay.swift"]),
     _apple_sources_import_xctest(["Bridge.m"]),
     _apple_sources_import_xctest(["Missing.swift"]),
     _apple_swift_testing_filter("MathSuite/addsNumbers"),
@@ -336,7 +346,7 @@ result = repr([
 
     assert_eq!(
         result,
-        r#"[False, True, True, True, True, True, False, "MathSuite/addsNumbers\\(", ""]"#
+        r#"[False, True, True, True, True, True, False, True, True, True, True, False, "MathSuite/addsNumbers\\(", ""]"#
     );
 }
 
