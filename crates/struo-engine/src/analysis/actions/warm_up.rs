@@ -17,8 +17,9 @@ use super::{local_reuse, lowering};
 use crate::analysis::source_digest_cache::SourceDigestCache;
 
 /// A warm-up is a bet that the checkout gets edited. This bounds the stake on
-/// a machine that only ever builds once.
-const TIME_LIMIT: Duration = Duration::from_mins(1);
+/// a machine that only ever builds once. One large crate can take over a
+/// minute, and a command cut short leaves nothing usable behind.
+const TIME_LIMIT: Duration = Duration::from_mins(10);
 /// The build that started this process still has to exit.
 const BUILD_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Commands that follow a build at once, such as its tests, should not find a
@@ -392,6 +393,9 @@ async fn fill(
         stop = limits.reached() => return Ok(Some(stop)),
     };
     transaction.link_outputs(&scratch)?;
+    // Requests run latest first. One that gets interrupted starts from nothing
+    // again, so it must not hold up the others next time.
+    std::fs::File::open(request)?.set_modified(std::time::UNIX_EPOCH)?;
     let lease = lease.with_local_state_lease(Some(&transaction));
     let stopped = {
         let mut execute = struo_core::run_uncached_admitted_leaving_outputs(
@@ -438,6 +442,10 @@ async fn fill(
             }
         }
     };
+    // It would run out again after every build.
+    if matches!(stopped, Some(Stop::Memory | Stop::Disk)) {
+        let _ = tokio::fs::remove_file(request).await;
+    }
     // A build that started meanwhile may have replaced what the command read.
     if let Some(stop) = stopped.or_else(|| limits.check_time()) {
         return Ok(Some(stop));
