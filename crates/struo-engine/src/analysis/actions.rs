@@ -417,6 +417,7 @@ struct DeclaredActionFailure<'a> {
 pub struct DeclaredActionValidation {
     pub index: usize,
     pub identifier: String,
+    pub ran: bool,
     pub valid: bool,
     pub exit_code: i32,
     pub diagnostics: Vec<struo_frontend::Diagnostic>,
@@ -431,7 +432,7 @@ pub(super) async fn validate_declared_actions(
     module_source_digest: Digest,
     target: &GraphTarget,
     analysis: AnalysisResult,
-    _dep_action_digests: &[(String, Digest)],
+    available_inputs: &BTreeMap<String, AvailableInput>,
     selected_index: Option<usize>,
 ) -> Result<Vec<DeclaredActionValidation>> {
     let mut actions = analysis.actions;
@@ -449,7 +450,7 @@ pub(super) async fn validate_declared_actions(
     let mut action_digests = Vec::new();
     let mut prior_actions_digest = None;
     let mut validations = Vec::new();
-    for (index, declared) in actions.into_iter().enumerate() {
+    for (index, declared) in actions.iter().enumerate() {
         let is_selected = selected_index.is_none_or(|selected| selected == index);
         if matches!(
             declared.operation,
@@ -460,7 +461,8 @@ pub(super) async fn validate_declared_actions(
             }
             validations.push(DeclaredActionValidation {
                 index,
-                identifier: declared.identifier.unwrap_or_default(),
+                identifier: declared.identifier.clone().unwrap_or_default(),
+                ran: false,
                 valid: true,
                 exit_code: 0,
                 diagnostics: Vec::new(),
@@ -477,27 +479,68 @@ pub(super) async fn validate_declared_actions(
                 input_action_digests.push(("same-target:prior-actions".to_string(), digest));
             }
         }
-        // An isolated contract probe never runs prior actions or dependency
-        // targets, so any input those steps would have produced is absent from
-        // the workspace. Such an action cannot be hashed or staged here; record
-        // it as skipped with a limitation instead of aborting the whole command.
-        let missing_inputs = missing_declared_inputs(workspace, &declared);
+        let missing_inputs = missing_declared_inputs(workspace, declared);
         if !missing_inputs.is_empty() {
             if is_selected {
                 let identifier = declared
                     .identifier
                     .clone()
                     .unwrap_or_else(|| format!("action-{index}"));
+                let mut diagnostics = Vec::new();
+                let mut deferred = Vec::new();
+                for input in missing_inputs {
+                    let dependency_output = enclosing_available_output(available_inputs, &input)
+                        .is_some_and(|(path, output)| path == &input || !output.materialized);
+                    let prior_output = actions[..index].iter().any(|prior| {
+                        use DeclaredActionOperation as Op;
+                        let may_contain_files = matches!(
+                            prior.operation,
+                            None | Some(
+                                Op::CopyPath { .. }
+                                    | Op::LinkPath { .. }
+                                    | Op::MaterializeHostTree { .. }
+                                    | Op::ExtractArchive { .. }
+                                    | Op::GitAcquire { .. }
+                                    | Op::ExpandActions { .. }
+                            )
+                        );
+                        prior.outputs.iter().any(|path| {
+                            WorkspacePath::try_from(path.as_str()).is_ok_and(|output| {
+                                output.as_str() == input
+                                    || contains(&input, output.as_str())
+                                    || (may_contain_files && contains(output.as_str(), &input))
+                            })
+                        })
+                    });
+                    if dependency_output || prior_output {
+                        deferred.push(input);
+                    } else {
+                        diagnostics.push(
+                            struo_frontend::Diagnostic::new(
+                                "missing_input",
+                                format!("action `{identifier}` ({index}): declared input `{input}` does not exist"),
+                            )
+                            .with_target(&target.label.id)
+                            .with_attribute("inputs")
+                            .with_repair(format!("Restore `{input}` or correct the input path")),
+                        );
+                    }
+                }
+                let mut limitations = Vec::new();
+                if !deferred.is_empty() {
+                    limitations.push(format!(
+                        "action not validated in isolation: consumes inputs produced by prior actions or dependencies ({})",
+                        deferred.join(", ")
+                    ));
+                }
                 validations.push(DeclaredActionValidation {
                     index,
                     identifier,
-                    valid: true,
+                    ran: false,
+                    valid: diagnostics.is_empty(),
                     exit_code: 0,
-                    diagnostics: Vec::new(),
-                    limitations: vec![format!(
-                        "action not validated in isolation: consumes inputs produced by prior actions or dependencies ({})",
-                        missing_inputs.join(", ")
-                    )],
+                    diagnostics,
+                    limitations,
                     host_reads: Vec::new(),
                 });
             }
@@ -505,7 +548,7 @@ pub(super) async fn validate_declared_actions(
         }
         let action = declared_to_action(
             workspace,
-            &declared,
+            declared,
             module_source_digest,
             &input_action_digests,
             SandboxMode::Inputs,
@@ -602,6 +645,7 @@ pub(super) async fn validate_declared_actions(
         validations.push(DeclaredActionValidation {
             index,
             identifier,
+            ran: true,
             valid: report.valid,
             exit_code: report.exit_code,
             diagnostics,

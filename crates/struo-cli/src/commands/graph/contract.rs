@@ -38,18 +38,43 @@ pub async fn validate_action_contracts(
     selected_index: Option<usize>,
 ) -> Result<ActionContractValidation> {
     let graph = struo_frontend::load_graph_workspace(workspace).context("loading graph")?;
+    let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
+    let forwarded = struo_frontend::forwarded_in_graph(&graph, &schemas, &[target_id.to_owned()]);
     let session = BuildSession::new(workspace, cache, graph, SandboxMode::Off).await?;
-    let target = session.target(target_id)?;
+    let requested = session.target(target_id)?;
+    // Analyzing the wrapper would build its dependencies outside the validation sandbox.
+    let [owner] = forwarded.as_slice() else {
+        anyhow::bail!(
+            "`{target_id}` forwards to {} targets; validate one target at a time with `struo query validate-actions <target>`",
+            forwarded.len()
+        );
+    };
+    let target = session.target(owner)?;
     super::verb::ensure_verb(target, verb)?;
+    if target.providers.iter().any(|name| name == "script_action") {
+        if let Some(dep) = target.dependency_ids().next() {
+            return Err(struo_frontend::analysis::AnalysisFailure {
+                diagnostic: struo_frontend::Diagnostic::new(
+                    "validation_requires_dependency",
+                    format!("Cannot validate `{owner}` in isolation: analysis would build `{dep}` in the workspace"),
+                )
+                .with_target(owner)
+                .with_repair(format!("Validate the prerequisite separately with `struo query validate-actions {dep}`")),
+            }
+            .into());
+        }
+    }
     let validations = session
         .validate_actions(target, verb, selected_index)
         .await?;
     let mut diagnostics = Vec::new();
     let mut limitations = BTreeSet::new();
     let mut actions = Vec::new();
+    let mut actions_run = 0;
     for validation in validations {
         diagnostics.extend(validation.diagnostics);
         limitations.extend(validation.limitations);
+        actions_run += usize::from(validation.ran);
         actions.push(ActionValidationSummary {
             index: validation.index,
             identifier: validation.identifier,
@@ -66,9 +91,9 @@ pub async fn validate_action_contracts(
     }
     Ok(ActionContractValidation {
         valid: diagnostics.is_empty() && actions.iter().all(|action| action.valid),
-        target: target.label.id.clone(),
+        target: requested.label.id.clone(),
         verb: verb.to_string(),
-        actions_run: actions.len(),
+        actions_run,
         actions,
         diagnostics,
         limitations: limitations.into_iter().collect(),
