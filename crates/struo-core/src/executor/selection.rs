@@ -10,6 +10,11 @@ pub fn resolve_executor(action: &Action) -> Result<Executor> {
         ..
     } = action
     {
+        if env.contains_key(crate::local::tools::LEGACY_POLICY) {
+            return Err(Error::InvalidContractValidation {
+                reason: "obsolete tool sandbox policy; regenerate the action with the current Struo version".into(),
+            });
+        }
         if argv.iter().any(|arg| crate::contains_secret_marker(arg))
             || env.values().any(|value| {
                 crate::contains_secret_marker(value) && crate::secret_marker_name(value).is_none()

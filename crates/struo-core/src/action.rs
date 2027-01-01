@@ -1250,6 +1250,26 @@ mod tests {
     }
 
     #[test]
+    fn closed_programs_rekey_and_reject_the_previous_sandbox_policy() {
+        let closed = |policy: &str| {
+            let mut action = action(OutputSymlinkMode::default());
+            if let Action::RunCommand { env, .. } = &mut action {
+                env.insert(
+                    "PATH".into(),
+                    format!("{}/bin", crate::EXECUTION_ROOT_MARKER),
+                );
+                env.insert(policy.into(), "{}".into());
+            }
+            action
+        };
+        let legacy = closed("STRUO_TOOL_SANDBOX_V3");
+        let current = closed(crate::TOOL_SANDBOX_POLICY);
+        assert_ne!(legacy.digest(), current.digest());
+        assert!(crate::resolve_executor(&legacy).is_err());
+        assert!(crate::resolve_executor(&current).is_ok());
+    }
+
+    #[test]
     fn remote_environment_changes_action_digest() {
         let mut first = action(OutputSymlinkMode::default());
         let mut second = first.clone();

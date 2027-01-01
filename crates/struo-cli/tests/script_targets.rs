@@ -257,6 +257,29 @@ fn script_programs_key_the_transitive_install_and_exclude_host_commands() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "downloads the pinned runtime; requires Bubblewrap"]
+fn script_programs_have_private_runtime_files() {
+    let script = r#"#!/bin/sh
+# struo use "node@22.24.0"
+node --input-type=module -e '
+import assert from "node:assert/strict";
+import { lookup } from "node:dns/promises";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+assert.equal((await lookup("localhost", 4)).address, "127.0.0.1");
+assert.equal(readFileSync("/etc/hosts", "utf8"), "127.0.0.1 localhost\n::1 localhost\n");
+assert.equal(homedir(), "/private-home");
+const { rss, heapUsed } = process.memoryUsage();
+assert.equal(rss, 0);
+assert(heapUsed > 0);
+'
+"#;
+    let workspace = Workspace::new(&[("test.sh", script)]);
+    workspace.succeed(&["exec", "--", "/bin/sh", "test.sh"]);
+}
+
 #[test]
 fn script_programs_require_a_locked_dependency_tree_before_running() {
     let workspace = Workspace::new(&[(
