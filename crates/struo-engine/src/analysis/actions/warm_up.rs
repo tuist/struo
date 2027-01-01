@@ -203,6 +203,10 @@ pub fn run<'a>(
         // command it runs.
         #[cfg(target_os = "linux")]
         struo_core::kill_actions_with_process();
+        let resources =
+            struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
+        // The build would have done this itself, so it doesn't wait for quiet.
+        store_outputs(workspace, cache, &session, &resources, &limits).await?;
         let mut quiet = Quiet::new();
         if quiet.wait(&limits).await == Some(Stop::Interrupted) {
             return Ok(());
@@ -210,8 +214,6 @@ pub fn run<'a>(
         let Some(manager) = LocalExecutionState::open_if_idle(workspace, config.max_size)? else {
             return Ok(());
         };
-        let resources =
-            struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
         let mut filled = 0;
         let mut stopped = None;
         for path in session.requests()? {
@@ -252,6 +254,45 @@ pub fn run<'a>(
         drop(session);
         Ok(())
     })
+}
+
+/// Store the outputs builds only hashed.
+async fn store_outputs(
+    workspace: &Path,
+    cache: &CacheProvider,
+    session: &WarmUp,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+) -> Result<()> {
+    for (request, store) in session.stores()? {
+        if store.is_current(workspace) {
+            let output = struo_core::WorkspacePath::try_from(store.output.as_str())?;
+            let lease = resources
+                .acquire(
+                    struo_core::Executor::Local,
+                    &struo_core::ResourceRequest::default(),
+                )
+                .await;
+            let stored = tokio::select! {
+                stored = struo_core::capture_output_file_uncompressed(
+                    &output, workspace, cache, &lease,
+                ) => stored,
+                _ = limits.reached() => return Ok(()),
+            };
+            // The build that stopped this may have left a newer request here.
+            if limits.check_time().is_some() {
+                return Ok(());
+            }
+            match stored {
+                Ok(_) => tracing::debug!(output = %store.output, "stored a build's output"),
+                Err(error) => {
+                    tracing::debug!(output = %store.output, error = %format!("{error:#}"), "could not store a build's output");
+                }
+            }
+        }
+        let _ = tokio::fs::remove_file(&request).await;
+    }
+    Ok(())
 }
 
 /// A directory with room for `outputs`, laid out as they are in `output_dir`.

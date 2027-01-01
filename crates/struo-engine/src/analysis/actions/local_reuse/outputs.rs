@@ -16,6 +16,9 @@ pub(in crate::analysis::actions) async fn complete(
 ) -> Result<()> {
     if uncompressed_capture(context, action, declared)? {
         let capture = async {
+            if context.producers.state_is_optional() {
+                leave_large(context, declared, result, lease).await?;
+            }
             if completed_outputs::enabled(context, action, declared) {
                 completed_outputs::capture_uncompressed(context, declared, result, lease).await
             } else {
@@ -89,6 +92,30 @@ pub(in crate::analysis::actions) fn uncompressed_capture(
             }
         )
         && struo_core::resolve_executor(action)? == struo_core::Executor::Local)
+}
+
+/// Hash large outputs and leave storing them to the warm-up after this build.
+async fn leave_large(
+    context: &DeclaredActionContext<'_>,
+    declared: &struo_frontend::analysis::DeclaredAction,
+    result: &mut struo_cas::ActionResult,
+    lease: &struo_core::ExecutionPermit,
+) -> Result<()> {
+    for path in &declared.outputs {
+        if result.outputs.contains_key(path) {
+            continue;
+        }
+        let output = workspace_path(path, "local state output")?;
+        let left = struo_core::store_output_later(&output, context.workspace, context.cache, lease)
+            .await?;
+        if let Some(digest) = left {
+            if let Some(cache) = context.source_digest_cache {
+                cache.record_session_output(context.workspace, path, digest);
+            }
+            result.outputs.insert(path.clone(), digest);
+        }
+    }
+    Ok(())
 }
 
 /// Store regular-file outputs via the fast local path; anything else is captured.
