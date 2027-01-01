@@ -1,7 +1,13 @@
 # Browser build experiment
 
+The Browser builds channel at `/browser-build/` runs the entire catalog demo
+in the tab. The TV folds the manifest and rule module under **Edit Starlark**.
+Open the channel in its own tab for the full editor. Play ships only static
+assets. Device sign-in and remote builds require the separate private gateway.
+
 Run these commands here with the repository's Rust toolchain, Node 22 or newer,
 the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130 installed.
+On Linux x86_64 the build downloads and verifies the CLI if needed.
 
 ```sh
 export OUT_DIR="$(mktemp -d)"

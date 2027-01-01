@@ -28,6 +28,19 @@ if (discover) {
   manifest.value = `genrule(name = "scan", srcs = glob(["data/*.txt"]), cmd = "scan $(SRCS) > $@", outs = ["scan.json"])`;
   $("details").hidden = true;
 }
+if (!remote && window !== window.top) {
+  document.documentElement.classList.add("channel");
+  const editor = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "Edit Starlark";
+  const rules = $("details");
+  manifest.parentElement.before(editor);
+  editor.append(summary, manifest.parentElement, rules);
+  if (!discover) {
+    $("h1").textContent = "Browser builds";
+    $("p").textContent = "Build twice, then edit one list. Which actions run again?";
+  }
+}
 let evaluationBytes = 0;
 function loadPlan(signal) {
   const worker = new Worker(new URL("./planner.mjs", import.meta.url), { type: "module" });

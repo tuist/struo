@@ -18,10 +18,34 @@ button{border:none;border-radius:7px;font:600 16px system-ui;padding:13px 25px;b
 .controls{border-top:1px solid #bec5bb;padding:16px 0;margin-top:12px}footer{font-size:12px}output{overflow-wrap:anywhere;white-space:pre-wrap;max-width:100%}
 #manifest{height:202px;background:#202820;color:#ecf5e3;font-size:13px;line-height:1.45;white-space:pre;overflow:auto}#graph{gap:8px;overflow-wrap:anywhere}#graph small{font-size:12px}#graph article{padding:9px}article[data-state=Failed]{background:#ffe4d9}#graph span{flex:1;min-width:0}#graph span small{display:block}h1{font-size:clamp(32px,4vw,46px);margin:16px 0 6px}p{margin-bottom:12px}body{padding-top:18px}
 @media(max-width:760px){#manifest{white-space:pre-wrap;height:32vh}main{grid-template-columns:1fr}.inputs{display:grid;grid-template-columns:1fr 1fr;gap:10px}.inputs h2{grid-column:1/-1;margin:0}label{min-width:0}pre{min-height:90px}body{padding:20px}header{font-size:12px}}
+.channel {background:#122021;color:#fff5df;font-size:clamp(12px,2.65vw,16px)}
+.channel body{padding:6vw 7vw;background:transparent;color:inherit;font:1rem/1.35 ui-monospace,monospace}
+.channel header,.channel .inputs h2,.channel #graph span small,.channel label[for=result]{display:none}
+.channel h1{font:600 1.65rem/1.2 system-ui;margin:0 0 .3rem}
+.channel p,.channel footer,.channel small{color:#c0d4cf}
+.channel p{margin-bottom:.4rem}.channel summary{color:#ffb775;cursor:pointer}
+.channel label,.channel textarea,.channel output,.channel pre,.channel small,.channel #graph small{font:inherit}
+.channel .controls{border:0;margin:0;padding:.65rem 0;gap:.4rem}
+.channel button{font:600 1rem system-ui;background:#ffad67;color:#251506;padding:.55rem .8rem}
+.channel button:hover{background:#ffc794}
+.channel main{grid-template-columns:1.2fr 1fr;gap:.7rem}
+.channel .inputs{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.channel textarea,.channel pre,.channel #graph article{background:#203233;border-color:#506766;border-radius:4px;color:inherit;padding:.4rem .5rem;margin:.2rem 0 0}
+.channel textarea{height:5.3rem;resize:vertical}.channel h2{margin:0;font-size:1rem}
+.channel #graph{gap:.12rem}.channel #graph article{padding:.22rem .4rem;gap:.2rem}
+.channel [data-state=Ran] small{color:#9bedaa}.channel [data-state=Cached] small{color:#9adfff}
+.channel footer{margin-top:1rem;gap:.3rem;font-size:.85rem}
+@media(max-width:410px){
+  .channel body{padding:5vw 6vw;line-height:1.25}
+  .channel h1{font-size:1.25rem}.channel p{display:none}
+  .channel .controls{padding:.4rem 0}.channel button{padding:.5rem .65rem}
+  .channel textarea{height:4.7rem}.channel #graph article{padding:.1rem .3rem}
+  .channel footer{margin-top:.6rem}.channel #memory{display:none}
+}
 </style>
 <header><strong>struo / play</strong><span id="host"></span></header>
 <h1>Build a catalog with Starlark</h1>
-<p>Set <code>deduplicate</code> to <code>False</code> to keep both pears. The tab runs Struo’s filegroup and genrule rules. The demo server supports only sort, merge and unique.</p>
+<p>Build twice to see cache hits. Set <code>deduplicate</code> to <code>False</code> to keep both pears. The tab runs Struo’s filegroup and genrule rules.</p>
 <label>struo.star<textarea id="manifest" maxlength="8192" spellcheck="false">load("rules/build.star", "sort_files")
 deduplicate = True
 parts = sort_files(glob(["data/*.txt"]))
