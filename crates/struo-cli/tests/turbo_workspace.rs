@@ -743,3 +743,89 @@ fn first_runs_leave_out_what_dependencies_leave_ignored() {
     let (first, _) = digest();
     assert_eq!(digest(), (first, json!("hit")));
 }
+
+// A task reads what its dependencies wrote into their packages. When a
+// dependency comes from the shared cache, the files an older build left in its
+// `dist` have to be replaced before the task runs.
+#[test]
+fn a_task_reads_cached_dependency_outputs_instead_of_an_older_build() {
+    let store = tempfile::tempdir().unwrap();
+    let lib = task("lib#build", "lib", "node build.js", &["dist/**"]);
+    let mut app = task("app#build", "app", "node build.js", &["dist/**"]);
+    app["dependencies"] = json!(["lib#build"]);
+    let graph = json!({
+        "packages": [
+            {"name": "app", "path": "app", "allDependencies": {"items": [{"name": "lib"}]}},
+            {"name": "lib", "path": "lib", "allDependencies": {"items": []}},
+        ],
+        "dry": {"tasks": [app, lib]},
+    })
+    .to_string();
+    let manifest = format!(
+        r#"use_infrastructure(cache = {{"provider": "shared"}})
+infrastructure(name = "shared", kind = "object_store", url = "file://{}")
+turbo_workspace(name = "turbo", graph_file = "graph.json")
+"#,
+        store.path().display()
+    );
+    let build = |root: &Path, lib: &str, app: &str| {
+        write_files(
+            root,
+            &[
+                ("struo.star", &manifest),
+                ("graph.json", &graph),
+                ("package.json", "{\"name\": \"root\", \"private\": true}\n"),
+                (".gitignore", "dist\n"),
+                ("lib/package.json", "{\"name\": \"lib\"}\n"),
+                ("app/package.json", "{\"name\": \"app\"}\n"),
+                ("lib/value.txt", lib),
+                ("lib/public/logo.txt", "source"),
+                ("app/value.txt", app),
+                (
+                    "lib/build.js",
+                    "const fs = require('node:fs');\n\
+                     fs.mkdirSync('dist', { recursive: true });\n\
+                     fs.copyFileSync('value.txt', 'dist/value.txt');\n\
+                     fs.rmSync('dist/assets', { recursive: true, force: true });\n\
+                     if (fs.readFileSync('value.txt', 'utf8') === 'lib1 ') fs.symlinkSync('../public', 'dist/assets');\n\
+                     else {\n\
+                       fs.mkdirSync('dist/assets');\n\
+                       fs.writeFileSync('dist/assets/logo.txt', 'built');\n\
+                       fs.symlinkSync('assets', 'dist/folder');\n\
+                       fs.symlinkSync('../public', 'dist/public');\n\
+                     }\n",
+                ),
+                (
+                    "app/build.js",
+                    "const fs = require('node:fs');\n\
+                     fs.mkdirSync('dist', { recursive: true });\n\
+                     fs.writeFileSync('dist/value.txt', fs.readFileSync('../lib/dist/value.txt', 'utf8') + fs.readFileSync('value.txt', 'utf8'));\n",
+                ),
+            ],
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            .current_dir(root)
+            .args(["build", "app__build"])
+            .env_remove("STRUO_CACHE_PROVIDER")
+            .env("XDG_CACHE_HOME", root.join(".struo/xdg-cache"))
+            .env("STRUO_CHANGE_TRACKER", "0")
+            .output()
+            .unwrap();
+        success(&output);
+        std::fs::read_to_string(root.join("app/dist/value.txt")).unwrap()
+    };
+    let checkout = tempfile::tempdir().unwrap();
+    let colleague = tempfile::tempdir().unwrap();
+    assert_eq!(build(checkout.path(), "lib1 ", "app1"), "lib1 app1");
+    assert_eq!(build(colleague.path(), "lib2 ", "app1"), "lib2 app1");
+    assert_eq!(build(checkout.path(), "lib2 ", "app2"), "lib2 app2");
+    for (path, contents) in [
+        ("public", "source"),
+        ("dist/public", "source"),
+        ("dist/assets", "built"),
+        ("dist/folder", "built"),
+    ] {
+        let logo = checkout.path().join("lib").join(path).join("logo.txt");
+        assert_eq!(std::fs::read_to_string(logo).unwrap(), contents, "{path}");
+    }
+}

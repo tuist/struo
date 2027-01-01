@@ -790,15 +790,38 @@ function snapshotOutputs() {
   fs.writeFileSync(path.join(spec.snapshot, 'manifest.json'), JSON.stringify(entries));
 }
 
-// Locally, dependency outputs are already restored in place. A remote worker
-// receives only their snapshots, so unpack whatever is missing.
+// The task reads its dependencies' outputs in their packages. A remote worker
+// receives only the snapshots, and a checkout can still hold what an older
+// build wrote, so write every file that is missing or different. Like turbo,
+// leave other files alone.
+function sameFile(source, target) {
+  const [a, b] = [fs.lstatSync(source), fs.lstatSync(target, { throwIfNoEntry: false })];
+  if (!b) return false;
+  if (a.isSymbolicLink()) return b.isSymbolicLink() && fs.readlinkSync(source) === fs.readlinkSync(target);
+  return b.isFile() && a.size === b.size && (a.mode & 0o111) === (b.mode & 0o111)
+    && fs.readFileSync(source).equals(fs.readFileSync(target));
+}
+let copies = 0;
+function unpack(source, target) {
+  if (fs.lstatSync(source).isDirectory()) {
+    if (!fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) fs.rmSync(target, { force: true });
+    fs.mkdirSync(target, { recursive: true });
+    for (const entry of fs.readdirSync(source)) unpack(path.join(source, entry), path.join(target, entry));
+  } else if (!sameFile(source, target)) {
+    // Renamed into place, so a task running in parallel never reads half a file.
+    const copy = path.join('.struo/out', 'turbo-unpack-' + process.pid + '-' + copies++);
+    if (fs.lstatSync(source).isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(source), copy);
+    else fs.copyFileSync(source, copy);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) fs.rmSync(target, { recursive: true });
+    fs.renameSync(copy, target);
+  }
+}
 for (const snapshot of spec.restore) {
   const manifest = path.join(snapshot, 'manifest.json');
   if (!fs.existsSync(manifest)) continue;
   JSON.parse(fs.readFileSync(manifest, 'utf8')).forEach((entry, index) => {
-    if (fs.existsSync(entry.path)) return;
-    fs.mkdirSync(path.dirname(entry.path), { recursive: true });
-    fs.cpSync(path.join(snapshot, 'files', String(index)), entry.path, { recursive: true, verbatimSymlinks: true });
+    unpack(path.join(snapshot, 'files', String(index)), entry.path);
   });
 }
 for (const stale of [spec.snapshot, spec.results, spec.log]) {
