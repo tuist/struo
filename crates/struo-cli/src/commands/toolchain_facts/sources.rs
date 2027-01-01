@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use struo_frontend::{HostProbe, InstallationProbe, ProducerRunner};
 
-use super::actions::ActionRunner;
+use super::actions::{ActionRunner, ProducerCache};
 use super::executor::ExecutorProbe;
 
 /// One place to measure and produce, with the identity of what runs there.
@@ -25,12 +25,12 @@ pub(super) struct Opened {
 
 impl Opened {
     /// Open each infrastructure in `executors`, and this host as well when
-    /// `with_host` is set. `fresh` producer actions bypass the action cache.
+    /// `with_host` is set.
     pub(super) fn open(
         workspace: &Path,
         executors: &[String],
         with_host: bool,
-        fresh: bool,
+        policy: ProducerCache,
     ) -> Result<Self> {
         let mut opened = Self {
             host: None,
@@ -38,12 +38,12 @@ impl Opened {
         };
         for name in executors {
             let probe = ExecutorProbe::open(workspace, name)?;
-            let runner = ActionRunner::new(workspace, Some(probe.binding().clone()), fresh)
+            let runner = ActionRunner::new(workspace, Some(probe.binding().clone()), policy)
                 .with_context(|| format!("preparing producer actions on `{name}`"))?;
             opened.executors.push((probe, runner));
         }
         if with_host {
-            opened.host = Some((HostProbe, ActionRunner::new(workspace, None, fresh)?));
+            opened.host = Some((HostProbe, ActionRunner::new(workspace, None, policy)?));
         }
         Ok(opened)
     }
