@@ -13,9 +13,10 @@
 //! first two are folded into the name below, so a dependency that rebuilt
 //! changes the name of everything above it. The third is settled by the
 //! filesystem watcher: it reports every workspace path that changed since the
-//! record was written, and a record names both the files its actions declared
-//! and the patterns its analysis expanded, so a file edited, created, or
-//! deleted under either is a target that has to be visited.
+//! record was written. A record names the files its actions read, or declared
+//! when they do not report what they read, so an edit to one of those is a
+//! target that has to be visited. Its observations hold the patterns its
+//! analysis expanded, so a file created or deleted under one is too.
 //!
 //! Without a watcher there is nothing to settle the third with, so every target
 //! is visited. An outcome that must run on every invocation, because one of its
@@ -31,7 +32,7 @@ use serde_json::Value as JsonValue;
 use struo_cas::{ActionResult, Digest};
 use struo_core::{EvidenceCacheState, FingerprintStore, SandboxMode};
 use struo_frontend::analysis::{
-    AnalysisObservations, DeclaredInputs, Observation, SharedProvider, TransitiveSets,
+    AnalysisObservations, DeclaredInputs, SharedProvider, TransitiveSets,
 };
 use struo_frontend::GraphTarget;
 
@@ -47,31 +48,16 @@ const SCHEMA: &str = "struo.target-outcomes.v15";
 const INDEX: &str = "index.json";
 const RECORDS: &str = "records";
 
-/// A pattern set one target's analysis expanded, and where it was anchored.
-///
-/// The kind is recorded because it decides how a changed path is matched: a
-/// walk is handed a directory and owns everything under it, while a glob owns
-/// what its patterns select.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-struct Expansion {
-    kind: String,
-    package: String,
-    patterns: Vec<String>,
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Record {
     workspace_local: bool,
     /// Names the build: same name, same target definition and same dependency
     /// outcomes.
     key: String,
-    /// Workspace paths the target's actions declared as inputs, excluding
-    /// dependency outputs, which the name already accounts for.
+    /// Workspace paths the target's actions read, or declared as inputs when
+    /// they do not report what they read.
     sources: DeclaredInputs,
     observations: AnalysisObservations,
-    /// What its analysis expanded, so a file that appears where one of these
-    /// patterns would have selected it counts as a change.
-    expansions: Vec<Expansion>,
     outputs: Vec<String>,
     provider: SharedProvider,
     action_digest: Digest,
@@ -105,7 +91,6 @@ struct RecordRef<'a> {
     key: String,
     sources: &'a DeclaredInputs,
     observations: &'a AnalysisObservations,
-    expansions: Vec<ExpansionRef<'a>>,
     outputs: &'a [String],
     provider: &'a JsonValue,
     action_digest: Digest,
@@ -124,13 +109,6 @@ struct RecordRef<'a> {
     read_only_outputs: &'a BTreeSet<String>,
     per_action_outcomes: &'a [super::PerActionOutcome],
     cache_keys: &'a [Digest],
-}
-
-#[derive(Serialize)]
-struct ExpansionRef<'a> {
-    kind: &'a str,
-    package: &'a str,
-    patterns: &'a [String],
 }
 
 /// How often reused outcomes count as cache uses. Far finer than the grace
@@ -629,23 +607,6 @@ impl TargetOutcomes {
             key,
             observations,
             sources: declared_inputs,
-            expansions: observations
-                .entries()
-                .iter()
-                .filter_map(|observation| match observation {
-                    Observation::Paths {
-                        expansion,
-                        package,
-                        patterns,
-                        ..
-                    } => Some(ExpansionRef {
-                        kind: expansion,
-                        package,
-                        patterns,
-                    }),
-                    _ => None,
-                })
-                .collect(),
             outputs: &outcome.outputs,
             provider: &outcome.provider,
             action_digest: outcome.action_digest,
@@ -925,30 +886,16 @@ impl Record {
                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
     }
 
-    /// Whether any changed path is one this target read, or one an expansion it
-    /// ran would have selected.
+    /// Whether any changed path is one this target read. A file that appears
+    /// or disappears under a pattern its analysis expanded changes that
+    /// expansion, which the caller checks with the other observations.
     fn reads_any_of(&self, changed: &BTreeSet<String>) -> bool {
-        if changed.is_empty() {
-            return false;
-        }
-        if self
-            .sources
-            .iter()
-            .filter(|path| !path.starts_with(".struo/out/"))
-            .any(|known| KnownChanges::touches(changed, known))
-        {
-            return true;
-        }
-        // The same test the analysis replay uses, so the two cannot disagree
-        // about whether a change reaches an expansion.
-        self.expansions.iter().any(|expansion| {
-            struo_frontend::analysis::expansion_could_differ(
-                changed,
-                &expansion.kind,
-                &expansion.package,
-                &expansion.patterns,
-            )
-        })
+        !changed.is_empty()
+            && self
+                .sources
+                .iter()
+                .filter(|path| !path.starts_with(".struo/out/"))
+                .any(|known| KnownChanges::touches(changed, known))
     }
 }
 
