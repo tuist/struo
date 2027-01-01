@@ -66,10 +66,24 @@ pub(super) fn target_input_patterns(
                     std::iter::once(pattern).chain(subtree)
                 })
                 .collect::<Vec<_>>();
+            let mut test_entry = None;
             let provider_inputs = match metadata_provider(analyzer.as_ref(), workspace, target) {
                 Ok(Some(provider)) => {
-                    let patterns = provider_string_list(&provider, "affected_inputs")
-                        .into_iter()
+                    if let Some(entry) = provider.get("affected_test_entry") {
+                        test_entry = entry.as_str().and_then(|s| WorkspacePath::try_from(s).ok());
+                        if test_entry.is_none() {
+                            partial.set(true);
+                        }
+                    }
+                    let inputs = provider_string_list(&provider, "affected_inputs");
+                    let literals = inputs
+                        .iter()
+                        .filter(|input| has_glob_metacharacters(input))
+                        .filter_map(|input| WorkspacePath::try_from(input.as_str()).ok())
+                        .map(|path| InputPattern::Exact(path.to_string()));
+                    let patterns = inputs
+                        .iter()
+                        .cloned()
                         .chain(provider_string_list(&provider, "affected_input_patterns"))
                         .collect::<Vec<_>>();
                     patterns
@@ -77,6 +91,7 @@ pub(super) fn target_input_patterns(
                         .filter_map(|pattern| {
                             keep(pattern, InputPattern::workspace_relative(pattern))
                         })
+                        .chain(literals)
                         .collect::<Vec<_>>()
                 }
                 Ok(None) => Vec::new(),
@@ -117,6 +132,7 @@ pub(super) fn target_input_patterns(
                 excluded_trees,
                 build_script_data: package_patterns(&build_script_data),
                 provider_inputs,
+                test_entry,
                 workspace_test_inputs: package_patterns(&string_list("_workspace_test_inputs")),
                 mention_root: mention_root(&target.label.package, &mentions),
                 mentions: package_patterns(&mentions),
@@ -149,6 +165,7 @@ pub(super) struct TargetInputs {
     excluded_trees: Vec<InputPattern>,
     build_script_data: Vec<InputPattern>,
     provider_inputs: Vec<InputPattern>,
+    test_entry: Option<WorkspacePath>,
     workspace_test_inputs: Vec<InputPattern>,
     mentions: Vec<InputPattern>,
     mentions_exclude: Vec<InputPattern>,
@@ -177,12 +194,19 @@ impl TargetInputs {
     }
 
     /// Whether the target's metadata provider reports `path` among the
-    /// files its runs read. Such a path selects the target in addition to,
-    /// never instead of, the owners `matches` and its fallbacks find.
+    /// files its runs read, in addition to source and package owners.
     pub(super) fn provider_matches(&self, path: &str) -> bool {
-        self.provider_inputs
-            .iter()
-            .any(|pattern| pattern.matches(path))
+        self.is_test_entry(path)
+            || self.provider_inputs.iter().any(|pattern| match pattern {
+                InputPattern::Exact(input) => Path::new(path).starts_with(input),
+                InputPattern::Glob(_) => pattern.matches(path),
+            })
+    }
+
+    pub(super) fn is_test_entry(&self, path: &str) -> bool {
+        self.test_entry
+            .as_ref()
+            .is_some_and(|entry| entry.as_str() == path)
     }
 
     /// Whether `path` is one of this target's `srcs` that it does not read:
@@ -247,6 +271,7 @@ impl TargetInputs {
             .chain(&self.provider_inputs)
             .chain(&self.workspace_test_inputs)
             .map(InputPattern::literal_root)
+            .chain(self.test_entry.iter().map(ToString::to_string))
             .collect()
     }
 
