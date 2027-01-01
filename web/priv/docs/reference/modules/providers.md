@@ -18,6 +18,7 @@ These fields have a meaning to Struo or to several kinds:
 | `test_info` | A test run; see [Test kinds](/reference/modules/tests) |
 | `lint_info` | An analyzer run; see [Lint kinds](/reference/modules/linting) |
 | `affected_inputs`, `affected_input_patterns` | Extra workspace-relative files or directories, and globs, that select this target's tests when they change. Globs also match deleted files |
+| `affected_test_entry` | One literal workspace-relative test entry file. A change selects this test and any other consumers. When the file exists and input information is complete, the entry counts as an owner for the whole-suite fallback. Extra inputs alone do not |
 | `action_completion_outputs` | Outputs to release early; see [Start before dependencies finish](/reference/modules/schema#start-before-dependencies-finish) |
 | `materialize_before_dependent_analysis` | `True` restores this target's outputs from the cache before its dependents are analyzed. Use it when they read the files during analysis. Cannot be combined with early outputs |
 | `user_command` | `True` says that the target runs a command its author wrote. When the result came from the shared cache and a target that depends on it fails, Struo names it in a hint, because files it wrote outside its outputs are missing |

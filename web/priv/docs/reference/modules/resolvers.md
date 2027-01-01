@@ -153,7 +153,7 @@ file can name a path relative to the workspace, to the directory where the glob
 starts, or to a directory above that one.
 
 To compute the answer in code, declare `verb("affected-inputs", [])` and return
-`affected_inputs`, `affected_input_patterns` or `{}`. This replaces what the
+`affected_inputs`, `affected_input_patterns`, `affected_test_entry` or `{}`. This replaces what the
 `metadata` verb says about affected tests, and declares no actions.
 
 ## Report the packages a build uses
