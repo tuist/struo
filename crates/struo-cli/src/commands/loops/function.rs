@@ -210,8 +210,8 @@ impl Run {
             format!("a person answers `{key}` with yes or no on the server")
         } else {
             format!(
-                "answer with `struo loop answer {} {key} yes`, or `no --note \"why\"`",
-                self.record.loop_target
+                "answer with `struo loop answer {} {} yes{}`, or replace `yes` with `no --note \"why\"`",
+                super::shell_word(&self.record.loop_target), super::shell_word(&key), super::input_hint(&self.spec, &self.record)
             )
         };
         self.wait_on(
