@@ -340,7 +340,7 @@ impl Service {
         let launcher = command
             .arguments
             .windows(2)
-            .position(|args| args == ["/usr/local/bin/struo", "__struo-tool-sandbox-v3"]);
+            .position(|args| args == ["/usr/local/bin/struo", "__struo-tool-sandbox-v4"]);
         let command = if let (None, Some(index)) = (&self.worker, launcher) {
             local = command.clone();
             local.arguments[index] = env!("CARGO_BIN_EXE_struo").into();

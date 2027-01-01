@@ -315,22 +315,19 @@ async fn spawn_and_capture(
         }
         let (guard, child) = argv.split_at(invocation.guard_prefix);
         let (program, rest) = child.split_first().ok_or(Error::EmptyArgv)?;
-        let mut command =
-            tools::command(workspace_root, program, rest, &helpers, network, &mut env).map_err(
-                |source| Error::Spawn {
-                    program: program.to_owned(),
-                    source,
-                },
-            )?;
-        if let Some((guard, prefix)) = guard.split_first() {
-            // Only the guard can read its private manifest and measure the installation.
-            let sandbox = command.into_std();
-            command = Command::new(guard);
-            command
-                .args(prefix)
-                .arg(sandbox.get_program())
-                .args(sandbox.get_args());
-        }
+        let command = tools::command(
+            workspace_root,
+            guard,
+            program,
+            rest,
+            &helpers,
+            network,
+            &mut env,
+        )
+        .map_err(|source| Error::Spawn {
+            program: program.to_owned(),
+            source,
+        })?;
         (command, None)
     } else if let Some(scratch) = scratch_path.filter(|_| read_only_workspace) {
         if trace.is_some() {

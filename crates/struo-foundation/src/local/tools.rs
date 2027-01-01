@@ -6,7 +6,8 @@ use tokio::process::Command;
 
 use crate::NetworkPolicy;
 
-pub const POLICY: &str = "STRUO_TOOL_SANDBOX_V3";
+pub const POLICY: &str = "STRUO_TOOL_SANDBOX_V4";
+pub const LEGACY_POLICY: &str = "STRUO_TOOL_SANDBOX_V3";
 
 pub fn program_libraries() -> impl Iterator<Item = String> {
     [
@@ -105,6 +106,7 @@ fn tree_sha256_hex(root: &Path, directory: &Path) -> io::Result<String> {
 
 pub fn command(
     root: &Path,
+    guard: &[String],
     program: &str,
     args: &[String],
     helpers: &str,
@@ -131,12 +133,42 @@ pub fn command(
         }
     }
     let mut command = platform(root, executables.keys(), network, env)?;
-    // macOS denies writes to the system temporary directory outside the action.
-    #[cfg(target_os = "macos")]
+    // Wrap the sandbox before attaching descriptors to the process we spawn.
+    if let Some((guard, prefix)) = guard.split_first() {
+        let sandbox = command.into_std();
+        command = Command::new(guard);
+        command
+            .args(prefix)
+            .arg(sandbox.get_program())
+            .args(sandbox.get_args());
+    }
     if env
         .get("PATH")
         .is_some_and(|path| Path::new(path).starts_with(root))
     {
+        #[cfg(target_os = "linux")]
+        {
+            if !env.contains_key("HOME") {
+                command.args([
+                    "--dir",
+                    "/private-home",
+                    "--setenv",
+                    "HOME",
+                    "/private-home",
+                ]);
+            }
+            bind_data(
+                &mut command,
+                "/etc/hosts",
+                "127.0.0.1 localhost\n::1 localhost\n",
+            )?;
+            // A full procfs exposes host information even in a new PID namespace.
+            // Supply the 52-field stat record with unavailable counters zeroed.
+            let stat = format!("1 (sandbox) R{}\n", " 0".repeat(49));
+            bind_data(&mut command, "/proc/self/stat", &stat)?;
+        }
+        // macOS denies writes to the system temporary directory outside the action.
+        #[cfg(target_os = "macos")]
         env.entry("TMPDIR".into())
             .or_insert_with(|| root.to_string_lossy().into_owned());
     }
@@ -149,6 +181,26 @@ pub fn command(
     }
     command.arg(program).args(args);
     Ok(command)
+}
+
+#[cfg(target_os = "linux")]
+fn bind_data(command: &mut Command, path: &str, contents: &str) -> io::Result<()> {
+    use std::io::{Seek, Write};
+    use std::os::fd::AsRawFd;
+
+    let mut file = tempfile::tempfile()?;
+    file.write_all(contents.as_bytes())?;
+    file.rewind()?;
+    command.args(["--ro-bind-data", &file.as_raw_fd().to_string(), path]);
+    // SAFETY: only fcntl runs after fork, on the descriptor owned by the closure.
+    #[allow(unsafe_code)]
+    unsafe {
+        command.pre_exec(move || {
+            rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty())?;
+            Ok(())
+        });
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

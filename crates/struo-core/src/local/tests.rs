@@ -47,21 +47,45 @@ fn invocation<'a>(
 async fn guard_reads_private_facts_before_the_isolated_child_runs() {
     let (workspace, cache) = setup();
     let facts = tempfile::NamedTempFile::new().unwrap();
-    let mut argv = shell("test -r \"$0\" || exit 41; exec \"$@\"");
+    let mut argv = shell(
+        r#"test -r "$0" || exit 41
+        for arg do test "$arg" != --share-net || exit 43; done
+        exec "$@""#,
+    );
     argv.push(facts.path().display().to_string());
     let guard_prefix = argv.len();
-    argv.extend(shell("test ! -r \"$0\" || exit 42"));
+    let child = if cfg!(target_os = "linux") {
+        r#"set -e
+           test ! -r "$0"
+           read -r address name < /etc/hosts
+           test "$address $name" = '127.0.0.1 localhost'
+           test -s /proc/self/stat
+           test ! -e /proc/cmdline
+           test ! -e /etc/resolv.conf
+           test ! -e /etc/passwd
+           test -n "$HOME"
+           echo private > "$HOME/file""#
+    } else {
+        "test ! -r \"$0\" || exit 42"
+    };
+    argv.extend(shell(child));
     argv.push(facts.path().display().to_string());
     let mut runtimes = BTreeMap::new();
     for path in crate::tool_runtime_files("sh", None).unwrap() {
         let digest = crate::file_sha256_hex(std::path::Path::new(&path)).unwrap();
         runtimes.insert(path, digest);
     }
-    let env = BTreeMap::from([(
-        super::tools::POLICY.into(),
-        serde_json::to_string(&runtimes).unwrap(),
-    )]);
-    let mut action = invocation(&argv, &env, None, NetworkPolicy::Unrestricted);
+    let env = BTreeMap::from([
+        (
+            super::tools::POLICY.into(),
+            serde_json::to_string(&runtimes).unwrap(),
+        ),
+        (
+            "PATH".into(),
+            format!("{}/bin", crate::EXECUTION_ROOT_MARKER),
+        ),
+    ]);
+    let mut action = invocation(&argv, &env, None, NetworkPolicy::Deny);
     action.guard_prefix = guard_prefix;
     let result = execute_command(action, workspace.path(), &cache)
         .await

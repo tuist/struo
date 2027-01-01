@@ -980,7 +980,7 @@ def _tools_dep():
 def _artifact_tool_inputs(ctx, bindings, env, helpers = []):
     if not bindings:
         return []
-    env["STRUO_TOOL_SANDBOX_V3"] = json_encode({path: "" for path in helpers})
+    env["STRUO_TOOL_SANDBOX_V4"] = json_encode({path: "" for path in helpers})
     env["PATH"] = "/nonexistent"
     by_label = {dep["label_id"]: dep.get("artifact_root") for dep in ctx["deps_by_role"].get("artifact_tools", [])}
     roots = []
