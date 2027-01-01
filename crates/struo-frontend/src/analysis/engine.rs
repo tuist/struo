@@ -644,6 +644,22 @@ impl AnalysisEngine {
     }
 
     #[must_use]
+    pub fn attribute_diagnostics(&self, target: &GraphTarget) -> Vec<Diagnostic> {
+        let mut diagnostics = Vec::new();
+        if let Some(schema) = self.target_kind_schema(&target.kind) {
+            for name in target.attrs.keys() {
+                crate::target_validator::declared_attr(
+                    &target.label.id,
+                    name,
+                    schema,
+                    &mut diagnostics,
+                );
+            }
+        }
+        diagnostics
+    }
+
+    #[must_use]
     pub fn module_source(&self) -> &str {
         &self.source
     }
