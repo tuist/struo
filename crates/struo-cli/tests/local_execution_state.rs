@@ -1785,6 +1785,12 @@ fn a_large_output_stays_until_the_new_one_is_complete() {
     fixture.write("source", "B");
     fixture.build(&off);
     assert_eq!(staged(), 0);
+
+    fixture.write("source", "large-first");
+    fixture.build(&off);
+    fixture.write("source", "large-second");
+    fixture.build(&[]);
+    fixture.wait_until("the warm-up left the old output", |_| staged() == 0);
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

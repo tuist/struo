@@ -98,6 +98,7 @@ async fn staged_outputs_replace_files_and_leave_directories_in_place() {
     fs::create_dir_all(outputs.join("metadata")).unwrap();
     fs::write(outputs.join("library"), "old").unwrap();
     fs::write(outputs.join("other"), "kept").unwrap();
+    fs::write(outputs.join("skipped"), "old").unwrap();
     let transaction = state.begin(A, "same", 0, false).await.unwrap();
     transaction.link_outputs(&outputs).unwrap();
     let link = fs::canonicalize(workspace.path())
@@ -114,8 +115,13 @@ async fn staged_outputs_replace_files_and_leave_directories_in_place() {
         (text("library"), text("metadata/early")),
         ("old".into(), "new".into())
     );
-    staged.publish().unwrap();
+    let declared = ["library", "skipped"].map(|name| format!("outputs/{name}"));
+    staged.publish(&declared).unwrap();
     drop(staged);
+    assert!(
+        !outputs.join("skipped").exists(),
+        "an old file passes for a new one"
+    );
     assert_eq!(
         (text("library"), text("added")),
         ("new".into(), "new".into())

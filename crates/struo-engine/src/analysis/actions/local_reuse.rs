@@ -131,6 +131,8 @@ pub(super) async fn execute(
 ) -> Result<struo_cas::ActionResult> {
     let lease = lease.with_local_state_lease(state);
     #[cfg(target_os = "linux")]
+    let publishing = lease.clone();
+    #[cfg(target_os = "linux")]
     let staged = match state {
         // Only speed is lost without it.
         Some(state) => {
@@ -148,7 +150,10 @@ pub(super) async fn execute(
         let result = execute.await?;
         #[cfg(target_os = "linux")]
         if let Some(staged) = staged.filter(|_| result.exit_code == 0) {
-            tokio::task::spawn_blocking(move || staged.publish()).await??;
+            let outputs = declared.outputs.clone();
+            publishing
+                .run_blocking(move || staged.publish(&outputs))
+                .await??;
         }
         return Ok(result);
     };
