@@ -89,7 +89,10 @@ run too:
 struo build --all
 ```
 
-`struo build` without a name runs only the tests, and `struo build nx` runs nothing.
+To build only your apps and the libraries they use, run `struo build nx`. Nx has to know
+which projects are apps, so set `"projectType": "application"` in their `project.json`.
+Without any, this command builds nothing. `struo build` without a name builds the same
+apps and runs the tests too.
 
 ### Run tests
 
