@@ -9,6 +9,7 @@ template has its own folder with a `card.html`, one JSON file per card, and an
 | [`release/`](release/AGENTS.md) | Announcing a Struo release and what changed since the last announced one |
 | [`integration/`](integration/AGENTS.md) | Announcing a new infrastructure provider: the Struo mark and the provider's logo, joined |
 | [`head-start/`](head-start/AGENTS.md) | The Head Start benchmark series: an animated card of a known open source project built with its own tool and with Struo |
+| [`cache-race/`](cache-race/AGENTS.md) | A race of first builds after a fresh clone: a tool without a cache, with a cache, and Struo |
 | [`buildmas/`](buildmas/AGENTS.md) | A Buildmas day that launches an API: a video of its code typing out step by step |
 
 ## Rendering
@@ -43,7 +44,7 @@ The cards follow the layout of Tuist's release cards on
 
 ## Posting
 
-- Post text is lowercase and under 280 characters; X counts each link as 23.
+- Post text uses normal capitals and stays under 280 characters; X counts each link as 23.
 - Every claim on the card or in the post must be backed by the release notes
   (`gh release view <tag> -R tuist/struo`) or
   [struo.run/changelog](https://struo.run/changelog).

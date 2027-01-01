@@ -9,7 +9,8 @@
 # from the Hex package version pinned in web/mix.lock, and a provider logo URL
 # (the `logo` field) is downloaded, both into socials/.cache/. A `results`
 # field names a benchmark results directory whose JSON files are inlined as
-# `data`. A template that sets window.DURATION and window.frame(seconds) is also
+# `data`. With a list of directories, files of the later ones are named
+# `DIRECTORY/FILE`. A template that sets window.DURATION and window.frame(seconds) is also
 # rendered as an MP4 at the JSON's `video.fps`. Needs curl, jq, tar,
 # agent-browser (preinstalled in Amp orbs; `npm i -g agent-browser`) and, for
 # videos, ffmpeg.
@@ -44,9 +45,17 @@ page=$(mktemp --suffix=.html -p "$template")
 frames=$(mktemp -d)
 trap 'rm -rf "$page" "$frames"' EXIT
 printf '%s' "$card" > "$frames/card.json"
-results=$(jq -r '.results // empty' "$data")
-if [[ -n $results ]]; then
-  (cd "$here/.." && jq -n 'reduce inputs as $f ({}; . + {(input_filename | split("/") | last | rtrimstr(".json")): $f})' "$results"/*.json) >"$frames/data.json"
+mapfile -t results < <(jq -r '.results // empty | if type == "array" then .[] else . end' "$data")
+if ((${#results[@]})); then
+  (
+    cd "$here/.."
+    files=()
+    for directory in "${results[@]}"; do files+=("$directory"/*.json); done
+    jq -n --arg first "${results[0]}" 'reduce inputs as $f ({};
+      (input_filename | split("/")) as $path
+      | (if ($path[:-1] | join("/")) == $first then "" else $path[-2] + "/" end) as $directory
+      | . + {($directory + ($path[-1] | rtrimstr(".json"))): $f})' "${files[@]}"
+  ) >"$frames/data.json"
   jq -c --slurpfile data "$frames/data.json" '.data = $data[0]' "$frames/card.json" >"$frames/full.json"
   mv "$frames/full.json" "$frames/card.json"
 fi
