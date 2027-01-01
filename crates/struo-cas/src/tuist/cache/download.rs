@@ -222,7 +222,7 @@ impl TuistCache {
             acceptable_compressors,
             digest_function: SHA256_DIGEST_FUNCTION,
         };
-        retry::grpc(operation, || {
+        retry::grpc(self, operation, || {
             let channel = channel.clone();
             let request = request.clone();
             async move {
