@@ -5745,7 +5745,7 @@ def _apple_mixed_framework_impl(ctx):
         "framework_files": framework_files,
         "swiftmodule_dir": framework_path + "/Modules",
         "transitive_swiftmodule_dirs": transitive_swiftmodule_dirs,
-        "transitive_swiftmodule_inputs": _collect_transitive([library], "transitive_swiftmodule_inputs", framework_swiftmodules),
+        "transitive_swiftmodule_inputs": _collect_transitive([library] + framework_deps, "transitive_swiftmodule_inputs", framework_swiftmodules),
         "transitive_exported_header_dirs": _unique(dep_header_dirs + (library.get("transitive_exported_header_dirs") or [])),
         "transitive_exported_headers": library.get("transitive_exported_headers") or [],
         "transitive_generated_headers": [header for header in library.get("transitive_generated_headers") or [] if not swift_only_interface or header != library["objc_header"]],
