@@ -345,7 +345,7 @@ impl TuistExecution {
                 blob_digests: chunk.to_vec(),
                 digest_function: SHA256_DIGEST_FUNCTION,
             };
-            let response = retry::grpc(operation, || {
+            let response = retry::grpc(&self.cas, operation, || {
                 let mut client = client.clone();
                 let request = request.clone();
                 async move {

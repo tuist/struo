@@ -250,6 +250,17 @@ fn replay(error: &Error) -> Error {
             kind,
             message,
         } => Error::remote(provider, operation, *kind, message.clone()),
+        Error::NamedRemoteFailure {
+            provider,
+            operation,
+            kind,
+            message,
+        } => Error::NamedRemoteFailure {
+            provider: provider.clone(),
+            operation,
+            kind: *kind,
+            message: message.clone(),
+        },
         Error::Io { .. } | Error::Corrupt(..) => Error::remote(
             super::PROVIDER_NAME,
             "initialize remote cache",
