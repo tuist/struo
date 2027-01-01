@@ -451,7 +451,13 @@ def _oci_image_impl(ctx):
             for layer in layers
         ],
     }
-    planner_inputs = _unique([layer["sha256"] for layer in layers] + [layer.get("diff_id") or layer["sha256"] for layer in layers]) + ([base["layout"] + "/index.json"] if base else [])
+    planner_inputs = _unique([path for layer in spec["layers"] for path in [layer["blob"], layer["sha256"], layer["diff_id"]]])
+    if base:
+        planner_inputs.append(base["layout"] + "/index.json")
+        for field in ["manifest", "config"]:
+            if base.get(field):
+                spec["base_" + field] = base[field]
+                planner_inputs.append(base[field])
     expand_actions(
         implementation = "oci_image_plan",
         presentation = _action_metadata(platforms = [_action_platform("oci", _oci_platform_text({"os": os, "architecture": architecture, "variant": variant}))]),
@@ -557,8 +563,8 @@ def oci_image_plan(ctx):
         index = json_decode(host_file_read(root + spec["base"] + "/index.json"))
         leaves = _oci_leaf_manifests(root, spec["base"], index, label)
         chosen = _oci_pick_manifest(leaves, spec["os"], spec["architecture"], spec["variant"], label)
-        base_manifest = json_decode(host_file_read(root + spec["base"] + "/" + _oci_blob_path(chosen["digest"])))
-        base_config = json_decode(host_file_read(root + spec["base"] + "/" + _oci_blob_path(base_manifest["config"]["digest"])))
+        base_manifest = json_decode(host_file_read(root + (spec.get("base_manifest") or spec["base"] + "/" + _oci_blob_path(chosen["digest"]))))
+        base_config = json_decode(host_file_read(root + (spec.get("base_config") or spec["base"] + "/" + _oci_blob_path(base_manifest["config"]["digest"]))))
         for field, wanted in [("os", spec["os"]), ("architecture", spec["architecture"]), ("variant", spec["variant"])]:
             actual = base_config.get(field) or ""
             if actual and wanted and actual != wanted:
@@ -703,7 +709,7 @@ def _oci_index_impl(ctx):
     expand_actions(
         implementation = "oci_index_plan",
         presentation = _action_metadata(platforms = [_action_platform("oci", platform) for platform in platforms]),
-        inputs = [image["layout"] + "/index.json" for image in images],
+        inputs = [image["layout"] + "/index.json" for image in images] + [image["manifest"] for image in images if image.get("manifest")],
         outputs = [layout + "/index.json", layout + "/oci-layout", descriptor, archive, archive_digest],
         args = {
             "label": ctx["label"]["id"],
@@ -713,7 +719,7 @@ def _oci_index_impl(ctx):
             "archive_sha256": archive_digest,
             "annotations": _oci_attr(ctx, "annotations", {}),
             "tags": tags,
-            "images": [{"layout": image["layout"], "platform": image.get("platform") or {}} for image in images],
+            "images": [{"layout": image["layout"], "manifest": image.get("manifest"), "platform": image.get("platform") or {}} for image in images],
         },
     )
     return {
@@ -741,7 +747,7 @@ def oci_index_plan(ctx):
     for image in spec["images"]:
         index = json_decode(host_file_read(root + image["layout"] + "/index.json"))
         for entry in _oci_leaf_manifests(root, image["layout"], index, label):
-            manifest = json_decode(host_file_read(root + image["layout"] + "/" + _oci_blob_path(entry["digest"])))
+            manifest = json_decode(host_file_read(root + (image.get("manifest") or image["layout"] + "/" + _oci_blob_path(entry["digest"]))))
             platform = entry.get("platform") or image["platform"]
             key = _oci_platform_key(platform)
             if not platform.get("os") or not platform.get("architecture"):

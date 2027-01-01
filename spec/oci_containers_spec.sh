@@ -4,6 +4,21 @@ Describe 'Native container images'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'restores layer blobs for image planning after workspace outputs disappear'
+    echo hello > "$WORKSPACE/hello.txt"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+oci_layer(name = "layer", srcs = ["hello.txt"])
+oci_image(name = "image", dependencies = {"layers": ["layer"]}, architecture = "amd64", tag = "hello:latest")
+oci_image(name = "derived", dependencies = {"base": ["image"]}, architecture = "amd64", tag = "derived:latest")
+EOF
+    struo --format json build derived >/dev/null
+    mv "$WORKSPACE/.struo" "$SPEC_ROOT/previous"
+    When call struo --format json build derived
+    The status should be success
+    The stdout should include '"status":"completed"'
+    The path "$WORKSPACE/.struo/out/derived/derived.oci.tar" should be file
+  End
+
   engine_unavailable() {
     ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1 || ! crane version >/dev/null 2>&1 || ! command -v go >/dev/null 2>&1
   }
