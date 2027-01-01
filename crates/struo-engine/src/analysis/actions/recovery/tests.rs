@@ -5,6 +5,7 @@ use struo_frontend::analysis::{AnalysisObservations, AnalysisResult, DeclaredAct
 use struo_frontend::GraphTarget;
 
 use super::super::runner::run_declared_actions;
+use super::super::source_check::Inputs;
 use super::*;
 
 #[cfg(unix)]
@@ -117,7 +118,9 @@ async fn missing_observation_content_never_reobserves_or_replaces_retained_ident
         index: 0,
         identifier: "observe".into(),
         report: ProducerReport::default(),
-        action: producers.store_action(&action, digest, &[]).unwrap(),
+        action: producers
+            .store_action(&action, digest, &Inputs::default())
+            .unwrap(),
         setup: None,
         inputs: BTreeMap::new(),
         outputs: retained.outputs.clone(),
@@ -1063,7 +1066,7 @@ async fn starting_over_waits_for_repairs_and_retries_what_a_lookup_may_help() {
             .store_action(
                 &recorded.action.load().unwrap().0,
                 recorded.action.digest,
-                &[],
+                &Inputs::default(),
             )
             .unwrap(),
         setup: None,
@@ -1252,7 +1255,7 @@ async fn producers_that_need_each_other_fail_instead_of_waiting_forever() {
                 )
                 .unwrap();
                 producers
-                    .store_action(&action, action.digest(), &[])
+                    .store_action(&action, action.digest(), &Inputs::default())
                     .unwrap()
             },
             setup: None,
@@ -1316,7 +1319,7 @@ async fn ordered_pending_inputs_reassert_current_bytes_after_producer_repair() {
             "inputs": ["z.txt"],
             "outputs": ["a.txt"],
         }));
-        let producer_action = super::super::declared_to_action(
+        let command = super::super::declared_to_action(
             workspace.path(),
             &declared,
             Digest::of_bytes(b"modules"),
@@ -1331,7 +1334,7 @@ async fn ordered_pending_inputs_reassert_current_bytes_after_producer_repair() {
             identifier: "produce-a".into(),
             report: ProducerReport::default(),
             action: producers
-                .store_action(&producer_action, producer_action.digest(), &[])
+                .store_action(&command, command.digest(), &Inputs::default())
                 .unwrap(),
             setup: None,
             inputs: BTreeMap::from([("z.txt".into(), old)]),

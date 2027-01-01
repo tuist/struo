@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use struo_cas::Digest;
 use struo_core::{Action, WorkspacePath};
 
+use super::super::source_check::Inputs;
 use super::{lock, Producers};
 
 /// Compressed rather than cloned: an action carries its flattened input closure
@@ -18,7 +19,7 @@ impl Producers {
         &self,
         action: &Action,
         digest: Digest,
-        sources: &[(&str, Digest)],
+        sources: &Inputs,
     ) -> Result<StoredAction> {
         let mut context = lock(&self.inner.snapshot_compressor)
             .take()
@@ -38,7 +39,7 @@ impl StoredAction {
     fn new(
         action: &Action,
         digest: Digest,
-        sources: &[(&str, Digest)],
+        sources: &Inputs,
         context: &mut zstd::zstd_safe::CCtx<'static>,
     ) -> Result<Self> {
         let mut encoder = zstd::stream::write::Encoder::with_context(Vec::new(), context);
@@ -73,8 +74,8 @@ impl StoredAction {
     }
 
     /// The action, and the sources its key names.
-    pub(in crate::analysis::actions) fn load(&self) -> Result<(Action, struo_core::KeyedSources)> {
-        let (action, sources): (Action, struo_core::KeyedSources) =
+    pub(in crate::analysis::actions) fn load(&self) -> Result<(Action, Inputs)> {
+        let (action, sources): (Action, Inputs) =
             serde_json::from_reader(zstd::stream::read::Decoder::new(&*self.json)?)
                 .with_context(|| format!("reading back action {}", self.digest))?;
         anyhow::ensure!(
@@ -104,7 +105,7 @@ mod tests {
             digests.push(digest);
             assert_eq!(
                 producers
-                    .store_action(&action, digest, &[])
+                    .store_action(&action, digest, &Inputs::default())
                     .unwrap()
                     .load()
                     .unwrap()
@@ -124,7 +125,7 @@ mod tests {
         });
         let snapshots = actions.each_ref().map(|action| {
             producers
-                .store_action(action, action.digest(), &[])
+                .store_action(action, action.digest(), &Inputs::default())
                 .unwrap()
         });
         drop(producers);
@@ -138,7 +139,7 @@ mod tests {
                 scope.spawn(move || {
                     for _ in 0..8 {
                         let snapshot = producers
-                            .store_action(action, action.digest(), &[])
+                            .store_action(action, action.digest(), &Inputs::default())
                             .unwrap();
                         assert_eq!(snapshot.load().unwrap().0, *action);
                     }

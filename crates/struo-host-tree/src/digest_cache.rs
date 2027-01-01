@@ -445,6 +445,23 @@ struct StatWalk<'a> {
     written: &'a [&'a str],
 }
 
+// A link to an output or its parent must not put the excluded timestamps
+// back into the stamp. The walk still checks siblings and the link itself.
+#[cfg(unix)]
+fn links_to_written_path(path: &Path, root: Option<&Path>, written: &[&str]) -> bool {
+    if written.is_empty() {
+        return false;
+    }
+    let (Some(root), Ok(resolved)) = (root, path.canonicalize()) else {
+        return false;
+    };
+    resolved.strip_prefix(root).is_ok_and(|relative| {
+        written
+            .iter()
+            .any(|output| relative.starts_with(output) || Path::new(output).starts_with(relative))
+    })
+}
+
 #[cfg(unix)]
 fn hash_stat_directory(
     directory: &Path,
@@ -454,11 +471,8 @@ fn hash_stat_directory(
     depth: u32,
     unsettled: &mut Option<u128>,
 ) -> std::io::Result<()> {
-    let StatWalk {
-        started_at,
-        excluded,
-        ..
-    } = *walk;
+    let started_at = walk.started_at;
+    let excluded = walk.excluded;
     if depth > MAX_DEPTH {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -544,8 +558,11 @@ fn hash_stat_directory(
                     }
                 }
             }
-            hasher.update([u8::from(target.is_ok())]);
-            if let Ok(target) = target {
+            let target = target
+                .ok()
+                .filter(|_| !links_to_written_path(&path, root_canonical.as_deref(), walk.written));
+            hasher.update([u8::from(target.is_some())]);
+            if let Some(target) = target {
                 hasher.update(host_file_mode(&target).to_le_bytes());
                 hasher.update(target.len().to_le_bytes());
                 hasher.update(stat_change_marker(&EntryStat::from(&target)));

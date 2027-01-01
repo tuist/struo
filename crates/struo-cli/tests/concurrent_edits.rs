@@ -87,6 +87,23 @@ mod saved_while_a_step_runs {
     const STEP: &str = r#"echo run >> "$1/runs"; touch "$1/started"; until test -e "$1/read"; do sleep 0.02; done; cat src/u.txt; touch "$1/done"; until test -e "$1/end"; do sleep 0.02; done"#;
 
     const MODULE: &str = r#"
+def _bundle(ctx):
+    root = declare_output("bundle")
+    run_action(argv = ["/bin/sh", "-c", 'mkdir -p "$1"; echo u0 > "$1/generated.txt"', "sh", root], outputs = [root], cacheable = False)
+    return {"root": root}
+def _generated(ctx, implicit, chain = False, rewrite = False):
+    if ctx["deps"]:
+        src = ctx["deps"][0]["root"] + "/generated.txt"
+    else:
+        src = declare_output("generated.txt")
+        write_path(src, "u0\n")
+    out = declare_output("middle.txt" if chain else "out.txt")
+    rewritten = [ctx["deps"][0]["root"]] if rewrite else []
+    run_action(argv = ["/bin/sh", "-c", ctx["attr"]["step"].replace("src/u.txt", src), "sh", ctx["attr"]["signals"]], inputs = [] if implicit else [src] + rewritten, rewritten_inputs = rewritten, depends_on_prior_actions = implicit, outputs = [out], stdout = out)
+    if chain:
+        final = declare_output("out.txt")
+        run_action(argv = ["/bin/cat", out], depends_on_prior_actions = True, outputs = [final], stdout = final)
+    return {}
 def _file(ctx):
     out = declare_output("out.txt")
     run_action(argv = ["/bin/sh", "-c", ctx["attr"]["step"], "sh", ctx["attr"]["signals"]], inputs = ["src/u.txt"], outputs = [out], stdout = out)
@@ -122,6 +139,12 @@ def _in_place(ctx):
     run_action(argv = ["/bin/sh", "-c", "echo stamped >> src/stamped.txt; " + ctx["attr"]["step"], "sh", ctx["attr"]["signals"]], inputs = ["src/u.txt", "src/stamped.txt"], rewritten_inputs = ["src/stamped.txt"], outputs = [out], stdout = out)
     return {}
 attrs = [attr("step", "string"), attr("signals", "string")]
+bundle = target_kind(providers = ["bundle"], verbs = [verb("build", ["default"])], impl = _bundle)
+child = target_kind(attrs = attrs, deps = [dep("deps", ["bundle"])], verbs = [verb("build", ["default"])], impl = lambda ctx: _generated(ctx, False, True))
+child_rewrite = target_kind(attrs = attrs, deps = [dep("deps", ["bundle"])], verbs = [verb("build", ["default"])], impl = lambda ctx: _generated(ctx, False, True, True))
+generated = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl = lambda ctx: _generated(ctx, False))
+chain = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl = lambda ctx: _generated(ctx, False, True))
+implicit = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl = lambda ctx: _generated(ctx, True))
 in_place = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl = _in_place)
 rewrites = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl = lambda ctx: _rewrites(ctx, ["src/u.txt"]))
 rewrites_undeclared = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl = lambda ctx: _rewrites(ctx, []))
@@ -208,9 +231,14 @@ creates = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl 
                 .unwrap();
                 std::fs::write(root.join("modules/k.star"), MODULE).unwrap();
             } else {
+                let (producer, deps) = if self.kind.starts_with("child") {
+                    ("bundle(name = 'producer')\n", "deps = ['./producer'], ")
+                } else {
+                    ("", "")
+                };
                 write!(
                     manifest,
-                    "load('modules/k.star', '{0}')\nmodules(paths = ['modules/*.star'])\n{0}(name = 'step', step = {1:?}, signals = {2:?})\n",
+                    "load('modules/k.star', '{0}', 'bundle')\nmodules(paths = ['modules/*.star'])\n{producer}{0}(name = 'step', {deps}step = {1:?}, signals = {2:?})\n",
                     self.kind,
                     STEP,
                     self.signals().display().to_string()
@@ -278,16 +306,28 @@ creates = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl 
 
         /// Build `checkout` with `edit` made while the step runs.
         fn build_during(&self, checkout: &Path, edit: Edit) -> String {
+            self.build_with_text(checkout, edit, "u1")
+        }
+
+        fn build_with_text(&self, checkout: &Path, edit: Edit, text: &str) -> String {
             let signal = |name: &str| std::fs::write(self.signals().join(name), "").unwrap();
             let build = self.start(checkout);
             wait_for(&self.signals().join("started"));
+            let edit_input = |text| {
+                let path = match self.kind {
+                    "child" | "child_rewrite" => ".struo/out/producer/bundle/generated.txt",
+                    "generated" | "implicit" | "chain" => ".struo/out/step/generated.txt",
+                    _ => return save(checkout, text),
+                };
+                std::fs::write(checkout.join(path), format!("{text}\n")).unwrap();
+            };
             if edit != Edit::None {
-                save(checkout, "u1");
+                edit_input(text);
             }
             signal("read");
             wait_for(&self.signals().join("done"));
             if edit == Edit::Undone {
-                save(checkout, "u0");
+                edit_input("u0");
             }
             signal("end");
             let output = build.wait_with_output().unwrap();
@@ -353,6 +393,38 @@ creates = target_kind(attrs = attrs, verbs = [verb("build", ["default"])], impl 
         let second = fixture.checkout("second");
         assert_eq!(fixture.build(&second), "u0");
         assert_eq!(fixture.runs(), 1, "{kind}: an undisturbed result is shared");
+    }
+
+    #[test]
+    fn different_undone_edits_do_not_share_an_implicit_consumer() {
+        for kind in ["chain", "child", "child_rewrite"] {
+            let fixture = Fixture::new(kind, false);
+            for text in ["u1", "u2"] {
+                let checkout = fixture.checkout(text);
+                assert_eq!(fixture.build_with_text(&checkout, Edit::Undone, text), text);
+                for name in ["started", "read", "done", "end"] {
+                    std::fs::remove_file(fixture.signals().join(name)).unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_consumer_never_shares_a_result_from_a_changed_generated_input() {
+        for kind in ["generated", "implicit"] {
+            for edit in [Edit::None, Edit::Kept, Edit::Undone] {
+                let fixture = Fixture::new(kind, false);
+                let first = fixture.checkout("first");
+                let built = if edit == Edit::None { "u0" } else { "u1" };
+                assert_eq!(fixture.build_during(&first, edit), built, "{edit:?}");
+                assert_eq!(fixture.build(&fixture.checkout("second")), "u0", "{edit:?}");
+                assert_eq!(
+                    fixture.runs(),
+                    if edit == Edit::None { 1 } else { 2 },
+                    "{kind} {edit:?}"
+                );
+            }
+        }
     }
 
     #[test]

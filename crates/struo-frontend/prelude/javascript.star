@@ -222,8 +222,10 @@ def _javascript_build_impl(ctx, suite = "", target_kind = "javascript_build", pn
             entries.extend([distribution + "/" + path for path in ["bin/pnpm.mjs", "dist/pnpm.cjs", "dist/pnpm.mjs", "dist/pnpm.js"] if host_file_exists(distribution + "/" + path)])
         manager_content = "\x00" + "\x00".join([host_file_sha256(path) for path in _unique(entries)])
         pnpm_env["COREPACK_ENABLE_NETWORK"] = "0"
+        # We check the pin below. Even `error` lets pnpm sync its own
+        # distribution into the staged lockfile before running the script.
         for prefix in ["npm_config_", "pnpm_config_"]:
-            pnpm_env.update({prefix + "manage_package_manager_versions": "false", prefix + "pm_on_fail": "error"})
+            pnpm_env.update({prefix + "manage_package_manager_versions": "false", prefix + "pm_on_fail": "ignore"})
     manager_version = tools.get("version") or host_command(version_argv, env = pnpm_env, cwd = "/" if plain_pnpm else workspace_root() + "/" + dependency["javascript_source_root"]).strip()
     if plain_pnpm:
         pin = (pnpm_manifest.get("packageManager") or "").split("+", 1)[0]

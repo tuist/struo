@@ -10,7 +10,7 @@
 //! undone by then. So the check compares each source's metadata, which every
 //! write moves, with what it was while the contents matched the key.
 
-use std::collections::HashSet;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -126,9 +126,19 @@ impl SourceStamp {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Origin {
+    Source,
+    Projection,
+    Fingerprint(fn(&Path) -> Option<Digest>),
+    File,
+    Raw,
+}
+
 struct Source {
     path: String,
     digest: Digest,
+    origin: Origin,
     stamp: Arc<SourceStamp>,
     /// The paths below this source that the command writes, relative to it.
     written: Vec<String>,
@@ -151,12 +161,7 @@ impl SourceCheck {
         sources: impl IntoIterator<Item = (String, Digest)>,
         written: &[String],
     ) -> Self {
-        Self::begin_with(workspace, sources, written, |path, digest| {
-            let stamp = SourceStamp::of(workspace, path).ok()?;
-            digest_source_path(workspace, path)
-                .is_ok_and(|actual| actual == *digest)
-                .then(|| Arc::new(stamp))
-        })
+        Self::empty(workspace).verify(sources, written, Origin::Source)
     }
 
     /// [`Self::begin`] with `stamp` answering for each source: a stamp taken
@@ -165,16 +170,91 @@ impl SourceCheck {
         workspace: &Path,
         sources: impl IntoIterator<Item = (String, Digest)>,
         written: &[String],
-        mut stamp: impl FnMut(&str, &Digest) -> Option<Arc<SourceStamp>>,
+        stamp: impl FnMut(&str, &Digest) -> Option<Arc<SourceStamp>>,
     ) -> Self {
-        let mut check = Self {
+        Self::empty(workspace).extend(sources, written, Origin::Source, stamp)
+    }
+
+    fn empty(workspace: &Path) -> Self {
+        Self {
             workspace: workspace.to_path_buf(),
             sources: Vec::new(),
             changed: None,
-        };
+        }
+    }
+
+    /// Check generated inputs against their captured blobs, not a source digest
+    /// or an output stamp that may have been recorded after the capture.
+    #[must_use]
+    pub fn with_outputs(
+        self,
+        files: KeyedSources,
+        raw: KeyedSources,
+        projected: KeyedSources,
+        written: &[String],
+    ) -> Self {
+        self.verify(files, written, Origin::File)
+            .verify(raw, written, Origin::Raw)
+            .verify(projected, written, Origin::Projection)
+    }
+
+    /// Uncached trees have only a producer fingerprint, not restorable bytes.
+    #[must_use]
+    pub fn with_fingerprints(
+        self,
+        outputs: KeyedSources,
+        children: Vec<String>,
+        written: &[String],
+        rewritten: &[String],
+        fingerprint: fn(&Path) -> Option<Digest>,
+    ) -> Self {
+        // The producer fingerprint covers missing children too. Only a
+        // rewrite exemption for an ancestor requires an independent stamp.
+        let workspace = self.workspace.clone();
+        let children = children
+            .into_iter()
+            .filter(|path| rewritten.iter().any(|root| holds(root, path)))
+            .map(|path| {
+                let digest =
+                    digest_source_path(&workspace, &path).unwrap_or_else(|_| unrepeatable_digest());
+                (path, digest)
+            });
+        self.verify(children, written, Origin::Projection).verify(
+            outputs,
+            written,
+            Origin::Fingerprint(fingerprint),
+        )
+    }
+
+    fn verify(
+        self,
+        outputs: impl IntoIterator<Item = (String, Digest)>,
+        written: &[String],
+        origin: Origin,
+    ) -> Self {
+        if self.changed.is_some() {
+            return self;
+        }
+        let workspace = self.workspace.clone();
+        self.extend(outputs, written, origin, |path, digest| {
+            let stamp = SourceStamp::of(&workspace, path).ok()?;
+            origin
+                .matches(&workspace, path, *digest)
+                .then(|| Arc::new(stamp))
+        })
+    }
+
+    fn extend(
+        mut self,
+        sources: impl IntoIterator<Item = (String, Digest)>,
+        written: &[String],
+        origin: Origin,
+        mut stamp: impl FnMut(&str, &Digest) -> Option<Arc<SourceStamp>>,
+    ) -> Self {
+        let workspace = &self.workspace;
         for (path, digest) in sources {
             let Some(stamp) = stamp(&path, &digest) else {
-                check.changed = Some(path);
+                self.changed = Some(path);
                 break;
             };
             // The command replaces this source, so only what it read counts.
@@ -184,33 +264,17 @@ impl SourceCheck {
             let mut source = Source {
                 path,
                 digest,
+                origin,
                 stamp,
                 written: Vec::new(),
             };
-            let below = written
-                .iter()
-                .filter_map(|written| {
-                    written
-                        .strip_prefix(source.path.as_str())?
-                        .strip_prefix('/')
-                })
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            if !below.is_empty() {
-                let relative = below.iter().map(String::as_str).collect::<Vec<_>>();
-                let partial = SourceStamp::without(workspace, &source.path, &relative);
-                // The full stamp still fits after the partial one was taken,
-                // so both describe the contents that the key names.
-                let Some(partial) = partial.ok().filter(|_| source.is_unchanged(workspace)) else {
-                    check.changed = Some(source.path);
-                    break;
-                };
-                source.stamp = Arc::new(partial);
-                source.written = below;
+            if !source.exclude(workspace, written) {
+                self.changed = Some(source.path);
+                break;
             }
-            check.sources.push(source);
+            self.sources.push(source);
         }
-        check
+        self
     }
 
     /// Stop checking the sources in `paths`, which the command itself changes.
@@ -218,8 +282,16 @@ impl SourceCheck {
     /// `paths` does not cover the sources below it that the key names too.
     #[must_use]
     pub fn allow_changes(mut self, paths: &[String]) -> Self {
-        let paths = paths.iter().collect::<HashSet<_>>();
+        if paths.is_empty() || self.changed.is_some() {
+            return self;
+        }
         self.sources.retain(|source| !paths.contains(&source.path));
+        for source in &mut self.sources {
+            if !source.exclude(&self.workspace, paths) {
+                self.changed = Some(source.path.clone());
+                break;
+            }
+        }
         self
     }
 
@@ -249,9 +321,11 @@ impl SourceCheck {
             return key;
         }
         let same_contents = self.changed.is_none()
-            && self.sources.iter().all(|source| {
-                digest_source_path(&self.workspace, &source.path)
-                    .is_ok_and(|digest| digest == source.digest)
+            && self.sources.iter().all(|source| match source.origin {
+                Origin::Source => source.matches(&self.workspace),
+                // Different transient edits can produce different outputs
+                // even when both restore the generated input before exit.
+                _ => source.is_unchanged(&self.workspace),
             });
         if same_contents {
             Digest::of_bytes(&[b"struo.touched-sources.v1\0".as_slice(), key.as_bytes()].concat())
@@ -261,7 +335,86 @@ impl SourceCheck {
     }
 }
 
+impl Origin {
+    fn matches(self, workspace: &Path, relative: &str, expected: Digest) -> bool {
+        if matches!(self, Self::Source | Self::Projection) {
+            return digest_source_path(workspace, relative).is_ok_and(|digest| digest == expected);
+        }
+        let path = &workspace.join(relative);
+        if let Self::Fingerprint(fingerprint) = self {
+            return fingerprint(path) == Some(expected);
+        }
+        let Ok(metadata) = path.symlink_metadata() else {
+            return false;
+        };
+        if !metadata.is_file() {
+            return false;
+        }
+        if matches!(self, Self::Raw) {
+            return crate::file_blob::digest_raw_file(path, &metadata)
+                .is_ok_and(|digest| digest == expected);
+        }
+        if crate::file_blob::digest_file_blob(path, &metadata)
+            .is_ok_and(|digest| digest == expected)
+        {
+            return true;
+        }
+        let mut remote = crate::digest_writer::DigestWriter::default();
+        if remote
+            .write_all(crate::outputs::REMOTE_OUTPUT_MAGIC)
+            .is_ok()
+            && crate::file_blob::write_file_blob(path, &metadata, &mut remote).is_ok()
+            && remote.finish() == expected
+        {
+            return true;
+        }
+        // Older caches stored plain bytes. Never accept a framed blob copied
+        // verbatim over the file it describes as the decoded contents.
+        let Ok(mut file) = std::fs::File::open(path) else {
+            return false;
+        };
+        let mut prefix = Vec::new();
+        if (&mut file).take(32).read_to_end(&mut prefix).is_err()
+            || prefix.starts_with(crate::file_blob::FILE_BLOB_MAGIC)
+            || prefix.starts_with(crate::outputs::REMOTE_OUTPUT_MAGIC)
+            || prefix.starts_with(crate::execute::git::snapshot::MAGIC)
+            || crate::directory_blob::is_directory_blob(&prefix)
+        {
+            return false;
+        }
+        let mut raw = crate::digest_writer::DigestWriter::default();
+        raw.write_all(&prefix).is_ok()
+            && std::io::copy(&mut file, &mut raw).is_ok()
+            && raw.finish() == expected
+    }
+}
+
 impl Source {
+    fn exclude(&mut self, workspace: &Path, paths: &[String]) -> bool {
+        let mut excluded = self.written.clone();
+        excluded.extend(
+            paths.iter().filter_map(|path| {
+                Some(path.strip_prefix(&self.path)?.strip_prefix('/')?.to_owned())
+            }),
+        );
+        if excluded.len() == self.written.len() {
+            return true;
+        }
+        let relative = excluded.iter().map(String::as_str).collect::<Vec<_>>();
+        let partial = SourceStamp::without(workspace, &self.path, &relative);
+        // Both stamps must describe the contents that the key names.
+        let Some(partial) = partial.ok().filter(|_| self.is_unchanged(workspace)) else {
+            return false;
+        };
+        self.stamp = Arc::new(partial);
+        self.written = excluded;
+        true
+    }
+
+    fn matches(&self, workspace: &Path) -> bool {
+        self.origin.matches(workspace, &self.path, self.digest)
+    }
+
     fn is_unchanged(&self, workspace: &Path) -> bool {
         let written = self.written.iter().map(String::as_str).collect::<Vec<_>>();
         SourceStamp::without(workspace, &self.path, &written).is_ok_and(|now| {
@@ -270,8 +423,7 @@ impl Source {
                 // settle a directory the command writes into.
                 && (self.stamp.settled
                     || !written.is_empty()
-                    || digest_source_path(workspace, &self.path)
-                        .is_ok_and(|digest| digest == self.digest))
+                    || self.matches(workspace))
         })
     }
 }
@@ -419,6 +571,53 @@ mod tests {
         workspace.write("src/b/c.txt", "c1");
         workspace.write("src/b/c.txt", "c0");
         assert_eq!(check.changed(), Some("src"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn links_to_outputs_and_their_parents_do_not_hide_edits_to_siblings() {
+        let workspace = Workspace::new();
+        for (link, target) in [("tool", "b/tool"), ("package", "b")] {
+            std::os::unix::fs::symlink(target, workspace.0.path().join("src").join(link)).unwrap();
+        }
+        settle();
+        let check = workspace.check("src", &["src/b/tool"]);
+        workspace.write("src/b/tool", "generated");
+        assert_eq!(check.changed(), None);
+        workspace.write("src/b/c.txt", "edited");
+        assert_eq!(check.changed(), Some("src"));
+    }
+
+    #[test]
+    fn rewriting_a_child_still_checks_the_rest_of_the_tree() {
+        let workspace = Workspace::new();
+        settle();
+        let check = workspace
+            .check("src", &[])
+            .allow_changes(&["src/a.txt".into()]);
+        workspace.write("src/a.txt", "a1");
+        assert_eq!(check.changed(), None);
+        workspace.write("src/b/c.txt", "c1");
+        assert_eq!(check.changed(), Some("src"));
+    }
+
+    #[test]
+    fn remote_generated_files_match_until_edited() {
+        let workspace = Workspace::new();
+        let path = workspace.0.path().join("src/a.txt");
+        let mut blob = crate::outputs::REMOTE_OUTPUT_MAGIC.to_vec();
+        crate::file_blob::write_file_blob(&path, &path.metadata().unwrap(), &mut blob).unwrap();
+        let check = SourceCheck::begin(workspace.0.path(), [], &[]).with_outputs(
+            vec![("src/a.txt".into(), Digest::of_bytes(&blob))],
+            vec![],
+            vec![],
+            &[],
+        );
+        assert_eq!(check.changed(), None);
+        workspace.write("src/a.txt", "a1");
+        assert_eq!(check.changed(), Some("src/a.txt"));
+        std::fs::write(&path, &blob).unwrap();
+        assert!(!Origin::File.matches(workspace.0.path(), "src/a.txt", Digest::of_bytes(&blob)));
     }
 
     #[test]
