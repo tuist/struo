@@ -807,6 +807,51 @@ impl SourceDigestCache {
         verified
     }
 
+    /// A description taken right after an output was written can't tell a later
+    /// write apart, so the next build reads the whole output again. Do that now,
+    /// and save the descriptions unless `stopped` says not to.
+    pub(crate) fn settle_outputs(&self, workspace: &Path, stopped: impl Fn() -> bool) {
+        let unsettled = self
+            .inner
+            .output_entries
+            .read()
+            .expect("output digest cache lock poisoned")
+            .iter()
+            .filter(|(_, entry)| entry.fingerprint.unsettled.is_some())
+            .map(|(path, entry)| (path.clone(), entry.digest))
+            .collect::<Vec<_>>();
+        for (relative, digest) in unsettled {
+            if stopped() {
+                break;
+            }
+            let Some(described) = describe_output(workspace, &relative)
+                .filter(|described| described.fingerprint.unsettled.is_none())
+            else {
+                continue;
+            };
+            // Keep the description from before the read. This process can be held
+            // up for any time, and a build may replace the output meanwhile.
+            if content_matches(&workspace.join(&relative), digest) && !stopped() {
+                let entry = Entry {
+                    fingerprint: described.fingerprint,
+                    digest,
+                    tree: described.tree,
+                    linked: false,
+                };
+                self.inner
+                    .output_entries
+                    .write()
+                    .expect("output digest cache lock poisoned")
+                    .insert(relative, entry);
+                self.inner.dirty.store(true, Ordering::Relaxed);
+            }
+        }
+        if stopped() {
+            self.inner.dirty.store(false, Ordering::Release);
+        }
+        self.flush();
+    }
+
     fn mark_seen(&self, relative: &str) {
         self.inner
             .seen_outputs
