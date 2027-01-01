@@ -175,18 +175,8 @@ fn batch_succeeded(
     results: Option<&Value>,
     results_error: Option<&str>,
 ) -> bool {
-    let evidence_passed = results.is_some_and(|results| {
-        results["status"].as_str() == Some("passed")
-            && results["summary"]["failed"].as_u64() == Some(0)
-            && results["cases"].as_array().is_some_and(|cases| {
-                cases.iter().all(|case| {
-                    matches!(
-                        case["status"].as_str(),
-                        Some("passed" | "flaky" | "skipped" | "pending" | "todo" | "disabled")
-                    )
-                })
-            })
-    });
+    let evidence_passed =
+        results.is_some_and(|report| crate::commands::graph::test_results_passed(report, false));
     process_succeeded
         && if batch.test_filters.is_empty() {
             results.is_none() || evidence_passed

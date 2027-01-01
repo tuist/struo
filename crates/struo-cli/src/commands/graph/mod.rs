@@ -992,10 +992,7 @@ pub async fn test_with_filters(
                 result,
                 ..
             } = outcome;
-            let test_results = provider
-                .pointer("/test_info/outputs/results")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string);
+            let test_results = declared_test_results(&provider, "test")?;
             VerbRunRecord {
                 target: target.label.id.clone(),
                 kind: target.kind.clone(),
@@ -1033,19 +1030,13 @@ pub async fn test_with_filters(
             )
             .context("persisting test manifest")?;
         }
-        let test_results =
-            load_test_results_for_events(workspace, target_id, record.test_results.as_deref());
-        if record.result.exit_code == 0
-            && record.test_results.is_some()
-            && test_results
-                .as_ref()
-                .is_some_and(|results| results["status"].as_str() == Some("failed"))
-        {
-            record.result.exit_code = 1;
-        }
-        if record.result.exit_code != 0 {
-            record.status = "failed".to_string();
-        }
+        let test_results = apply_test_results(workspace, &mut record)?.or_else(|| {
+            crate::commands::query::test_results_value(workspace, target_id)
+                .inspect_err(|error| {
+                    tracing::debug!(error = %error, target = target_id, "could not load test results for the run event stream");
+                })
+                .ok()
+        });
         record_verb_run(workspace, &record).await;
         // Fan the normalized test-results blob out as
         // `TestSuiteStarted` / `TestCaseCompleted` / `TestSuiteCompleted`
@@ -1252,25 +1243,57 @@ async fn publish_test_results_events(
     bus.publish_all(events).await;
 }
 
-fn load_test_results_for_events(
-    workspace: &Path,
-    target_id: &str,
-    result_path: Option<&str>,
-) -> Option<serde_json::Value> {
-    let result = match result_path {
-        Some(result_path) => crate::commands::query::test_results_value_at(
-            workspace,
-            target_id,
-            Some(result_path),
-            &[],
-        ),
-        None => crate::commands::query::test_results_value(workspace, target_id),
-    };
-    result
-        .inspect_err(|error| {
-            tracing::debug!(error = %error, target = target_id, "could not load test results for the run event stream");
+fn declared_test_results(provider: &serde_json::Value, verb: &str) -> Result<Option<String>> {
+    let declared = provider.pointer("/test_info/outputs/results");
+    let path = declared.and_then(serde_json::Value::as_str);
+    if verb == "test" && declared.is_some() && path.is_none() {
+        anyhow::bail!("test_info.outputs.results must be a path string");
+    }
+    Ok(path.map(str::to_string))
+}
+
+pub(super) fn test_results_passed(results: &serde_json::Value, allow_unknown: bool) -> bool {
+    results["status"] == "passed"
+        && results["summary"]["failed"] == 0
+        && results["cases"].as_array().is_some_and(|cases| {
+            cases.iter().all(|case| {
+                match case["status"].as_str() {
+                    Some("passed" | "flaky" | "skipped" | "pending" | "todo" | "disabled") => true,
+                    // Whole targets can list unobserved cases; batches require evidence.
+                    Some("unknown") => allow_unknown,
+                    _ => false,
+                }
+            })
         })
-        .ok()
+}
+
+fn apply_test_results(
+    workspace: &Path,
+    record: &mut VerbRunRecord,
+) -> Result<Option<serde_json::Value>> {
+    let report = record
+        .test_results
+        .as_deref()
+        .map(|path| {
+            crate::commands::query::test_results_value_at(
+                workspace,
+                &record.target,
+                Some(path),
+                &[],
+            )
+        })
+        .transpose()?;
+    if record.result.exit_code == 0
+        && report
+            .as_ref()
+            .is_some_and(|results| !test_results_passed(results, true))
+    {
+        record.result.exit_code = 1;
+    }
+    if record.result.exit_code != 0 {
+        record.status = "failed".to_string();
+    }
+    Ok(report)
 }
 
 #[allow(clippy::too_many_arguments)]
