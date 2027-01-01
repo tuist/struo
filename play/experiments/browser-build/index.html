@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Browser builds · Struo</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:5vh 5vw;max-width:1120px;background:#f8f7f3;color:#202820;font:16px/1.5 system-ui,sans-serif}
+header,footer,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer,label,small,pre,textarea,output{font:14px/1.6 ui-monospace,monospace}
+header{border-bottom:1px solid #bec5bb;padding-bottom:15px}header strong{font:700 22px system-ui;letter-spacing:-1px}
+h1{font:normal clamp(36px,5vw,60px)/1.1 Georgia,serif;letter-spacing:-.04em;margin:32px 0 10px}
+p,small,footer{color:#505b53}p{margin:0 0 28px}main{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:24px}
+section{min-width:0;display:flex;flex-direction:column}h2{font-size:16px;margin:0 0 12px}textarea,pre,article{border:1px solid #cbd1c8;background:white;border-radius:8px;padding:12px}
+textarea{display:block;width:100%;resize:vertical;margin:4px 0 10px;height:117px;color:inherit}pre{margin:4px 0 10px;flex:1;white-space:pre-wrap;overflow-wrap:anywhere;max-height:270px;overflow:auto}
+article{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}article[data-state=Ran]{background:#def2d9;border-color:#90bb88}article[data-state=Cached]{background:#e2ebff;border-color:#a2b9e4}
+article[data-state=Running]{background:#fff2ca}
+button{border:none;border-radius:7px;font:600 16px system-ui;padding:13px 25px;background:#1d482e;color:white;cursor:pointer}button:hover{background:#316441}button:disabled{opacity:.6}
+.controls{border-top:1px solid #bec5bb;padding:16px 0;margin-top:12px}footer{font-size:12px}output{overflow-wrap:anywhere;white-space:pre-wrap;max-width:100%}
+#manifest{height:202px;background:#202820;color:#ecf5e3;font-size:13px;line-height:1.45;white-space:pre;overflow:auto}#graph{gap:8px;overflow-wrap:anywhere}#graph small{font-size:12px}#graph article{padding:9px}article[data-state=Failed]{background:#ffe4d9}#graph span{flex:1;min-width:0}#graph span small{display:block}h1{font-size:clamp(32px,4vw,46px);margin:16px 0 6px}p{margin-bottom:12px}body{padding-top:18px}
+@media(max-width:760px){#manifest{white-space:pre-wrap;height:32vh}main{grid-template-columns:1fr}.inputs{display:grid;grid-template-columns:1fr 1fr;gap:10px}.inputs h2{grid-column:1/-1;margin:0}label{min-width:0}pre{min-height:90px}body{padding:20px}header{font-size:12px}}
+</style>
+<header><strong>struo / play</strong><span id="host"></span></header>
+<h1>Build a catalog with Starlark</h1>
+<p>Change <code>deduplicate</code> to <code>False</code> to keep both pears. The tab evaluates Starlark and schedules actions. The demo runs three JavaScript commands, not the full CLI engine.</p>
+<label>struo.star<textarea id="manifest" maxlength="8192" spellcheck="false">deduplicate = True
+parts = []
+for path in glob(["*.txt"]):
+    name = path[:-4]
+    genrule(name = name, srcs = [path], cmd = "sort $&lt; > $@", outs = [name + ".sorted"])
+    parts.append("./" + name)
+genrule(name = "merge", srcs = parts, cmd = "sort $(SRCS) > $@", outs = ["merged.txt"])
+if deduplicate:
+    genrule(name = "catalog", srcs = ["./merge"], cmd = "uniq $&lt; > $@", outs = ["catalog.txt"])</textarea></label>
+<div class="controls"><button disabled>Build catalog</button><output aria-live="polite">Loading Starlark…</output></div>
+<main>
+  <section class="inputs"><h2>Input files</h2>
+    <label>north.txt<textarea maxlength="4096" spellcheck="false">Pear
+Apple
+Plum</textarea></label>
+    <label>south.txt<textarea maxlength="4096" spellcheck="false">Lemon
+Pear
+Fig</textarea></label>
+  </section>
+  <section><h2>Action graph</h2><section id="graph">Build to evaluate struo.star</section></section>
+  <section><h2>Output file</h2><label for="result">Last declared target</label><pre id="result">No build yet</pre></section>
+</main>
+<footer><span id="memory"></span><span id="note"></span></footer>
+<script type="module" src="./app.mjs"></script>
+</html>
