@@ -93,7 +93,19 @@ def _swiftpm_metadata_impl(ctx):
         output = declare_output("tools-version.txt" if operation == "tools" else "manifest.json")
         native_context = _swiftpm_native_context(attrs["swift"], attrs.get("environment") or {})
         native_source = _xcode_normalize_path(source if source.startswith("/") else workspace_root() + "/" + source)
-        _swiftpm_registry_configuration_at(native_source, native_context)
+        configuration = _swiftpm_registry_configuration_at(native_source, native_context)
+        identity = attrs["toolchain_identity"]
+        revision = attrs.get("revision", "")
+        pinned = len(revision) in [40, 64] and all([c in "0123456789abcdef" for c in revision.lower().elems()])
+        reuse = bool(identity and pinned and not attrs.get("source_inputs") and not attrs.get("discovery"))
+        if reuse:
+            path = native_source + "/Package.swift"
+            reuse = not host_symlink_target(path) and not any([name.lower().startswith("package@swift-") for name in host_read_dir(native_source)])
+            if reuse and operation == "manifest":
+                manifest = host_file_read(path, optional = True, capture_errors = True, max_bytes = 65536)
+                reuse = _swiftpm_literal_manifest(manifest["value"] or "")
+        if reuse:
+            identity += "\x00" + content_sha256(_json_encode(["swiftpm-metadata-v1", revision, host_os(), host_arch(), configuration]))
         environment = dict(native_context["environment"], SWIFTPM_MODULECACHE_OVERRIDE = private_path("module-cache"), CLANG_MODULE_CACHE_PATH = private_path("module-cache"))
         argv = [attrs["swift"], "package", "--package-path", native_source, "--disable-automatic-resolution", "--disable-sandbox", "--disable-scm-to-registry-transformation", "--disable-keychain", "--netrc", "--netrc-file", private_empty_file(), "--manifest-cache", "none", "tools-version" if operation == "tools" else "dump-package"]
         if operation == "manifest" and attrs.get("_xcrun_lookups"):
@@ -107,10 +119,10 @@ def _swiftpm_metadata_impl(ctx):
             outputs = [output],
             stdout = output,
             env = environment,
-            toolchain_identity = attrs["toolchain_identity"],
+            toolchain_identity = identity,
             requires_toolchain = _apple_requires_text(argv, environment),
             sandbox = "read-only-workspace",
-            cacheable = False,
+            cacheable = reuse,
             network = "deny",
             success_exit_codes = [0, 1] if attrs.get("discovery") else [0],
             identifier = "swiftpm-" + operation,
@@ -470,6 +482,9 @@ def swift_package_resolution_round(ctx):
                     attrs["source_inputs"] = walk_workspace_files(source["path"])
                 else:
                     deps = [source["producer"]]
+                    # The compiler identity does not cover a custom Swift evaluator.
+                    if pin.get("kind") == "remoteSourceControl" and (state.get("attrs", {}).get("swift") or "swift") == "swift":
+                        attrs["revision"] = pin["revision"]
                 if operation == "manifest" and state.get("xcrun_lookups"):
                     attrs["_xcrun_lookups"] = state["xcrun_lookups"]
                 filenames = ["manifest.json" if operation == "manifest" else "tools-version.txt"]

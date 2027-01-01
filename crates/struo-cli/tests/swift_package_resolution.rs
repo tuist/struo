@@ -262,6 +262,176 @@ fn confined_native_manifest_evaluation_preserves_struo_selection() {
 }
 
 #[cfg(target_os = "macos")]
+mod manifest_replay {
+    use super::*;
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+
+    fn fixture(root: &Path, acquired: bool) -> Command {
+        let sdk = Command::new("xcrun")
+            .args(["--sdk", "macosx", "--show-sdk-path"])
+            .output()
+            .unwrap();
+        assert!(sdk.status.success());
+        let home = root.join("home");
+        std::fs::create_dir(&home).unwrap();
+        let origin = root.join("Library");
+        std::fs::create_dir(&origin).unwrap();
+        write_manifest(&origin, "First");
+        let (producer, source, revision) = if acquired {
+            run_git(&origin, &["init", "-q"]);
+            run_git(&origin, &["add", "Package.swift"]);
+            run_git(
+                &origin,
+                &[
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                ],
+            );
+            let revision = run_git(&origin, &["rev-parse", "HEAD"]);
+            (format!("swift_package_metadata(name = 'source', operation = 'source', location = {origin:?}, revision = {revision:?})\n"), "source = '.struo/out/source/source', deps = ['./source']", revision)
+        } else {
+            (String::new(), "source = 'Library'", "a".repeat(40))
+        };
+        let wrapper = root.join("swift-probe");
+        std::fs::write(
+            &wrapper,
+            r#"#!/bin/sh
+set -eu
+case "$*" in *dump-package)
+    test ! -e refuse || exit 42
+    if test -p gate; then read -r token < gate; fi
+esac
+exec /usr/bin/xcrun swift "$@"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(root.join("struo.star"), format!(
+            "{producer}swift_package_metadata(name = 'manifest', operation = 'manifest', {source}, revision = {revision:?}, swift = {wrapper:?}, toolchain_identity = 'replay-test', environment = {{'SDKROOT': {:?}}})\n",
+            String::from_utf8(sdk.stdout).unwrap().trim(),
+        )).unwrap();
+        let build = |target: &str| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
+            command
+                .current_dir(root)
+                .args(["--format", "json", "build", target])
+                .env("HOME", &home)
+                .env("CFFIXED_USER_HOME", &home)
+                .env("XDG_CACHE_HOME", root.join("cache"))
+                .env("STRUO_CHANGE_TRACKER", "0")
+                .env("STRUO_CACHE_PROVIDER", "local")
+                .env_remove("TUIST_TOKEN");
+            command
+        };
+        if acquired {
+            assert!(build("source").status().unwrap().success());
+        }
+        build("manifest")
+    }
+
+    fn write_manifest(dir: &Path, name: &str) {
+        let text = format!("// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: {name:?})\n");
+        std::fs::write(dir.join("Package.swift"), text).unwrap();
+    }
+
+    fn check(root: &Path, output: std::process::Output, expected: &str) {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let out = root.join(".struo/out");
+        let metadata: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(out.join("manifest/manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(metadata["name"], expected);
+        std::fs::remove_dir_all(out.join("manifest")).unwrap();
+    }
+
+    #[test]
+    fn restore_after_edit_during_evaluation() {
+        check_edit(false);
+    }
+
+    #[test]
+    fn restore_after_edit_in_acquired_tree() {
+        check_edit(true);
+    }
+
+    fn check_edit(acquired: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let mut build = fixture(&root, acquired);
+        let source = root.join(if acquired {
+            ".struo/out/source/source"
+        } else {
+            "Library"
+        });
+        let gate = root.join("gate");
+        assert!(Command::new("mkfifo")
+            .arg(&gate)
+            .status()
+            .unwrap()
+            .success());
+        let mut child = build.stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let start = Instant::now();
+        // The writer opens only once the wrapper is waiting, after Struo keyed the input.
+        let mut writer = loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&gate)
+            {
+                Ok(writer) => break writer,
+                Err(e) if e.raw_os_error() == Some(libc::ENXIO) => {
+                    assert!(
+                        child.try_wait().unwrap().is_none(),
+                        "build exited before dump-package"
+                    );
+                    if start.elapsed() > Duration::from_secs(60) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        panic!("timed out waiting for dump-package");
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => panic!("opening gate: {e}"),
+            }
+        };
+        write_manifest(&source, "Second");
+        writeln!(writer, "go").unwrap();
+        check(&root, child.wait_with_output().unwrap(), "Second");
+        std::fs::remove_file(gate).unwrap();
+        write_manifest(&source, "First");
+        check(&root, build.output().unwrap(), "First");
+        std::fs::write(root.join("refuse"), "").unwrap();
+        check(&root, build.output().unwrap(), "First");
+    }
+
+    #[test]
+    fn external_switch_invalidates_dynamic_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let mut build = fixture(&root, false);
+        let switch = root.join("switch.txt");
+        std::fs::write(root.join("Library/Package.swift"), format!(
+            "// swift-tools-version: 6.0\nimport PackageDescription\nimport Foundation\nlet package = Package(name: try String(contentsOfFile: {switch:?}, encoding: .utf8))\n"
+        )).unwrap();
+        for name in ["First", "Second"] {
+            std::fs::write(&switch, name).unwrap();
+            check(&root, build.output().unwrap(), name);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 #[allow(clippy::too_many_lines)]
 fn native_manifest_uses_private_configuration_and_stays_fresh() {
