@@ -69,7 +69,7 @@ impl TuistCache {
         };
         let rpc_started = Instant::now();
         let admission_seconds = admitted.elapsed().as_secs_f64();
-        let response = retry::grpc("get blobs", || {
+        let response = retry::grpc(self, "get blobs", || {
             let channel = channel.clone();
             let request = request.clone();
             async move {

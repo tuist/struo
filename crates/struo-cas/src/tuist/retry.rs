@@ -39,7 +39,21 @@ impl From<Error> for Failure {
 /// content or by a key whose value the write fully replaces. Streaming callers
 /// must recreate the body and upload resource for every attempt, not replay a
 /// partially consumed stream.
-pub(super) async fn grpc<T, F, Fut>(operation: &'static str, mut call: F) -> Result<T>
+pub(super) async fn grpc<T, F, Fut>(
+    cache: &super::TuistCache,
+    operation: &'static str,
+    call: F,
+) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = std::result::Result<T, Failure>>,
+{
+    run(&cache.config().provider_name, operation, call)
+        .await
+        .map_err(|error| cache.provider_error(error))
+}
+
+async fn run<T, F, Fut>(provider: &str, operation: &'static str, mut call: F) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = std::result::Result<T, Failure>>,
@@ -56,20 +70,22 @@ where
                 let delay = hint.unwrap_or_default().saturating_add(jittered(attempt));
                 if started.elapsed() + delay >= RETRY_BUDGET {
                     tracing::warn!(
+                        provider,
                         operation,
                         attempt,
                         code = ?status.code(),
-                        "Tuist cache RPC retry budget exhausted"
+                        "cache RPC retry budget exhausted"
                     );
                     return Err(super::status::grpc_error(operation, &status));
                 }
                 tracing::warn!(
+                    provider,
                     operation,
                     attempt,
                     delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
                     server_hint_ms = hint.map(|hint| u64::try_from(hint.as_millis()).unwrap_or(u64::MAX)),
                     error = %super::status::grpc_status_message(&status),
-                    "retrying Tuist cache RPC after a transient failure"
+                    "retrying cache RPC after a transient failure"
                 );
                 tokio::time::sleep(delay).await;
             }
@@ -159,7 +175,7 @@ mod tests {
             ))),
             Ok(9),
         ]);
-        let value = grpc("get action result", || {
+        let value = run("test", "get action result", || {
             std::future::ready(outcomes.pop_front().unwrap())
         })
         .await
@@ -172,7 +188,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_hint_beyond_the_budget_ends_retries() {
         let mut calls = 0;
-        let error = grpc::<(), _, _>("get action result", || {
+        let error = run::<(), _, _>("test", "get action result", || {
             calls += 1;
             async {
                 tokio::time::sleep(RETRY_BUDGET.saturating_sub(Duration::from_secs(10))).await;
@@ -197,7 +213,7 @@ mod tests {
             Code::FailedPrecondition,
         ] {
             let mut calls = 0;
-            assert!(grpc::<(), _, _>("get action result", || {
+            assert!(run::<(), _, _>("test", "get action result", || {
                 calls += 1;
                 std::future::ready(Err(Failure::Rpc(hint(code, Duration::from_millis(1)))))
             })
@@ -211,7 +227,7 @@ mod tests {
     async fn retries_stop_struo_the_total_budget_is_spent() {
         let started = Instant::now();
         let mut calls = 0;
-        let error = grpc::<(), _, _>("head blob", || {
+        let error = run::<(), _, _>("test", "head blob", || {
             calls += 1;
             async {
                 // Each attempt fails slowly, as a remote that accepts the
@@ -237,7 +253,7 @@ mod tests {
             Ok(42),
         ]);
         assert_eq!(
-            grpc("put blob", || std::future::ready(
+            run("test", "put blob", || std::future::ready(
                 outcomes.pop_front().unwrap()
             ))
             .await
@@ -250,7 +266,7 @@ mod tests {
     #[tokio::test]
     async fn persistent_transport_failures_stop_after_three_attempts() {
         let mut calls = 0;
-        let error = grpc::<(), _, _>("head blob", || {
+        let error = run::<(), _, _>("test", "head blob", || {
             calls += 1;
             std::future::ready(Err(Failure::Rpc(Status::unavailable("offline"))))
         })
@@ -294,7 +310,7 @@ mod tests {
             let attempts = Arc::clone(&attempts);
             tasks.push(tokio::spawn(async move {
                 for _ in 0..150 {
-                    grpc("discover capabilities", || {
+                    run("test", "discover capabilities", || {
                         let mut client = client.clone();
                         attempts.fetch_add(1, Ordering::Relaxed);
                         async move {
@@ -333,7 +349,7 @@ mod tests {
     #[tokio::test]
     async fn request_timeouts_are_not_retried() {
         let mut calls = 0;
-        let error = grpc::<(), _, _>("put blob", || {
+        let error = run::<(), _, _>("test", "put blob", || {
             calls += 1;
             let mut status = Status::cancelled("Timeout expired");
             status.set_source(std::sync::Arc::new(tonic::TimeoutExpired(())));
@@ -364,7 +380,7 @@ mod tests {
         ] {
             let mut outcome = Some(failure);
             let mut calls = 0;
-            assert!(grpc::<(), _, _>("put blob", || {
+            assert!(run::<(), _, _>("test", "put blob", || {
                 calls += 1;
                 std::future::ready(Err(outcome.take().expect("must not retry")))
             })

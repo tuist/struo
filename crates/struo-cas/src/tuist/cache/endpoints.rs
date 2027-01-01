@@ -279,6 +279,7 @@ impl TuistCache {
             })
             .await
             .cloned()
+            .map_err(|error| self.provider_error(error))
     }
 
     /// Resolve authentication once per command. Tokens are proactively

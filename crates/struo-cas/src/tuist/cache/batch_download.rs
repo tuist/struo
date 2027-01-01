@@ -243,7 +243,7 @@ impl TuistCache {
                 let digest = &request.digest;
                 let remote = &request.remote;
                 let result = tokio::select! {
-                    result = retry::grpc("get blob", || {
+                    result = retry::grpc(self, "get blob", || {
                         let first = first.take();
                         let owner = Arc::clone(&request.owner);
                         async move {
