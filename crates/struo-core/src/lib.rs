@@ -189,7 +189,9 @@ pub use runner::{
     run_uncached_admitted_leaving_outputs, run_uncached_contract, run_uncached_observed,
     run_with_cache, run_with_cache_streaming, CacheState, Outcome, RunOpts, Runner,
 };
-pub use source_check::{unrepeatable_digest, KeyedSources, SourceCheck, SourceStamp};
+pub use source_check::{
+    unrepeatable_digest, writes_move_metadata, KeyedSources, SourceCheck, SourceStamp,
+};
 pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,
     SourceTransaction, SourceTransactionError, SourceTransactionResult, SourceUpdate,
