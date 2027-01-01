@@ -2692,14 +2692,10 @@ async fn build_one(
     if let Some(replay) = &replay {
         replay.observe(&target_id, &observations, &analysis.actions);
     }
-    let mut declared_inputs = struo_frontend::analysis::DeclaredInputs::concat(
-        analysis.actions.iter().map(|action| action.inputs.clone()),
-    );
-    let discovery_records = analysis
+    let mut action_inputs = analysis
         .actions
         .iter()
-        .filter_map(|action| action.input_discovery.as_ref())
-        .map(|discovery| discovery.record.clone())
+        .map(|action| (action.inputs.clone(), action.input_discovery.clone()))
         .collect::<Vec<_>>();
     tracing::trace!(
         target = %target_id,
@@ -2734,19 +2730,27 @@ async fn build_one(
     outcome.input_layer =
         InputLayer::between(&input_layers, &borrowed_inputs, &outcome.available_inputs);
     target_outcomes.note_used(&outcome);
-    // A file an action read outside its declared inputs has to reach the
-    // record too, or a change to it alone would skip the target.
+    // The record names what the actions read. That adds files read outside the
+    // declared inputs, and leaves out candidates nothing read: editing one of
+    // those keeps every action's result.
     let mut discovered_complete = true;
     let mut discovered = Vec::new();
-    for record in &discovery_records {
-        let Some(digest) = outcome.result.outputs.get(record) else {
+    for (inputs, discovery) in &mut action_inputs {
+        let Some((discovery, digest)) = discovery.as_ref().and_then(|discovery| {
+            let digest = outcome.result.outputs.get(&discovery.record)?;
+            Some((discovery, digest))
+        }) else {
             continue;
         };
         match actions::recorded_paths(&cache, digest).await {
             Ok(Some(paths)) => discovered.extend(paths),
             _ => discovered_complete = false,
         }
+        *inputs = std::mem::take(inputs).without(&discovery.candidates.iter().collect());
     }
+    let mut declared_inputs = struo_frontend::analysis::DeclaredInputs::concat(
+        action_inputs.into_iter().map(|(inputs, _)| inputs),
+    );
     // Hashing now is safe only for files no action read. A discovered file with
     // no digest may have changed since the action read it.
     if reuse_target_outcomes && !requires_action_replay && discovered_complete {

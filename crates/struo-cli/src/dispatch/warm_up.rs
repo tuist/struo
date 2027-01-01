@@ -17,7 +17,7 @@ const IOPRIO_WHO_PROCESS: libc::c_int = 1;
 #[cfg(target_os = "linux")]
 const IOPRIO_CLASS_IDLE: libc::c_int = 3 << 13;
 
-fn enabled() -> bool {
+pub(super) fn enabled() -> bool {
     let wanted = match std::env::var(ENABLED_ENV).ok().as_deref() {
         Some("0" | "false") => false,
         Some("1" | "true") => cfg!(any(target_os = "linux", target_os = "macos")),
