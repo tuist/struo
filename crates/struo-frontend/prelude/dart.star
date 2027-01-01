@@ -357,7 +357,7 @@ def _pub_locked_packages(ctx, pins):
     return packages
 
 def _pub_flutter(ctx):
-    return _pub_problem(ctx, "pub.flutter", "Struo cannot resolve packages that require the Flutter SDK.", "Run `flutter pub get` at the Flutter workspace root.")
+    return _pub_problem(ctx, "pub.flutter", "Struo does not support Flutter projects.", "Run `flutter pub get` at the Flutter workspace root and build with Flutter.")
 
 def _pub_skip(ctx, reason):
     if struo_lock_request(ctx) != None:

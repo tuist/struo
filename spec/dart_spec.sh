@@ -66,6 +66,8 @@ Describe 'Dart packages'
 
   check_flutter_error() {
     printf 'name: mobile\nenvironment: {sdk: ^3.6.0}\ndependencies: {flutter: {sdk: flutter}}\n' > "$WORKSPACE/pubspec.yaml"
+    if struo build > "$SPEC_ROOT/mobile.log" 2>&1; then return 1; fi
+    grep -q 'Struo does not support Flutter projects' "$SPEC_ROOT/mobile.log" || return
     if struo lock > "$SPEC_ROOT/flutter.log" 2>&1; then return 1; fi
     grep -q 'flutter pub get' "$SPEC_ROOT/flutter.log" || return
     test ! -e "$WORKSPACE/struo.lock/pub" || return
@@ -107,7 +109,12 @@ Describe 'Dart packages'
     printf 'name: sample\nenvironment: {sdk: ^3.6.0}\ndependencies: {package_config: 2.1.0, file: ">=6.0.0 <8.0.0"}\n' > "$WORKSPACE/pubspec.yaml"
     PATH="$SPEC_ROOT" struo lock > "$SPEC_ROOT/retain.log" 2>&1 || return
     grep -Fq '["1.8.2"]' "$WORKSPACE/struo.lock/pub/path.toml" || return
-    grep -Fq '["6.1.4"]' "$pin"
+    grep -Fq '["6.1.4"]' "$pin" || return
+    PATH="$SPEC_ROOT" struo lock --update file > "$SPEC_ROOT/named.log" 2>&1 || return
+    grep -Fq '["6.1.4"]' "$pin" || return
+    PATH="$SPEC_ROOT" struo lock --update file@7.0.1 > "$SPEC_ROOT/exact.log" 2>&1 || return
+    grep -Fq '["7.0.1"]' "$pin" || return
+    ! grep -Fq '["1.8.2"]' "$WORKSPACE/struo.lock/pub/path.toml"
   }
 
   It 'keeps a compatible pin when a direct dependency becomes transitive'

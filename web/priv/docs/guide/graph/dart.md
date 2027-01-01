@@ -31,13 +31,15 @@ package. Struo leaves your `pubspec.lock` and `.dart_tool` alone.
 
 Once Struo has pins, they take precedence over `pubspec.lock`. Builds fetch
 and verify the pinned archives, then ask Pub to check the resolution offline.
-Run `struo lock` after changing dependencies. It keeps compatible pins and
+Run `struo lock` after changing dependencies. It prefers compatible pins and
 removes unused ones. Use `struo lock --check` in CI to detect changes without
 writing them. Both commands can contact pub.dev and neither runs Pub.
 
-To upgrade a package, run `struo lock --update path` or request a specific
-version with `struo lock --update path@1.9.1`. Omit the package name to
-upgrade everything the manifests allow.
+`struo lock --update path` lets Struo choose a new version of `path` while
+preferring other pinned versions. Like `dart pub upgrade path`, this can
+leave `path` unchanged. To require a specific version and move conflicting
+pins if necessary, run `struo lock --update path@1.9.1`. Omit the package
+name to upgrade everything the manifests allow.
 
 For a package named `greeting` with `bin/greeting.dart`, try:
 
@@ -94,12 +96,15 @@ The extra files and environment variables apply to every suite in this
 workspace. Their values affect cache reuse. Use only non-secret settings.
 Remove a package from `cache_tests` to turn off reuse for that suite.
 
-For tests that launch Node or Chrome, you may need to list `PATH` or
-`CHROME_EXECUTABLE` in `test_env_inherit`. Tests use a private temporary
+If tests launch `dart` or another command by name, list `PATH` in
+`test_env_inherit`. Struo uses a private `PUB_CACHE`, so even with `PATH`,
+launchers that rely on `dart pub global activate` won't see your global
+packages. Use a standalone executable or a launcher that sets its own
+package cache. Keep test caching off when tools can change at the same path.
+
+For Chrome, you may also need `CHROME_EXECUTABLE`. Tests use a private temporary
 directory by default. If Chrome reports that its socket path is too long,
 set `TMPDIR` to a short, writable directory and list it in `test_env_inherit`.
-Leave caching off for these suites: replacing a browser at the same path
-doesn't change the value of the environment variable.
 
 ## Migration limits
 
