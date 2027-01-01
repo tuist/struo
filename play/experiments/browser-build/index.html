@@ -21,14 +21,15 @@ button{border:none;border-radius:7px;font:600 16px system-ui;padding:13px 25px;b
 </style>
 <header><strong>struo / play</strong><span id="host"></span></header>
 <h1>Build a catalog with Starlark</h1>
-<p>Change <code>deduplicate</code> to <code>False</code> to keep both pears. The tab evaluates Starlark and schedules actions. The demo runs three JavaScript commands, not the full CLI engine.</p>
+<p>Set <code>deduplicate</code> to <code>False</code> to keep both pears. The tab runs Struo’s filegroup and genrule rules. The demo server supports only sort, merge and unique.</p>
 <label>struo.star<textarea id="manifest" maxlength="8192" spellcheck="false">deduplicate = True
 parts = []
 for path in glob(["*.txt"]):
     name = path[:-4]
     genrule(name = name, srcs = [path], cmd = "sort $&lt; > $@", outs = [name + ".sorted"])
     parts.append("./" + name)
-genrule(name = "merge", srcs = parts, cmd = "sort $(SRCS) > $@", outs = ["merged.txt"])
+filegroup(name = "parts", srcs = parts)
+genrule(name = "merge", srcs = ["./parts"], cmd = "sort $(SRCS) > $@", outs = ["merged.txt"])
 if deduplicate:
     genrule(name = "catalog", srcs = ["./merge"], cmd = "uniq $&lt; > $@", outs = ["catalog.txt"])</textarea></label>
 <div class="controls"><button disabled>Build catalog</button><output aria-live="polite">Loading Starlark…</output></div>

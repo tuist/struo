@@ -1,46 +1,73 @@
-import init, { evaluate } from "./browser_build.js";
+import init, { analyze, evaluate, schedule } from "./browser_build.js";
 
-// Only these templates have matching executors. Never pass manifest text to a shell.
-function lower({ name, srcs, attrs, kind, ...extra }, names, paths, native) {
-  if (kind !== "genrule" || Object.keys(extra).length || !Array.isArray(srcs) ||
-      !Array.isArray(attrs?.outs) || attrs.outs.length !== 1 || Object.keys(attrs).length !== 2 ||
-      !/^[\w.-]+$/.test(attrs.outs[0]) || typeof attrs.outs[0] !== "string") {
-    throw Error(`${name}: use genrule with name, srcs, cmd and one output`);
+const validName = value => typeof value === "string" && /^[\w][\w.-]{0,47}$/.test(value);
+
+function dependencies({ name, srcs, attrs = {}, kind, ...extra }, paths) {
+  if (!validName(name) || Object.keys(extra).length || !Array.isArray(srcs)) {
+    throw Error("Use root targets with a name and a list of sources");
   }
-  const refs = srcs.map(path => {
-    if (paths.includes(path)) return path;
-    if (typeof path === "string" && path.startsWith("./") && names.has(path.slice(2))) return names.get(path.slice(2));
-    throw Error(`${name}: unknown input ${path}`);
+  if (kind === "genrule") {
+    if (!Array.isArray(attrs.outs) || attrs.outs.length !== 1 || !validName(attrs.outs[0]) ||
+        Object.keys(attrs).some(key => !["cmd", "cmd_bash", "outs"].includes(key))) {
+      throw Error(`${name}: use cmd or cmd_bash and one output filename`);
+    }
+  } else if (kind !== "filegroup" || Object.keys(attrs).length) {
+    throw Error(`${name}: the demo supports genrule and filegroup`);
+  }
+  return [name, srcs.filter(path => !paths.includes(path)).map(path => {
+    if (typeof path !== "string" || !path.startsWith("./")) throw Error(`${name}: unknown input ${path}`);
+    return path.slice(2);
+  })];
+}
+
+// Match the rule's expanded action, never user-supplied patterns or partial commands.
+function adapt({ name, actions: [action] }, producers, native) {
+  const { argv, inputs, outputs: [file], env } = action;
+  const refs = inputs.map(path => {
+    if (!producers.has(path)) throw Error(`${name}: missing input ${path}`);
+    return producers.get(path);
   });
-  const templates = native ? [
-    ["gcc -c $< -o $@", ["input.c"], ["/usr/bin/gcc", "-c", "input.c", "-o", "obj"], "obj"],
-    ["gcc $(SRCS) -o $@", ["main.o", "value.o"], ["/usr/bin/gcc", "main.o", "value.o", "-o", "app"], "app"],
-    ["strip -o $@ $<", ["app"], ["/usr/bin/strip", "-o", "release", "app"], "release"],
-  ] : [
-    ["sort $< > $@", ["source"], ["sort"], "sorted"],
-    ["sort $(SRCS) > $@", ["left", "right"], ["merge"], "merged"],
-    ["uniq $< > $@", ["merged"], ["unique"], "catalog.txt"],
-  ];
-  const template = templates.find(([cmd]) => cmd === attrs.cmd);
-  if (!template) throw Error(`${name}: this demo only runs the example commands`);
-  const [, slots, argv, output] = template;
-  if (slots.length !== refs.length) throw Error(`${name}: expected ${slots.length} input(s), got ${refs.length}`);
-  return { name, argv, output, file: attrs.outs[0], inputs: Object.fromEntries(slots.map((slot, i) => [slot, refs[i]])) };
+  const [a, b] = inputs;
+  const command = argv[2];
+  if (native && argv[0] === "/bin/bash" && argv[1] === "-c" && (
+    (inputs.length === 1 && command === `gcc -c ${a} -o ${file}`) ||
+    (inputs.length === 2 && command === `gcc ${a} ${b} -o ${file}`) ||
+    (inputs.length === 1 && command === `strip -o ${file} ${a}`))) {
+    return { name, argv, env, file, output: file, inputs: Object.fromEntries(inputs.map((path, i) => [path, refs[i]])) };
+  }
+  if (!native) {
+    const templates = [
+      [`sort ${a} > ${file}`, ["source"], "sort", "sorted"],
+      [`sort ${a} ${b} > ${file}`, ["left", "right"], "merge", "merged"],
+      [`uniq ${a} > ${file}`, ["merged"], "unique", "catalog.txt"],
+    ];
+    for (const [expected, slots, op, output] of templates) {
+      if (command === expected && inputs.length === slots.length) {
+        return { name, argv: [op], output, file, inputs: Object.fromEntries(slots.map((slot, i) => [slot, refs[i]])) };
+      }
+    }
+  }
+  throw Error(`${name}: this executor only runs the example commands`);
 }
 
 self.onmessage = async ({ data: { module, source, paths, native } }) => {
   try {
     const wasm = await init({ module_or_path: module });
     const targets = JSON.parse(evaluate(source, paths));
-    if (!targets.length || targets.length > 16) throw Error("Declare 1 to 16 genrules");
-    const names = new Map();
-    for (const { name } of targets) {
-      if (typeof name !== "string" || !/^[\w.-]{1,48}$/.test(name) || names.has(name)) throw Error(`Invalid or repeated target: ${name}`);
-      names.set(name, names.size);
-    }
-    const plan = targets.map(t => lower(t, names, paths, native));
+    const ordered = [];
+    await schedule(JSON.stringify(targets.map(t => dependencies(t, paths))), i => {
+      ordered.push(targets[i]);
+      return 0;
+    });
+    const results = new Map(JSON.parse(analyze(JSON.stringify(ordered))).map(t => [t.name, t]));
+    const actions = targets.map(t => results.get(t.name)).filter(t => t.actions.length);
+    if (actions.at(-1)?.name !== targets.at(-1).name) throw Error("End the demo with a genrule");
+    const producers = new Map(paths.map(path => [path, path]));
+    actions.forEach(({ files }, i) => producers.set(files[0], i));
+    const plan = actions.map(action => adapt(action, producers, native));
     self.postMessage({ plan, memory: wasm.memory.buffer.byteLength });
   } catch (e) {
-    self.postMessage({ error: String(e) });
+    const message = String(e);
+    self.postMessage({ error: message.match(/^error: fail: (.+)$/m)?.[1] ?? message });
   }
 };

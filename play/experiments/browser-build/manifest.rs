@@ -20,7 +20,7 @@ mod select;
 pub(crate) mod modules {
     pub const MANIFEST_HELPER_SOURCES: &[&str] = &[];
     pub fn built_in_target_kind_names() -> impl Iterator<Item = &'static str> {
-        ["genrule"].into_iter()
+        ["genrule", "filegroup"].into_iter()
     }
 }
 
@@ -99,7 +99,35 @@ pub fn evaluate(source: String, paths: Vec<String>) -> Result<String, JsValue> {
         .remove("target")
         .ok_or("Declare a genrule in struo.star")?;
     if !packages.is_empty() || !root.is_empty() {
-        return Err("Only root genrules are supported in this demo".into());
+        return Err("Only root targets are supported in this demo".into());
     }
     Ok(serde_json::to_string(&targets).map_err(|e| e.to_string())?)
+}
+
+#[wasm_bindgen]
+pub fn analyze(request: String) -> Result<String, JsValue> {
+    use starlark::environment::{GlobalsBuilder, LibraryExtension};
+
+    let source = concat!(
+        include_str!("host.star"),
+        "\n",
+        include_str!("../../../crates/struo-frontend/prelude/common.star"),
+        "\n",
+        include_str!("../../../crates/struo-frontend/prelude/general.star"),
+        "\n",
+        "analyze(json.decode(request))\n",
+    );
+    let ast = AstModule::parse("rules.star", source.to_owned(), &Dialect::Standard)
+        .map_err(|e| e.to_string())?;
+    let globals = GlobalsBuilder::extended_by(&[LibraryExtension::Json]).build();
+    Module::with_temp_heap(|module| {
+        module.set("request", module.heap().alloc(request));
+        let mut eval = Evaluator::new(&module);
+        eval.set_max_callstack_size(64)
+            .and_then(|()| eval.set_max_tick_count(500_000))
+            .and_then(|()| eval.set_max_heap_size(8 * 1024 * 1024))
+            .map_err(|e| e.to_string())?;
+        let result = eval.eval_module(ast, &globals).map_err(|e| e.to_string())?;
+        result.to_json().map_err(|e| e.to_string().into())
+    })
 }

@@ -89,7 +89,7 @@ async function build() {
       return card;
     });
     $("#graph").replaceChildren(...cards);
-    $("label[for=result]").textContent = plan.at(-1).file;
+    $("label[for=result]").textContent = plan.at(-1).file.split("/").at(-1);
     cards.forEach((_, i) => state(i, "Waiting"));
     await schedule(JSON.stringify(edges), async index => {
       signal.throwIfAborted();
@@ -98,7 +98,7 @@ async function build() {
       const inputs = Object.fromEntries(Object.entries(node.inputs).map(([path, ref]) =>
         [path, Number.isInteger(ref) ? outputs[ref] : files.get(ref)]));
       const { cached, result } = await compute.run({ argv: node.argv, inputs, outputs: [node.output],
-        ...(native && { env: { PATH: "/usr/bin:/bin" }, timeoutMs: 30000, cachePolicy: node.cachePolicy }),
+        timeoutMs: 30000, env: node.env, cachePolicy: node.cachePolicy,
       }, { signal });
       signal.throwIfAborted();
       if (result.exitCode !== 0) {

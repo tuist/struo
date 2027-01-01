@@ -6,6 +6,7 @@ the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130 installed.
 ```sh
 export OUT_DIR="$(mktemp -d)"
 mise exec -- bash build.sh
+node --test session.test.mjs
 PORT=8080 node serve.mjs
 ```
 
@@ -21,8 +22,12 @@ Tuist credentials, shared memory or cross-origin isolation.
 
 Each build evaluates the editable root `struo.star` with Rust Starlark and
 Struo's manifest recorder in a disposable Wasm worker. `glob()` sees the
-two supplied filenames. Only the example `genrule` templates work. There
-is no `load()`, project discovery, general target analysis or shell.
+two supplied filenames. The worker loads Struo's common and general prelude
+and calls the built-in `genrule` and `filegroup` implementations. The host
+supplies exact sources, provider files and a Linux execution platform.
+Try `$(locations ./parts)` in place of `$(SRCS)` in the merge command.
+Only the sample operations have matching executors. There is no `load()`,
+project discovery, arbitrary host probing or general shell access in the preview.
 The last declaration selects the displayed output. Set `deduplicate` to
 `False` to remove the final action and keep both pears. Try invalid syntax:
 the page should report a source location without submitting any work.
