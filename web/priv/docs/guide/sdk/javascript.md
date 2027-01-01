@@ -5,8 +5,8 @@ commands on an execution provider from Node.js. Methods return promises.
 
 In a browser, start from the [browser cache](#browser-cache). The browser can also run commands on a
 [remote service](#remote-execution-in-the-browser), in [other tabs](#across-tabs), or in
-[GitLab pipelines](#gitlab-pipelines). It can't build a graph, because it can't start programs or read a
-project's files.
+[GitLab pipelines](#gitlab-pipelines). To [build a graph in the browser](#build-a-graph-in-the-browser),
+supply the files and an executor.
 
 ## Installation
 
@@ -170,6 +170,28 @@ The result has the requested `targets` by name. Each has its `kind`, whether it 
 `actionDigest`, and its `outputs`: paths relative to the graph's directory, with the digest `getTree`
 restores each from.
 
+### Build from a file snapshot
+
+In Node.js, `Graph.fromFiles` takes workspace-relative paths instead of a directory. With a
+`struo.star` entry, it loads that workspace and you name the targets to build. Without one, add
+targets yourself:
+
+```js
+const cache = new Cache();
+const graph = Graph.fromFiles({ "words.txt": "pear\nfig\n" })
+  .target("genrule", "words", { srcs: ["words.txt"], outs: ["sorted.txt"], cmd: "sort $< > $@" });
+const { targets } = await graph.build({ cache });
+const [digest] = Object.values(targets.words.outputs);
+await cache.getTree(digest, "sorted.txt");
+```
+
+Each entry can be UTF-8 text, a `Uint8Array` (including `Buffer`), `{ digest: hex }` for a BLAKE3
+blob in the cache, `{ directory: true }` for an empty directory, or `{ base64: encoded }` with
+optional `executable: true`.
+
+Pass a cache explicitly. Struo removes its private working directory after the build, so use output
+digests to restore files. Only build trusted snapshots: their commands can run on your machine.
+
 ### Follow progress
 
 Pass `onEvent` to receive events as objects:
@@ -252,6 +274,39 @@ to change.
 
 A missing action result is `null`, not an error. A wrong argument, such as a path that isn't a string,
 throws `TypeError`. TypeScript declarations ship with the package.
+
+## Build a graph in the browser
+
+The first build loads the Starlark evaluator and scheduler as a separate Wasm module. The tab plans
+the build and sends commands to a `Compute` executor. Use a trusted manifest and a gateway that
+authorizes the current user. Keep provider credentials on the server.
+
+```javascript
+import { Graph } from "@tuist/struo/browser";
+import { Compute } from "@tuist/struo/browser/compute";
+
+const remote = new Compute({ url: new URL("/compute", location.origin).href });
+const graph = Graph.fromFiles({
+  "struo.star": `genrule(name="words", srcs=["words.txt"], outs=["sorted.txt"], cmd="sort $< > $@")`,
+  "words.txt": "pear\nfig\n",
+});
+const { targets } = await graph.build({ remote, targets: ["words"], timeoutMs: 30000, onEvent: console.log });
+const output = targets.words.outputs[".struo/out/words/sorted.txt"];
+console.log(new TextDecoder().decode(await remote.getBlob(output)));
+```
+
+Omit `struo.star` to use `.target()` as in Node. Supply text, `Uint8Array`, `ArrayBuffer`,
+`{ base64: encoded }`, an executor digest from `remote.putBlob`, or `{ directory: true }`.
+A file may also be a function of an `AbortSignal` returning contents or a promise. Struo reads
+Starlark modules during loading and requests source bytes when needed. Keep each snapshot stable
+until the build finishes. Pass `signal` to `build` to cancel, including during a lazy read.
+`timeoutMs` limits each remote command. `memoryLimit` controls concurrent work and input reads,
+not the browser's total memory use.
+
+Use root-level `genrule`, `filegroup` and `alias` targets. Browser builds support `load`, `glob`
+and `select` with `config` keys `token`, `os` and `arch`. They don't discover native projects,
+start processes, or read a local checkout. Use the native SDK for other rules or executable inputs.
+The browser accepts up to 256 targets, 256 input paths, 32 modules and 128 KiB of declarations.
 
 ## Browser cache
 

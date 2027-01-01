@@ -3,6 +3,7 @@ import { openDatabase, transaction, measure } from "./indexeddb.mjs";
 
 import { StruoError } from "./error.mjs";
 export { StruoError };
+export { Graph, BuildError } from "./browser-graph.mjs";
 
 let ready = false;
 let initialization;

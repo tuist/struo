@@ -182,6 +182,14 @@ export class Graph {
   constructor(root: string);
   /** The graph `struo build` loads in `root`. Name what to build in `targets`. */
   static fromWorkspace(root: string): Graph;
+  /** A trusted snapshot. Loads struo.star if present, otherwise accepts targets. Requires a cache to build. */
+  static fromFiles(files: Record<string,
+    | string
+    | Uint8Array
+    | { digest: string }
+    | { directory: true }
+    | { base64: string; executable?: boolean }
+  >): Graph;
   /**
    * Adds a target with the arguments its kind takes in `struo.star`. The part of
    * `name` before its last `/` is the directory its files are relative to.

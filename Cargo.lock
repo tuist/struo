@@ -6802,6 +6802,7 @@ name = "struo"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "blake3",
  "serde",
  "serde_json",

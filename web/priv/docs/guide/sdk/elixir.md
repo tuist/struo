@@ -171,6 +171,30 @@ The result has the requested `targets` by name. Each has its `kind`, whether it 
 `action_digest`, and its `outputs`: a map of paths, relative to the graph's directory, to the digest
 `Struo.Cache.get_tree/3` restores each from.
 
+### Build from a file snapshot
+
+`Struo.Graph.from_files/1` takes workspace-relative paths instead of a directory. With a `struo.star`
+entry, it loads that workspace and you name the targets to build. Without one, add targets yourself:
+
+```elixir
+{:ok, cache} = Struo.Cache.open()
+graph =
+  Struo.Graph.from_files(%{"words.txt" => "pear\nfig\n"})
+  |> Struo.Graph.target(:genrule, "words",
+    srcs: ["words.txt"], outs: ["sorted.txt"], cmd: "sort $< > $@"
+  )
+
+{:ok, result} = Struo.Build.run(graph, cache: cache)
+[digest] = Map.values(result.targets["words"].outputs)
+:ok = Struo.Cache.get_tree(cache, digest, "sorted.txt")
+```
+
+Each entry can be UTF-8 text, a binary, `%{digest: hex}` for a BLAKE3 blob in the cache,
+`%{directory: true}` for an empty directory, or `%{base64: encoded}` with optional `executable: true`.
+
+Pass a cache explicitly. Struo removes its private working directory after the build, so use output
+digests to restore files. Only build trusted snapshots: their commands can run on your machine.
+
 ### Follow progress
 
 `Struo.Build.start/2` takes the same options, except `:on_event`. It returns at once and sends messages

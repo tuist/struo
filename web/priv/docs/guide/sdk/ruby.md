@@ -147,6 +147,26 @@ targets.fetch("count").outputs.each_key { |path| puts File.read(File.join("/srv/
 its `action_digest`, and its `outputs`: paths relative to the graph's directory, with the digest
 `get_tree` restores each from.
 
+### Build from a file snapshot
+
+`Struo::Graph.from_files` takes workspace-relative paths instead of a directory. With a `struo.star`
+entry, it loads that workspace and you name the targets to build. Without one, add targets yourself:
+
+```ruby
+cache = Struo::Cache.new
+graph = Struo::Graph.from_files("words.txt" => "pear\nfig\n")
+graph.target(:genrule, "words", srcs: ["words.txt"], outs: ["sorted.txt"], cmd: "sort $< > $@")
+targets = graph.build(cache: cache)
+cache.get_tree(targets.fetch("words").outputs.values.first, "sorted.txt")
+```
+
+Each entry can be UTF-8 text, a binary string (`.b`), `{ digest: hex }` for a BLAKE3 blob in the
+cache, `{ directory: true }` for an empty directory, or `{ base64: encoded }` with optional
+`executable: true`.
+
+Pass a cache explicitly. Struo removes its private working directory after the build, so use output
+digests to restore files. Only build trusted snapshots: their commands can run on your machine.
+
 ### Follow progress
 
 Pass a block to receive events as hashes:

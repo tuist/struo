@@ -34,15 +34,32 @@ A [graph](/guide/graph/) is a set of targets and what each depends on. An SDK ca
 - **The graph of a workspace.** Struo loads it from a directory as the command line does. Name what to
   build, because a workspace can hold thousands of targets.
 
-Both have a root directory. Targets read their files below it, and outputs go to `.struo/out` in it.
+On disk, targets read files below the root directory and write outputs to `.struo/out` in it.
 The part of a target's name before its last `/` is the directory its files are relative to. Refer to
 a target of the same directory as `./name`, and to one elsewhere as `directory/name`.
 
 If the root directory of a graph you describe holds a `struo.star`, its infrastructure, settings, and
 target kinds apply, but its targets don't.
 
-A target has the same cache key wherever you declare it. A service reuses what the command line built,
+A native target has the same cache key wherever you declare it. A service reuses what the command line built,
 and the other way around, when both use the same cache.
+
+### File snapshots
+
+Supply a complete map of relative paths instead of a checkout. Use `/` between components. Leave
+out `.` and `..`, absolute paths, `.struo`, symlinks and paths below a file. Parent directories
+are implicit. Include `struo.star` and name what to build, or omit it and add targets in code.
+To rename a file, pass a new snapshot with the new path and omit the old one. Reuse the cache.
+
+Native SDKs accept UTF-8 strings, `{ "base64": "..." }` with optional `"executable": true` on Unix,
+`{ "directory": true }`, and `{ "digest": "..." }` for a BLAKE3 blob already in the cache. Keep
+inline contents within 64 MiB. Struo stages all entries in a fresh temporary directory and checks
+blob contents against their digests. The directory disappears after the build. Restore each output
+with a non-null tree digest from the same cache. Only build trusted inputs: a private directory
+doesn't isolate commands from the rest of the machine.
+
+[Browser builds](/guide/sdk/javascript#build-a-graph-in-the-browser) keep files in memory, run a
+subset of the rules and use the executor's SHA-256 file references. These aren't native cache keys.
 
 ### Stop a build
 

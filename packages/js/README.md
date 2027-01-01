@@ -1,8 +1,10 @@
 # Struo JavaScript Software Development Kit
 
-`@tuist/struo` exposes cache primitives and remote execution to Node.js and
-browsers. Node.js loads
-the native Struo library. Browsers use Wasm for content digests and action keys,
+`@tuist/struo` exposes caching, graph builds and remote execution to Node.js and
+browsers. `Graph.fromFiles(files)` accepts a trusted snapshot in both environments.
+Node.js loads the native Struo library. [Browser builds](https://struo.run/docs/guide/sdk/javascript#build-a-graph-in-the-browser)
+load a separate Wasm planner on demand and require a `Compute` executor.
+Browsers also use Wasm for content digests and action keys,
 with IndexedDB for storage. Cache entry points do not execute scripts.
 The separate `@tuist/struo/browser/execution` entry point dispatches work to
 same-origin tabs or GitLab pipelines authenticated through OAuth2 PKCE.

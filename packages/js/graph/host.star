@@ -27,7 +27,7 @@ def execution_platform():
     return _current["platform"]
 
 def host_os():
-    return execution_platform()["os"]
+    return execution_platform().get("host_os", execution_platform()["os"])
 
 def host_arch():
     return execution_platform()["arch"]
@@ -70,6 +70,9 @@ def run_action(**action):
     _current["actions"].append(action)
 
 def analyze(request):
+    if "tokens" in request:
+        tokens = request["tokens"] + ["default"]
+        return [_resolve_configured_value(t, tokens, t.get("name", ""), "target") for t in request["targets"]]
     kinds = {"genrule": genrule, "filegroup": filegroup, "alias": alias, "c_library": c_library}
     _current["platform"] = request["platform"]
     providers = {}
@@ -101,5 +104,5 @@ def analyze(request):
         }
         provider = kinds[target["kind"]]["impl"](ctx)
         providers[name] = provider
-        result.append({"name": name, "actions": _current["actions"], "files": provider.get("files") or [provider.get("default_output")]})
+        result.append({"name": name, "actions": _current["actions"], "files": provider.get("files", [provider.get("default_output")])})
     return result

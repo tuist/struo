@@ -32,10 +32,25 @@ module Struo
       new(root, targets: nil)
     end
 
+    # A trusted snapshot. Loads struo.star if present, otherwise accepts targets.
+    def self.from_files(files)
+      entries = files.transform_values do |file|
+        if file.is_a?(Hash)
+          file.transform_values(&:dup)
+        elsif file.is_a?(String) && file.encoding == Encoding::BINARY
+          { base64: [file].pack("m0") }
+        else
+          file.dup
+        end
+      end
+      new(nil, hosted: { version: 1, files: entries }, targets: entries.key?("struo.star") ? nil : [])
+    end
+
     # An empty graph whose targets read their files below `root`. If `root` holds
     # a `struo.star`, its settings and target kinds apply, but not its targets.
-    def initialize(root, targets: [])
-      @root = File.expand_path(root)
+    def initialize(root, targets: [], hosted: nil)
+      @root = File.expand_path(root) unless hosted
+      @hosted = hosted
       @targets = targets&.dup
     end
 
@@ -67,6 +82,8 @@ module Struo
     # :action_finished, :target_finished, :log or :dropped. The build stops if the
     # block raises.
     def build(targets: [], remote: false, cache: nil, config: {}, memory_limit: nil)
+      raise ArgumentError, "a hosted graph requires a Cache" if @hosted && !cache.is_a?(Cache)
+
       request = {
         build: {
           root: @root,
@@ -77,6 +94,7 @@ module Struo
           memory_limit: memory_limit,
         },
       }
+      request[:build][:hosted] = @hosted if @hosted
       request = cache.selection(request) if cache
       state = Native.operation(:struo_build_submit_json, request) do |current|
         current.fetch("events", []).each { |event| yield event_from_native(event) } if block_given?

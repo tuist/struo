@@ -61,6 +61,55 @@ fn failure(error: Error) -> BuildFailure {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn snapshot_replaces_inputs_and_keeps_results_in_the_cache() {
+    let fixture = Fixture::new();
+    let digest = fixture.cache.put_blob(b"pear\napple\n").await.unwrap();
+    let mut files = BTreeMap::from([
+        ("struo.star".into(), GraphFile::Text(MANIFEST.into())),
+        ("app/words.txt".into(), GraphFile::Blob { digest }),
+    ]);
+    let build = |files| {
+        Graph::from_files(files)
+            .build()
+            .cache(fixture.cache.clone())
+            .targets(["app/count"])
+    };
+    let first = build(files.clone()).run(|_| {}).await.unwrap();
+    let result = first.targets[0].outputs.values().next().unwrap().unwrap();
+    let restored = fixture.root.path().join("count");
+    fixture.cache.get_tree(result, &restored).await.unwrap();
+    assert_eq!(std::fs::read(restored).unwrap(), b"2\n");
+    assert!(build(files.clone()).run(|_| {}).await.unwrap().targets[0].cached);
+    files.insert("app/words.txt".into(), GraphFile::Text("fig\n".into()));
+    let changed = build(files.clone()).run(|_| {}).await.unwrap();
+    assert_ne!(first.targets[0].outputs, changed.targets[0].outputs);
+    files.remove("app/words.txt");
+    assert!(build(files).run(|_| {}).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_ambiguous_snapshot_sources_before_building() {
+    let fixture = Fixture::new();
+    for files in [
+        serde_json::json!({"../outside":"bad"}),
+        serde_json::json!({"a":"one","a/b":"two"}),
+        serde_json::json!({".struo/state":"bad"}),
+    ] {
+        let request: BuildRequest = serde_json::from_value(serde_json::json!({
+            "hosted":{"version":1,"files":files},
+            "targets":[{"kind":"genrule","name":"ok","cmd":"echo ok > $@","outs":["ok.txt"]}]
+        }))
+        .unwrap();
+        let err = request
+            .build(Some(fixture.cache.clone()))
+            .run(|_| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(failure(err).kind, BuildFailureKind::InvalidGraph));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_graph_in_memory_shares_results_with_the_same_struo_star() {
     let fixture = Fixture::new();
     let declared = fixture.sources("declared");

@@ -21,8 +21,8 @@
 pub use cache::{digest_from_hex, Cache, Error, Result};
 pub use compute::{CachePolicy, Compute, RemoteAction, Run};
 pub use graph::{
-    Build, BuildEvent, BuildFailure, BuildFailureKind, BuildReport, BuiltTarget, Graph, Remote,
-    Stream, Target,
+    Build, BuildEvent, BuildFailure, BuildFailureKind, BuildReport, BuiltTarget, Graph, GraphFile,
+    Remote, Stream, Target,
 };
 pub use infrastructure::{CacheOptions, Infrastructure};
 pub use struo_cache_core::ActionKeyBuilder;

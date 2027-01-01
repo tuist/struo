@@ -23,6 +23,10 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::{Cache, Error, Result};
 
+mod hosted;
+pub use hosted::GraphFile;
+use hosted::Snapshot;
+
 /// Events a slow callback may fall behind by before the oldest are dropped.
 const EVENT_CAPACITY: usize = 4096;
 
@@ -67,8 +71,9 @@ impl From<Map<String, Value>> for Target {
 /// Targets to build, and the directory their files are in.
 #[derive(Debug, Clone)]
 pub struct Graph {
-    root: PathBuf,
-    /// `None` when the workspace on disk declares the targets.
+    root: Option<PathBuf>,
+    hosted: Option<Arc<Snapshot>>,
+    /// `None` when the workspace declares the targets.
     targets: Option<Vec<Target>>,
 }
 
@@ -79,7 +84,8 @@ impl Graph {
     /// settings and the target kinds it loads apply, but not its targets.
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
-            root: root.into(),
+            root: Some(root.into()),
+            hosted: None,
             targets: Some(Vec::new()),
         }
     }
@@ -88,8 +94,20 @@ impl Graph {
     /// native projects it finds.
     pub fn from_workspace(root: impl Into<PathBuf>) -> Self {
         Self {
-            root: root.into(),
+            root: Some(root.into()),
+            hosted: None,
             targets: None,
+        }
+    }
+
+    /// Build a complete snapshot of trusted files in a private temporary directory.
+    /// Supply a [`Build::cache`] for inputs and outputs. When `struo.star` is
+    /// present it declares the targets; otherwise add them with [`Self::target`].
+    pub fn from_files(files: BTreeMap<String, GraphFile>) -> Self {
+        Self {
+            root: None,
+            targets: (!files.contains_key("struo.star")).then(Vec::new),
+            hosted: Some(Arc::new(Snapshot { version: 1, files })),
         }
     }
 
@@ -97,8 +115,7 @@ impl Graph {
     ///
     /// # Panics
     ///
-    /// When the graph is from [`Graph::from_workspace`], whose targets are
-    /// declared in its `struo.star`.
+    /// When a workspace or snapshot declares the targets in `struo.star`.
     #[must_use]
     pub fn target(mut self, target: Target) -> Self {
         self.targets
@@ -284,6 +301,7 @@ impl Build {
     /// Sets `loaded` once the graph is known to be valid.
     async fn execute(&self, bus: &RunEventBus, loaded: &AtomicBool) -> anyhow::Result<BuildReport> {
         let Loaded {
+            _scratch,
             root,
             cache,
             targets,
@@ -364,10 +382,26 @@ impl Build {
     }
 
     async fn load(&self) -> anyhow::Result<Loaded> {
-        let root = std::fs::canonicalize(&self.graph.root).map_err(|error| {
+        let (path, scratch) = match (&self.graph.root, &self.graph.hosted) {
+            (Some(root), None) => (root.clone(), None),
+            (None, Some(snapshot)) => {
+                let cache = self
+                    .cache
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("a hosted graph requires a cache"))?;
+                anyhow::ensure!(
+                    snapshot.files.contains_key("struo.star") == self.graph.targets.is_none(),
+                    "supply either struo.star or targets"
+                );
+                let scratch = snapshot.stage(cache).await?;
+                (scratch.path().to_owned(), Some(scratch))
+            }
+            _ => anyhow::bail!("supply exactly one of root or hosted"),
+        };
+        let root = std::fs::canonicalize(&path).map_err(|error| {
             anyhow::anyhow!(
                 "cannot open the graph's directory `{}`: {error}",
-                self.graph.root.display()
+                path.display()
             )
         })?;
         let cache = match &self.cache {
@@ -386,6 +420,7 @@ impl Build {
         )
         .await?;
         Ok(Loaded {
+            _scratch: scratch,
             root,
             cache,
             targets,
@@ -483,6 +518,7 @@ impl Drop for RetireOnDrop {
 
 /// A build whose graph is loaded, before any of its work starts.
 struct Loaded {
+    _scratch: Option<tempfile::TempDir>,
     root: PathBuf,
     cache: Cache,
     targets: Vec<String>,
@@ -779,7 +815,8 @@ fn service_error_kind(cause: &(dyn std::error::Error + 'static)) -> Option<Error
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildRequest {
-    root: PathBuf,
+    root: Option<PathBuf>,
+    hosted: Option<Snapshot>,
     /// Absent when the workspace on disk declares the targets.
     targets: Option<Vec<Map<String, Value>>>,
     #[serde(default)]
@@ -801,11 +838,16 @@ enum RemoteRequest {
 }
 
 impl BuildRequest {
+    pub(crate) fn is_hosted(&self) -> bool {
+        self.hosted.is_some()
+    }
+
     /// The build this describes, using the workspace's cache without `cache`.
     pub fn build(self, cache: Option<Cache>) -> Build {
         Build {
             graph: Graph {
                 root: self.root,
+                hosted: self.hosted.map(Arc::new),
                 targets: self
                     .targets
                     .map(|targets| targets.into_iter().map(Target::from).collect()),

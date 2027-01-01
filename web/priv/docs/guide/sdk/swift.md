@@ -185,6 +185,28 @@ parameters:
 whether it was `cached`, its `actionDigest`, and its `outputs`: paths relative to the graph's
 directory, with the digest `getTree` restores each from.
 
+### Build from a file snapshot
+
+`StruoGraph(files:)` takes workspace-relative paths instead of a directory. With a `struo.star`
+entry, it loads that workspace and you name the targets to build. Without one, add targets yourself:
+
+```swift
+let cache = StruoCache()
+var graph = StruoGraph(files: ["words.txt": "pear\nfig\n"])
+graph.add("genrule", "words", ["srcs": ["words.txt"], "outs": ["sorted.txt"], "cmd": "sort $< > $@"])
+let targets = try await graph.build(cache: cache)
+for case let digest? in targets["words"]!.outputs.values {
+    try await cache.getTree(digest, writeTo: URL(fileURLWithPath: "sorted.txt"))
+}
+```
+
+Each entry is a `StruoValue`: UTF-8 text, `.bytes(data)` for `Data`, `["digest": .string(hex)]` for
+a BLAKE3 blob in the cache, `["directory": true]` for an empty directory, or
+`["base64": .string(encoded)]` with optional `"executable": true`.
+
+Pass a cache explicitly. Struo removes its private working directory after the build, so use output
+digests to restore files. Only build trusted snapshots: their commands can run on your machine.
+
 ### Follow progress
 
 Pass a closure to receive each `StruoBuildEvent`:

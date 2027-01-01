@@ -184,7 +184,7 @@ pub(super) fn submit(request: SubmitRequest) -> crate::Result<Submitted> {
 }
 
 pub(super) fn submit_build(request: SubmitBuildRequest) -> crate::Result<Submitted> {
-    let cache = if request.cache.is_empty() {
+    let cache = if request.cache.is_empty() && !request.build.is_hosted() {
         None
     } else {
         Some(request.cache.open()?)

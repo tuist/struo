@@ -5,6 +5,30 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use wasm_bindgen::prelude::*;
 
+#[path = "../../../crates/struo-frontend/src/manifest/platform.rs"]
+mod platform;
+
+#[wasm_bindgen]
+pub fn configuration(os: &str, arch: &str, token: Option<String>) -> String {
+    let os = platform::normalize_os(os);
+    let arch = platform::normalize_arch(arch);
+    let mut tokens = platform::select_tokens_for(&os, &arch);
+    tokens.extend(token);
+    serde_json::json!({"os": os, "arch": arch, "tokens": tokens}).to_string()
+}
+
+fn configurable(value: &toml::Value) -> bool {
+    match value {
+        toml::Value::Table(table) => {
+            table.contains_key("select")
+                || table.contains_key("concat")
+                || table.values().any(configurable)
+        }
+        toml::Value::Array(items) => items.iter().any(configurable),
+        _ => false,
+    }
+}
+
 #[path = "../../../crates/struo-frontend/src/starlark_manifest/depset.rs"]
 mod depset;
 #[allow(dead_code)]
@@ -49,7 +73,7 @@ pub(crate) mod analysis {
     ) -> anyhow::Result<Vec<String>> {
         ensure!(
             package.is_empty(),
-            "Only the root package is available in this demo"
+            "Browser graphs only support the root package"
         );
         let patterns = |items: &[String]| {
             items
@@ -136,15 +160,21 @@ pub fn evaluate(
     source: String,
     mut paths: Vec<String>,
     modules: Option<String>,
+    declarations: Option<String>,
+    tokens: Option<String>,
 ) -> Result<String, JsValue> {
     let mut sources: HashMap<String, String> =
         serde_json::from_str(modules.as_deref().unwrap_or("{}")).map_err(|e| e.to_string())?;
     sources.insert("struo.star".into(), source);
     if sources.len() > 32
-        || sources.values().map(String::len).sum::<usize>() > 131072
+        || sources.values().map(String::len).sum::<usize>()
+            + declarations.as_ref().map_or(0, String::len)
+            > 131072
         || paths.len() > 256
     {
-        return Err("Project exceeds the browser demo limits".into());
+        return Err(
+            "Browser graphs support 32 modules, 128 KiB of declarations and 256 paths".into(),
+        );
     }
     paths.extend(sources.keys().cloned());
     let mut dirs = BTreeSet::new();
@@ -173,6 +203,7 @@ pub fn evaluate(
     if paths.iter().any(|p| dirs.contains(p)) {
         return Err("Conflicting file and directory".into());
     }
+    paths.sort();
     analysis::FILES.set(paths);
     let recorder = environment::Recorder(RefCell::new(environment::Record {
         hosted_directories: Some(dirs.into_iter().collect()),
@@ -186,12 +217,30 @@ pub fn evaluate(
         &recorder,
     )?;
     let mut packages = recorder.0.into_inner().packages;
-    let mut root = packages.remove("").ok_or("No targets declared")?;
-    let mut targets = root
-        .remove("target")
-        .ok_or("Declare a genrule in struo.star")?;
+    let mut root = packages.remove("").unwrap_or_default();
+    let mut targets = if let Some(json) = declarations {
+        let entries: Vec<(String, toml::Value)> =
+            serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let tables = entries
+            .into_iter()
+            .map(|(kind, fields)| {
+                environment::target_table(&kind, fields)
+                    .map(toml::Value::Table)
+                    .map_err(|e| e.to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        toml::Value::Array(tables)
+    } else {
+        root.remove("target").ok_or("No targets declared")?
+    };
     if !packages.is_empty() || !root.is_empty() {
-        return Err("Only root targets are supported in this demo".into());
+        return Err("Browser graphs only support root targets, without workspace settings".into());
+    }
+    if let Some(json) = tokens.filter(|_| configurable(&targets)) {
+        let tokens: Vec<String> = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let request = serde_json::json!({"targets": targets, "tokens": tokens});
+        targets =
+            serde_json::from_str(&analyze(request.to_string())?).map_err(|e| e.to_string())?;
     }
     for target in targets.as_array_mut().into_iter().flatten() {
         if let Some(srcs) = target.get_mut("srcs").and_then(toml::Value::as_array_mut) {

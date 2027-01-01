@@ -174,6 +174,26 @@ async function main() {
   const rebuilt = await graph().build({ cache: computeCache });
   assert.deepEqual(Object.keys(rebuilt.targets), ["words", "count"]);
   assert.equal(rebuilt.targets.count.cached, true);
+
+  const snapshot = Graph.fromFiles({
+    "struo.star": `genrule(name = "copy", srcs = select({"chosen": ["a.txt"], "default": ["b.txt"]}), outs = ["out"], cmd = "cat $< > $@")`,
+    "a.txt": { digest: await computeCache.putBlob("selected") },
+    "b.txt": "default",
+    empty: { directory: true },
+  });
+  assert.throws(() => snapshot.target("genrule", "extra"), /struo.star/);
+  await assert.rejects(snapshot.build({ targets: ["copy"] }), /requires a Cache/);
+  const selected = await snapshot.build({ cache: computeCache, targets: ["copy"], config: { token: "chosen" } });
+  await computeCache.getTree(Object.values(selected.targets.copy.outputs)[0], `${tmp}/selected`);
+  assert.equal(fs.readFileSync(`${tmp}/selected`, "utf8"), "selected");
+
+  const bytes = Buffer.from([0, 255]);
+  const typed = await Graph.fromFiles({ input: bytes })
+    .target("genrule", "copy", { srcs: ["input"], outs: ["out"], cmd: "cat $< > $@" })
+    .build({ cache: computeCache });
+  await computeCache.getTree(Object.values(typed.targets.copy.outputs)[0], `${tmp}/binary`);
+  assert.deepEqual(fs.readFileSync(`${tmp}/binary`), bytes);
+
   await assert.rejects(
     () => graph().target("genrul", "typo").build({ cache: computeCache }),
     (error) =>

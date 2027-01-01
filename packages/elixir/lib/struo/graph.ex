@@ -23,10 +23,10 @@ defmodule Struo.Graph do
   reuse each other's results.
   """
 
-  @type t :: %__MODULE__{root: Path.t(), targets: [map()] | nil}
+  @type t :: %__MODULE__{root: Path.t() | nil, hosted: map() | nil, targets: [map()] | nil}
 
   @enforce_keys [:root]
-  defstruct [:root, :targets]
+  defstruct [:root, :hosted, :targets]
 
   @doc """
   Starts an empty graph whose targets read their files below `root`.
@@ -40,6 +40,20 @@ defmodule Struo.Graph do
   @doc "Uses the graph `struo build` loads in the directory `root`."
   @spec from_workspace(Path.t()) :: t()
   def from_workspace(root), do: %__MODULE__{root: Path.expand(root)}
+
+  @doc "Loads a trusted snapshot's struo.star, or starts an empty graph if absent. Requires a cache."
+  @spec from_files(%{optional(String.t()) => binary() | map()}) :: t()
+  def from_files(files) when is_map(files) do
+    entries = Map.new(files, fn {path, file} -> {path, entry(file)} end)
+    targets = if Map.has_key?(files, "struo.star"), do: nil, else: []
+    %__MODULE__{root: nil, hosted: %{version: 1, files: entries}, targets: targets}
+  end
+
+  defp entry(file) when is_binary(file) do
+    if String.valid?(file), do: file, else: %{base64: Base.encode64(file)}
+  end
+
+  defp entry(file), do: file
 
   @doc """
   Adds a target.

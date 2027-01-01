@@ -93,6 +93,11 @@ char *struo_compute_submit_json(const char *request_json);
 // build has something to report. It ends with state "built" and "targets", or
 // state "failed" and "failure" (kind, message, code, target, attribute,
 // repairs).
+// Instead of root, pass "hosted":{"version":1,"files":{"path":"text"}}.
+// Values may also be {"digest":"BLAKE3 hex"}, {"directory":true}, or
+// {"base64":"...","executable":true}. Omit targets when supplying struo.star.
+// With no cache fields this uses the default cache. Restore output trees by
+// digest after the private build directory is removed. Use trusted files only.
 
 char *struo_build_submit_json(const char *request_json);
 
