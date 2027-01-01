@@ -4,6 +4,8 @@ use std::path::Path;
 
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use struo_cas::Digest;
+use struo_core::KeyedSources;
 
 use super::{ChangePosition, Entry, SCHEMA};
 
@@ -14,6 +16,10 @@ pub(super) struct CacheFile<Entries = BTreeMap<String, Entry>> {
     #[serde(default)]
     pub(super) output_entries: Entries,
     #[serde(default)]
+    pub(super) checked_outputs: Entries,
+    #[serde(default)]
+    pub(super) projections: Vec<(Digest, KeyedSources)>,
+    #[serde(default)]
     pub(super) position: Option<ChangePosition>,
 }
 
@@ -22,6 +28,8 @@ pub(super) struct CacheFileRef<'a> {
     pub(super) schema: &'static str,
     pub(super) entries: &'a BTreeMap<String, Entry>,
     pub(super) output_entries: &'a BTreeMap<String, Entry>,
+    pub(super) checked_outputs: &'a BTreeMap<String, Entry>,
+    pub(super) projections: Vec<(Digest, &'a KeyedSources)>,
     pub(super) position: &'a Option<ChangePosition>,
 }
 
