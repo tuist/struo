@@ -1,6 +1,8 @@
 # C and C++ Static Libraries
 
-If two programs use the same C or C++ code, you can compile it once for both. Put the compiled code in a static library, a file you link into each program. The programs can use another language, such as Rust or Zig.
+When several programs use the same C or C++ code, you can compile it once into a static library, a file that each program links. Struo builds one from a `c_library` target, and the programs can be written in Rust, Zig, Go or Swift.
+
+Struo has no target kind for a program written in C, so to run or test the code you [call it from one of those](#run-and-test-your-code).
 
 ## Prerequisites
 
@@ -15,7 +17,8 @@ c++ --version
 
 ## Declare targets
 
-Start with one small library, then replace its files with yours.
+This example has one source file and one header. In your own project, use your files in
+their place.
 
 ### Declare a static library
 
@@ -194,7 +197,7 @@ Set `compiler`, `cxx_compiler`, or `archiver` to use other tools, such as a cros
 compiler. The [`c_library` reference](/reference/prelude/c_library) lists every
 setting.
 
-## Next steps
+## Read next
 
 - [Zig](/guide/graph/zig) or [Rust](/guide/graph/rust#declare-targets): use the
   library from a program and its tests.
@@ -202,5 +205,3 @@ setting.
   to an app.
 - [CMake](/guide/graph/cmake): build an existing CMake project without listing its
   files.
-- [Tools](/guide/tools): use a library from
-  outside the project.

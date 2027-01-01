@@ -36,16 +36,27 @@ struo query module-contract --format json
 
 ## Loading Project Modules
 
-List module files in the root manifest:
+To declare a target of your own kind, load the kind in `struo.star`:
+
+```starlark
+load("modules/copy.star", "copy_generated")
+
+copy_generated(name = "copy", srcs = ["notes.txt"])
+```
+
+A file that exports a target kind is a project module. Files that only define macros
+are evaluated where they are loaded and are not project modules.
+
+Some kinds never appear in `struo.star`, because a [resolver](#dependency-resolver-contract)
+or a [native project](#native-project-discovery-contract) creates their targets. List
+the files of those kinds instead:
 
 ```starlark
 modules(paths = ["modules/*.star"])
 ```
 
-You don't need this entry for a file that the root `struo.star` loads directly
-or through other loaded files. Such a file is a project module when it exports
-a target kind. Files that only define
-macros are evaluated where they are loaded and are not project modules.
+This makes the kinds known to Struo and its queries. It does not make their names
+available in `struo.star`, so a kind you call there still needs `load`.
 
 Each file exports one or more target kinds as public symbols, which are module
 globals that do not start with `_`. The symbol's name becomes the kind's name
@@ -596,7 +607,7 @@ The basic options of `run_action`:
 | `outputs` | `[]` | Paths the command must write. Struo creates their parent directories |
 | `cwd` | workspace root | Workspace-relative working directory |
 | `env` | `{}` | Environment variables, as strings |
-| `inherit_parent_env` | `False` | Also pass your shell's environment. Explicit `env` values win. Needs `sandbox = "off"` |
+| `inherit_parent_env` | `False` | Also pass your shell's environment. Explicit `env` values win. Needs `sandbox = "off"` and network access |
 | `secrets`, `secret_caching` | `None` | See [Secrets in actions](#secrets-in-actions) |
 | `stdout`, `stderr` | `None` | Output files that receive the stream |
 | `clean_paths` | `[]` | Paths to remove before the command runs |
@@ -862,7 +873,7 @@ command later fails, or the file changed, the build fails.
 
 ### Build long command lines
 
-`cmd_args(args, use_arg_file = None, format = None, before_each = None)` builds
+`cmd_args(args, use_arg_file = None, *, format = None, before_each = None)` builds
 part of a command line from strings and transitive sets without copying them:
 
 ```starlark
@@ -946,7 +957,7 @@ result. Where the signature shows them, `identifier` names the action and
 | Function | Effect |
 | --- | --- |
 | `write_path(path, content)` | Write a string or a list of byte values |
-| `copy_path(source, destination, kind = "file", inputs = [], toolchain_identity = None, identifier = None, cacheable = True, strip_prefix = None, exclude_names = [])` | Copy files; see the kinds below |
+| `copy_path(source, destination, kind = "file", inputs = [], toolchain_identity = None, identifier = None, cacheable = True, *, strip_prefix = None, exclude_names = [])` | Copy files; see the kinds below |
 | `link_path(source, destination, identifier = None)` | Create a relative link to an existing path. Never cached. Windows needs permission to create links |
 | `prepare_path(path, kind, identifier = None)` | `"remove"` a path, create a `"directory"`, or `"unlink"` an entry that is not a directory. Never cached. `"unlink"` works on Linux and Apple systems and follows no symbolic link in the workspace path |
 | `write_tree_digest(root, output, include_suffixes = [], inputs = [], identifier = None, cacheable = True)` | Write a list of the files in a directory with their digests. A missing directory gives an empty file |
@@ -1852,9 +1863,9 @@ these functions:
 | `recorded_intents(*, match_fields = None)` | Records so far, filtered by equal top-level fields |
 | `opaque_record(fields)` | A read-only record with at most 256 fields. Equal only to itself |
 | `opaque_lookup(values)` | A read-only map with indexing, `in` and `get(key, default = None)`, but no iteration or length. At most 256 entries with keys up to 1,024 bytes |
-| `invocation_proxy(fields, handler, on_export = None)` | An object with fixed fields, where calling any other member runs `handler(name, args, kwargs)`. At most 256 fields and 256 arguments, with names up to 1,024 bytes |
-| `api_callable(handler, data = None, on_export = None)` | A function value. Calls run `handler(args, kwargs)`. Equal only to itself |
-| `api_record(fields = {...}, items = None, data = None, identity = None, text = None, operators = False, truthy = True, structural_equality = False)` | A read-only record; see below |
+| `invocation_proxy(fields, handler, *, on_export = None)` | An object with fixed fields, where calling any other member runs `handler(name, args, kwargs)`. At most 256 fields and 256 arguments, with names up to 1,024 bytes |
+| `api_callable(handler, *, data = None, on_export = None)` | A function value. Calls run `handler(args, kwargs)`. Equal only to itself |
+| `api_record(*, fields = {...}, items = None, data = None, identity = None, text = None, operators = False, truthy = True, structural_equality = False)` | A read-only record; see below |
 | `api_data(value)` | The hidden `data` of an `api_callable` or `api_record`, or `None` |
 | `api_callable_parameters(value)` | `{"names": [...], "has_kwargs": bool}`, or `None` when the value cannot be inspected |
 | `evaluation_stack()` | `{"module": ..., "frames": ...}`: the current source and the calling sources, outermost first. The shared source is `<api>` |
@@ -2007,7 +2018,7 @@ headers = transitive_set(
 )
 ```
 
-`transitive_set(direct = [], transitive = [])` holds strings. Entries of `transitive`
+`transitive_set(*, direct = [], transitive = [])` holds strings. Entries of `transitive`
 can be sets, lists of strings, or `None`, which is skipped. The items are the direct
 ones, then each entry in order, with only the first occurrence of each item.
 
@@ -3091,7 +3102,7 @@ If the launcher or sandbox is unavailable, Struo fails the action.
 Struo resolves a bare entry command such as `sh` in `/bin`, `/usr/bin`, then
 `/usr/local/bin`, never through the caller's `PATH`. For Tuist and Docker,
 the selected worker image identifies the system shell and entry command.
-Other placements use the orchestrator's executable digests. Explicit helper
+Other placements use the digests of these programs on the computer that runs Struo. Explicit helper
 digests always have to match on the executing machine. A mismatch fails the
 action instead of caching a result from a different executable.
 
@@ -3363,7 +3374,6 @@ later calls that way, such as `confirm:2`.
 `any_of(...)`; the step runs only when it holds. `sees` names earlier steps
 whose outputs reach the step as data. Inside a function, these helpers fail and
 name what to write instead.
-
 
 - `passed(step)` and `failed(step)`: a verb step succeeded, or failed, at the
   latest commit.

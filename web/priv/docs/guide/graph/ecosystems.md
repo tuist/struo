@@ -1,25 +1,28 @@
 # Find Your Project Type
 
-Before you write a build file, check what Struo can build and test from the files you have. For example, you can build a Rust package from its `Cargo.toml`.
+Struo can build and test many projects from the files they already have, such as a `Cargo.toml` or an Xcode project. This page says whether yours is one of them, and where to start if it isn't.
 
-See [which projects Struo reads](#projects-struo-reads-without-new-files) and
-[which ones you describe yourself](#projects-you-describe-in-struostar).
-You can always start with [one script](/guide/scripted/).
+The first table below lists the projects Struo reads, and the second the ones you
+[describe yourself](#projects-you-describe-in-struostar). If yours is in neither, you
+can still start with [one script](/guide/scripted/).
 
 ## Try your project first
 
-To see what you can build or test without writing a `struo.star`, find your
-project in the table below and check its prerequisites. Some projects run code
-even to list targets, so review scripts and plugins first. At the project root, try:
+Open the guide for your project and check what it needs installed. Then ask Struo what
+it finds, at the root of the project:
 
 ```sh
 struo query targets
 ```
 
-Some projects need a build to list their targets:
+Each target it prints is something you can build or test. Listing them can run code from
+the project, such as `mix.exs`, so try this only on a project you trust.
 
-- For [Go](/guide/graph/go) and [Cargo projects with dependencies](/guide/graph/rust),
-  run `struo build` before `struo query targets`.
+Some projects need a build before Struo knows their targets:
+
+- For [Go](/guide/graph/go), and for [Cargo](/guide/graph/rust) and
+  [Bazel](/guide/graph/bazel) projects with dependencies, run `struo build` before
+  `struo query targets`.
 - For [Swift packages](/guide/graph/swift-packages#build-or-test-one-target)
   and [Xcode projects that use them](/guide/graph/apple/xcode#list-the-targets),
   use `struo --format json build <target> --graph-inventory` instead of
@@ -98,11 +101,11 @@ You don't have to move everything at once:
 
 Everything you haven't moved keeps working with your current tools.
 
-## Resolve third-party dependencies in the graph
+## Keep managing dependencies as you do today
 
 For most project types, Struo reads your lockfile and downloads the packages
-itself, so a package it already has isn't downloaded twice. Your build never
-changes the lockfile.
+itself. Elixir, Nx and Turborepo projects use the packages you have installed instead.
+A build never changes your lockfile.
 
 When you add or upgrade a dependency, do it the way you do today, for example
 with `cargo add` or `go get`. The page for your project type says what Struo
@@ -141,9 +144,9 @@ If the draft contains private details, start a new issue by hand instead.
 Describe what your usual build does differently. Attach `graph-repro.tar.gz`
 only if the archive is safe to share.
 
-## Next steps
+## Read next
 
 - [Graph](/guide/graph/): how targets work, and how to declare one.
-- [Run Tests](/guide/graph/testing): run tests and read the results.
-- [Target kinds](/reference/prelude/): every kind, with its settings and
-  examples.
+- [Run Tests](/guide/graph/testing): once your project loads, run its tests and read the
+  results.
+- [Target Kinds](/reference/prelude/): look up a kind that none of these guides covers.

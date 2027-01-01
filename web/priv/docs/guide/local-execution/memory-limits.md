@@ -1,12 +1,10 @@
 # Memory Limits
 
-If builds slow down your computer, leave room for other programs by limiting how much work starts at once. By default, Struo budgets two thirds of the memory visible to your computer or container.
-
-For example, `struo --memory-limit 2GiB build app` gives the build a 2 GiB budget. Struo uses memory estimates to decide which steps can run together. They can use more than the budget, so set a hard limit through your operating system or container if you need one.
+If builds slow down your computer, leave room for other programs by limiting how much work starts at once. By default, Struo plans for two thirds of the memory of your computer or container, and for all of its CPUs.
 
 ## Set a memory limit
 
-Add `--memory-limit` to any command:
+Add `--memory-limit` to any command. This build plans for 2 GiB:
 
 ```sh
 struo --memory-limit 2GiB build app
@@ -44,9 +42,8 @@ command that started them.
 Builds in different copies of a repository do share work. When two of them need the same
 action at the same time, one runs it and the other uses the result.
 
-## Next steps
+## Read next
 
-- [Local Cache](/guide/local-execution/local-cache): limit how much disk space Struo uses.
 - [Remote Execution](/guide/infrastructure/remote-execution): move heavy work to another
   computer.
-- [CLI reference](/reference/cli/): see every global option.
+- [Local Cache](/guide/local-execution/local-cache): limit how much disk space Struo uses.

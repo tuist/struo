@@ -1,6 +1,6 @@
 # Build Swift Packages
 
-When you edit a Swift test, you can reuse the unchanged modules it needs. Struo reads those dependencies from `Package.swift` on a Mac with Xcode.
+Struo reads `Package.swift` on a Mac with Xcode, and builds and tests the package without extra configuration. Each module is a target of its own, so after an edit to a test, Struo reuses the modules that didn't change.
 
 SwiftPM can be faster on a clean build or after a local edit. Compare both on your project, including a fresh checkout that can reuse results from CI.
 
@@ -206,10 +206,10 @@ setting:
 - [`apple_application`](/reference/prelude/apple_application) for executables.
 - [`apple_test_bundle`](/reference/prelude/apple_test_bundle) for tests.
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
   one.
 - [Xcode Projects](/guide/graph/apple/xcode): build an app that uses your
   package.
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
+- [CI](/guide/ci): let CI and your team reuse each other's builds.

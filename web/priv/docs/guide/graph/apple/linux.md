@@ -1,6 +1,6 @@
 # Build iOS Applications on Linux
 
-If your build jobs run on Linux, you can compile an iOS app there and inspect the resulting `.app` bundle. You'll need your own copy of Apple's SDK and a matching Swift compiler. Keep a Mac for running and testing the app.
+Struo can compile and sign an iOS app on Linux, so a build job that only needs the `.app` doesn't need a Mac. You bring your own copy of Apple's SDK and a matching Swift compiler. Running and testing the app still takes a Mac.
 
 ## Prerequisites
 
@@ -105,8 +105,8 @@ targets:
 The app is written to `.struo/out/Hello/Hello.app`. Build it again and Struo
 reports a cache hit. `Hello` lists `run`, but that command works only on a Mac.
 
-Both targets build for a device. Set `sdk_variant = "device"` on the app and on every library it uses. The default
-is `"simulator"`, also on Linux. [Apple Apps and Libraries](/guide/graph/apple)
+Both targets build for a device. Set `sdk_variant = "device"` on the app and on every
+library it uses, because the default is `"simulator"`, also on Linux. [Apple Apps and Libraries](/guide/graph/apple)
 shows how to add libraries and dependencies.
 
 These need a Mac: tests, simulators, Mac Catalyst, `swift_macro` targets, Intent
@@ -252,23 +252,15 @@ Put Linux executables such as `ld64.lld` and `rcodesign` in `toolset/bin`.
 Omit `bin` to use compilers there too. You can still point `programs` at tools
 installed in the worker image. Use a compiler compatible with the SDK's modules.
 
-Run `struo build --remote` with the same target as before. The remote executor
-fetches the bundle as part of the action's input tree. Changing any file in the
-bundle invalidates the actions that take it as input, even for other platforms
-in the same bundle. Use a separate bundle per platform to limit that cost.
+Run `struo build --remote` with the same target as before. The remote
+computer downloads the bundle with the other files the build needs. Changing any file in the
+bundle makes every target that uses it build again, even for another platform. Use a separate bundle per platform to limit that cost.
 
-## Target kinds
-
-- [`apple_application`](/reference/prelude/apple_application)
-- [`apple_library`](/reference/prelude/apple_library)
-- [`apple_framework`](/reference/prelude/apple_framework)
-- [`apple_executable`](/reference/prelude/apple_executable)
-
-## Next steps
+## Read next
 
 - [Apple Apps and Libraries](/guide/graph/apple): add libraries and
   dependencies, and choose settings by platform.
-- [Use Struo in CI](/guide/ci): share builds between your Linux workers and your
+- [CI](/guide/ci): share builds between your Linux workers and your
   team.
 - [Development signing](/reference/prelude/apple_application#development-signing):
   check which identities and profiles Struo accepts.

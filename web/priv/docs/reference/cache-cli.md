@@ -34,17 +34,14 @@ struo cache blob get "$digest"
 ```
 
 `exists` exits with status zero when the blob is present and status one when it
-is absent. In [JavaScript Object Notation
-(JSON)](https://www.json.org/json-en.html) or Token-Oriented Object Notation
-output, it always exits with status zero and reports whether the blob is
-present.
+is absent. With `--format json` or `--format toon`, it always exits with status zero
+and reports whether the blob is present.
 
 ## Record an action result
 
-The action cache derives its key from ordered input declarations. This
-[Bash](https://www.gnu.org/software/bash/) script runs tests with the
-[npm package manager](https://www.npmjs.com/) and uses the same inputs for the
-lookup and the write. Run it from the project root with dependencies installed
+The action cache derives its key from ordered input declarations. This Bash
+script runs a project's npm tests and uses the same inputs for the lookup and the
+write. Run it from the project root with dependencies installed
 from `package-lock.json`. The first input distinguishes this test command from
 other commands that read the same files. Add any other files or environment
 variables that affect your tests.
@@ -109,19 +106,21 @@ key from declaring `b` followed by `a`.
 | `struo cache blob put [<path>]` | Stores bytes from a file or standard input and prints the digest. |
 | `struo cache blob get <digest>` | Retrieves bytes by digest. |
 | `struo cache blob exists <digest>` | Checks whether a digest is present. |
-| `struo cache action get --input <declaration> ...` | Looks up a result derived from ordered inputs. |
-| `struo cache action get ... --if-success` | Succeeds only for a hit whose recorded exit code is zero. |
+| `struo cache action get --input <declaration> ...` | Looks up a result derived from ordered inputs. Exits with status zero on a miss too. |
+| `struo cache action get ... --if-success` | Exits with status zero only for a hit whose recorded exit code is zero. |
 | `struo cache action put --input <declaration> ...` | Records an action result and optional stream or output digests. |
 | `struo cache action forget <digest>` | Removes an action result by its precomputed digest. |
 | `struo cache stats` | Reports entry counts and local disk usage. |
+| [`struo cache gc`](/reference/cli/cache/gc) | Shrinks the local cache to a size. |
+| [`struo cache serve`](/reference/cli/cache/serve) | Runs an HTTP cache server. |
 
 Blob reads and action lookups use the remote provider configured for the
 workspace when the requested data is not available locally.
 
-## Next steps
+## Read next
 
 - [Cache command reference](/reference/cli/cache): every flag and output
   format.
-- [Infrastructure](/guide/infrastructure/): share cache records with other
+- [Remote Cache](/guide/infrastructure/): share cache records with other
   machines while keeping the local workflow.
 - [Scripts](/guide/scripted/): let Struo look up and restore results for you.

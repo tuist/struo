@@ -1,8 +1,6 @@
 # Why Struo
 
-Struo is a language and an automation engine. You use the language to describe the work that tells you, or your agent, whether a change is good: building the project, running its tests, checking the code. The engine carries it out, skips what it can, and keeps a record of what ran. Where the work runs is a separate decision.
-
-Most automation doesn't separate the two.
+Most automation ties together two things: the work that tells you, or your agent, whether a change is good, and the service that runs it. Struo keeps them apart. You describe the work in Struo's language, its automation engine carries it out, and where it runs is a separate decision.
 
 ## Your automation belongs to your provider
 

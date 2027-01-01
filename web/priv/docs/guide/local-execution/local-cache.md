@@ -1,8 +1,8 @@
 # Local Cache
 
-The local cache saves results on your computer so you can [skip work you've done before](/guide/local-execution/incremental-builds). If you're short on disk space, you can see how much the cache uses and preview how much space a smaller cache would free.
+Struo saves results on your computer so it can [skip work you've done before](/guide/local-execution/incremental-builds). It keeps the size of this local cache in check by itself. If you're short on disk space, you can set a lower limit or free some space now.
 
-Your projects share one local cache. Lowering the limit for one project can remove results from others, so their next builds may take longer.
+All your projects share one local cache. Lowering the limit for one project can remove results from others, so their next builds may take longer.
 
 ## See how much space it uses
 
@@ -43,17 +43,15 @@ Without `--max-size`, manual cleanup uses the configured limit, or 20 GB if auto
 ## Work without the shared cache
 
 If a [shared cache](/guide/infrastructure/) can't be reached, Struo does the work
-itself, saves the result on your computer, and reports the problem in its log.
-The same happens when you haven't signed in: Struo warns once and uses only the
-local cache.
+itself, saves the result on your computer, and prints a warning. The same happens
+when you haven't signed in.
 
 Rejected credentials are different: the command stops, so a wrong setup doesn't
 go unnoticed. To work without the shared cache for one command, set
 `STRUO_CACHE_PROVIDER=local`.
 
-## Next steps
+## Read next
 
-- [Restore a cached file](/examples/restore-a-file): check what happens when an output goes missing.
+- [Remote Cache](/guide/infrastructure/): share results between computers.
 - [Memory Limits](/guide/local-execution/memory-limits): control how much work
   runs at once.
-- [Infrastructure](/guide/infrastructure/): share results between computers.

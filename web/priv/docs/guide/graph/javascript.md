@@ -1,6 +1,6 @@
 # JavaScript and TypeScript
 
-Skip a repeat test run when the files your suite reads haven't changed. For example, tell Struo which source files and tests Vitest uses so you can reuse a previous result. You can also [cache a build script](/guide/scripted/) without changing package managers.
+Struo runs the test runner and the build command you already have, and skips them when the files they read haven't changed. In most JavaScript and TypeScript projects, you tell it which files those are. Your package manager stays the same.
 
 If your repository uses [Nx](/guide/graph/nx) or
 [Turborepo](/guide/graph/turborepo), Struo reads it as it is, so start with that
@@ -12,7 +12,8 @@ don't need `struo build`.
 
 ## Run your tests
 
-Install your packages as usual, then add a `struo.star` next to `package.json`:
+Install your packages as usual, then add a `struo.star` next to `package.json`. Choose
+the tab for your test runner:
 
 ::: code-group
 ```starlark [Vitest]
@@ -72,12 +73,13 @@ The second `./scripts/test.sh` prints the saved output without starting Node.js.
 Failed tests aren't saved, so they run again.
 
 To have `struo test` list and report each test instead, declare one target per
-test file. This needs Node.js 24 or later:
+test file. This needs Node.js 24 or later. `entry` is the file to run. Put it in `srcs`
+too, so that a change to it selects only this test:
 
 ```starlark
 node_test(
     name = "greeting",
-    srcs = ["src/**/*.mjs"],
+    srcs = ["src/**/*.mjs", "test/greeting.test.mjs"],
     entry = "test/greeting.test.mjs",
 )
 ```
@@ -127,8 +129,9 @@ struo query targets
 struo test
 ```
 
-Struo can't tell which files a build script writes, so `struo build` asks you to
-list them. Declare the workspace in `struo.star`:
+Struo can't tell which files a build script writes, so `struo build` stops and asks you
+to list them. It doesn't know either when a package's tests need another package's build,
+so those tests can fail until you say so. Declare both in `struo.star`:
 
 ```starlark
 pnpm_workspace(
@@ -150,11 +153,10 @@ includes esbuild and Rollup. If Struo reports `libc-constrained packages`, use
 the test targets and the script from the sections above, with packages installed
 by pnpm.
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): read results, run one test, and repeat a
   failure.
-- [Connect scripts](/guide/scripted#connect-scripts): connect a build script to
-  a code generation script.
-- [Use Struo in CI](/guide/ci): share these results with your team.
-- [React Native](/guide/graph/react-native): build a mobile app.
+- [Connect scripts](/guide/scripted#connect-scripts): run a code generation script before
+  the build script that needs it.
+- [CI](/guide/ci): share these results with your team.

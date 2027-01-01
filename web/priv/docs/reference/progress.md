@@ -23,8 +23,8 @@ line when the run ends. Read only the last complete line.
 | `command` | `build` or `test`. |
 | `target` | The target the run was asked for. Empty for a scheduled `struo test` without one target. |
 | `state` | `running`, `succeeded`, or `failed`. |
-| `planned` | Targets the run will execute, or test batches for a scheduled `struo test`. Zero until planning ends. |
-| `done`, `cached`, `failed` | Finished targets or batches, those restored from cache, and those that failed. |
+| `planned` | Targets in the run, including those the cache can answer, or test batches for a scheduled `struo test`. Zero until planning ends. |
+| `done`, `cached`, `failed` | Finished targets or batches, and how many of them came from the cache or failed. |
 | `running` | Up to five targets in progress. |
 | `tests` | Test cases that passed, failed, and were skipped so far. |
 | `elapsed_ms` | Time since the run started. |
@@ -33,8 +33,8 @@ Struo never fails a run because it cannot write the file. Commands that run
 several targets one after another, such as `struo build` without a target, start
 a new snapshot sequence for each target in the same file.
 
-## Next steps
+## Read next
 
 - [Connect your agent](/guide/harness): let an agent run builds and tests.
-- [Live Run Event Protocol](/reference/events): send every event of a run to a
+- [Live run event protocol](/reference/events): send every event of a run to a
   server.

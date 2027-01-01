@@ -1,6 +1,6 @@
 # Bazel Workspaces
 
-Try one build without rewriting your `BUILD` files or installing Bazel. Struo uses your local compilers. Support is experimental, so compare the result with a Bazel build before you rely on it.
+Struo can read the `BUILD` files of a Bazel workspace and build it with the compilers on your computer. You don't have to rewrite them or install Bazel. Support is experimental, so compare the result with a Bazel build before you rely on it.
 
 ## Prerequisites
 
@@ -19,11 +19,13 @@ next to `MODULE.bazel`. A project that has only a `WORKSPACE` or `WORKSPACE.baze
 file works the same way:
 
 ```sh
-struo query targets
 struo build
+struo query targets
 ```
 
-The first command lists a [target](/guide/concepts#target) for each Bazel rule:
+Build first. When a project uses modules from a registry, Struo can need a build to learn
+its targets, and a query before that asks you to run one. The query lists a
+[target](/guide/concepts#target) for each Bazel rule:
 
 ```text
 targets:
@@ -33,6 +35,8 @@ targets:
   bz_cc_t (bazel_test) [build, test, test-discovery]
   bazel_ready (bazel_resolved_graph) [build]
 ```
+
+Your output also names `bazel` and `bazelisk` as tools, but Struo builds without them.
 
 `struo build` builds the same rules as `bazel build //...`, so it skips those
 tagged `manual`. Build again without a change and every line says `cached`.
@@ -148,10 +152,10 @@ If Struo fails to read your workspace, or builds something different from Bazel,
 that shows the problem and open an issue. Look through the copy before you share
 it.
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Syntax](/guide/syntax): write new targets in a language
-  close to your `BUILD` files.
-- [Bazel Alternatives](https://struo.run/compare/bazel-alternatives): decide whether to move away from
-  Bazel.
+- [Syntax](/guide/syntax): write new targets in a language close to your `BUILD`
+  files.
+- [Bazel Alternatives](https://struo.run/compare/bazel-alternatives): decide whether to
+  move away from Bazel.

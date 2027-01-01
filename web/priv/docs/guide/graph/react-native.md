@@ -1,8 +1,8 @@
 # React Native Apps
 
-Keep Fast Refresh for day-to-day edits. When you need a full build, Struo can reuse unchanged steps such as installing packages or bundling JavaScript.
+A full build of a React Native app installs packages, bundles JavaScript, and runs either CocoaPods and Xcode or Gradle. Struo treats these as separate steps and repeats only the ones your change affects. While you edit JavaScript, you keep using Fast Refresh.
 
-If you build a library with Bob, Struo can read its `package.json`. For an app, describe the iOS or Android build in `struo.star`.
+An app needs a `struo.star` that describes its iOS or Android build. A library built with Bob doesn't, because Struo reads its `package.json`.
 
 ## Prerequisites
 
@@ -38,6 +38,7 @@ struo build library
 ```text
 targets:
   library (javascript_build) [build]
+    tool node: node
 ```
 
 Struo downloads the packages in your lockfile and runs your script. Run the same
@@ -357,10 +358,10 @@ builds.
 - [`react_native_module`](/reference/prelude/react_native_module)
 - [`javascript_build`](/reference/prelude/javascript_build)
 
-## Next steps
+## Read next
 
 - [JavaScript and TypeScript](/guide/graph/javascript): run your app's tests and
   other checks.
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
 - [Share code across mobile platforms](/guide/graph/ecosystems#share-code-across-mobile-platforms):
   use Rust, Swift, or Kotlin code in both apps.
+- [CI](/guide/ci): let CI and your team reuse each other's builds.

@@ -1,6 +1,6 @@
 # Turborepo Workspaces
 
-If you delete a package's `dist/` folder, you may be able to restore it without rebuilding. Struo reads the outputs you list in Turborepo 2's `turbo.json` and can restore them from a previous build with matching inputs.
+Struo reads the `turbo.json` of a Turborepo workspace and runs its tasks itself. You keep your packages and scripts as they are. A task whose inputs haven't changed isn't run again, and the files it wrote come back from the cache.
 
 ## Prerequisites
 
@@ -59,11 +59,15 @@ struo build web__build
 ```
 
 Struo follows `dependsOn`, so it builds the UI package first. Run the same command
-again and both lines say `cached`. If you delete a directory that the task names in
-`outputs`, such as `dist/**`, Struo puts it back without running the task. As in
-Turborepo, files that `outputs` doesn't name aren't saved.
+again and both lines say `cached`.
 
-To build every package, like `turbo run build`, leave out the name:
+If you delete a directory that the task names in `outputs`, such as `dist/`, and build the
+task again, Struo puts the directory back without running anything. It does this for the
+task you name, and not for the tasks it depends on. As in Turborepo, files that `outputs`
+doesn't name aren't saved.
+
+To build every package, like `turbo run build`, leave out the name. This also restores the
+outputs of every package:
 
 ```sh
 struo build
@@ -204,9 +208,9 @@ configuration.
 - [`turbo_task`](/reference/prelude/turbo_task) is one task of a package.
 - [`turbo_test`](/reference/prelude/turbo_test) is the tests of a package.
 
-## Next steps
+## Read next
 
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's results.
+- [CI](/guide/ci): let CI and your team reuse each other's results.
 - [Run Tests](/guide/graph/testing): read past results and run tests at the same
   time.
 - [Remote Execution](/guide/infrastructure/remote-execution): set up the provider

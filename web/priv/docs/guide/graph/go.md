@@ -1,6 +1,6 @@
 # Go Builds and Tests
 
-After you change one Go command, you can reuse results for unrelated packages. Start with `struo build` so Struo can find the packages in your `go.mod` or `go.work` project.
+Struo reads `go.mod` and `go.work`, so you can build, test and run an existing Go project without writing any configuration. Each package becomes a target of its own, and an edit to one command leaves the others alone. You keep managing modules with Go.
 
 ## Prerequisites
 
@@ -29,12 +29,17 @@ ignore the long names that start with `go-`:
 
 ```text
   go (go_workspace) [build]
+    tool go: go
   go_cmd_hello (go_binary) [build, run]
+    tool go: go
   go_internal_greeting (go_library) [build]
+    tool go: go
   go_internal_greeting_test (go_test) [build, test, test-discovery]
+    tool go: go
 ```
 
-Each line has a name, a kind, and the commands the target accepts. Run the tests:
+Each target has a name, a kind, and the commands it accepts. The `tool` lines name the
+programs Struo calls to build it. Run the tests:
 
 ```sh
 struo test
@@ -66,11 +71,19 @@ from `struo query targets`:
 ```sh
 struo build go_cmd_hello
 struo test go_internal_greeting_test
-struo run go_cmd_hello -- --name Ada
+struo run go_cmd_hello
 ```
 
-Everything after `--` goes to the program. The built program is at
-`.struo/out/go_cmd_hello/go_cmd_hello`.
+`struo run` doesn't pass arguments to a Go program, and ignores what you write after
+`--`. Build the program and start it yourself instead:
+
+```sh
+struo build go_cmd_hello
+.struo/out/go_cmd_hello/go_cmd_hello --name Ada
+```
+
+A program that always takes the same arguments can have them in the `args` of a
+[`go_binary` you declare](#declare-targets).
 
 To list one kind, add `--kind`:
 
@@ -202,7 +215,7 @@ struo run Hello
 struo test GreetingTests
 ```
 
-With `coverage = true`, the coverage profile is at
+With `coverage = True`, the coverage profile is at
 `.struo/out/GreetingTests/test/coverage.out`.
 
 [`go_binary`](/reference/prelude/go_binary),
@@ -251,10 +264,8 @@ and receive the library and its header. For Android, also set `android_abi`.
 If your Go code uses C libraries through cgo, list them as
 `cdeps` in `dependencies`. A [`c_library`](/guide/graph/c) works there.
 
-## Next steps
+## Read next
 
-- [Linting](/guide/graph/linting): run golangci-lint and reuse its results.
 - [Run Tests](/guide/graph/testing): read failures and run a single test.
-- [Test Selection](/guide/graph/test-selection): run only the tests a
-  change can affect.
-- [Use Struo in CI](/guide/ci): share results between CI and your team.
+- [Linting](/guide/graph/linting): run golangci-lint and reuse its results.
+- [CI](/guide/ci): share results between CI and your team.

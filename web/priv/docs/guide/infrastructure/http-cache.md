@@ -1,10 +1,8 @@
 # HTTP Cache
 
-If your laptop keeps rebuilding what CI just built, share the results through an HTTP server you control. Try `struo cache serve` on your own computer before connecting other machines.
+An HTTP cache is the smallest way to share results from a server you control. Struo has such a server built in, and it also works with a WebDAV or HTTP file server you already have.
 
-Anyone with the built-in server's token can write to the cache. Use separate servers or a server with finer permissions if some users should only read results.
-
-Run the server built into Struo, or use a WebDAV or HTTP file server you already have. Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo asks the server before doing the work, and uploads what it finishes.
+Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo asks the server before doing the work, and uploads what it finishes. You can [try the built-in server](#run-struo-as-the-server) on your own computer before you connect others.
 
 ## Capabilities
 
@@ -30,10 +28,12 @@ server. Check any other server against the
 [HTTP cache contract](/reference/infrastructure/cache#http-cache-layout) before
 you rely on it.
 
-If your build [retains dependency answers](/reference/infrastructure/cache#retained-answers),
-upgrade both Struo and `struo cache serve`. A proxy must forward `POST` and
-preserve the `X-Struo-Create` response header, including on `404` responses.
-Struo refuses these lookups on servers that only support ordinary uploads.
+Some builds, such as native Cargo and Go projects, also store
+[dependency answers](/reference/infrastructure/cache#retained-answers), so that every
+computer resolves the same versions. They need a server that creates a record only when none exists.
+Struo's own server does this. A proxy in front of it must forward `POST` and keep the
+`X-Struo-Create` response header, including on `404` responses. On a server that only
+supports ordinary uploads, Struo refuses these lookups.
 
 ## Configuration
 
@@ -139,7 +139,7 @@ them, with a `grpcs://` URL or, for an HTTP-only server, an `https://` one.
 ### Use it from CI
 
 Add the token as a CI secret and pass it to the job as `BUILD_CACHE_TOKEN`.
-[Use Struo in CI](/guide/ci) covers workflow commands and cache access policy.
+[CI](/guide/ci) covers workflow commands and cache access policy.
 
 Struo can't store results in a CI service's own cache or build artifacts. Use an HTTP cache or a
 [storage bucket](/guide/infrastructure/object-storage) that the jobs can reach.
@@ -183,10 +183,10 @@ Struo never deletes results from a server, so set up retention there. Struo's ow
 server does it for you with `--max-size`. Deleting old results is safe: Struo
 runs the action again when a result is gone.
 
-## Next steps
+## Read next
 
-- [Use Struo in CI](/guide/ci): pass the credentials to your jobs.
+- [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
 - [Object Storage](/guide/infrastructure/object-storage): share results
   through a storage bucket, without a server.
-- [Cache provider contract](/reference/infrastructure/cache): see the exact
+- [Cache Provider Contract](/reference/infrastructure/cache): see the exact
   requests a server must answer.

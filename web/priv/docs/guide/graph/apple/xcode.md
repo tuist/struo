@@ -1,6 +1,6 @@
 # Build Xcode Projects
 
-Keep editing your project in Xcode without maintaining a second build description. On a Mac with Xcode, Struo can read your `.xcodeproj` or `.xcworkspace` and reuse unchanged parts of the build.
+Struo reads your `.xcodeproj` or `.xcworkspace` on a Mac with Xcode and builds it without changes to the project. You keep editing in Xcode. In the terminal and in CI, Struo reuses the targets that haven't changed.
 
 ## Prerequisites
 
@@ -65,15 +65,13 @@ it again without changing anything and Struo reports cache hits.
 `struo test` runs the project's own tests. Add `--all` to include the tests of
 your dependencies.
 
-### What Struo caches for Xcode compilation
+### Know what Xcode and Struo share
 
-When you run `struo build` twice, Struo can reuse compiled targets whose inputs
-haven't changed. Struo runs the compiler itself, so a build in Xcode doesn't
-populate Struo's cache. To reuse results from another Mac,
-[share a cache](/guide/infrastructure#share-results-across-machines).
+Struo runs the compiler itself, so a build in Xcode doesn't give Struo anything to reuse. To
+reuse results from another Mac, [share a cache](/guide/infrastructure#share-results-across-machines).
 
-If you edit one file and want to skip recompiling the rest of its library,
-see [Reuse Swift objects between edits](#reuse-swift-objects-between-edits).
+Struo reuses whole targets. If you edit one file and want to skip recompiling the rest of
+its library, see [Reuse Swift objects between edits](#reuse-swift-objects-between-edits).
 
 ### Build, run, or test one target
 
@@ -92,14 +90,14 @@ If your projects are in subdirectories,
 [name them](/guide/graph/ecosystems#name-projects-in-subdirectories) and run Struo
 from the root. Each one then has its own name, such as `mobile/ios/xcode`.
 
-## Configure the seed
+## Choose the project and its settings
 
 Add a `struo.star` when you want to choose a different project, build
 configuration, or SDK.
 
-### Declare the seed explicitly
+### Name the project
 
-This declares the whole project as one target, which Struo calls the seed:
+This target stands for the whole project, and Struo adds your Xcode targets from it:
 
 ```starlark
 xcode_workspace(
@@ -202,12 +200,13 @@ position.
 ### Give a phase a tool or library
 
 If a phase needs something that isn't installed on the Mac, [declare it](/guide/tools) and
-bind it to that phase. This example uses musl, a C library. This example has an `App.xcodeproj` with a target named `App`. Under
+bind it to that phase. To try it, take an `App.xcodeproj` with a target named `App`. Under
 **App → Build Phases**, add a Run Script phase named `Generate greeting`, with
 `$(DERIVED_FILE_DIR)/Generated.swift` as its output file.
 
-Save this as `struo.star` next to the project. `bind` names the target and the phase
-that needs the library:
+Save this as `struo.star` next to the project. It declares musl, a C library that stands
+in for whatever your phase needs. `bind` names the target, the phase, and the variable
+that will hold the library's path:
 
 ```starlark
 xcode_workspace(
@@ -296,29 +295,17 @@ Builds in a sandbox compile as before. The setting applies to the whole workspac
 Struo keeps [stateful results and their dependents](/reference/manifest#local-execution-state)
 out of the remote cache.
 
-Swift-only libraries and frameworks qualify when Struo emits objects and the
-module in separate steps using batch mode and `-Onone`. Swift decides which
-files need recompiling. Explicit modules, bridging headers, compiler plugins,
-coverage and unrecognized Swift flags keep the ordinary build.
+It applies to libraries and frameworks that contain only Swift and are built without
+optimization. Targets that use explicit modules, bridging headers, compiler plugins,
+coverage, or compiler flags Struo doesn't recognize compile as before.
 
-For frameworks targeting macOS, Struo can also skip module emission when
-you edit only function bodies. For example, you can replace an expression
-with several statements. Struo still rebuilds the changed object and links
-the framework.
-
-Struo uses Xcode's SwiftSyntax to check functions at file scope and direct
-members of structs, classes, enums and extensions. It excludes generic
-functions, opaque result types and bodies with local types, nested functions
-or conditional compilation. Changes to signatures, default arguments or
-documentation outside the body require fresh emission, as do edits to files
-with attributes or macro expansions. Struo compiles the checker once per
-eligible framework and caches it across edits. The first build pays the
-compilation cost. If SwiftSyntax is unavailable or the saved module,
-documentation, ABI metadata or header fails verification, Struo runs the
-compiler as usual.
-
-If a file changes twice in the same second or you restore an old timestamp,
-Struo discards the affected compiler state rather than risk using an old object.
+For a macOS framework, Struo can do even less when you edit only the body of a function.
+This covers functions at the top level of a file, and direct members of structs, classes,
+enums and extensions. It leaves out generic functions, functions that return an opaque type
+such as `some View`, and bodies with local types, nested functions or `#if`. Changing a
+signature, a default argument or documentation takes the usual path, and so does any edit to
+a file with attributes or macros. The first build takes longer, because Struo compiles the
+tool that makes this check.
 
 ## Debug information
 
@@ -351,10 +338,10 @@ name it.
 | Resource-only bundle | [`apple_resource_bundle`](/reference/prelude/apple_resource_bundle) |
 | Referenced `.xcframework` | [`apple_xcframework_import`](/reference/prelude/apple_xcframework_import) |
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
   one.
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
+- [CI](/guide/ci): let CI and your team reuse each other's builds.
 - [Apple Apps and Libraries](/guide/graph/apple): sign and distribute a macOS
   app, or describe an app without an Xcode project.

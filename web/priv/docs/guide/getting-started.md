@@ -1,8 +1,6 @@
 # Getting Started
 
-Struo is a language for automating the work around your code, such as building it, testing it and running scripts. You describe the work. Struo finds out how much of it really has to run, and [you choose where](/guide/why).
-
-The quickest way to see what that means is to watch it skip something. You'll install Struo and describe one small script, in a folder you can delete afterwards. You don't need an account.
+Struo runs the work around your code, such as building it, testing it and running scripts, and skips the parts that don't have to run again. The quickest way to understand it is to watch that happen. You'll install Struo and describe one small script, in a folder you can delete afterwards. You don't need an account.
 
 ## Installation
 

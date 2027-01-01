@@ -1,9 +1,8 @@
 # Struo SDKs
 
-If your tool needs a build result that another tool already saved, you can read it directly from the cache. Struo's software development kits (SDKs) share a cache format across languages and work without starting the `struo` command.
+Struo's software development kits (SDKs) let a program of your own use what the `struo` command is built on, without starting that command. They are for people who write a tool or a service, such as a code generator that should skip inputs it has already processed.
 
-[Choose a language](#choose-a-language) to try the SDK in your project.
-If you already have a [script](/guide/scripted/), you can cache it without adding a library.
+If you only want to cache a command or a script you already have, you don't need one. [A few lines in the script](/guide/scripted/) are enough.
 
 Your program can use an SDK to:
 
@@ -26,3 +25,9 @@ Your program can use an SDK to:
 
 Results are compatible between languages, so a Ruby tool can read what a Rust tool saved. The
 [SDK reference](/reference/sdk) lists what they all share, such as error kinds and memory limits.
+
+## Read next
+
+- [SDK Reference](/reference/sdk#design-action-keys): decide what belongs in a cache key before you
+  save your first result.
+- [Graph](/guide/graph/): learn what targets are, if your program will build them.

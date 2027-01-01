@@ -1,8 +1,6 @@
 # Ruby SDK
 
-Skip a slow step in your Ruby tool when its inputs haven't changed. Save the result under a key, an identifier you build from the inputs. For a compile step, include the compiler and source file. Edit the source and the new key should no longer find the old result.
-
-The `struo` gem also stores files, builds graphs, and runs commands on an execution provider. Methods wait for their result while other threads run. Input order matters when you construct a key with `Struo::ActionKey`.
+With the `struo` gem, a Ruby tool can skip a slow step when its inputs haven't changed, build a graph, or run a command on an execution provider. Methods return when the work is done, and your other threads keep running in the meantime.
 
 ## Installation
 
@@ -146,7 +144,7 @@ targets.fetch("count").outputs.each_key { |path| puts File.read(File.join("/srv/
 
 `build` returns a hash of the requested targets by name. Each has its `kind`, whether it was `cached?`,
 its `action_digest`, and its `outputs`: paths relative to the graph's directory, with the digest
-`get_tree` restores each from.
+`get_tree` restores each from, or `nil` when that isn't known.
 
 ### Follow progress
 
@@ -202,7 +200,8 @@ cache.get_tree(run.result.outputs.fetch("out/app"), "app") if run.success?
 
 Without options, `Compute` uses the execution provider of the cache's infrastructure or workspace.
 `Struo::Compute.new(provider: "farm")` uses another infrastructure from either, and
-`Struo::Compute.new(pool: [...])` takes providers in order of preference.
+`Struo::Compute.new(pool: [...])` takes providers in order of preference. `state_root:` keeps cleanup
+records for remote sandboxes in a directory of your choice.
 
 | Option of `run` | Use |
 | --- | --- |
@@ -213,6 +212,8 @@ Without options, `Compute` uses the execution provider of the cache's infrastruc
 | `cpus:`, `memory_bytes:`, `platform:` | What the command needs. See [how a command is placed](/reference/sdk#how-a-single-command-is-placed). |
 | `accept_undeclared_size:` | Also uses providers that don't say how large their machines are. |
 | `cache_policy:` | `:read_write` by default, `:write_only`, or `:off`. |
+
+To stop a command, interrupt the thread that runs it, for example with `Timeout` or `Thread#kill`.
 
 ## Handle errors
 
@@ -235,8 +236,8 @@ A graph that can't be built raises `Struo::BuildError`, a kind of `Struo::Error`
 A missing action result is `nil`, not an error. A wrong argument, such as an unknown option, raises
 `ArgumentError`.
 
-## Next steps
+## Read next
 
-- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [SDK Reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
 - [Graph](/guide/graph/): learn what targets are and which kinds exist.
-- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
+- [Remote Cache](/guide/infrastructure/): set up a shared cache or an execution provider.

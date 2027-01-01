@@ -213,7 +213,7 @@ Records stay on the computer that made them, unless your
 reports and supports access records. Then your team can search the records of every CI job
 and laptop in one place.
 
-## Next steps
+## Read next
 
 - [Secret Sources](/guide/security/secret-sources): read the value from your
   password manager.

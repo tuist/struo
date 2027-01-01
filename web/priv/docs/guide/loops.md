@@ -1,8 +1,6 @@
 # Loops
 
-If you need a teammate's approval after the tests pass, you can pause the work and resume without running those tests again. Write a loop to say which steps to run, when to repeat them, and where to stop for an answer.
-
-You decide what must pass. Agent answers can differ between attempts, and a passing test does not grant permission to publish or merge a change.
+Checking a change often takes more than one command. You run the tests, fix what failed, run them again, and wait for somebody to approve the result. A loop is that routine written down. Struo follows it, stops when it needs an answer from a person, and later continues from there without repeating the tests.
 
 ## What a loop is
 
@@ -87,6 +85,7 @@ loop check (main) waiting: waiting for an answer to `confirm`: Ready to share?
 `0/1 from cache` means that Struo ran the test. The first time a loop needs a result, it
 does the work again, even if `struo test` has just passed. A later run, for a new commit,
 reuses the result if the commit doesn't change anything the test reads, and says `1/1`.
+Some kinds of test, such as `node_test`, always run and stay at `0/1`.
 
 The loop checks your latest commit and stops at the question. The full output also
 shows the command that answers it. Answer, then run the loop again to continue:
@@ -236,8 +235,8 @@ struo run fix-issue \
 file, as in `issue=@issue.json`. For a loop that declares simple inputs, repeat the
 option: `--input version=2.1 --input channel=beta`.
 
-You start each run with this command, or from a script that calls it. A new issue
-doesn't start one yet.
+You start each run with this command, or from a script that calls it. Opening an issue
+doesn't start one.
 
 When the loop needs a person, the command prints what it is waiting for and
 exits. Close your terminal if you like. Once the pull request has a review, run
@@ -281,14 +280,9 @@ loop by its directory and name, which makes this one `workflows/fix-issue`.
 
 ## Let an agent's answer change the path
 
-Our first version of loops was a list of steps. When a check failed,
-`else_back_to = "write"` sent the run back to the step with that name. It read
-oddly, and it couldn't take another path when an issue turned out to be a
-question, or repeat steps for each task in a plan. Each of those needed one more
-special word. Starlark, the language of `struo.star`, already has `if` and `for`,
-so we made a loop a function.
-
-`ask_agent` returns data in a shape you define, and the function acts on it:
+Some issues turn out to be questions, and some need several changes. Because a loop is a
+function, it can decide what to do with `if` and `for`. `ask_agent` returns data in a
+shape you define, and the function acts on it:
 
 ```starlark
 planner = claude(prompt = "prompts/plan.md")
@@ -332,12 +326,15 @@ if not answer.ok:
     fail("the plan was turned down: %s" % answer.note)
 ```
 
-The run waits until someone answers. The issue number is enough to find it:
+The run waits until someone answers. This loop has a `key`, so the answer has to say which
+issue it is for. The issue number is enough:
 
 ```sh
 struo loop answer fix-issue confirm no \
   --note "Keep the old API" --input issue='{"number": 12}'
 ```
+
+The command that Struo prints while it waits leaves out `--input`, so add it yourself.
 
 Agents send your code to a model service. If someone should agree to that first,
 call `permission` before the agents it covers:
@@ -374,7 +371,7 @@ take the run's ID from `struo query loop-runs`:
 struo query loop-audit <run>
 ```
 
-## Next steps
+## Read next
 
 - [Loop reference](/reference/prelude/loop): every setting of a loop.
 - [Loop steps](/reference/modules/#loops): every step a loop can call.

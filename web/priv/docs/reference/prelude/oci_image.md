@@ -68,7 +68,7 @@ The target emits `container_image` and `oci_image`.
 | --- | --- |
 | `build` | `archive`, `layout`, `descriptor`, `manifest`, `config` |
 
-## Next steps
+## Read next
 
 Load the image into Docker or Podman with [`oci_load`](/reference/prelude/oci_load), publish it
 with [`oci_push`](/reference/prelude/oci_push), or combine images for several platforms with

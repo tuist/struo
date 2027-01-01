@@ -1,8 +1,8 @@
 # CMake Projects
 
-After you edit a library, see which tests depend on it without rewriting `CMakeLists.txt`. Struo reads your CMake project and can run those tests through CTest. This workflow doesn't share compiled files or test results through the cache.
+Struo reads a CMake project from its `CMakeLists.txt`, so you can build it and run its CTest tests without describing it again. That lets you run only the tests a change can affect, and use the project's libraries from code in other languages.
 
-CMake and Ninja rebuild changed files on each computer. For shared caching of a small static library, consider declaring a [`c_library`](/guide/graph/c).
+CMake and Ninja still do the compiling, on each computer. Struo doesn't save their compiled files or test results in its cache. To share a small static library between computers, declare it as a [`c_library`](/guide/graph/c) instead.
 
 ## Prerequisites
 
@@ -40,8 +40,8 @@ targets:
   ctest__greeting (cmake_test) [build, test, test-discovery]
 ```
 
-Libraries and programs keep their CMake names. Each CTest test starts with
-`ctest__`. You can ignore the other `cmake` and `ctest_build` entries.
+Your output also names the tools each target calls. Libraries and programs keep their
+CMake names, and each CTest test starts with `ctest__`. You can ignore the other `cmake` and `ctest_build` entries.
 
 Run the tests:
 
@@ -62,10 +62,9 @@ struo build hello
 .struo/out/hello/products/hello
 ```
 
-If a directory above your CMake project has a `MODULE.bazel` or `WORKSPACE` file,
-Struo reads the whole repository as [Bazel](/guide/graph/bazel) and doesn't list
-the CMake targets. To use CMake instead, exclude those files in
-`struo.star`:
+If the same directory has a `MODULE.bazel` or `WORKSPACE` file, Struo reads it as a
+[Bazel](/guide/graph/bazel) project too and lists both. To use only CMake, exclude those
+files in `struo.star`:
 
 ```starlark
 workspace(exclude = ["MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"])
@@ -137,7 +136,7 @@ Declare a target yourself when you want one part of the build to have a fixed li
 of inputs and outputs. If its `srcs` include the top-level `CMakeLists.txt`, Struo
 stops listing the project's other targets.
 
-### Declare the build boundary
+### Describe what one build reads and writes
 
 A `cmake_project` target lists what the build reads and which files you want from
 it:
@@ -183,7 +182,7 @@ A `cmake_project` you declare is built from the start each time. The
 [`cmake_project`](/reference/prelude/cmake_project) and
 [`cmake_test`](/reference/prelude/cmake_test) references list every setting.
 
-### Import the logical graph
+### Query a project without running CMake
 
 If you want to query the structure of a CMake project without running CMake, keep a
 saved description of it in the repository and declare a
@@ -198,7 +197,7 @@ as `scripts/refresh-cmake-snapshot.py`:
 struo query example cmake_workspace cmake-project-minimal
 ```
 
-### Refresh the snapshot
+### Keep the description up to date
 
 Struo refuses a description that no longer matches your CMake files. Run the script
 after you change them, and check in CI that it leaves the file unchanged:
@@ -207,11 +206,9 @@ after you change them, and check in CI that it leaves the file unchanged:
 struo exec -- python3 scripts/refresh-cmake-snapshot.py
 ```
 
-## Next steps
+## Read next
 
 - [C and C++](/guide/graph/c): cache a small library without CMake.
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Test Selection](/guide/graph/test-selection): select tests in a pull
+- [Run Affected Tests](/guide/graph/test-selection): select tests in a pull
   request.
-- [Graph](/guide/graph/#start-from-a-native-project): connect CMake targets
-  with the rest of a repository.

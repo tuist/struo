@@ -1,11 +1,8 @@
 # Graph
 
-If two apps share a library, you can build it once for both. Edit one app and you can leave the other alone.
+The **graph** is what Struo knows about your project: its parts, called **targets**, and which ones need each other. Because of it, Struo can build a library once for the two apps that use it, and leave one app alone when you edit the other.
 
-Struo calls each app or library a **target**. The **graph** shows which targets depend on each other. Struo reads those connections from [project files it recognizes](/guide/graph/ecosystems), so you only need to describe what's missing.
-
-For example, Struo can read a `Cargo.toml` or an Xcode project. Build targets
-you declare yourself by name or with `struo build --all`.
+Struo reads most of the graph from [project files it recognizes](/guide/graph/ecosystems), such as a `Cargo.toml` or an Xcode project. You only describe what those files leave out.
 
 ## Start from a native project
 
@@ -22,13 +19,22 @@ struo query targets
 ```text
 targets:
   cargo (cargo_workspace) [build]
+    tool rust: rustc
   cargo_wordcount (rust_library) [build]
+    tool rust: rustc
   cargo_wordcount_unit_tests (rust_test) [build, test, test-discovery]
+    tool rust: rustc
+  cargo_wordcount_doc_tests (rust_test) [build, test, test-discovery]
+    tool rust: rustc
   cargo_wordcount_bin_wordcount (rust_binary) [build, run]
+    tool rust: rustc
+  cargo_wordcount_bin_wordcount_unit_tests (rust_test) [build, test, test-discovery]
+    tool rust: rustc
 ```
 
-Each line shows a target's name, its kind, and the commands it accepts. Use the
-name to work with one target:
+Each target has its name, its kind, and the commands it accepts. The line below
+names the program it needs, here the Rust compiler. Use the name to work with one
+target:
 
 ```sh
 struo run cargo_wordcount_bin_wordcount
@@ -165,7 +171,8 @@ struo lint quality/python
 
 - [`build`](/reference/cli/build) produces files.
 - [`run`](/reference/cli/run) builds the target and starts it. Struo prints what
-  the program printed when it finishes. Pass arguments after `--`.
+  the program printed when it finishes. Pass arguments after `--`, except to Go, Zig and Kotlin
+  programs, which take them from the target's `args`.
 - [`test`](/reference/cli/test) builds and runs tests.
 - [`lint`](/reference/cli/lint) reports problems in the code.
 
@@ -202,20 +209,11 @@ sdk_frameworks = select({"ios": ["UIKit"], "macos": ["AppKit"]}),
 
 ## Extend the graph with local modules
 
-If no kind fits, you can write your own in
-[Starlark](https://starlark-lang.org/), a small language that resembles Python.
-Load it in `struo.star` and call it like a built-in kind:
+If no kind fits, [write your own](/guide/syntax#write-your-own-target-kind). You keep
+it in a `.star` file in your repository, load it in `struo.star`, and call it like a
+built-in kind.
 
-```starlark
-load("rules/stamp.star", "stamp")
-
-stamp(name = "version", text = "hello 0.1.0")
-```
-
-[Write your own target kind](/guide/syntax#write-your-own-target-kind)
-has a short example.
-
-## Next steps
+## Read next
 
 - [Find Your Project Type](/guide/graph/ecosystems): check what
   Struo reads for your language or build tool.

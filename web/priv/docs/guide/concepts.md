@@ -1,19 +1,16 @@
 # Key Concepts
 
-If you change how you package an app, why compile it again? Struo saves each step's result separately, so you can repeat just the packaging step.
-
-Struo calls each step an [action](#action). The files and settings it reads are
-its inputs. Struo compares those inputs to decide whether it can reuse the
-result, so a missing input can lead to an outdated result.
+The rest of the documentation uses a handful of words in a particular way: action, target, cache, graph, infrastructure provider and loop. This page explains them in that order, because each one builds on those before it. The example throughout is an app that starts with a few source files and grows.
 
 ## Action
 
-Every project starts small. Yours has a few source files, and you want an app out of
-them. To get it, you generate some code, compile everything, and package the result.
+To turn source files into an app, you generate some code, compile everything, and
+package the result.
 
 Each of those steps is an action: one command that reads some files and usually writes
 new ones. Compiling reads your source files and writes compiled code. Packaging reads
-the compiled code and writes the app.
+the compiled code and writes the app. What an action reads, settings included, is called
+its **inputs**, and what it writes is called its **outputs**.
 
 Actions do all the work in Struo. But you don't want to list them, in the right order,
 every time you need the app.
@@ -135,12 +132,10 @@ build and test without this file, and add it the day you want to share a cache, 
 another target, or write your first loop. Everyone who works on the project then uses the
 same definitions, and so do CI and coding agents.
 
-## Next steps
+## Read next
 
-You don't need a big project to try these ideas. A script you already have is enough: add
-a few lines to cache it, then connect an infrastructure provider to share its result or
-run it on another computer.
-
-- [Scripts](/guide/scripted/): try caching and remote execution on a script of your own.
-- [Getting Started](/guide/getting-started): choose another way to start.
-- [Language](/guide/language): learn more about the graph, loops, and `struo.star`.
+- [The language](/guide/language): see what a target, a loop and a `struo.star` look like
+  when you write them.
+- [Scripts](/guide/scripted): try these ideas on a script you already have.
+- [Connect your agent](/guide/harness): let a coding agent use the same targets and
+  results.

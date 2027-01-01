@@ -26,7 +26,7 @@ To check the connection, ask your agent which project Struo sees. It should call
 
 ## Decide what it may do
 
-As set up above, the agent can look and can't touch. It sees your targets, the settings behind them and what ran before.
+As set up above, the agent can read but not change or run anything. It sees your targets, the settings behind them and what ran before.
 
 To let it edit `struo.star` and build, test and run targets, start the server with `struo mcp --allow-run`. Your agent may still ask you before each call, depending on its own settings.
 
@@ -60,5 +60,5 @@ These are commands for the terminal, so they also work for an agent without MCP.
 ## Read next
 
 - [Loops](/guide/loops): have Struo run the agent, test its work and decide whether it tries again.
-- [CI build cache](/guide/ci#share-a-cache): let agents on different computers reuse each other's results.
+- [CI](/guide/ci#share-a-cache): let agents on different computers reuse each other's results.
 - [MCP reference](/reference/mcp): the protocol, the errors and [every tool](/reference/mcp/tools).

@@ -55,7 +55,7 @@ struo run cargo_shop_bin_shop
 struo test
 ```
 
-The program prints `total: 5` and one test passes. `struo query targets` lists the names Struo gave each crate.
+The program prints `total: 5`, and the test passes in `cargo_cart_unit_tests`. The other two groups in the test output are empty, because Struo also looks for tests in the program and in the library's documentation. `struo query targets` lists the names Struo gave each crate.
 
 ## Edit the program
 

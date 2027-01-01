@@ -1,6 +1,6 @@
 # Secret Sources
 
-You keep a token in your laptop's keychain, but CI reads it from a password manager. Give the token one name in the build and list the places to look for it in order.
+You keep a token in your laptop's keychain, but CI reads it from a password manager. Give the token one name in Struo and list the places to look for it in order.
 
 Struo skips unavailable sources. If it finds the password manager but the vault is locked, it stops with an error instead of trying another credential.
 
@@ -145,7 +145,7 @@ source = { command = ["/usr/bin/security", "find-generic-password", "-s", "regis
 next source. An entry works only for a secret that lists `secret_from_user_config()`;
 for any other secret it is an error.
 
-## Next steps
+## Read next
 
 - [Access records](/guide/security/secrets#see-which-steps-used-a-secret): see which source each step used.
 - [Secrets in the modules reference](/reference/modules/#secrets): the exact rules of

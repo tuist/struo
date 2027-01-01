@@ -15,5 +15,5 @@ evaluates the current graph or refreshes discovery, and its rerun suggestion
 applies only to the whole target under the current configuration.
 
 Focused reads have explicit file and logical projection limits with structured
-repair diagnostics. See [retained case evidence](/docs/guide/graph/testing#inspect-retained-case-evidence)
+repair diagnostics. See [retained case evidence](/docs/guide/graph/testing#inspect-retained-results)
 for the limits and CLI/MCP contract.

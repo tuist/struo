@@ -1,6 +1,6 @@
 # Elixir and Mix
 
-After you edit your Elixir app, you can reuse the dependencies you've compiled. Fetch the versions in `mix.lock` with Mix, then build and test with Struo using your existing `mix.exs`.
+Struo reads `mix.exs`, so it can compile, test and release an existing Mix project without extra configuration. It saves each compiled dependency and reuses it in later builds. You still fetch packages with Mix, and Struo works from the versions in `mix.lock`.
 
 ## Prerequisites
 
@@ -229,7 +229,7 @@ mix deps.get --check-locked
 struo test tests
 ```
 
-Keep `cacheable = false` for tests that use a database or another service. Without
+Keep `cacheable = False` for tests that use a database or another service. Without
 it, Struo reuses an earlier pass and doesn't contact the service.
 
 ### Import locked Hex packages
@@ -267,7 +267,7 @@ run_tasks = [
 run_cacheable = True,
 ```
 
-`run_cacheable = true` reuses a passing result. Leave it out for a task that contacts a
+`run_cacheable = True` reuses a passing result. Leave it out for a task that contacts a
 service.
 
 A release starts from an application compiled for production:
@@ -340,9 +340,8 @@ one. `struo test` for Mix projects runs on your computer only. See
 - If the error comes from `mix.lock`, let Mix write the file again. Struo reads it as
   data and doesn't run code in it.
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Use Struo in CI](/guide/ci): share results between CI and your team.
 - [Linting](/guide/graph/linting): get findings from Credo and other tools as data.
-- [Remote Execution](/guide/infrastructure/remote-execution): choose where builds run.
+- [CI](/guide/ci): share results between CI and your team.

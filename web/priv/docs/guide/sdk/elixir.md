@@ -1,11 +1,9 @@
 # Elixir SDK
 
-Skip repeated work in an Elixir process by saving the result in Struo's cache. Your code can tell the difference between a missing result and a failed lookup. For a step you haven't cached yet, match `{:ok, nil}` and run the step.
+The `struo` package caches results, builds graphs and runs commands on an execution provider from Elixir. It follows the habits of the platform. A call waits in its own process, a build can send its progress as messages, and work stops when the process that started it exits.
 
-The `struo` package also builds graphs and runs commands on an execution provider. Calls wait in their process; builds can send progress messages instead. Work belongs to the process that started it and stops when that process exits.
-
-Work runs outside the schedulers of the Erlang virtual machine, so other processes stay responsive. It
-never stops the virtual machine when an operation returns an error.
+The work itself runs outside the schedulers of the Erlang virtual machine, so your other processes stay
+responsive.
 
 ## Installation
 
@@ -124,8 +122,8 @@ Store and read the result of an action you ran yourself:
 | `stats(cache)` | Returns local cache statistics. |
 | `collect_garbage(cache, max_bytes)` | Removes the least recently used local entries until the cache fits in `max_bytes`. Entries used within the last hour stay. |
 
-The command line keeps its cache small on its own. A service that runs for weeks should call
-`collect_garbage/2` from time to time.
+The command line keeps its cache small on its own. A service that runs for weeks should collect garbage
+from time to time.
 
 ## Build a graph
 
@@ -168,7 +166,7 @@ maps for the dictionaries of a target. `run/2` takes these options:
 
 The result has the requested `targets` by name. Each has its `kind`, whether it was `cached`, its
 `action_digest`, and its `outputs`: a map of paths, relative to the graph's directory, to the digest
-`Struo.Cache.get_tree/3` restores each from.
+`Struo.Cache.get_tree/3` restores each from, or `nil` when that isn't known.
 
 ### Follow progress
 
@@ -260,7 +258,8 @@ end
 
 Without options, `Struo.Compute.new/1` uses the execution provider of the cache's infrastructure or
 workspace. `Struo.Compute.new(provider: "farm")` uses another infrastructure from either, and
-`Struo.Compute.new(pool: [...])` takes providers in order of preference.
+`Struo.Compute.new(pool: [...])` takes providers in order of preference. `:state_root` keeps cleanup
+records for remote sandboxes in a directory of your choice.
 
 | Option of `run/4` | Use |
 | --- | --- |
@@ -292,8 +291,8 @@ in the graph, its `code`, `attribute`, and `repairs` say what to change.
 A missing action result is `{:ok, nil}`, not an error. A wrong argument, such as an unknown option,
 raises `ArgumentError`.
 
-## Next steps
+## Read next
 
-- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [SDK Reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
 - [Graph](/guide/graph/): learn what targets are and which kinds exist.
-- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
+- [Remote Cache](/guide/infrastructure/): set up a shared cache or an execution provider.

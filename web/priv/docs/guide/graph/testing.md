@@ -1,8 +1,6 @@
 # Run Tests
 
-Struo runs your existing test suite and saves the results so you can inspect failures later. For a test target named `tests`, run `struo test tests`. To read the last report without running the suite again, use `struo query test-results tests`.
-
-Struo starts your existing runner, such as Jest, pytest, or Go's own; it doesn't replace it.
+You keep the test runner you have, such as Jest, pytest or Go's own. Struo starts it, skips it when nothing the tests read has changed, and keeps the results so you can look at a failure again without repeating the run.
 
 ## Run your first tests
 
@@ -33,11 +31,10 @@ runner, which must already be installed in the project:
 | Minitest | [`minitest_test`](/reference/prelude/minitest_test) |
 | ShellSpec | [`shellspec_test`](/reference/prelude/shellspec_test) |
 
-Run all tests, or one target by name:
+Run everything you declared:
 
 ```sh
-struo test
-struo test tests
+struo test --all
 ```
 
 ```text
@@ -45,9 +42,18 @@ struo: ran 1 test batches across 1 local workers, 1 passed, 0 failed, 829 ms
   tests: 12 passed, 0 failed, 0 skipped (12 total)
 ```
 
-Run it again without changing anything. Struo restores the results instead of
-running the tests. A few kinds always run, such as `node_test` and the tests of a
-discovered Mix project. Their pages say so.
+Without `--all`, `struo test` can leave out tests that only `struo.star` declares,
+for example when Struo also finds a native project or a GitHub workflow.
+
+While you work on one part, name its target. Run this twice:
+
+```sh
+struo test tests
+```
+
+The second time, Struo says `cached` and restores the results instead of running the
+tests. A few kinds always run, such as `node_test` and the tests of a discovered Mix
+project. Their pages say so.
 
 ## Find out why a test failed
 
@@ -92,9 +98,9 @@ struo test tests --test-unit '<id>'
 ```
 
 Use an ID from the list and not one you wrote yourself. If you added or renamed
-tests, run the whole target once to update the list. Running one test works for
-pytest, Vitest, Jest, RSpec, Minitest (by file), Rust, and Android tests. For
-other kinds, run the whole target.
+tests, run the whole target once to update the list. The first line of the list says
+`filtering=unsupported` when the runner can't run a single test. Then run the whole
+target.
 
 ## Run tests at the same time
 
@@ -125,16 +131,16 @@ batching = "case",
 Smaller batches start the runner more often, so measure before you keep a change.
 RSpec, Vitest, Jest, and pytest support all three.
 
-## Read results from a tool
+## Read results from a program
 
 Every command here accepts `--format json`. Check the exit status first, then
 read the results from the JSON instead of the printed text. Agents can use the
 [MCP tools](/reference/mcp/tools), which return the same data.
 
-## Add selection to a project module
+## Use a runner Struo doesn't know
 
-You can write your own target kind for a test runner Struo doesn't know. This
-command prints a starter and the result format it must produce:
+You can write your own target kind for it. This command prints a starter and the
+result format it must produce:
 
 ```sh
 struo query module-contract --format json
@@ -142,9 +148,9 @@ struo query module-contract --format json
 
 The [Modules reference](/reference/modules/) describes the whole contract.
 
-## Next steps
+## Read next
 
-- [Test Selection](/guide/graph/test-selection): run only the tests a
-  change affects, and split them across CI jobs.
-- [Linting](/guide/graph/linting): check code next to your tests.
-- [`struo test`](/reference/cli/test): every option.
+- [Run Affected Tests](/guide/graph/test-selection): run only the tests a change
+  affects.
+- [Test Sharding](/guide/graph/test-sharding): divide a long suite between CI jobs.
+- [`struo test`](/reference/cli/test): look up every option.

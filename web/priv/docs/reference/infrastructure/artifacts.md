@@ -27,7 +27,8 @@ artifact's content identity.
 
 Exported packages contain `index.json` and `blobs/sha256/<digest>` files. The
 root describes a `once.artifact_set.v1` document whose members refer to
-`once.artifact.v1` manifests, which refer to payloads. Consumers verify every
+`once.artifact.v1` manifests, with the media type
+`application/vnd.once.artifact.v1+json`, which refer to payloads. Consumers verify every
 descriptor's digest and size before trusting content.
 
 ## Publication Requests

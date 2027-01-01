@@ -134,7 +134,6 @@ defmodule StruoSiteWeb.DocsLiveTest do
     {:ok, _view, html} = live(conn, ~p"/docs/guide/graph/apple")
     assert html =~ "Explicit modules and dependency checks"
     assert html =~ "dependency_check"
-    assert html =~ "not a downloadable hermetic Apple toolchain"
 
     {:ok, _view, html} = live(conn, ~p"/docs/reference/modules")
     assert html =~ "Deferred Action Planning"

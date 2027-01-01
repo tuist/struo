@@ -58,5 +58,5 @@ A token in plain HTTP is fine for a server on your own computer. Struo refuses t
 
 ## Read next
 
-- [HTTP cache](/guide/infrastructure/http-cache): run this server for a team.
-- [CI build cache](/guide/ci): decide which jobs may publish results.
+- [HTTP Cache](/guide/infrastructure/http-cache): run this server for a team.
+- [CI](/guide/ci): decide which jobs may publish results.

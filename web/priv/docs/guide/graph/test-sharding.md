@@ -1,8 +1,6 @@
 # Test Sharding
 
-If one long test job holds up your build, split the suite across jobs that run at the same time. This is **test sharding**. Save a plan that groups tests into batches, then give each job a different set of batches from that plan.
-
-One job creates a plan of test groups, called batches. Other jobs run their assigned parts. You can distribute those parts yourself or use an infrastructure provider.
+If one long test job holds up your CI, split the suite across jobs that run at the same time. This is **test sharding**. One job makes a plan that divides the tests into groups, called batches, and the other jobs each run some of them. You can hand out the batches yourself or let an infrastructure provider do it.
 
 ## Replay saved plans on CI workers
 
@@ -16,8 +14,14 @@ decides which batches each one runs.
    struo query test-plan --target tests --format json > plan.json
    ```
 
-2. Pass `plan.json` to each job unchanged. Give every job different batch IDs
-   from the plan's `batches` list:
+2. List the batch IDs, here with [`jq`](https://jqlang.org/), and divide them between
+   the jobs so that each ID goes to one job:
+
+   ```sh
+   jq -r '.plan.batches[].id' plan.json
+   ```
+
+   Pass `plan.json` to each job unchanged, and name its batches there:
 
    ```sh
    struo test --plan plan.json \
@@ -32,9 +36,6 @@ decides which batches each one runs.
 Every job must use the same commit, tools, and settings as the job that made the
 plan. Struo refuses a plan that no longer matches, so make a new one after any
 change. Plans say which tests to run, so accept them only from your own CI.
-
-Write `plan.json` to a directory Git ignores, or the file itself will count as a
-change.
 
 ## Let a provider hand out the parts
 
@@ -75,19 +76,18 @@ raise `--shard-report-revision`.
 
 ## Rerun one batch
 
-A plan divides the work into batches, each with an ID. To repeat exactly the
-tests one job ran, copy the ID:
+To repeat on your computer exactly the tests one batch ran, copy the batch ID from the
+plan or the job:
 
 ```sh
-struo query test-plan --target tests --format json
 struo test tests --test-batch '<batch-id>'
 ```
 
 The ID stays the same until the target's tests change.
 
-## Next steps
+## Read next
 
-- [Test Selection](/guide/graph/test-selection): leave out tests before you
+- [Run Affected Tests](/guide/graph/test-selection): leave out tests before you
   split them.
-- [Use Struo in CI](/guide/ci): share a cache between the jobs.
-- [`struo test`](/reference/cli/test): every plan and shard option.
+- [CI](/guide/ci#share-a-cache): share a cache between the jobs.
+- [`struo test`](/reference/cli/test): look up every plan and shard option.

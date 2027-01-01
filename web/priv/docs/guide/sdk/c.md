@@ -1,14 +1,21 @@
 # C SDK
 
-Reuse a slow step's output in a C tool without starting the `struo` command. To try the cache, store the bytes of `hello`. You'll get a digest, an identifier based on those bytes. Use it to read them back and compare them with the original.
+`libstruo` is for programs in C, and in any language that can call C. It caches results, builds graphs and runs commands on an execution provider. You send each request as a JSON string and get one back, which you free yourself.
 
-Any language that can call C can use `libstruo` to cache results, build graphs, and run commands on an execution provider. For Rust, Elixir, Swift, Ruby, or JavaScript, choose that language's SDK. Requests and responses use JSON. Free each owned response string, including errors.
+If you write Rust, Elixir, Swift, Ruby or JavaScript, use the [SDK for that language](/guide/sdk/) instead.
 
 ## Installation
 
-Build or obtain the shared or static `libstruo` library, then use `struo.h`
-from the matching tagged source distribution. Add both to the host build
-system: put `struo.h` on the include path and link against `libstruo`.
+You need the `libstruo` library and its header, `struo.h`, from the same version. For Apple platforms, both
+are in the `Struo.xcframework.zip` of each [release](https://github.com/tuist/struo/releases). For other
+systems, check out the tag of a release and build the library with Rust:
+
+```sh
+cargo build --release --package struo
+```
+
+This writes a shared and a static `libstruo` to `target/release`. Put `struo.h` from the same checkout on
+your include path and link against the library.
 
 ## Quick start
 
@@ -68,11 +75,14 @@ and to supply their credentials:
     "execution": "farm",
     "credentials": { "FARM_TOKEN": "<token>" }
   },
-  "build": { "root": "/srv/jobs/42", "targets": [], "remote": true }
+  "build": { "root": "/srv/jobs/42", "select": ["count"], "remote": true }
 }
 ```
 
-It overrides what a workspace declares, for this request only, so pass it with each one. See
+Without `targets`, this builds the target `count` of the [graph](#build-a-graph) that the `struo.star` in
+`root` declares.
+
+`infrastructure` overrides what a workspace declares, for this request only, so pass it with each one. See
 [infrastructure at run time](/reference/sdk#infrastructure-at-run-time) for the fields.
 
 ## Ownership and responses
@@ -136,6 +146,18 @@ Pass the returned digest as `action_digest` to the action-result functions:
 | `struo_cache_stats_json` | Reports statistics for the local cache tier. |
 | `struo_cache_collect_garbage_json` | Removes the least recently used local entries until the cache fits in `max_bytes`. Entries used within the last hour stay. |
 
+An action result has an exit code and digests. `stdout`, `stderr`, and `outputs` are optional:
+
+```json
+{
+  "exit_code": 0,
+  "stdout": "<stdout digest>",
+  "outputs": { "out/app": "<output digest>" }
+}
+```
+
+Statistics have `blob_count`, `blob_bytes`, `action_count`, and `action_bytes`.
+
 ## Build a graph
 
 Describe a [graph](/reference/sdk#graphs-in-a-program) with the kinds and arguments you would write in
@@ -184,7 +206,8 @@ While a build runs, each wait returns as soon as there is something to report, i
 
 The last `state` is `built` or `failed`. A build that is `built` has `targets`: each with its `target`
 name, its `kind`, whether it was `cached`, its `action_digest`, and its `outputs`, which are paths
-relative to `root` with the digest `struo_cache_get_tree_json` restores each from. One that `failed` has
+relative to `root` with the digest `struo_cache_get_tree_json` restores each from, or `null` when that
+isn't known. One that `failed` has
 a [`failure`](#handle-errors).
 
 ## Run a command
@@ -262,22 +285,8 @@ A graph that can't be built ends in the state `failed`. Its `failure` has the sa
 and the `target` at fault, when Struo knows it. For a mistake in the graph, its `code`, `attribute`, and
 `repairs` say what to change.
 
-## Action results and statistics
+## Read next
 
-An action result has an exit code and digests. `stdout`, `stderr`, and `outputs` are optional:
-
-```json
-{
-  "exit_code": 0,
-  "stdout": "<stdout digest>",
-  "outputs": { "out/app": "<output digest>" }
-}
-```
-
-`struo_cache_stats_json` returns `blob_count`, `blob_bytes`, `action_count`, and `action_bytes`.
-
-## Next steps
-
-- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [SDK Reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
 - [Graph](/guide/graph/): learn what targets are and which kinds exist.
-- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
+- [Remote Cache](/guide/infrastructure/): set up a shared cache or an execution provider.

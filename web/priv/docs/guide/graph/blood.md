@@ -1,6 +1,8 @@
 # Blood Builds and Tests
 
-You can reuse builds of a [Blood](https://blood-lang.org) program and test its libraries without describing the project twice. Struo reads `workspace.blood` and `package.blood` for projects that use Blood 0.0.22.
+[Blood](https://blood-lang.org) is a programming language for native programs. It is memory-safe without a garbage collector, and it is still a pre-alpha, so each release can change the language.
+
+Struo reads a project's `workspace.blood` and `package.blood`, which list its packages and what they depend on. From those it builds the programs, checks every package for errors and runs the tests, without a `struo.star`.
 
 ## Prerequisites
 
@@ -12,8 +14,8 @@ and link:
 clang --version
 ```
 
-You don't need to install Blood. Struo downloads the release your project names, on
-Linux and on Macs with Apple silicon.
+You don't need to install Blood. Struo supports version 0.0.22 and downloads it, on Linux
+and on Macs with Apple silicon.
 
 ## Build an existing project without configuration
 
@@ -233,9 +235,9 @@ Add `test_data = ["fixtures/**"]` for files they read elsewhere in the project, 
 Testing a large program can take more than 1 GB of memory. If your computer runs out,
 run fewer tests at once with `struo test --jobs 4`.
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Use Struo in CI](/guide/ci): share results between CI and your team.
-- [Remote Execution](/guide/infrastructure/remote-execution): move builds off your
-  computer.
+- [CI](/guide/ci): share results between CI and your team.
+- [`blood_workspace`](/reference/prelude/blood_workspace): look up every setting, such as
+  the one for trying another Blood release.

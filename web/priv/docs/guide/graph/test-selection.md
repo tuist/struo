@@ -1,15 +1,14 @@
 # Run Affected Tests
 
-After a small edit, you can run just the tests that depend on the files you changed. Preview the test selection with `struo query test-plan --changed-path src/library.rs` to see which tests would run for that file.
+After a small edit, you can run just the tests that depend on the files you changed. Tell Struo which files those are, and it follows the graph from them to the tests.
 
-Struo can miss a test if it doesn't know about a file the test reads. Compare the selection with a full run before relying on it in CI.
+A test whose files haven't changed is usually skipped anyway, because Struo finds its earlier result in the cache. Selecting tests first helps when some of them can't be cached, or when a repository has so many that checking each one takes time.
 
-Struo already skips a test whose files haven't changed when it can find an earlier result. Selection also helps with tests that can't be cached, and avoids checking each target. Graph-based selection needs no additional setup.
+Struo can miss a test if it doesn't know about a file the test reads. Compare the selection with a full run before you rely on it in CI.
 
 ## Plan affected tests before running
 
-Pass the files that changed. Struo follows the graph from those files to
-every test that depends on them:
+Pass a file that changed:
 
 ```sh
 struo query test-plan --changed-path src/library.rs
@@ -21,10 +20,10 @@ This lists the tests without running them. Add `--format json` to see why Struo 
 struo test --changed-path src/library.rs
 ```
 
-Repeat `--changed-path` for each file. Without any paths, `struo test` runs the
-default suite. This Bash script stops if Git fails and skips the run if the pull
-request has no changes. It keeps names with spaces intact and includes both
-paths of a renamed file.
+Repeat `--changed-path` for each file. This Bash script does that for a pull request.
+It stops if Git fails, keeps names with spaces intact, and includes both paths of a
+renamed file. It also checks for two cases first: without any paths, `struo test` would
+run the default suite, and when no test is affected, it would exit with an error.
 
 ```bash
 files=$(mktemp) || exit 1
@@ -34,9 +33,11 @@ args=()
 while IFS= read -r -d '' path; do
     args+=("--changed-path=$path")
 done < "$files"
-if ((${#args[@]})); then
-    struo test "${args[@]}"
-fi
+if ((${#args[@]} == 0)); then exit 0; fi
+affected=$(struo query affected-tests "${args[@]}") || exit 1
+echo "$affected"
+if [ "$affected" = "affected tests: none" ]; then exit 0; fi
+struo test "${args[@]}"
 ```
 
 Run the script at the repository root. Replace `origin/main` with the pull
@@ -50,7 +51,9 @@ tests it misses, run `struo test --all` on a schedule or on your main branch.
 
 Following the graph can run more tests than needed, because one changed file
 selects every test in the targets that use it. Coverage records which code each
-test ran. With it, Struo can run only the tests that ran the code you changed.
+test ran. With it, Struo can run only the tests that ran the code you changed. The
+records are kept by an [infrastructure provider](/guide/infrastructure/#available-providers)
+that supports this.
 
 The result is an estimate based on earlier runs. Keep running all your tests on
 the default branch, both to catch what it misses and to record fresh coverage.
@@ -69,8 +72,8 @@ vitest_test(
 ```
 
 This works for Go, pytest, RSpec, Minitest, Jest, Vitest, Rust, JVM and Android
-host tests, ExUnit, CTest, Zig, Bazel, ShellSpec, and Apple tests that run on
-macOS. The page of each [target kind](/reference/prelude/) says what else it
+host tests, ExUnit, CTest, Zig, Bazel, ShellSpec, Apple tests that run on
+macOS, and Nx or Turborepo tasks that run Jest or Vitest. The page of each [target kind](/reference/prelude/) says what else it
 needs. Tests on Android devices and Apple simulators always run in full.
 
 Then run every test on your default branch and send the coverage to your provider:
@@ -134,18 +137,19 @@ targets, and `!` removes some. Each list can hold up to 1,000 patterns.
 To choose tests in one job and run them in another, save a plan:
 
 ```sh
-struo query test-plan --changed-path lib/source.go --coverage-selection --format json > plan.json
+struo query test-plan --changed-path src/library.rs --coverage-selection --format json > plan.json
 struo test --plan plan.json
 ```
 
-A saved plan leaves out only whole targets, so it can run more tests than the
-direct command. To run its parts in several jobs, see
-[Test Sharding](/guide/graph/test-sharding).
+Write `plan.json` to a directory Git ignores. Otherwise the file itself counts as an
+uncommitted change, and Struo falls back to the graph's selection.
 
-## Next steps
+A saved plan leaves out only whole targets, so it can run more tests than the
+direct command.
+
+## Read next
 
 - [Preview two test plans](/examples/affected-tests): see how a change to a shared file affects selection.
 - [Test Sharding](/guide/graph/test-sharding): divide the selected
   tests between jobs.
-- [Use Struo in CI](/guide/ci): the workflow these commands go in.
-- [`struo test`](/reference/cli/test): every selection option.
+- [CI](/guide/ci#run-only-the-affected-tests): put the selection in a workflow.

@@ -1,8 +1,8 @@
 # Linting and Static Analysis
 
-Skip repeat checks for problems such as unused imports. Tell Struo which files and settings your code checker, or linter, reads. You can reuse results when those inputs match and read findings from different tools in one format.
+A linter finds problems such as unused imports without running your code. When Struo runs your linters, it skips the ones whose files haven't changed, and reports what they all find in one format.
 
-Keep the rule in your repository. The linter keeps its own configuration file.
+Struo has no list of linters built in. You describe yours in a short rule that lives in your repository, and the linter keeps its own configuration file.
 
 ## Run a complete example
 
@@ -274,28 +274,22 @@ rubocop_lint = target_kind(
 
 ## Control the failure policy
 
-The default policy fails when warnings or errors exist:
-
-```sh
-struo lint lint
-```
-
-Change the threshold without changing the analyzer configuration:
+`struo lint` fails when there are warnings or errors. Change that without touching the
+linter's configuration:
 
 ```sh
 struo lint lint --fail-on error
 struo lint lint --fail-on note
 ```
 
-`--fail-on error` reports warnings without failing. `--fail-on note` also
-gates informational findings.
+`--fail-on error` still reports warnings but doesn't fail because of them.
+`--fail-on note` fails for notes too.
 
-Many analyzers exit with a nonzero code when findings exist. Struo treats that
-as a valid report. Unexpected codes, such as configuration errors or crashes,
-fail the command instead of producing a lint result, so a broken analysis is
-never mistaken for a clean one.
+An exit code that isn't in the rule's `success_exit_codes`, such as one from a crash or a
+mistake in the configuration, always fails the command. A linter that broke can't pass as
+one that found nothing.
 
-## Read findings from a tool
+## Read findings from a program
 
 Every linter's findings have the same fields: the rule, the severity, the file,
 and the line. Ask for them as JSON:
@@ -326,13 +320,9 @@ page.
 For a linter that can't write SARIF, define a target kind that converts its report.
 [Custom lint target kinds](/reference/modules/linting) has a complete one to start from.
 
-## Next steps
+## Read next
 
 - [Tools](/guide/tools): give other targets and
   scripts a pinned tool.
-- [`struo lint` reference](/reference/cli/lint): see every command option.
-- [Custom lint target kinds](/reference/modules/linting): convert the report of a
-  linter that can't write SARIF.
-- [Run Tests](/guide/graph/testing): run tests beside your
-  analyzers.
-- [`github_release`](/reference/prelude/github_release): choose a version or a file.
+- [CI](/guide/ci): run the same checks on every pull request.
+- [`struo lint`](/reference/cli/lint): look up every option.

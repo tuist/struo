@@ -19,8 +19,7 @@ There are two useful shapes:
 2. Capture a native machine-readable report, then run a second declared action
    that converts it.
 
-Keep conversion in the target kind. Do not add analyzer names or native report
-parsers to Struo's Rust execution layer.
+Keep the conversion in the target kind, because Struo reads only the portable format.
 
 ## Get the current authoring contract
 
@@ -69,6 +68,7 @@ def _scripted_lint_impl(ctx):
     if findings_exit_code != 0:
         success_codes.append(findings_exit_code)
     inputs = sources + config + data + [program]
+    env = {"PYTHONDONTWRITEBYTECODE": "1"}
 
     if ctx["verb"] == "lint":
         run_action(
@@ -77,6 +77,7 @@ def _scripted_lint_impl(ctx):
             outputs = [report],
             clean_paths = [report],
             create_dirs = [lint_dir],
+            env = env,
             success_exit_codes = success_codes,
             toolchain_identity = "scripted_lint.v2",
             identifier = "scripted_lint:" + ctx["label"]["id"],
@@ -94,7 +95,7 @@ def _scripted_lint_impl(ctx):
                 "display_name": ctx["attr"]["analyzer"],
                 "metadata": {},
             },
-            "command": {"argv": argv, "env": {}, "cwd": "."},
+            "command": {"argv": argv, "env": env, "cwd": "."},
             "outputs": {
                 "sarif": report,
                 "results": results,
@@ -134,6 +135,8 @@ Important parts of this contract:
 - `inputs` also includes the declared Python and its files, so a new version
   cannot reuse an older report. A program that is installed on the computer
   instead needs its path and version in `toolchain_identity`.
+- `env` stops Python from writing compiled files beside its own, which
+  `struo query validate-actions` would report as undeclared writes.
 - `execution_path(report)` gives the process an absolute path for local,
   sandboxed, or remote execution without embedding a host path in the action
   identity.

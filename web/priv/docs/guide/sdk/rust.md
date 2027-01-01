@@ -1,8 +1,6 @@
 # Rust SDK
 
-Save and restore a large build log from async Rust without holding the whole file in memory. Use `put_file` to cache the log and `get_blob_to_file` to restore it to a different path.
-
-The `struo` crate also caches results, builds graphs, and runs commands on an execution provider. Use file or stream methods for large payloads; `get_blob` reads the complete blob into memory.
+The `struo` crate gives an async Rust program Struo's cache, graphs and execution providers. The SDKs for the other languages are built on it, and it offers a little more than they do: you can [read a blob as a seekable file](#stage-blobs-for-read-only-access) and [write one as you produce it](#write-blobs-from-a-producer), without holding it in memory.
 
 ## Installation
 
@@ -15,8 +13,8 @@ struo = { git = "https://github.com/tuist/struo" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-The crate is released from the Struo repository for source integration. It is
-not currently published to the crates.io registry.
+Cargo builds the crate from the Struo repository, because it isn't on crates.io. To stay on
+one [release](https://github.com/tuist/struo/releases), add its version as the `tag`.
 
 ## Quick start
 
@@ -54,7 +52,8 @@ and `root()` for its local root directory.
 ### Set infrastructure at run time
 
 Pass an `Infrastructure` to choose the shared cache and the execution provider in your program, and to
-supply their credentials. The last line builds a [graph](#build-a-graph) there:
+supply their credentials. This example also needs the `serde_json` crate. The last line builds a
+[graph](#build-a-graph) there:
 
 ```rust
 use serde_json::json;
@@ -88,6 +87,7 @@ a fingerprint of the content, which you use to read it back.
 
 | API | Use |
 | --- | --- |
+| `struo::Digest::of_bytes(bytes)` | Returns the content digest for bytes without storing them. |
 | `put_blob(bytes)` | Stores bytes and returns their content digest. |
 | `put_stream(reader)` | Stores an asynchronous reader with bounded memory use. |
 | `put_file(path)` | Stores a file without loading it completely into memory. |
@@ -212,7 +212,7 @@ returns a `Build` with these options:
 
 `run` returns a `BuildReport` with the requested targets in order. Each has its `target` name, its
 `kind`, whether it was `cached`, its `action_digest`, and its `outputs`: paths relative to the graph's
-directory, with the digest `cache.get_tree` restores each from.
+directory, with the digest `cache.get_tree` restores each from, or `None` when that isn't known.
 
 ### Follow progress
 
@@ -298,6 +298,37 @@ async fn main() -> struo::Result<()> {
 To stop a command, drop its future. Its output arrives when it ends. To follow output while a command
 runs, build a [graph](#build-a-graph) with it.
 
+## Handle errors
+
+Fallible SDK operations return `struo::Result<T>`. To decide how to handle a failure,
+match on the `struo::Error` in `Err(error)` and its [kind](/reference/sdk#error-kinds):
+
+| Error | Meaning |
+| --- | --- |
+| `Error::Cache(error)` | The cache failed. `error.kind()` is an `ErrorKind`, such as `NotFound` or `Unavailable`. |
+| `Error::Build(failure)` | A graph couldn't be built. `failure.kind` is `InvalidGraph`, `TargetFailed`, or `Service` with the `ErrorKind` of a cache or provider that failed. |
+| `Error::Unplaceable { rejections }` | No provider can run the command. Each entry names a provider and its reason. |
+| `Error::Execution(error)` | Struo couldn't start, run, or capture the command. |
+| `Error::Configuration(error)` | The workspace or an option needs fixing. |
+| `Error::InvalidDigest(_)`, `Error::InvalidPath { .. }` | The call needs fixing. |
+
+`Error::is_unavailable()` is true whenever a cache or provider didn't answer, whichever of these it is:
+
+```rust
+match cache.get_action_result(action).await {
+    Ok(Some(result)) => replay(result),
+    Ok(None) => run_and_store().await?,
+    Err(error) if error.is_unavailable() => run_without_cache().await?,
+    Err(error) => return Err(error.into()),
+}
+```
+
+A `BuildFailure` also has the `target` at fault, when Struo knows it. For a mistake in the graph, its
+`code`, `attribute`, and `repairs` say what to change. Keep a wildcard arm when you match on a kind,
+because later versions can add some.
+
+Use `digest_from_hex(hex)` to read a digest from text. It accepts 64 lowercase hexadecimal characters.
+
 ## Stage blobs for read-only access
 
 Use `cache.provider().stage_blob(&digest, parent).await` to prepare a blob for
@@ -359,40 +390,8 @@ If your integration already owns capacity for two workers, use
 encoding. Its guard must cover both workers. When that extra capacity is not
 available, use `put_produced` instead.
 
+## Read next
 
-## Handle errors
-
-Fallible SDK operations return `struo::Result<T>`. To decide how to handle a failure,
-match on the `struo::Error` in `Err(error)` and its [kind](/reference/sdk#error-kinds):
-
-| Error | Meaning |
-| --- | --- |
-| `Error::Cache(error)` | The cache failed. `error.kind()` is an `ErrorKind`, such as `NotFound` or `Unavailable`. |
-| `Error::Build(failure)` | A graph couldn't be built. `failure.kind` is `InvalidGraph`, `TargetFailed`, or `Service` with the `ErrorKind` of a cache or provider that failed. |
-| `Error::Unplaceable { rejections }` | No provider can run the command. Each entry names a provider and its reason. |
-| `Error::Execution(error)` | Struo couldn't start, run, or capture the command. |
-| `Error::Configuration(error)` | The workspace or an option needs fixing. |
-| `Error::InvalidDigest(_)`, `Error::InvalidPath { .. }` | The call needs fixing. |
-
-`Error::is_unavailable()` is true whenever a cache or provider didn't answer, whichever of these it is:
-
-```rust
-match cache.get_action_result(action).await {
-    Ok(Some(result)) => replay(result),
-    Ok(None) => run_and_store().await?,
-    Err(error) if error.is_unavailable() => run_without_cache().await?,
-    Err(error) => return Err(error.into()),
-}
-```
-
-A `BuildFailure` also has the `target` at fault, when Struo knows it. For a mistake in the graph, its
-`code`, `attribute`, and `repairs` say what to change. Keep a wildcard arm when you match on a kind,
-because later versions can add some.
-
-Use `digest_from_hex(hex)` to read a digest from text. It accepts 64 lowercase hexadecimal characters.
-
-## Next steps
-
-- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [SDK Reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
 - [Graph](/guide/graph/): learn what targets are and which kinds exist.
-- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
+- [Remote Cache](/guide/infrastructure/): set up a shared cache or an execution provider.

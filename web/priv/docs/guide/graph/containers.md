@@ -1,8 +1,6 @@
 # Container Images
 
-If you have a `Dockerfile` at the root of your project, run `struo build image` to build it with Docker and Buildx. You don't need a separate Struo file.
-
-If you just need to package a program you've built, you can create an image without Docker or a `Dockerfile`.
+Struo makes container images in two ways. If your project has a `Dockerfile`, Struo builds it with Docker and Buildx, and you don't need a `struo.star`. If you only want to package a program that Struo builds, it can make the image itself, without Docker or a `Dockerfile`.
 
 ## Prerequisites
 
@@ -11,7 +9,7 @@ What you need depends on what you do:
 | To do this | You need |
 | --- | --- |
 | [Build a Dockerfile](#build-an-existing-dockerfile) | Docker with Buildx, running |
-| [Build an image without a Dockerfile](#build-a-native-image) | No container tools |
+| [Build an image without a Dockerfile](#build-an-image-without-a-dockerfile) | No container tools |
 | [Pin a base image](#pin-a-base-image) or [publish](#publish-an-image) | [`crane`](https://github.com/google/go-containerregistry/tree/main/cmd/crane), which Struo [downloads for you](#pin-a-base-image) |
 | [Load an image](#load-an-image) | Docker or Podman |
 
@@ -106,7 +104,7 @@ links. Other common settings:
 
 ## Declare targets
 
-### Build a native image
+### Build an image without a Dockerfile
 
 You can put a program that Struo builds into an image without Docker or a
 Dockerfile. This example packages a small Go program, so it needs Go. Save its two
@@ -169,8 +167,9 @@ struo build hello_image
 ```
 
 The image is `.struo/out/hello_image/hello_image.oci.tar`. Build it again and Struo
-reports a cache hit. If the build fails in a new checkout with `reading the size of
-host file`, run `struo build hello_layer` first and build the image again.
+reports a cache hit. If the build fails with `reading the size of host file`, which can
+happen in a new checkout or after you delete `.struo/`, run `struo build hello_layer` and
+build the image again.
 
 A layer puts programs in `/usr/local/bin`, and files you list in `srcs` in `/app`.
 When the image holds one program, that program is its entry point. The
@@ -231,11 +230,11 @@ struo run hello_push
 Log in to the registry first, for example with `docker login` or
 `crane auth login`. The published image has the same digest as the one you built.
 
-Set `sign = true` to sign it with
+Set `sign = True` to sign it with
 [cosign](https://docs.sigstore.dev/cosign/signing/overview/). `cosign_key` names a
 key, and without one cosign signs with your identity. To have Struo download cosign,
 declare `github_release(name = "cosign", repository = "sigstore/cosign")` and add
-`"cosign"` to `tools`. Use `insecure = true` only for a registry without TLS that you
+`"cosign"` to `tools`. Use `insecure = True` only for a registry without TLS that you
 trust.
 
 ### Combine platforms into one index
@@ -367,7 +366,7 @@ image that writes to `cache_to`.
 ### Get reproducible layers
 
 Files in the image keep the time at which they were created. Set
-`reproducible_layers = true` to give them a fixed time, so that two separate builds
+`reproducible_layers = True` to give them a fixed time, so that two separate builds
 produce the same layers. A tool that compares file times, such as `make`, may then
 decide differently in later instructions.
 
@@ -399,10 +398,9 @@ memory limits on that computer, because Struo's own limit doesn't reach it.
 - [`oci_load`](/reference/prelude/oci_load) and
   [`oci_push`](/reference/prelude/oci_push) load and publish them.
 
-## Next steps
+## Read next
 
 - [Go](/guide/graph/go) or [Rust](/guide/graph/rust): build the program that goes
   in your image.
-- [Use Struo in CI](/guide/ci): build and publish images from CI.
-- [Remote Execution](/guide/infrastructure/remote-execution): run other build steps
-  on another computer.
+- [Tools](/guide/tools): pin a program from another project, to add it to a layer.
+- [CI](/guide/ci): build and publish images from CI.

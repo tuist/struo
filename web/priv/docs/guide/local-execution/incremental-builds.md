@@ -1,22 +1,15 @@
 # Incremental Builds
 
-An incremental build reuses previous results so you don't have to rebuild the whole project after an edit. If you change only the app, Struo can reuse its libraries from the [build cache](/guide/concepts#cache).
+After an edit, Struo builds only what the edit can affect and takes the rest from the [cache](/guide/concepts#cache). That is an incremental build. This page shows what runs again and why, and what to do when a build repeats more than you expect.
 
 ::: illustration incremental-builds
 With an empty cache, Struo builds both libraries and the app. Edit only the app and Struo rebuilds it, reusing both libraries.
 :::
 
-Undo an edit or switch branches and Struo can reuse an earlier result if the inputs still match. A [shared cache](/guide/ci#share-a-cache) lets you reuse results from CI, too.
-
 ## What runs after an edit
 
-In a disposable copy of a [supported project](/guide/graph/ecosystems), run
-`struo build` twice from the project root. Change one source file and build
-again. Undo just that edit and repeat the build. Compare the `built` and
-`cached` lines to see which results Struo reused on each run.
-
-In the example above, `app` uses two libraries, `greeting` and `report`.
-This time, change `greeting` instead of `app`:
+The app in the picture, `app`, uses two libraries, `greeting` and `report`. Editing
+the app leaves both libraries alone. Now change `greeting` instead:
 
 ```sh
 struo build app
@@ -44,25 +37,26 @@ script phases that declare a dependency file.
 | Edit only `app` | Builds `app`, reuses both libraries. |
 | Edit a README no action reads | Reuses everything. |
 | Save a file unchanged | Reuses everything. |
-| Undo an edit | Reuses the earlier results. |
+| Undo an edit, or switch back to a branch | Reuses the earlier results, as long as they are still in the cache. |
 
 An edit can also stop early. If an action runs again and writes exactly the same
 files as before, Struo reuses everything that depends on it. For example, when you
 reorder the input of a step that sorts it, only that step runs.
 
-Undoing an edit is fast because the cache keeps earlier results and not only the
-last one. The same goes for switching between branches.
+To see this in your own project, run `struo build`, change one source file and build
+again. Then undo the edit and build once more. The `built` and `cached` lines show
+what Struo reused each time.
 
 ## Across computers
 
 The same rules apply when the results come from somewhere else. If CI has built
 `main` and you pull it, your computer downloads those results and builds only what
-your own edits affect. This needs a remote cache, and both computers need the same
-tools and settings. [Use Struo in CI](/guide/ci) shows how to set it up.
+your own edits affect. This needs a [shared cache](/guide/infrastructure/), and both
+computers need the same operating system, architecture, tools and settings.
 
 ## When nothing changed
 
-Build the same example again without an edit and Struo can reuse the whole target:
+Build the app again without an edit and Struo can reuse the whole target:
 
 ```text
 ✓ app         cached
@@ -106,9 +100,8 @@ Build the same target twice without editing anything. If the second build reuses
 the results but still takes too long, check the time spent restoring them. A
 small step can take longer to download than to run locally.
 
-To see why Struo had to rebuild a target, [compare the two runs](/guide/memory/evidence). A change
-to an input can make the old result unusable for this build. This is called
-**cache invalidation**. The old result can still serve a build with the old inputs.
+If the second build runs something again, [compare the two runs](/guide/memory/evidence#find-what-changed)
+to find the input that changed.
 
 ## If a build reuses too much or too little
 
@@ -132,11 +125,9 @@ haven't changed. If one of them fixes the result, please
 give the same one. If a script or a target of your own is missing an input,
 [check it](/guide/scripted#find-an-input-you-forgot).
 
-## Next steps
+## Read next
 
-- [Restore a cached file](/examples/restore-a-file): remove an output and check that Struo restores it without running the script.
-- [Local Cache](/guide/local-execution/local-cache): see and limit the space used by
-  saved results.
-- [Test Selection](/guide/graph/test-selection): run only the tests a change can
+- [Run Affected Tests](/guide/graph/test-selection): run only the tests a change can
   affect.
-- [Infrastructure](/guide/infrastructure/): choose where to keep a remote cache.
+- [Local Cache](/guide/local-execution/local-cache): see and limit the space that
+  saved results take.

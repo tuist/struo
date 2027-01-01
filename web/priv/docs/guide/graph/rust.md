@@ -1,6 +1,6 @@
 # Rust and Cargo
 
-Focus on one package in a Cargo workspace. Struo reads `Cargo.toml` so you can build that package and run its unit tests separately from the code examples in its documentation.
+Struo reads `Cargo.toml` and turns each library, program and test suite in your workspace into a target of its own. You can build and test them without extra configuration, and an edit to one crate recompiles only that crate and the ones that depend on it. You keep adding dependencies with Cargo.
 
 ## Prerequisites
 
@@ -32,16 +32,24 @@ the [targets](/guide/concepts#target) Struo found:
 ```text
 targets:
   cargo (cargo_workspace) [build]
+    tool rust: rustc
   cargo_wordcount (rust_library) [build]
+    tool rust: rustc
   cargo_wordcount_unit_tests (rust_test) [build, test, test-discovery]
+    tool rust: rustc
   cargo_wordcount_doc_tests (rust_test) [build, test, test-discovery]
+    tool rust: rustc
   cargo_wordcount_bin_wordcount (rust_binary) [build, run]
+    tool rust: rustc
   cargo_wordcount_bin_wordcount_unit_tests (rust_test) [build, test, test-discovery]
+    tool rust: rustc
 ```
 
-Each line has a name, a kind, and the commands the target accepts. Build first:
-when a project has dependencies, Struo learns its targets during the first
-build, and a query before that asks you to build.
+Each target has a name, a kind, and the commands it accepts. The `tool` lines name the
+programs Struo calls to build it.
+
+Build first. When a project has dependencies, Struo learns its targets during the
+first build, and a query before that asks you to build.
 
 Run the tests, including the examples in your documentation:
 
@@ -50,8 +58,10 @@ struo test
 ```
 
 ```text
-struo: ran 3 test batches across 3 local workers, 3 passed, 0 failed, 1982 ms
+struo: ran 3 test batches across 3 local workers, 3 passed, 0 failed, 530 ms
+  cargo_wordcount_bin_wordcount_unit_tests: 0 passed, 0 failed, 0 skipped (0 total)
   cargo_wordcount_unit_tests: 1 passed, 0 failed, 0 skipped (1 total)
+  cargo_wordcount_doc_tests: 1 passed, 0 failed, 0 skipped (1 total)
 ```
 
 Run the program by its target name:
@@ -87,7 +97,7 @@ care: if a procedural macro or a build script puts the absolute path of your
 checkout into the code it generates, another copy can reuse a result that names
 the first one. Read such paths when the program runs instead.
 
-[Use Struo in CI](/guide/ci) shows how to share results with your team.
+[CI](/guide/ci) shows how to share results with your team.
 
 ## Work with one target
 
@@ -139,7 +149,6 @@ Cargo. Three less common settings stop the build with an error:
 - `paths` or `[patch]` in `.cargo/config.toml`. Move the patch to the root
   `Cargo.toml`.
 - Dependencies that set `artifact`. Keep building those packages with Cargo.
-
 
 If your crates come from a directory configured with
 [source replacement](https://doc.rust-lang.org/cargo/reference/source-replacement.html),
@@ -315,7 +324,8 @@ directory. Copy the flags you need into the project's file.
 
 ## Keep Cargo commands
 
-Pass Cargo arguments through `struo cargo --` to use Struo for `build` and `test`. These accept `--quiet`,
+To keep typing Cargo commands, put `struo` in front of them and `--` after `cargo`. Struo
+then handles `build` and `test`. These accept `--quiet`,
 `--locked`, `--offline`, `--frozen`, and `--manifest-path Cargo.toml`. Every other
 command, including `cargo build --release`, `cargo check`, and `cargo clippy`,
 runs the Cargo you have installed.
@@ -356,8 +366,12 @@ as one path in the code.
 
 ## Build without installing Rust
 
-On x86_64 Linux with Bubblewrap and user namespaces, start in a new directory.
-Create a workspace with one program. You don't need Cargo to create it:
+Struo can download the Rust compiler, Cargo and a linker, so a new computer or a CI job
+can build without installing them first. This works on x86_64 Linux with Bubblewrap and
+user namespaces.
+
+To try it, create a workspace with one program in a new directory. You don't need Cargo
+for this:
 
 ```sh
 mkdir -p app/src
@@ -387,17 +401,15 @@ struo run cargo_app_bin_app
 cat .struo/out/cargo_app_bin_app/run/stdout.log
 ```
 
-You should see `Hello from Rust`. Struo downloads and caches the compiler,
-Cargo and linker before loading the workspace. Use `struo run` because the
-binary needs the same private libraries at runtime. Your shell stays unchanged.
+You should see `Hello from Rust`. Start the program with `struo run`, because it needs
+libraries that come with the downloaded compiler and aren't installed on your computer.
 
 If your root `rust-toolchain.toml` pins `channel = "1.82.0"`, use
-`package = "rust"` to keep the version in one place. This first
-distribution supports the minimal profile without extra components or targets.
-It runs locally. For other versions, platforms or remote execution, omit
-`toolchain` and use an installed toolchain. The same applies on hosts
-that already have a Nix store, such as NixOS: Struo stops with an error
-instead of hiding the store.
+`package = "rust"` to keep the version in one place.
+
+Leave out `toolchain` and install Rust yourself when you need another version or
+platform, extra components or targets, or remote execution. Do the same on a computer
+that already has a Nix store, such as one with NixOS, where Struo stops with an error.
 
 ## Work with build scripts
 
@@ -409,7 +421,9 @@ default list, which is `cmake`, `nasm`, `perl`, `pkg-config`, `protoc`, and
 
 ### Give one crate a library
 
-This example adds a crate to the workspace from
+Some crates need a library that isn't installed on every computer. Struo can download it
+and give it to that crate's build script, and to nothing else. This example uses musl, a
+C library for Linux. It adds a crate named `audit` to the workspace from
 [Build without installing Rust](#build-without-installing-rust):
 
 ```sh
@@ -427,7 +441,7 @@ library:
     bind = {"audit": {"MUSL_ROOT": "musl"}},
 ```
 
-Then declare the library, musl, at the end of the file. It is a C library for Linux:
+Then declare musl at the end of the file:
 
 ```starlark
 system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
@@ -467,9 +481,10 @@ prints `libc.a: 3080482 bytes`. Only `audit/build.rs` receives `MUSL_ROOT`.
 A bound build script runs isolated. It sees the Rust compiler, the C
 compiler with its headers and libraries, the tools in `build_script_tools`,
 and its bound dependencies, but nothing else on your `PATH`. On Linux the
-build script can compile C code, as crates like `openssl-sys` do. You can bind any crate in `Cargo.lock` by name, such as a registry
-crate like `openssl-sys`, and every package with that name gets the
-binding. Struo rejects a misspelled name when it loads the workspace. A
+build script can compile C code, as crates like `openssl-sys` do.
+
+You can bind any crate in `Cargo.lock` by name, including one from crates.io, and every
+package with that name gets the binding. Struo rejects a misspelled name when it loads the workspace. A
 registry crate that turns out to have no build script is reported when it
 is built.
 
@@ -723,11 +738,8 @@ These builds run only on your computer, without coverage or link-time
 optimization. Keep LLVM for releases and debugging until you have tested your
 project with Forge.
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): read failures and run a single test.
-- [Use Struo in CI](/guide/ci): share results between CI and your team.
-- [Tools](/guide/tools): give a crate a library
-  or tool without installing it.
-- [Configurations](/guide/graph/configuration): switch platforms and modes
-  from the command line.
+- [Tools](/guide/tools): give any target a library or tool without installing it.
+- [CI](/guide/ci): share results between CI and your team.

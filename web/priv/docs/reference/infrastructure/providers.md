@@ -9,7 +9,7 @@ You can supply any of these on its own:
 | [A cache](/reference/infrastructure/cache) that stores results and returns them unchanged | Start here | None with a protocol below, else an adapter |
 | [Execution](/reference/infrastructure/execution) of one command at a time, in isolation | Optional | None with the Bazel Remote Execution API, else an adapter |
 | [Artifacts](/reference/infrastructure/artifacts), finished builds that people download | Optional | An adapter and the service |
-| [Live run events](/reference/events/), the progress of a run | Optional | A service that receives them |
+| [Live run events](/reference/events/), the progress of a run | Optional | An adapter and a service that receives them. Struo sends them only to Tuist today |
 | [An orchestrator](#supply-an-orchestrator), a machine near the workers that runs Struo | Optional | An adapter |
 | [Project setup](#make-onboarding-optional-and-explicit) with `struo connect` | Optional | An integration with your sign-in |
 
@@ -151,11 +151,11 @@ Before customers use the integration, publish:
   tenant isolation, and the failure checks above.
 - Operational ownership and incident procedures for the cache service.
 
-## Next steps
+## Read next
 
-- [Cache provider contract](/reference/infrastructure/cache), for the exact
+- [Cache Provider Contract](/reference/infrastructure/cache), for the exact
   operations, wire format, and acceptance checks.
-- [Execution provider contract](/reference/infrastructure/execution), if your
+- [Execution Provider Contract](/reference/infrastructure/execution), if your
   service also runs actions.
 - [Infrastructure providers](/guide/infrastructure/#available-providers), to see
   how existing provider pages document setup for customers.

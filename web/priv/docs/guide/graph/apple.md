@@ -1,10 +1,8 @@
 # Apple Apps and Libraries
 
-Build Apple apps and libraries on a Mac with Xcode and reuse unchanged parts on later builds. Struo can read an existing [Xcode project or workspace](/guide/graph/apple/xcode) or [Swift package](/guide/graph/swift-packages). You can also describe your app in `struo.star` without creating an Xcode project.
+You can build an Apple app or library from its Swift files alone. You describe it in `struo.star`, and Struo compiles it with the Xcode on your Mac, without an Xcode project.
 
-## Start from an existing project
-
-If you have an `.xcodeproj`, `.xcworkspace` or `Package.swift`, you can try Struo without writing a `struo.star`. The example below starts from Swift source files instead.
+If you already have an [Xcode project or workspace](/guide/graph/apple/xcode) or a [Swift package](/guide/graph/swift-packages), start from that page instead. Struo reads those as they are.
 
 ## Prerequisites
 
@@ -348,7 +346,7 @@ apple_library(
 workspace module that isn't in the target's `deps`. The error names the target,
 the module, and the line to add. System modules are exempt.
 
-`explicit_modules = true` is required for the check. It also builds each imported
+`explicit_modules = True` is required for the check. It also builds each imported
 module once and shares it between targets. You can use it on its own. Both
 settings are off by default, and both work on Swift macros, frameworks, apps,
 executables, and test bundles. For a whole Xcode project or Swift package, set
@@ -356,8 +354,7 @@ them on its [`xcode_workspace`](/reference/prelude/xcode_workspace) or
 [`swift_package_workspace`](/reference/prelude/swift_package_workspace) target.
 Struo also follows `SWIFT_ENABLE_EXPLICIT_MODULES = YES` in an Xcode project.
 
-This is not a downloadable hermetic Apple toolchain, one that brings its own compiler
-and SDK. You still need Xcode, or the Darwin SDK on Linux. If the build says your
+If the build says your
 compiler isn't supported, or rejects a header or interface outside the workspace,
 move that file into the workspace or turn `explicit_modules` off for the target.
 
@@ -367,34 +364,35 @@ Size-analysis services can report misleading numbers for an app built for every
 device. Sentry, for example, [recommends thinning the app for one device before
 upload](https://docs.sentry.io/platforms/apple/guides/ios/size-analysis/#app-thinning).
 
-Add a device build of the app, and a package for the device you want to measure:
+The iOS app from the start of this page is built for the simulator. Add a build for devices, and a package for the
+device you want to measure, to the same `apps_Hello` function:
 
 ```starlark
-apple_application(
-    name = "HelloDevice",
-    srcs = ["Sources/**/*.swift"],
-    deps = ["./AppCoreDevice"],
-    platform = "ios",
-    sdk_variant = "device",
-    bundle_id = "dev.struo.Hello",
-    minimum_os = "17.0",
-    families = ["iphone"],
-)
+    apple_application(
+        name = "HelloDevice",
+        srcs = ["Sources/**/*.swift"],
+        deps = ["./AppCoreDevice"],
+        platform = "ios",
+        sdk_variant = "device",
+        bundle_id = "dev.struo.Hello",
+        minimum_os = "17.0",
+        families = ["iphone"],
+    )
 
-apple_library(
-    name = "AppCoreDevice",
-    srcs = ["AppCore/**/*.swift"],
-    platform = "ios",
-    sdk_variant = "device",
-    minimum_os = "17.0",
-    module_name = "AppCore",
-)
+    apple_library(
+        name = "AppCoreDevice",
+        srcs = ["AppCore/**/*.swift"],
+        platform = "ios",
+        sdk_variant = "device",
+        minimum_os = "17.0",
+        module_name = "AppCore",
+    )
 
-apple_thinned_package(
-    name = "HelloSizeAnalysis",
-    deps = ["./HelloDevice"],
-    device_model = "iPhone17,1",
-)
+    apple_thinned_package(
+        name = "HelloSizeAnalysis",
+        deps = ["./HelloDevice"],
+        device_model = "iPhone17,1",
+    )
 ```
 
 ```sh
@@ -419,10 +417,10 @@ these files on a device. The
 - [`apple_artifact_bundle_import`](/reference/prelude/apple_artifact_bundle_import)
 - [`swift_macro`](/reference/prelude/swift_macro)
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
   one.
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
+- [CI](/guide/ci): let CI and your team reuse each other's builds.
 - [Share code across mobile platforms](/guide/graph/ecosystems#share-code-across-mobile-platforms):
   use the same code in an Android app.

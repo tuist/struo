@@ -1,12 +1,8 @@
 # Bazel Remote Execution API
 
-You can use a Bazel remote cache without moving your project to Bazel. If your service supports the Bazel Remote Execution API (REAPI), Struo can store and retrieve its own build results there.
+If you already run a remote cache or workers for Bazel, Struo can use them too, without moving your project to Bazel. Struo keeps its own results on the same server, next to Bazel's.
 
-Caching reuses finished work. [Remote execution](/guide/infrastructure/remote-execution) sends new work to other machines and needs a service with workers. An HTTP-only cache can't run build steps.
-
-Struo doesn't support client certificates or a custom certificate authority.
-
-These servers share the [Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which is why the settings below say `reapi`. If you don't have such a server, pick from the [available providers](/guide/infrastructure/#available-providers) instead.
+These servers share a protocol, the [Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which is why the settings below say `reapi`. All of them can be a shared cache. Only a service with workers can also do [remote execution](/guide/infrastructure/remote-execution). If you don't have such a server, pick from the [available providers](/guide/infrastructure/#available-providers) instead.
 
 ## Capabilities
 
@@ -18,12 +14,12 @@ These servers share the [Remote Execution API](https://github.com/bazelbuild/rem
 | Project setup | Manual [configuration](#configuration) |
 | Authentication | [Bearer, basic, OpenID Connect, or headers from environment variables](#authentication) |
 
-| Server directory | Struo verification |
+| Server | Tested with Struo |
 | --- | --- |
 | bazel-remote | Shared cache |
 | NativeLink | Shared cache and remote execution |
 | Kura | Shared cache |
-| BuildBuddy, EngFlow, Buildbarn, Buildfarm | Compatible protocol candidates; verify on a small project before relying on them |
+| BuildBuddy, EngFlow, Buildbarn, Buildfarm | Not tested. They use the same protocol, so try a small project first. |
 
 ## Prerequisites
 
@@ -244,8 +240,9 @@ use_infrastructure(cache = {"provider": "bazel"})
 ```
 
 An HTTP cache can't run actions. Struo sends credentials only over HTTPS, or over
-plain HTTP to `localhost`. To keep results in their own folder, such as one per
-team, add the folder to the URL.
+plain HTTP to `localhost`. You can add a folder to the URL, such as one per team, if
+your server keeps folders apart. bazel-remote does so only when you start it with
+`--enable_ac_key_instance_mangling`.
 
 ### Restrict untrusted jobs
 
@@ -272,7 +269,7 @@ struo exec --remote -- uname -m
 ```
 
 The server can run an action more than once, so use `--remote` only for actions
-that are safe to repeat. [Remote Execution](/guide/infrastructure/remote-execution)
+that are safe to repeat. [Remote execution](/guide/infrastructure/remote-execution)
 shows how to select the server in a script and declare its inputs and outputs.
 
 Bazel and Struo can use the same server side by side, but they don't reuse each
@@ -293,10 +290,10 @@ A build publishes results while later actions run and waits for the rest before
 it exits. If you kill a build, its last results may not reach the server, and
 another computer then runs those actions again.
 
-## Next steps
+## Read next
 
 - [Remote Execution](/guide/infrastructure/remote-execution): prepare actions to
   run on another computer.
-- [Use Struo in CI](/guide/ci): pass the credentials to your jobs.
-- [Cache provider contract](/reference/infrastructure/cache#existing-reapi-transport):
+- [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
+- [Cache Provider Contract](/reference/infrastructure/cache#existing-reapi-transport):
   see the requests Struo makes, if you operate the server.

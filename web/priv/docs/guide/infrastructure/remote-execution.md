@@ -218,12 +218,11 @@ Use [`--send`](/reference/cli/exec) only after checking the contents of any file
 
 Add `--delete-orchestrator` to delete the machine when the command ends.
 
-## Next steps
+## Read next
 
 - [Available providers](/guide/infrastructure/#available-providers): choose where
   your actions run.
 - [Scripts](/guide/scripted#list-everything-that-changes-the-result): declare every input a
   script needs before you send it to a worker.
-- [Use Struo in CI](/guide/ci): share results between CI and your team.
-- [Execution provider contract](/reference/infrastructure/execution): see what a
+- [Execution Provider Contract](/reference/infrastructure/execution): see what a
   provider must do, if you operate one.

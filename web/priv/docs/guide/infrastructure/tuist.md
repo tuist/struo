@@ -1,8 +1,6 @@
 # Tuist
 
-If CI has built a result you need, download it to your laptop instead of rebuilding it. Choose the same [Tuist](https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=docs-tuist-provider) project as the cache on both machines. You can also follow runs in your browser.
-
-To run build steps on Tuist workers, request remote execution for your account. Workers may run a step more than once, so send only work that's safe to repeat.
+[Tuist](https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=docs-tuist-provider) is a hosted infrastructure provider for Struo. Connect your repository to a Tuist project, and your team and CI share one cache and can follow each run in the browser. If your builds need more power or another operating system, they can also run on computers that Tuist provides.
 
 ## Capabilities
 
@@ -84,7 +82,7 @@ On any other CI service, store a Tuist account token with the `ci` scope group a
 `TUIST_TOKEN`. The [settings reference](/reference/manifest#tuist-settings) lists
 the other variables.
 
-[Use Struo in CI](/guide/ci) covers the rest of the setup, such as pull requests
+[CI](/guide/ci) covers the rest of the setup, such as pull requests
 that may read shared results but not publish any.
 
 ## Usage
@@ -115,7 +113,7 @@ Actions run on `linux/amd64` unless they
 [ask for a Mac](#mix-linux-and-macos-in-one-build). An action can run twice if a worker restarts, so send only work that is safe to repeat. Actions that
 deny network access or need more than ten minutes don't run there.
 
-[Remote Execution](/guide/infrastructure/remote-execution) explains how to prepare
+[Remote execution](/guide/infrastructure/remote-execution) explains how to prepare
 your actions, and the [settings reference](/reference/manifest#tuist-settings) has
 the exact limits and how to pin the worker image.
 
@@ -223,9 +221,9 @@ bring it back, so keep a copy of anything you need longer.
 To stop using Tuist, remove these calls from `struo.star` and
 [sign out](#authentication). Results in your local cache stay usable.
 
-## Next steps
+## Read next
 
-- [Use Struo in CI](/guide/ci): share the cache between CI and your team.
+- [CI](/guide/ci): share the cache between CI and your team.
 - [Remote Execution](/guide/infrastructure/remote-execution): prepare actions to run
   on other computers.
 - [Artifacts](/guide/infrastructure/artifacts): package and publish what you build.

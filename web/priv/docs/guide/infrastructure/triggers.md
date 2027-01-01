@@ -2,18 +2,16 @@
 
 Change which tests run without editing your CI workflow each time. A trigger is a rule in `struo.star` that pairs an event with work to run. For example, `verify-main` can test `checks/core` when someone pushes to `main`.
 
-Triggers are experimental. You maintain the CI job that passes events to Struo, and trigger runs don't use your shared cache.
+Triggers are experimental. You maintain the CI job that passes events to Struo, and trigger runs don't use your shared cache, so on a fresh CI machine they do all the work.
 
-You don't need triggers to use Struo in CI. A normal workflow that runs `struo build` and `struo test` is simpler and can use a shared cache. [Use Struo in CI](/guide/ci) shows one, and most projects should start there.
-
-Compared with a normal workflow:
+You don't need triggers to use Struo in CI. A normal workflow that runs `struo build` and `struo test` is simpler and can use a shared cache. [CI](/guide/ci) shows one, and most projects should start there. Triggers add three things:
 
 - You change what CI runs without editing the workflow file.
 - CI follows the rules from a commit you approved, so a pull request can't skip
   its own tests by editing them.
 - The same rules work on any CI service you connect.
 
-On a fresh CI machine a trigger run starts with an empty local cache and does all the work. Choose an adapter from the [examples below](#connect-a-ci-service).
+You can write a trigger and try it on your computer first, then [connect your CI service](#connect-a-ci-service).
 
 ## Declare a trigger
 
@@ -204,7 +202,7 @@ Copy a complete example and adapt it:
 - [Buildkite](/guide/ci#run-triggers-from-buildkite) adds one job per trigger to a
   running build.
 
-Other services can work the same way, but Struo has no example for them. Consult their workflow-generation features:
+Other services can work the same way, but there is no example for them here. Look for the feature that creates jobs while a pipeline runs:
 
 | Service | Feature |
 | --- | --- |
@@ -227,7 +225,7 @@ Protect the setup before you require it for merging:
 - Don't deploy or publish from a trigger. An interrupted run isn't resumed, so the
   work could happen twice or only in part.
 
-## Next steps
+## Read next
 
 - [CI](/guide/ci): set up a normal workflow with a shared cache, or copy a complete
   trigger setup for GitHub Actions or Buildkite.

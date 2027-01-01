@@ -1,12 +1,8 @@
 # Remote Cache
 
-If CI built the code you just checked out, download the result from a [remote cache](#share-results-across-machines) instead of building it again. Both machines need matching inputs, operating systems and architectures.
+CI has probably just built the code you checked out. With a remote cache, also called a shared cache, your computer downloads that result instead of building it again.
 
-You can also [run work on another machine](#run-actions-on-another-machine)
-or [publish files for others to download](/guide/infrastructure/artifacts).
-[Compare providers](#available-providers) to see which services you need.
-
-Struo works on one computer without any setup. Most teams start with a shared cache and stop there until builds get slow for another reason.
+The cache lives at an infrastructure provider, a service you choose or run yourself. Some providers can do more than store results. You don't need one to use Struo on a single computer, and a shared cache is usually the first thing worth adding.
 
 | You want to | Use |
 | --- | --- |
@@ -60,7 +56,7 @@ provider = "team_cache"
 
 A project's `struo.star` takes precedence.
 
-[Use Struo in CI](/guide/ci) shows a full setup, including pull requests from
+[CI](/guide/ci) shows a full setup, including pull requests from
 people you don't trust.
 
 ## Run actions on another machine
@@ -78,7 +74,7 @@ struo build --remote app
 ```
 
 Struo sends the files the work needs, runs it there, and brings the outputs back.
-[Remote Execution](/guide/infrastructure/remote-execution) has an example from
+[Remote execution](/guide/infrastructure/remote-execution) has an example from
 start to finish.
 
 ## Available providers
@@ -95,7 +91,7 @@ The cache and the workers can come from different providers.
 Some features need more than a cache: observability, which lets you follow a build or
 test while it runs, [publishing](/guide/infrastructure/artifacts) to other people, [selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection),
 and [handing out tests](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) to
-CI jobs. The hosted service in the table is the only listed provider that supports these capabilities today.
+CI jobs. They need a provider that supports them, so check its page first.
 
 ## Run locally for one invocation
 
@@ -107,11 +103,10 @@ STRUO_CACHE_PROVIDER=local struo build app
 
 For remote execution, leave out `--remote`.
 
-## Next steps
+## Read next
 
-- [Use Struo in CI](/guide/ci): set up a shared cache from start to finish.
+- [CI](/guide/ci#give-ci-access): decide which jobs may write to the shared cache.
 - [Remote Execution](/guide/infrastructure/remote-execution): run work on other
   computers.
-- [Secrets](/guide/security/secrets): give your work passwords and tokens safely.
-- [Become a provider](/reference/infrastructure/providers): connect a service you
+- [Building a Provider](/reference/infrastructure/providers): connect a service you
   operate to Struo.

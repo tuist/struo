@@ -1,8 +1,8 @@
 # Zig Builds and Tests
 
-To test the same `math` module your Zig program imports, give the program and its tests a shared dependency in `struo.star`. Keep `build.zig` for your usual Zig build. By default, Struo recompiles debug builds.
+Struo doesn't read `build.zig`. You describe the programs, modules and tests you want it to build in a `struo.star` beside it, and keep `build.zig` for `zig build`. This is most useful when Zig is one part of a repository, because a Zig program can then use a C library that Struo builds, and an Apple or Android app can use your Zig code.
 
-Keep `build.zig` for `zig build`. Describe the parts you want Struo to build in a `struo.star` beside it.
+Debug builds compile every time unless you [turn on caching](#cache-zig-builds).
 
 ## Prerequisites
 
@@ -17,8 +17,8 @@ Zig must include LLVM, which the official downloads do.
 
 ## Declare targets
 
-Start with a program, a module it uses, and a test. If you have a project
-already, use your own files in place of these.
+This example has a program, a module it uses, and a test of that module. In your own
+project, use your files in place of these.
 
 ### Declare a module, binary, and test
 
@@ -103,7 +103,8 @@ struo run hello
 The program is at `.struo/out/hello/hello`, and its documentation is in
 `.struo/out/hello/hello.docs`. `struo run` prints a summary, then `42`. If the
 program fails, Struo quotes its output and gives the path of the log. The program
-starts again on every run.
+starts again on every run. `struo run` ignores arguments after `--`, so set `args` on
+the target, or start the built program yourself.
 
 Name the target when you build. A plain `struo build` doesn't pick up targets like
 these, and `struo build --all` builds every one of them. A target you
@@ -127,7 +128,7 @@ Use `struo test math_tests` to run one test target. Its log is at
 ## Cache Zig builds
 
 By default, Struo compiles Zig programs and tests every time, because Zig's debug
-information can differ between identical builds. Set `strip = true` to leave it
+information can differ between identical builds. Set `strip = True` to leave it
 out and reuse the result:
 
 ```starlark
@@ -263,10 +264,8 @@ zigopt = ["-j1"],
 
 Time your build before and after, because this can slow down a large target.
 
-## Next steps
+## Read next
 
 - [C and C++](/guide/graph/c): declare the C library your Zig code uses.
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Use Struo in CI](/guide/ci): share results between CI and your team.
-- [Zig target kinds](/reference/prelude/zig_binary): every setting of a Zig
-  program.
+- [`zig_binary`](/reference/prelude/zig_binary): look up every setting of a Zig program.

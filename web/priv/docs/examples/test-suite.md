@@ -41,5 +41,5 @@ To run one side on its own, use `struo test web`.
 
 ## Read next
 
-- [Testing](/guide/graph/testing): pick one case, repeat a flaky test and read reports.
+- [Run Tests](/guide/graph/testing): pick one case, repeat a flaky test and read reports.
 - [Wait for a person](/examples/wait-for-a-person): ask for a decision once the tests pass.

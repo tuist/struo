@@ -97,7 +97,7 @@ Struo knows which targets use each file, so it can run only the tests that a cha
         run: struo test
 ```
 
-The first step asks which tests are affected before it runs any, because `struo test` reports an error when there are none. `shell: bash` makes the step fail if Git can't compare the two commits.
+The first step asks which tests are affected before it runs any, because `struo test` reports an error when there are none. `shell: bash` makes the step fail if Git can't compare the two commits. In the second step, write `struo test --all` if you needed it above.
 
 Struo can only leave out a test if the target lists the files it reads in `srcs`, which every kind of target accepts. [Test selection](/guide/graph/test-selection) explains how it chooses. If what's left is still slow, [divide it between several jobs](/guide/graph/test-sharding).
 
@@ -125,7 +125,15 @@ trigger(
 )
 ```
 
-Then save this as `.github/workflows/struo.yml`. The `plan` job asks Struo which triggers match the event, `run` starts one job for each, and `struo` reports a single result that you can require before merging. Add the install step from the first example before each `Check Struo` step:
+Then save this as `.github/workflows/struo.yml`. The `plan` job asks Struo which triggers match the event, `run` starts one job for each, and `struo` reports a single result that you can require before merging.
+
+Adapt your copy before you commit it:
+
+- Add the install step from the first example before each `Check Struo` step.
+- Change `branches` to match your trigger.
+- Change `RUNNERS` if you use your own machines. All the targets of one trigger need the same platform, so write one trigger per platform.
+
+The workflow is long. What to check before you rely on it, and how to react to other events, comes after it.
 
 ```yaml
 name: Struo
@@ -286,8 +294,6 @@ jobs:
           if [ -z "$TRIGGERS" ] || [ "$TRIGGERS" = '[]' ]; then echo "::error::No Struo trigger matches this event"; exit 1; fi
           test "$RUN" = success || { echo "::error::A Struo trigger failed"; exit 1; }
 ```
-
-Change `branches` to match your trigger, and `RUNNERS` to use your own machines. All the targets of one trigger need the same platform, so write one trigger per platform.
 
 The workflow reads triggers from the default branch. To use one approved commit instead, set the repository variable `STRUO_DEFINITION_REVISION` to its full ID. A pull request can still edit the workflow file itself, so protect it with code owners or a ruleset.
 

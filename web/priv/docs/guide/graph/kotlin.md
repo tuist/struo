@@ -1,6 +1,6 @@
 # Kotlin JVM Builds and Tests
 
-Change a Kotlin program without recompiling the library it uses. Describe the program and library separately in `struo.star` for the Java Virtual Machine (JVM). You can keep your Gradle build alongside them.
+Struo compiles Kotlin and Java for the Java Virtual Machine (JVM) from targets you describe in `struo.star`. Each library is a target of its own, so a change to a program doesn't recompile the libraries it uses.
 
 For Android code, use the [Android guide](/guide/graph/android). Struo can't read a
 Gradle build that uses the Kotlin plugin. See
@@ -94,7 +94,8 @@ struo run Hello
 
 `struo build` compiles the library first, then the program, and writes
 `.struo/out/Hello/Hello.jar`. Build again without changing anything and Struo
-reports a cache hit. `struo run` starts the program and ends with what it printed:
+reports a cache hit. `struo run` starts the program with the arguments in `args`, and
+ignores any you write after `--`. It ends with what the program printed:
 
 ```text
 Hello, Struo!
@@ -310,9 +311,9 @@ Gradle keeps building the rest.
 - [`kotlin_apple_framework`](/reference/prelude/kotlin_apple_framework)
 - [`java_import`](/reference/prelude/java_import)
 
-## Next steps
+## Read next
 
 - [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
   one.
 - [Android](/guide/graph/android): use a Kotlin library in an Android app.
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
+- [CI](/guide/ci): let CI and your team reuse each other's builds.

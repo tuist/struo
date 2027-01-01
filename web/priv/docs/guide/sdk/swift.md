@@ -1,8 +1,6 @@
 # Swift SDK
 
-Reuse data your Swift app or tool took time to generate. Try the async cache methods with `Data("hello".utf8)`. Saving it gives you a digest, an identifier based on the bytes. Read the data back with that digest and compare it with the original.
-
-You can also build graphs and run commands on an execution provider. Local graph builds require macOS because iOS apps cannot start other programs.
+The Swift SDK brings Struo's cache, graphs and execution providers to macOS and iOS, with `async` methods throughout. An app can keep data that took time to generate, and a tool on the Mac can build a graph on the spot. An iOS app can't start other programs, so it builds graphs only on an execution provider.
 
 ## Installation
 
@@ -184,7 +182,7 @@ parameters:
 
 `build` returns a dictionary of the requested targets by name. Each `StruoBuiltTarget` has its `kind`,
 whether it was `cached`, its `actionDigest`, and its `outputs`: paths relative to the graph's
-directory, with the digest `getTree` restores each from.
+directory, with the digest `getTree` restores each from, or `nil` when that isn't known.
 
 ### Follow progress
 
@@ -244,7 +242,8 @@ if run.result.exitCode == 0, let app = run.result.outputs["out/app"] {
 
 Without arguments, `StruoCompute` uses the execution provider of the cache's infrastructure or workspace.
 `StruoCompute(provider: "farm")` uses another infrastructure from either, and `StruoCompute(pool:)` takes
-providers in order of preference.
+providers in order of preference. `stateRoot` keeps cleanup records for remote sandboxes in a directory of
+your choice.
 
 | Parameter of `StruoAction` | Use |
 | --- | --- |
@@ -278,8 +277,8 @@ Everything else throws `StruoError`: `.api(message)` for an error Struo returned
 when text can't be encoded. Cancelling a task throws `CancellationError`. A missing action result is
 `nil`, not an error.
 
-## Next steps
+## Read next
 
-- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [SDK Reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
 - [Graph](/guide/graph/): learn what targets are and which kinds exist.
-- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
+- [Remote Cache](/guide/infrastructure/): set up a shared cache or an execution provider.

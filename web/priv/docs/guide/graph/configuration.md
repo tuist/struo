@@ -187,8 +187,8 @@ Tools that run during the build, such as a `genrule`'s `tools`, build for the
 machine running Struo, not for the platform you pass. `--config
 platform=musl` therefore builds the tool for the host while the outputs it
 writes are for `musl`. Flags and `--config token=` values still apply to the
-tools. A tool that a resolver generated, or that has no `select()` branch for
-the host, builds for the configured platform instead.
+tools. A tool whose dependencies Struo read from a native project, or that has no
+`select` branch for the host, builds for the configured platform instead.
 
 ## Limit where targets build
 
@@ -215,18 +215,25 @@ depends, directly or transitively, on an incompatible target. When Struo
 chooses the targets itself, it skips incompatible ones and names each with the
 tokens it is missing: `struo test` and `struo build` without a target or with
 `--all`, a `test_suite` or `alias` that stands for several targets, and
-affected-test selection. Naming an incompatible target directly fails with an
-`incompatible_target` diagnostic that lists the missing tokens and, when Struo
-can tell, the `--config` values that would satisfy them.
+affected-test selection. If you name an incompatible target yourself, the command
+fails. The error lists the missing tokens and, when Struo can tell, the
+`--config` values that would satisfy them.
 
-`struo query targets` marks targets incompatible with the workspace
-configuration with `incompatible`, which
-holds the `unmet` tokens and, for an inherited incompatibility, the dependency
-chain `through` which it comes. Validation still checks the visibility and
-providers of incompatible targets, so the graph stays valid in every
-configuration.
+`struo query targets` marks the targets that don't fit the workspace
+configuration, and says which token or dependency is the reason:
 
-## Next steps
+```text
+targets:
+  m (genrule) [build]
+    incompatible: target_compatible_with needs inactive `macos`
+  n (genrule) [build]
+    incompatible: depends on incompatible `m`, whose target_compatible_with needs inactive `macos`
+```
+
+Struo still checks who may use an incompatible target and whether its dependencies
+provide what it needs, so those mistakes show up on every platform.
+
+## Read next
 
 - [Graph](/guide/graph/): declare targets and dependencies to
   configure.

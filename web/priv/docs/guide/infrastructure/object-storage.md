@@ -1,8 +1,6 @@
 # Object Storage
 
-Share build results through storage you own without running a cache server. Try a local directory first: save a result from one cache and check that a second, empty cache can retrieve it from the directory.
-
-Before you rely on a cloud storage bucket, repeat the check there. We've tested shared directories and simulated storage services, not live cloud services.
+If you have a storage bucket, such as one in Amazon S3, your team can share results through it without running a cache server.
 
 Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo checks the bucket before doing the work, and uploads what it finishes.
 
@@ -146,7 +144,7 @@ outside the copies. Give each a separate home directory and separate
 Build in the first copy, then run `STRUO_CACHE_READ_ONLY=1 struo build` in the
 second. Check for a cache hit and compare the output files from both builds.
 
-[Use Struo in CI](/guide/ci) covers workflow commands and cache access policy. For a bucket, use the authentication settings above.
+[CI](/guide/ci) covers workflow commands and cache access policy. For a bucket, use the authentication settings above.
 
 Restoring a result takes several requests, at least one for each file. If your
 service charges per request, include that in the cost.
@@ -208,10 +206,10 @@ multipart uploads after one day.
 
 Deleting old results is safe: Struo runs the action again when a result is gone.
 
-## Next steps
+## Read next
 
-- [Use Struo in CI](/guide/ci): pass the credentials to your jobs.
+- [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
 - [HTTP Cache](/guide/infrastructure/http-cache): share results through a
   server instead of a bucket.
-- [Cache provider contract](/reference/infrastructure/cache): see how Struo lays
+- [Cache Provider Contract](/reference/infrastructure/cache): see how Struo lays
   out the bucket.

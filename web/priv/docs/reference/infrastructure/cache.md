@@ -24,7 +24,9 @@ Your service must support:
   output and captured-stream blobs. The adapter uploads referenced content
   before publishing the result.
 - **Look up a result:** return the stored record or confirmed absence.
-  Struo checks its references before reusing a remote result.
+  Scripts and single commands check that the content a remote record names still
+  exists before they reuse it. Builds skip that check to save requests, and run
+  the work again when the content is missing once they need it.
 
 Action keys are opaque to the service. Struo decides whether an action can
 reuse a result; the cache does not recompute keys or interpret build rules.
@@ -44,6 +46,10 @@ The native action result contains:
 - **`outputs`:** map of workspace-relative paths to Struo digests of captured
   output values, omitted when empty.
 
+In object storage and HTTP caches, the JSON record can also have `inline_blobs`, a
+map of Struo digests to the Base64 of small blobs, which saves requests for them. A
+blob is inlined up to 32 KiB, and a record up to 40 KiB in total.
+
 Store output values as opaque bytes. Struo handles directories, executable
 modes, and symlinks; the cache must not extract or rewrite them. Digests
 identify uncompressed content, independent of compression used for storage
@@ -57,7 +63,11 @@ service-side code. It writes plain objects under the configured prefix:
 ```text
 <prefix>/v2/cas/<struo-digest-hex>   header, then the blob as one zstd stream
 <prefix>/v2/ac/<action-digest-hex>   native action result as JSON
+<prefix>/v2/ac-bundle/<hex>         several action results, to save requests
 ```
+
+A build reads one bundle when it starts and writes it when it ends. Bundles are an
+optimization of at most 8 MiB each: a missing one only costs more requests.
 
 A blob object starts with a 26-byte header: the 17 bytes
 `struo.cas.zstd.v1` followed by a NUL byte, then the blob's uncompressed length as
@@ -68,9 +78,8 @@ decodes the stream as it downloads, so a restore transfers compressed bytes.
 An object without the header is corrupt, not a miss.
 
 The action result JSON is the native record described above. Struo uploads
-every referenced blob before the record, checks that a remote record's blobs
-exist before reusing it, and verifies each downloaded blob's size and BLAKE3
-digest before it enters the local cache. A missing object is the only miss;
+every referenced blob before the record, and verifies each downloaded blob's size
+and BLAKE3 digest before it enters the local cache. A missing object is the only miss;
 authentication and permission errors are refusals, and other failures after
 retries are outages. `v2` versions the layout, so a later incompatible layout
 uses a new namespace instead of reinterpreting existing objects. Struo no
@@ -87,14 +96,18 @@ fresh client sees a miss rather than an unreadable cache entry.
 
 ## HTTP Cache Layout
 
-For ordinary build results, the [HTTP cache provider](/guide/infrastructure/http-cache)
+For ordinary results, the [HTTP cache provider](/guide/infrastructure/http-cache)
 needs only plain key storage. Each key is one path segment
 appended to the configured URL and key prefix:
 
 ```text
 <url>/<key_prefix>v1.cas.<struo-digest-hex>   exact uncompressed blob bytes
 <url>/<key_prefix>v1.ac.<action-digest-hex>   native action result as JSON
+<url>/<key_prefix>v1.ac-bundle.<hex>          several action results, to save requests
 ```
+
+Accept all three names if your server checks them. Bundles work as they do in
+[object storage](#object-storage-layout).
 
 The server must answer:
 
@@ -153,10 +166,10 @@ entry or `cas/` object is a miss.
 
 Uploads write the `cas/` object first and the `ac/` entry last, so a reader
 never sees an entry whose value is not yet stored. Status handling matches the
-Struo layout, and credentials come from the provider's `auth` table (`bearer`,
-`basic`, or `oidc`) and `headers_env`. Batched availability and zstd downloads are not used, and Struo
-does not send Bazel's own action keys, so its entries never answer Bazel
-builds.
+Struo layout, except that a `409` on upload is an error. Credentials come from the
+provider's `auth` table (`bearer`, `basic`, or `oidc`) and `headers_env`. Batched
+availability and zstd downloads are not used, and Struo does not send Bazel's own
+action keys, so its entries never answer Bazel builds.
 
 ### Optional batched availability
 
@@ -279,7 +292,7 @@ action preimage = UTF-8("struo.action.v1") + byte(0) + UTF-8(hex(d))
 mapping key    = {hash: hex(SHA-256(preimage)), size_bytes: len(preimage)}
 ```
 
-The blob preimage is 77 bytes; the action preimage is 79 bytes. The separator
+The blob preimage is 78 bytes; the action preimage is 80 bytes. The separator
 is one NUL byte, not the two characters `\` and `0`. These keys are opaque
 action-cache keys; the preimage is not uploaded as a REAPI action.
 
@@ -343,12 +356,10 @@ support is negotiated separately from ByteStream compression support.
   `PERMISSION_DENIED` for denied access, `INVALID_ARGUMENT` for invalid
   requests, and `UNAVAILABLE` for temporary service outages. Never disguise
   these failures as misses.
-- **Eviction:** the service may evict content. Struo treats a result with
-  confirmed-missing references as a miss, not a successful restore. A REAPI
-  service that answers a lookup vouches for the content the result names; when
-  that content is gone by the time Struo reads it, Struo runs the producing
-  action again. A prior availability check does not pin content against later
-  eviction.
+- **Eviction:** the service may evict content at any time. When a build finds that
+  the content of a result is gone, Struo runs the action that produced it again. The
+  build can still report that action as a cache hit, with a warning. A REAPI
+  service should answer a lookup with `NOT_FOUND` when the content is gone.
 - **Service policy:** enforce tenant isolation, quotas, and retention on the
   server. Struo's local cleanup and forget operations do not delete remote
   entries. Keep credentials out of logs.
@@ -412,9 +423,9 @@ then deliberately exercise failures:
 1. **Remote reuse:** publish a result on the first client, then retrieve it
    from an empty local cache on the second. Exit code, captured streams, and
    output bytes must match exactly, including optional or empty values.
-2. **Eviction:** delete a referenced blob, then look up the result from a
-   fresh local cache. Struo must report a miss. Also evict a blob between
-   lookup and restoration; incomplete restoration must not count as success.
+2. **Eviction:** delete a blob that a result names, then build from a fresh local
+   cache. Struo must run the action again and produce the same outputs. An
+   incomplete restoration must not count as success.
 3. **Failure classification:** compare an absent entry, a stopped service,
    rejected credentials, and denied permissions. Only confirmed absence is
    an ordinary miss; outages and refused access remain distinct failures.

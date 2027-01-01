@@ -1,8 +1,8 @@
 # Artifacts
 
-Give teammates the files you tested without asking them to rebuild the project. An artifact is a package of those files. For a website, you can package `public/` and inspect the archive on your computer before you publish it.
+When you want someone to try what you built, you can give them the files you tested instead of asking them to build the project. Struo calls such a package an artifact. It never changes after Struo creates it, so everyone who receives it gets the same files.
 
-An artifact never changes after Struo creates it, so everyone who receives it gets the same files. Struo builds, packages, and uploads; the publication provider decides how people download, install, or open the result.
+Struo builds, packages and uploads. The provider you publish to decides how people download, install or open the result.
 
 ## Declare an artifact
 
@@ -150,18 +150,9 @@ A coding agent can do the same through the
 Exporting and publishing need `struo mcp --allow-run`. Sign in to the provider
 yourself before you ask an agent to publish.
 
-## Publication service contract
+## Read next
 
-If you operate a service that should receive artifacts, see the
-[Artifact Service Contract](/reference/infrastructure/artifacts) for the requests
-it must answer and the format of an exported directory.
-
-## Next steps
-
-- [Available providers](/guide/infrastructure/#available-providers): find one that
-  receives artifacts.
-- [Use Struo in CI](/guide/ci): run the publish command in a workflow.
-- [`artifact` reference](/reference/prelude/artifact): every setting of the target
-  kind.
-- [`struo artifact` reference](/reference/cli/artifact): every export and publish
-  option.
+- [`artifact`](/reference/prelude/artifact): look up every setting of the target kind.
+- [`struo artifact`](/reference/cli/artifact): look up every export and publish option.
+- [Artifact Service Contract](/reference/infrastructure/artifacts): see the format of an
+  exported directory, and what a service that receives artifacts must answer.

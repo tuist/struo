@@ -1,6 +1,6 @@
 # Nx Workspaces
 
-When you change an app, you can reuse the build of a shared library it depends on. Struo uses your existing `nx.json` and local Nx installation, so you don't need to describe the tasks again.
+Struo reads an Nx workspace through the copy of Nx you have installed, and runs its tasks as targets. You keep your `nx.json` and your projects as they are. When you change an app, Struo reuses the results of the libraries it depends on, including results from CI if you share them.
 
 ## Prerequisites
 
@@ -48,7 +48,7 @@ targets:
 
 Each Nx task is one [target](/guide/concepts#target), named after the project and
 the task. The task `build` of the project `my-app` is `my_app__build`. `nx` stands
-for the whole workspace.
+for the workspace itself.
 
 ### Build a task
 
@@ -65,7 +65,8 @@ Struo follows `dependsOn`, so it builds the library first. Run the same command
 again and both lines say `cached`.
 
 Name what each task writes in its `outputs`, in `nx.json` or in the project. If you
-then delete `dist/`, Struo puts it back without running the task:
+then delete a project's `dist/` and build that project, Struo puts it back without running
+the task:
 
 ```json
 {
@@ -78,13 +79,17 @@ then delete `dist/`, Struo puts it back without running the task:
 Don't rely on the directories Nx assumes when `outputs` is missing. Struo doesn't
 save those, so a cache hit would leave them empty.
 
-To build every project, name the workspace:
+Struo restores the files of the task you name, and not those of the tasks it depends on. If
+you also deleted the library's `dist/`, run `struo build core__build`.
+
+To build every project, use `--all`. It runs every listed task, so the tests and linters
+run too:
 
 ```sh
-struo build nx
+struo build --all
 ```
 
-`struo build` without a name runs the `test` tasks too.
+`struo build` without a name runs only the tests, and `struo build nx` runs nothing.
 
 ### Run tests
 
@@ -197,9 +202,9 @@ lists what the file must contain when your tasks use plugins.
 - [`nx_task`](/reference/prelude/nx_task) is one task of a project.
 - [`nx_test`](/reference/prelude/nx_test) is the tests of a project.
 
-## Next steps
+## Read next
 
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's results.
+- [CI](/guide/ci): let CI and your team reuse each other's results.
 - [Run Tests](/guide/graph/testing): read past results and run tests at the same
   time.
 - [Remote Execution](/guide/infrastructure/remote-execution): send slow tasks to

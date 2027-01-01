@@ -2,11 +2,10 @@
 
 [`struo mcp`](/reference/cli/mcp) runs a
 [Model Context Protocol](https://modelcontextprotocol.io/) server over standard
-input and output. A coding agent can inspect the graph, query
-project memory, and optionally run graph verbs through the same
-[JavaScript Object Notation (JSON)](https://www.json.org/json-en.html) shapes
-emitted by [`struo query`](/reference/cli/query) and the command-line execution
-commands.
+input and output. Through it, a coding agent can inspect the graph, read what earlier
+runs recorded, and, with `--allow-run`, edit `struo.star` and run builds and tests. The
+results are the same JSON that [`struo query`](/reference/cli/query) and the other
+commands print.
 
 This page covers transport, handshake, error model, and an example
 session. To set up the server, see [Connect your agent](/guide/harness). The

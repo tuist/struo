@@ -60,7 +60,7 @@ These functions configure the workspace. Call them outside `directory(...)`:
 | `config_setting` | Names a set of tokens that must all be active; the name becomes a token when they are. |
 | `platform` | Names an operating system, architecture, flag values, and tokens that `--config platform=<name>` applies. |
 | `reporting` | Controls whether workspace names may appear in live run argument telemetry. |
-| `modules` | Loads target-kind modules from `paths`. A kind you `load` doesn't need it. |
+| `modules` | Names files in `paths` that define target kinds which `struo.star` doesn't call itself. To call a kind, `load` it. See [Loading Project Modules](/reference/modules/#loading-project-modules). |
 | `infrastructure` | Declares a named infrastructure provider. |
 | `use_infrastructure` | Chooses the provider for the shared `cache`, for remote `execution`, for the `orchestrator` that remote builds and tests are run from, and for publishing `artifacts`. |
 | `local_cache` | Caps the local cache on this machine with `max_size`. |
@@ -385,8 +385,10 @@ use letters, digits, `_`, `-`, and `.`; a flag cannot be named `os`, `arch`,
 
 ## Infrastructure
 
-Tuist provides both execution and shared caching. Bind each capability
-independently, naming the same infrastructure for both:
+`infrastructure` describes a provider, and `use_infrastructure` says what to use it
+for. The `kind` decides which other fields a provider takes; the page of
+[each provider](/guide/infrastructure/#available-providers) lists them. Tuist can hold
+the shared cache and run commands, so this example names it for both:
 
 ```starlark
 infrastructure(
@@ -418,8 +420,8 @@ infrastructure(
 
 See [Bazel Remote APIs](/guide/infrastructure/reapi) for every field.
 
-The provider name is a workspace policy label. Script headers and command-line
-options select it by name without coupling the script to a provider. See
+You choose the `name`. Script headers and command-line options refer to it, so a
+script doesn't change when the provider behind the name does. See
 [Remote Execution](/guide/infrastructure/remote-execution) and the
 [Tuist page](/guide/infrastructure/tuist).
 
@@ -471,7 +473,7 @@ Rules for remote actions:
 | Platform | `linux/amd64` | The selected macOS and Xcode |
 | Denied network access | Fails | Works |
 | Timeout | At most ten minutes | At most `lifetime_minutes` |
-| Changed storage of symbolic links in outputs | Works | Fails |
+| Changed storage of symbolic links in outputs | Fails | Fails |
 
 An action on a Linux worker that sets no `PATH` gets
 `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. When all workers

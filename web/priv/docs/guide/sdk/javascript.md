@@ -1,14 +1,10 @@
 # JavaScript SDK
 
-Save the result of a slow JavaScript calculation so you can reuse it in Node.js or a browser. Start by storing `"hello"` and reading it back. Then call `getActionResult` for a step you haven't cached and check that it returns `null`.
+The `@tuist/struo` package works in Node.js and in browsers, which can do different things. In Node.js, a program can use the same cache as the command line, build graphs, and run commands on an execution provider. Most of this page is about that.
 
-Keep browser results small. Each one has to fit in memory.
-
-Use `@tuist/struo` with a local cache in Node.js or IndexedDB in a browser. Node.js methods return promises. You can build graphs in Node.js and run commands on an execution provider. Browsers can't build graphs.
-
-In a browser, start from the [browser cache](#browser-cache). The browser can also run commands on a
-[remote service](#remote-execution-in-the-browser), in [other tabs](#across-tabs), or in
-[CI pipelines](#gitlab-pipelines). It can't start programs or read a project's files.
+A browser can't start programs or read a project's files, so it can't build graphs. It has a
+[cache of its own](#browser-cache), and can hand work to a [remote service](#remote-execution-in-the-browser),
+to [other tabs](#across-tabs), or to [CI pipelines](#gitlab-pipelines).
 
 ## Installation
 
@@ -170,7 +166,7 @@ these options:
 
 The result has the requested `targets` by name. Each has its `kind`, whether it was `cached`, its
 `actionDigest`, and its `outputs`: paths relative to the graph's directory, with the digest `getTree`
-restores each from.
+restores each from, or `null` when that isn't known.
 
 ### Follow progress
 
@@ -228,7 +224,8 @@ if (run.result.exitCode === 0) {
 
 Without options, `Compute` uses the execution provider of the cache's infrastructure or workspace.
 `new Compute({ provider: "farm" })` uses another infrastructure from either, and `new Compute({ pool })`
-takes providers in order of preference.
+takes providers in order of preference. `stateRoot` keeps cleanup records for remote sandboxes in a
+directory of your choice.
 
 | Property of the command | Use |
 | --- | --- |
@@ -310,7 +307,7 @@ removes only the action record.
 Browser caches differ from the Node.js cache:
 
 - They accept `databaseName` rather than `localCacheRoot`, `workspaceRoot`, or `infrastructure`,
-  and do not expose `putFile`, `getBlobToFile`, or remote providers.
+  and have no remote providers, no `collectGarbage`, and none of the methods that take a path.
 - Blob operations hold the complete payload in memory, so keep payloads small.
 - Call `free()` when finished with an `ActionKey` to release its Wasm hash
   state.
@@ -547,8 +544,8 @@ same code at a remote fleet by changing the `url`. The
 [browser compute example](https://github.com/tuist/struo/tree/main/packages/js/examples/browser-compute)
 shows a full page, with cancellation and cache hits.
 
-## Next steps
+## Read next
 
-- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [SDK Reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
 - [Graph](/guide/graph/): learn what targets are and which kinds exist.
-- [Infrastructure](/guide/infrastructure/): set up a shared cache or an execution provider.
+- [Remote Cache](/guide/infrastructure/): set up a shared cache or an execution provider.

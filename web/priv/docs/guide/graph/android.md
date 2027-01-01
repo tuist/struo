@@ -1,6 +1,6 @@
 # Android Apps and Libraries
 
-Try Struo on one Android app or library while you keep the rest of your build in Gradle. Choose the Java or Kotlin sources and resources for that part in `struo.star`. For an app, you get an APK, the package you can install on a device.
+Struo builds an Android app or library from targets you describe in `struo.star`, where you list its sources, resources and manifest. You can do this for one part of a project and keep building the rest with Gradle. An app becomes an APK, the package you install on a device.
 
 ## Prerequisites
 
@@ -31,7 +31,7 @@ To run the app, you also need a connected device or a running emulator.
 
 ## Declare targets
 
-### Declare one application graph
+### Describe an app
 
 This app shows a message from a Java library on a Kotlin screen. Save its code in an
 empty directory:
@@ -312,10 +312,10 @@ doesn't support, the build fails and names it.
 - [`android_local_test`](/reference/prelude/android_local_test)
 - [`android_instrumentation_test`](/reference/prelude/android_instrumentation_test)
 
-## Next steps
+## Read next
 
 - [Kotlin](/guide/graph/kotlin): build libraries that don't depend on Android, and
   add Maven libraries.
 - [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
   one.
-- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
+- [CI](/guide/ci): let CI and your team reuse each other's builds.

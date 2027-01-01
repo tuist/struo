@@ -35,7 +35,7 @@ rust_test(
 )
 ```
 
-Each of these is a **target**: a part of your project with a name. Each kind of target is a function, and there are [kinds for many languages and tools](/reference/prelude). `cart_tests` says it needs `cart`, and that connection is the point. All your targets, and what each one needs, make up the [graph](/guide/graph).
+Each of these is a **target**: a part of your project with a name. Each kind of target is a function, and there are [kinds for many languages and tools](/reference/prelude). With `crate = "cart"`, `cart_tests` says which library it needs. All your targets, and what each one needs, make up the [graph](/guide/graph).
 
 You never say in which order things run. Struo works that out from the graph, which is also how it knows what it can skip or run at the same time.
 
