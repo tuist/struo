@@ -17,6 +17,14 @@ The row with both caches comes from [four rounds later that day](runs/2027-01-01
 
 The facade crate is the best case for Struo, because no other library uses it. Without a cache there is no clear difference, and every Cargo setup was faster than restored Struo at the next edit in the same checkout. The run's README has those times and what the numbers leave out. Older runs in `runs/` are mostly diagnostics of unpublished builds.
 
+## What else to know
+
+- **Nothing changed:** Struo took 1.7 seconds and Cargo with sccache 18.0. Cargo with restored dependencies, with or without sccache, was not measured there. At the next edit Struo needed 13.9 seconds, because the quick restore leaves dependencies in the cache.
+- **Incremental compilation:** cached Cargo runs with `CARGO_INCREMENTAL=0`, as the project's CI does. That setting alone slows uncached Cargo's next edit from 0.70 to 2.8 seconds.
+- **Filling the caches** is not timed. It took 43.5 seconds with Struo.
+- **The network** is simulated for cache traffic only. Crates come from crates.io over the real connection.
+- **The best case is rare:** of 416 recent commits that changed a crate, 17 (4%) changed only the facade crate.
+
 ## Run it
 
 It needs Linux on x86-64, Python 3.11, Node, Git, curl, zstd, binutils, rustup and about 7 GiB of free disk. Nothing else should run on the machine.
