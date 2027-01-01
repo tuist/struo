@@ -1044,6 +1044,14 @@ SH
   End
 
   It 'keeps the Python test home out of subsequent runs and cached results'
+    mkdir "$SPEC_ROOT/bin"
+    cat > "$SPEC_ROOT/bin/python3" <<SH
+#!/bin/sh
+if [ "\$HOME" != "$HOME" ]; then echo 'cannot resolve shim in private home' >&2; exit 1; fi
+exec "$(python3 -I -S -c 'import sys; print(sys.executable)')" "\$@"
+SH
+    chmod +x "$SPEC_ROOT/bin/python3"
+    export PATH="$SPEC_ROOT/bin:$PATH"
     printf '[project]\nname="suite"\n' > "$WORKSPACE/pyproject.toml"
     printf '[testenv]\ncommands = python -m unittest\n' > "$WORKSPACE/tox.ini"
     printf 'import unittest, pathlib\nclass A(unittest.TestCase):\n    def test_home(self): (pathlib.Path.home()/"flag").touch(exist_ok=False)\n' > "$WORKSPACE/test_home.py"

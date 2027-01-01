@@ -111,13 +111,16 @@ def _python_dependencies_impl(ctx):
         struo_lock_stale(ctx, "pypi", "Python requirements or package pins changed")
     python = _python_executable(ctx, managed = True)
     probe = """import platform, sys, sysconfig
+print(sys.executable)
 print(sys.version.split()[0], sysconfig.get_platform(), sys.implementation.cache_tag,
       sysconfig.get_config_var('SOABI'), platform.libc_ver(), platform.mac_ver()[0],
       sys.platform, platform.system(), platform.machine(), sys.implementation.version)
 """
     if "platform_release" in lines or "platform_version" in lines:
         probe += "print(platform.release(), platform.version())"
-    version = host_command([python, "-I", "-S", "-c", probe]).strip()
+    # Resolve version-manager shims before the runner switches to a private home.
+    python, _, version = host_command([python, "-I", "-S", "-c", probe]).strip().partition("\n")
+    python = python.strip()
     interpreter = _pypi_version(version.split(" ")[0])
     if not interpreter or interpreter < [3, 11]:
         fail("python_dependencies requires Python 3.11 or later")
@@ -441,7 +444,7 @@ def main():
 
 if __name__ == "__main__":
 ''' + ('''    import tempfile
-    with tempfile.TemporaryDirectory() as home:
+    with tempfile.TemporaryDirectory(dir=os.environ["HOME"]) as home:
         os.environ["HOME"] = home
         if os.name == "nt":
             os.environ["USERPROFILE"] = home
