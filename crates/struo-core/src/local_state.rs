@@ -21,6 +21,8 @@ mod manager;
 mod records;
 mod warm_up;
 
+#[cfg(target_os = "linux")]
+pub use manager::StagedOutputs;
 pub use manager::{LocalExecutionState, LocalStateTransaction};
 pub use struo_foundation::local_state::{
     inherit_workspace_execution_lease, WorkspaceExecutionLease,

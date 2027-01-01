@@ -312,6 +312,16 @@ pub struct LocalStateTransaction {
     lease: Option<Arc<KernelLease>>,
 }
 
+/// Where a command writes its outputs until they are published. What is left
+/// there, such as the old outputs, is removed when the state is opened again,
+/// normally by the warm-up after this build. Removing gigabytes takes time.
+#[cfg(target_os = "linux")]
+pub struct StagedOutputs {
+    link: PathBuf,
+    staging: PathBuf,
+    directory: PathBuf,
+}
+
 impl LocalStateTransaction {
     pub(crate) fn kernel_lease(&self) -> Option<Weak<KernelLease>> {
         self.lease.as_ref().map(Arc::downgrade)
@@ -459,6 +469,9 @@ impl LocalExecutionState {
         ] {
             records::directory(directory)?;
         }
+        let staged = root.join("staged");
+        records::remove_data(&staged)?;
+        records::directory(&staged)?;
         records::directory(&workspace.join(".struo/locks/local-execution-state"))?;
         let boot = records::boot()?;
         let root_identity = root_identity(&workspace)?;
