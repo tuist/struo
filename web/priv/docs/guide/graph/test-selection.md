@@ -44,8 +44,17 @@ Run the script at the repository root. Replace `origin/main` with the pull
 request's base branch. This comparison covers committed changes only. For local
 work, include staged, unstaged and untracked files too.
 
-Struo can select extra tests when it can't tell what a file affects. To catch
-tests it misses, run `struo test --all` on a schedule or on your main branch.
+Struo can select extra tests when it can't tell what a file affects. For example, if no
+target lists your `README.md`, any test might read it, so a change to it can select them
+all. List files that no test reads in a target of their own, and a change to them selects
+nothing:
+
+```starlark
+filegroup(name = "docs", srcs = ["README.md", "docs/**/*.md"])
+```
+
+To catch tests that the selection misses, run `struo test --all` on a schedule or on your
+main branch.
 
 ## Coverage-assisted selection
 

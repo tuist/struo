@@ -107,6 +107,7 @@ stdout_digest = cache.put_blob("compiled")
 result = Struo::ActionResult.new(exit_code: 0, stdout: stdout_digest)
 cache.put_action_result(result, action_digest: action_digest)
 cached = cache.get_action_result(action_digest)
+output = cache.get_blob(cached.stdout) if cached
 ```
 
 | API | Use |

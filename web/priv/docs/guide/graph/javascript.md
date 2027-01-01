@@ -72,9 +72,9 @@ npm test
 The second `./scripts/test.sh` prints the saved output without starting Node.js.
 Failed tests aren't saved, so they run again.
 
-To have `struo test` list and report each test instead, declare one target per
+To have `struo test` report each test file separately instead, declare one target per
 test file. This needs Node.js 24 or later. `entry` is the file to run. Put it in `srcs`
-too, so that a change to it selects only this test:
+too, so that Struo knows this test reads it:
 
 ```starlark
 node_test(
@@ -84,7 +84,9 @@ node_test(
 )
 ```
 
-These targets run every time, even when nothing has changed.
+These targets run every time, even when nothing has changed. To run only the ones a change
+affects, name the changed file, as in `struo test --changed-path test/greeting.test.mjs`.
+[Run Affected Tests](/guide/graph/test-selection) does this for a whole branch.
 
 ## Cache your build
 

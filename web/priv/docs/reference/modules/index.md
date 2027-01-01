@@ -155,6 +155,12 @@ Modules written before `verb` existed keep working: `capabilities`,
 
 ### Attributes
 
+Six names already have a meaning on every target: `srcs`, `deps`, `dependencies`,
+`visibility`, `target_compatible_with` and `exec_properties`. Don't declare an attribute
+with one of them. Every kind accepts `srcs`, for example, and your implementation reads it
+from [`ctx["srcs"]`](#implementation-context). If you declare a required `srcs` as well,
+Struo reports it as missing even when the target sets it.
+
 `attr(name, ty, ...)` declares one attribute:
 
 | Option | Default | Meaning |

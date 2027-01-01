@@ -48,7 +48,8 @@ merged pull request. Stop at whichever version does what you need.
 
 You need a Git repository with a [`struo.star`](/guide/syntax) at its root and a test
 target, called `app/tests` here. `struo query targets` lists yours. Add `.struo/` to
-`.gitignore`. Only the last version, which opens a pull request, needs the repository
+`.gitignore`. A loop starts from your remote's default branch, or from `main` when there is
+no remote. If yours has another name, pass it to `loop` as `base_branch`. Only the last version, which opens a pull request, needs the repository
 to be on GitHub.
 
 ### Run the tests and ask a person

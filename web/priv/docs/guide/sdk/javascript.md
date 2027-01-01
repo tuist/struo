@@ -114,6 +114,7 @@ Store and read the result of an action you ran yourself:
 const stdout = await cache.putBlob("compiled");
 await cache.putActionResult({ exitCode: 0, stdout }, actionDigest);
 const cached = await cache.getActionResult(actionDigest);
+if (cached) console.log((await cache.getBlob(cached.stdout)).toString());
 ```
 
 | API | Use |

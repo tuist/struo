@@ -17,7 +17,7 @@ You can supply any of these on its own:
 
 Check first whether Struo already speaks your protocol. Three kinds need no work in Struo:
 
-- `kind = "reapi"` works with any service that speaks the Bazel Remote Execution API (REAPI), for caching and, where the service supports it, execution.
+- `kind = "reapi"` works with a service that speaks the Bazel Remote Execution API (REAPI), for caching and, where the service supports it, execution. For caching, the service must let clients write action results and must [return their metadata unchanged](/reference/infrastructure/cache#existing-reapi-transport).
 - `kind = "object_store"` works with any service that speaks the S3 or Azure Blob Storage API.
 - `kind = "http_cache"` works with any HTTP server that supports `GET`, `HEAD` and `PUT` on a path. Some builds, such as native Cargo and Go projects, also store [dependency answers](/reference/infrastructure/cache#retained-answers), which need the server to create a record only when none exists.
 

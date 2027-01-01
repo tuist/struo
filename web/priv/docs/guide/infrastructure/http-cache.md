@@ -52,7 +52,8 @@ use_infrastructure(cache = {"provider": "build_cache"})
 ```
 
 `build_cache` is a name you choose. `token_env` names the environment variable
-that holds the token.
+that holds the token. Set it on each computer, for example with `export BUILD_CACHE_TOKEN=...`
+in your shell.
 
 | Field | Meaning |
 | --- | --- |
