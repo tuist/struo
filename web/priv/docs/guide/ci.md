@@ -37,7 +37,9 @@ jobs:
       - run: struo test
 ```
 
-Use the same version of Struo in CI and on your team's computers. The job also needs the compilers your project uses, unless Struo [downloads them](/guide/tools). Keep any other checks you have where they are.
+Use the commands that work on your computer. `struo build` stops with an error if nothing in your project can be built, so leave it out when you only have tests. If you declared your tests in `struo.star`, write `struo test --all`, because plain `struo test` can leave them out when Struo also finds a native project or a GitHub workflow in the repository.
+
+Use the same version of Struo in CI and on your team's computers. The job also needs the compilers and runtimes your project uses, such as Rust or Node.js, unless Struo [downloads them](/guide/tools). Keep any other checks you have where they are.
 
 On another service, such as Buildkite or GitLab, run the same install, build and test commands in a normal step.
 
@@ -73,7 +75,7 @@ Whoever can write to the cache decides what everyone else gets from it. So let o
 
 Pull requests from forks get no secrets from GitHub. Struo then warns that `BUILD_CACHE_TOKEN` is missing and uses only the local cache.
 
-To check that sharing works, run the trusted job, then run the same commit again on a fresh machine. The second run should say `cached`. If it builds again, look for a warning about signing in, then [find out what was different](/guide/memory/evidence). For a script, compare the [versions of the programs it uses](/guide/scripted#share-results-between-computers).
+To check that sharing works, run the trusted job, then run the same commit again on a fresh machine. Targets should say `cached`, and scripts `cache hit`. Some kinds of test always run, such as `node_test`, so check with a build or a script. If it builds again, look for a warning about signing in, then [find out what was different](/guide/memory/evidence). For a script, compare the [versions of the programs it uses](/guide/scripted#share-results-between-computers).
 
 ## Run only the affected tests
 
@@ -82,15 +84,22 @@ Struo knows which targets use each file, so it can run only the tests that a cha
 ```yaml
       - name: Test what the pull request affects
         if: github.event_name == 'pull_request'
+        shell: bash
         run: |
           git diff --name-only "origin/$GITHUB_BASE_REF...HEAD" |
-            sed 's/^/--changed-path=/' | xargs -d '\n' struo test
+            sed 's/^/--changed-path=/' > "$RUNNER_TEMP/changed"
+          if [ ! -s "$RUNNER_TEMP/changed" ]; then echo "No file changed"; exit 0; fi
+          xargs -d '\n' struo query affected-tests < "$RUNNER_TEMP/changed" | tee "$RUNNER_TEMP/affected"
+          if grep -qx 'affected tests: none' "$RUNNER_TEMP/affected"; then exit 0; fi
+          xargs -d '\n' struo test < "$RUNNER_TEMP/changed"
       - name: Test everything
         if: github.event_name == 'push'
         run: struo test
 ```
 
-[Test selection](/guide/graph/test-selection) explains how Struo chooses. If what's left is still slow, [divide it between several jobs](/guide/graph/test-sharding).
+The first step asks which tests are affected before it runs any, because `struo test` reports an error when there are none. `shell: bash` makes the step fail if Git can't compare the two commits.
+
+Struo can only leave out a test if the target lists the files it reads in `srcs`, which every kind of target accepts. [Test selection](/guide/graph/test-selection) explains how it chooses. If what's left is still slow, [divide it between several jobs](/guide/graph/test-sharding).
 
 ## Let your project decide what runs
 

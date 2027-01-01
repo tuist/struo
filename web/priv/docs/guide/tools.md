@@ -8,7 +8,7 @@ How you declare a program depends on where it's published.
 
 ## Get a program from GitHub
 
-Many projects attach their programs to GitHub releases. This `struo.star` declares [jq](https://jqlang.org/), which reads JSON, and uses it to count the entries in a file:
+Many projects attach their programs to GitHub releases. This example declares [jq](https://jqlang.org/), which reads JSON, and a [target](/guide/syntax#declare-a-target) that uses it to count the entries in a file. Save it as `struo.star`:
 
 ```starlark
 github_release(name = "jq", repository = "jqlang/jq")
@@ -94,7 +94,7 @@ For Node.js and commands from npm, you don't need a `struo.star`. Name them in `
 vitest run
 ```
 
-Struo downloads Node.js, and Vitest with the packages it needs, at the versions in your `package-lock.json`. Vitest has to be a direct dependency in your `package.json`, and version 4 or later. You call each command by its name.
+Struo downloads the Node.js version you name. It takes the versions of Vitest and the packages it needs from your `package-lock.json`, so Vitest has to be a direct dependency in your `package.json`. Use Vitest 4 or later, because older versions fail to start this way on Linux. You call each command by its name.
 
 [Script environments](/reference/prelude/script_environment) lists the Node.js versions you can use and explains what to do when a package is missing from the lockfile.
 

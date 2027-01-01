@@ -153,7 +153,7 @@ forks, read-only credentials when the server supports them. Also set
 
 ```yaml
 env:
-  STRUO_CACHE_READ_ONLY: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+  STRUO_CACHE_READ_ONLY: ${{ github.event_name == 'push' && '0' || '1' }}
 ```
 
 Struo's own server has one token, which can always write. To keep teams or trust

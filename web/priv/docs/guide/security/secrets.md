@@ -65,6 +65,7 @@ struo run publish
 
 ```text
 struo: run publish (publish_script) cache bypass, exit=0
+outputs: default
 ```
 
 `exit=0` means the script succeeded. Struo shows what the script printed only when it
@@ -88,7 +89,7 @@ cache and uploads it to your shared cache, even with `# struo uncached`.
 
 ## Declare a secret
 
-A secret has a name and one or more places to find its value:
+A secret has a name and one or more places to find its value. Use `source` for one place, as above, or `sources` for a list:
 
 ```starlark
 registry = secret("registry", sources = [
@@ -105,6 +106,12 @@ Write the name in lowercase and say what the secret is for. If several targets u
 the same name, give it the same sources everywhere. Struo refuses a build where one
 name means two credentials.
 
+::: warning Use a different variable in each file
+If two files that define target kinds both call their variable `registry`, Struo uses the last
+one it loaded in both, and a step can receive the wrong credential. The same happens with
+functions such as `_publish_impl`. Give each one a name that no other file uses.
+:::
+
 ## What happens when the step runs
 
 - Struo reads each secret once, when the first step that needs it starts. If no
@@ -112,7 +119,8 @@ name means two credentials.
 - The step runs on your machine. If you ask for remote execution, Struo stops with an
   error instead of sending the value away.
 - Struo replaces the value with `***` in everything the step prints, including common
-  encodings such as base64. It can't do that in files the step writes, so don't
+  encodings such as base64. The last few characters of an encoded value can stay visible, and
+  so can a part of the value printed on its own. Struo can't hide it in files the step writes, so don't
   write the value to a file you keep.
 - Struo [records](#see-which-steps-used-a-secret) that the step used the secret.
 
@@ -158,7 +166,7 @@ from [writing to your shared cache](/guide/ci#give-ci-access).
 
 If a credential leaks, you need to know where it was used. Struo writes a record each time a
 step asks for a secret, and the log file of every command keeps them. On Linux the logs are in
-`~/.local/state/struo/logs`:
+`~/.local/state/struo/logs`, or in `struo/logs` under `XDG_STATE_HOME` if you set that variable:
 
 ```sh
 grep -h "secret requested" ~/.local/state/struo/logs/*.log

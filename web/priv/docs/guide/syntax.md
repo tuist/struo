@@ -149,7 +149,7 @@ crate_features = select({
 })
 ```
 
-`struo build app --config token=release` picks the first one. You can add a `select` to a list or a string with `+`. [Configurations](/guide/graph/configuration) explains where the names come from.
+If these lines belong to a target called `app`, `struo build app --config token=release` picks the first one. You can add a `select` to a list or a string with `+`. [Configurations](/guide/graph/configuration) explains where the names come from.
 
 ## Write your own target kind
 
@@ -170,7 +170,7 @@ stamp = target_kind(
 )
 ```
 
-The second half describes the kind: its settings, what it gives to other targets and the commands it accepts. The function above it says what to do when somebody builds one. Returning `files` is what lets another target name a `stamp` in its `srcs`.
+The second half describes the kind: its settings, what it gives to other targets and the commands it accepts. The function above it says what to do when somebody builds one. Struo passes it `ctx`, which holds the target's name and settings. `declare_output` names a file it will write, and `write_path` writes it. For a setting that isn't required, use `ctx["attr"].get("suffix", "")`, which returns the second value when nobody set it. Returning `files` is what lets another target name a `stamp` in its `srcs`.
 
 Load it in `struo.star` and call it like any other kind:
 
@@ -189,14 +189,14 @@ cat .struo/out/version/version.txt
 hello 0.1.0
 ```
 
-Struo now treats `stamp` like the kinds it comes with. `struo query schema stamp` prints its settings, and if you forget one, Struo tells you which:
+Struo now treats `stamp` like the kinds it comes with. `struo query schema stamp` prints its settings. If you forget one, `struo query validate-workspace` tells you which:
 
 ```text
 missing_required_attr: target kind `stamp` requires attribute `text`
   repair: Set `target.attrs.text` to a value of type `string`
 ```
 
-Keep kinds and macros in separate files, because a file that defines kinds can't share macros. [Modules](/reference/modules) lists everything a kind can do.
+Keep kinds and macros in separate files, because a file that defines kinds can't share macros. Give every function and variable in those files a name that no other one uses. If two files both define `_impl`, Struo uses the last one it loaded for both. [Modules](/reference/modules) lists everything a kind can do.
 
 ## Change the project's settings
 

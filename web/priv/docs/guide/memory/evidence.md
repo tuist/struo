@@ -13,7 +13,7 @@ evidence:
   site:build action_result passed cache=miss exit=0 action=84e28a9c…
 ```
 
-Each line is one step from `struo build`, `test`, `run`, `lint` or `exec`. If nothing in
+Each line is a target or command you ran with `struo build`, `test`, `run`, `lint` or `exec`. Targets that Struo built along the way have no line of their own. If nothing in
 a target changed, Struo can reuse the whole target without adding a line, so check the
 build summary for that run.
 
@@ -133,7 +133,7 @@ Coding agents get the same records from the
 
 Tests aren't the only check worth recording. A person or an agent that reviews code also reaches a conclusion, and it can go out of date. Say an agent reviews `payments` on Monday. On Tuesday someone changes `ledger`, which `payments` uses. The review still looks current, but nobody has looked at the code as it is now.
 
-You could throw away every review on every push. Struo can do better, because the graph says that `payments` depends on `ledger` and not on `search`. A change to `ledger` makes the review **stale**, and a change to `search` leaves it **fresh**. Struo doesn't judge whether the reviewer was right.
+You could throw away every review on every push. Struo can do better, because the graph says that `payments` depends on `ledger` and not on `search`. A change to `ledger` makes the review **stale**, and a change to `search` leaves it **fresh**, as long as `search` [gives its sources as a pattern](#what-a-review-covers). Struo doesn't judge whether the reviewer was right.
 
 ### Record a review
 

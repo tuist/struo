@@ -67,7 +67,17 @@ Struo prints the inputs and outputs it understood. If you misspell a header, it 
 
 ## Find an input you forgot
 
-It's easy to miss a file. Suppose `greet.sh` joins `greeting.txt` and `names.txt` but declares only the names. Run it with nothing but its declared inputs:
+It's easy to miss a file. This `greet.sh` reads two files and declares only one:
+
+```sh
+#!/usr/bin/env -S struo exec -- sh
+# struo input "names.txt"
+# struo output "message.txt"
+
+cat greeting.txt names.txt > message.txt
+```
+
+Run it with nothing but its declared inputs:
 
 ```sh
 struo exec --sandbox inputs -- sh greet.sh
@@ -146,7 +156,7 @@ The other computer gets only the files you declared, so find the missing ones fi
 
 ## Check repeated execution
 
-Sharing works best when the same inputs always give the same files. Some commands break that, for example by writing the date. Run the work twice from scratch and compare:
+Sharing works best when the same inputs always give the same files. Some commands break that. Say `stamp.sh` writes the current time to `stamp.txt`. Run it twice from scratch and compare:
 
 ```sh
 struo exec --verify-reproducible --script -- sh stamp.sh

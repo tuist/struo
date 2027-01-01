@@ -32,9 +32,10 @@ The rest of this page builds a cache adapter and then adds the optional parts.
 Your service provides two things:
 
 - **Content storage:** read, write, and check the availability of immutable
-  blobs addressed by digest.
-- **Action results:** look up and publish the result associated with an
-  action key, including its exit code and references to output and log blobs.
+  blobs, which are files addressed by a **digest**, a fingerprint of their contents.
+- **Action results:** look up and publish the result of a piece of work, with its
+  exit code and references to output and log blobs. An **action key** identifies the
+  work and everything it read.
 
 Struo computes action keys, maintains the local cache, and captures and restores
 outputs. The service treats action keys and stored output data as opaque: it
@@ -123,7 +124,8 @@ documents it.
 Check that another client can reuse a result stored on your service:
 
 1. In a disposable project, publish an action result and its referenced blobs.
-2. Use a second client with an empty local cache, configured for the same
+2. Use a second client with an empty local cache (on the same computer, set
+   `XDG_CACHE_HOME` to an empty directory and use a fresh checkout), configured for the same
    service, account, and project, to retrieve that result and its blobs.
 3. Confirm that the result matches and the restored bytes are identical.
 

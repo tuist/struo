@@ -77,6 +77,10 @@ copy_generated = target_kind(
 
 A project kind cannot reuse the name of a built-in kind.
 
+Top-level names are shared between the files that define kinds. If two files both
+define `_copy_impl` or a variable such as `token`, both use the one that loaded last, so
+give each a name that no other file uses.
+
 Module globals cannot change once a module has loaded. A resolver or
 implementation that assigns into a module-level list or dictionary fails with
 `Immutable`. Keep state in local values. Calling a host global again is cheap,
