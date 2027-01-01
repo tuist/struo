@@ -1,29 +1,32 @@
 # `nx_workspace`
 
-Native [Nx](https://nx.dev) workspace seed.
+An `nx_workspace` turns the tasks of an [Nx](https://nx.dev) workspace into targets that Struo
+schedules and caches. Struo creates it when it finds an `nx.json`, so you need no `struo.star`.
+Declare one yourself to choose other tasks or change an attribute. The
+[Nx guide](/guide/graph/nx) starts from a workspace you already have.
 
-## Description
+## Example
 
-`nx_workspace` calls Nx's full project-graph API at graph load time,
-retaining external package nodes, and emits one task target per project
-and task pair. Dependency edges honor Nx's `dependsOn`, including the
-upstream `^` form, literal `project:target` references, and the object form.
+```starlark
+nx_workspace(
+    name = "nx",
+    srcs = ["nx.json", "package.json"],
+    resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"],
+)
+```
 
-Nx remains authoritative for project discovery, task configuration, named
-inputs, and executor semantics. Struo schedules and caches the tasks it
-emits without shelling back into `nx run`. Tasks whose executor is
-`nx:run-commands` (or its `@nx/` / `@nrwl/` aliases) or `nx:run-script`
-run their underlying command directly. Other executors run through the
-installed Nx `runExecutor` API with the resolved graph and default
-configuration, without Nx's scheduler or cache. Tasks named in
-`test_targets`, `test` by default, become `nx_test` targets with cacheable
-suite-level batches through `struo test`.
+Install the workspace's dependencies with its package manager first, so that `node_modules/nx`
+exists. Struo never installs them or changes lockfiles. Then list the tasks:
 
-The default task filter emits every `build`, `test`, and `lint` task in
-the graph, together with their transitive `dependsOn` tasks. For example,
-a build that depends on `compile` retains that task even though `compile`
-is not in the filter. Unrelated tasks remain excluded. Set `targets` to
-the empty list to include every task Nx reports.
+```sh
+struo query targets --kind nx_task
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example nx_workspace nx-workspace-native-project
+```
 
 ## Attributes
 
@@ -36,55 +39,42 @@ the empty list to include every task Nx reports.
 | `graph_file` | string | no |  | Optional workspace-relative Nx project-graph JSON snapshot. Include external package nodes for plugin execution and top-level `namedInputs` beside `graph` for workspace-wide named input definitions. Struo reads it directly instead of invoking Nx |
 | `coverage_per_test` | bool | no | `false` | Forward isolated coverage opt-in to generated test targets running one native Jest or Vitest command |
 | `coverage_sources` | list&lt;string&gt; | no | `[]` | Product source globs forwarded to coverage-enabled test targets |
-| `_affected_srcs` | list&lt;string&gt; | no | `[]` | Resolver-owned catch-all that prevents files no Nx project reads from selecting this workspace's tests |
-| `_default_test_roots` | list&lt;string&gt; | no | `[]` | Resolver-owned application and library test names selected by targetless `struo test` |
 
-## Providers
+Struo sets the attributes whose names start with `_`. Don't write them.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `nx_task`, `nx_test` | The tasks Struo creates. Struo fills this in |
+
+## Providers and verbs
 
 The target emits `nx_workspace`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | none |
 
-## Direct Use
+## How tasks become targets
 
-Install the workspace's Node.js dependencies with the project's package
-manager (npm, pnpm, yarn, or bun) so that `node_modules/nx` is present:
+Struo asks Nx for its project graph when it loads the workspace, and creates one target per
+project and task. Nx decides which projects and tasks exist, their inputs, and how an executor
+behaves. Dependencies follow `dependsOn`, including `^` for upstream projects, `project:target`
+references, and the object form.
 
-```sh
-npm install
-```
+By default Struo creates every `build`, `test`, and `lint` task and the tasks they depend on,
+whatever their name. Set `targets` to an empty list to include every task Nx reports.
 
-Struo never installs Node.js dependencies or updates lock files.
+Tasks in `test_targets` become [`nx_test`](/reference/prelude/nx_test) targets, and the others
+[`nx_task`](/reference/prelude/nx_task) targets. See
+[how a task runs](/reference/prelude/nx_task#how-a-task-runs).
 
-Inspect the automatically derived graph:
-
-```sh
-struo query workspace
-struo query targets --kind nx_task
-```
-
-No `struo.star` is required. To configure the resolver explicitly, author a
-target equivalent to:
-
-```starlark
-nx_workspace(
-    name = "nx",
-    srcs = ["nx.json", "package.json"],
-    resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"],
-)
-```
-
-Keep this seed as the only Struo target while Nx's graph describes the
-workspace. Add explicit targets beside it only for exceptional boundaries
-that Nx does not cover.
+Add targets of your own beside this one only for work that Nx does not cover.
 
 ## Sources
 
-- [`nx graph`](https://nx.dev/nx-api/nx/documents/graph) defines the
-  project graph consumed by the native integration.
-- [Nx executors](https://nx.dev/concepts/executors-and-configurations)
-  describe the per-task contract Struo translates.
+- [`nx graph`](https://nx.dev/nx-api/nx/documents/graph) defines the project graph consumed by
+  the native integration.
+- [Nx executors](https://nx.dev/concepts/executors-and-configurations) describe the per-task
+  contract Struo translates.

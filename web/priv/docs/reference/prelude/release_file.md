@@ -1,10 +1,16 @@
 # `release_file`
 
-One file that a project publishes, unpacked so that `struo lock` can record its checksum
-and the programs in it. `struo lock` generates it for a
+A `release_file` downloads and unpacks one published file so that `struo lock` can record its
+checksum and the programs in it. `struo lock` creates it for a
 [`github_release`](/reference/prelude/github_release) or
-[`http_release`](/reference/prelude/http_release) target, and builds never do.
-You don't declare it.
+[`http_release`](/reference/prelude/http_release) target, and builds never do. You don't declare
+it yourself.
+
+Print a starter that shows one:
+
+```sh
+struo query example release_file github-release-lookup
+```
 
 ## Attributes
 
@@ -19,6 +25,8 @@ You don't declare it.
 
 ## Providers and verbs
 
-Providers: `release_file`.
+The target emits `release_file`.
 
-- `build`: no named output groups.
+| Verb | Output groups |
+| --- | --- |
+| `build` | none |

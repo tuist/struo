@@ -1,25 +1,8 @@
 # `archive_extract`
 
-Extract a local ZIP archive into a cacheable directory.
-
-## Attributes
-
-| Attribute | Type | Required | Description |
-| --- | --- | --- | --- |
-| `source` | string | yes | Package-relative ZIP archive |
-
-`source` is not configurable by platform select. Declare the archive as a source
-input so changing its contents invalidates extraction.
-
-## Providers and verbs
-
-The target emits the `artifact` provider with an `artifact_root` directory and
-exposes `build` with `default` and `artifact` output groups. Dependencies can use
-the extracted directory during their analysis.
-
-This target reads a local ZIP. Use [`archive_download`](/reference/prelude/archive_download)
-when the archive must first be downloaded and checksum-verified. Neither target
-resolves package versions or publishes a native lockfile.
+An `archive_extract` unpacks a ZIP archive from your repository into a directory that other
+targets read. Declare one when the archive is checked in. For an archive on a server, use
+[`archive_download`](/reference/prelude/archive_download).
 
 ## Example
 
@@ -30,3 +13,24 @@ archive_extract(
     source = "dependency.zip",
 )
 ```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example archive_extract archive-extract-minimal
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `source` | string | yes |  | Package-relative ZIP archive |
+
+`source` doesn't accept `select()`. List the archive in `srcs` too, so that Struo unpacks it
+again when it changes.
+
+## Providers and verbs
+
+The target emits the `artifact` provider with an `artifact_root` directory and
+exposes `build` with the `default` and `artifact` output groups. Targets that depend on this
+one can read the unpacked files.

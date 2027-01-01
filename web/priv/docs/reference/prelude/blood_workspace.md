@@ -1,15 +1,54 @@
 # `blood_workspace`
 
-Blood workspace or package.
+A `blood_workspace` reads `workspace.blood`, or a single `package.blood`, and creates the
+targets of every package it lists. Struo finds the file at the root of your workspace on its
+own, so declare this target only to change one of the settings below. For projects in other
+directories, name them in [`workspace(projects = [...])`](/reference/manifest#native-projects).
 
-## Description
+## Example
 
-`blood_workspace` reads `workspace.blood`, or a single `package.blood`, and creates the
-targets of every package it lists. A project with one of these files at the workspace
-root needs no `struo.star`. For projects in other directories, name them in
-[`workspace(projects = [...])`](/reference/manifest#native-projects).
+```starlark
+blood_workspace(
+    name = "blood",
+    srcs = ["workspace.blood"],
+    resolver_inputs = ["workspace.blood", "package.lock", "**/package.blood"],
+)
+```
 
-It creates these targets, where `blood` is the name of the `blood_workspace`:
+Print a complete starter, with its source files:
+
+```sh
+struo query example blood_workspace blood-workspace-native-project
+struo query example blood_workspace blood-package-with-dependency
+```
+
+The [Blood page](/guide/graph/blood) shows how to use it.
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `clang` | string | no | newest on `PATH` | Name or path of Clang, 16 or newer |
+| `checksums` | map&lt;string, string&gt; | no | `{}` | SHA-256 of the compiler archive for each platform, such as `linux-x86_64`, to try a Blood release Struo does not know |
+| `test_data` | list&lt;string&gt; | no | `[]` | Files outside a package that its tests read |
+| `test_env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the tests |
+| `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Manifests to read |
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `blood_package`, `blood_binary` | Set by Struo to the programs and checks of the workspace |
+
+## Verbs
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | none |
+
+## Targets it creates
+
+These are the targets, where `blood` is the name of the `blood_workspace`:
 
 | Target | Kind | Purpose |
 | --- | --- | --- |
@@ -74,37 +113,3 @@ use_infrastructure(
 
 Change the worker image or the properties when you update Clang on the workers, because
 Struo can't look at it.
-
-## Attributes
-
-| Attribute | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `clang` | string | no | newest on `PATH` | Name or path of Clang, 16 or newer |
-| `checksums` | map&lt;string, string&gt; | no | `{}` | SHA-256 of the compiler archive for each platform, such as `linux-x86_64`, to try a Blood release Struo does not know |
-| `test_data` | list&lt;string&gt; | no | `[]` | Files outside a package that its tests read |
-| `test_env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the tests |
-| `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Manifests to read |
-
-## Dependency Edges
-
-| Edge | Accepts | Description |
-| --- | --- | --- |
-| `deps` | `blood_package`, `blood_binary` | Set by Struo to the programs and checks of the workspace |
-
-## Verbs
-
-| Verb | Output groups |
-| --- | --- |
-| `build` | none |
-
-## Example
-
-```starlark
-blood_workspace(
-    name = "blood",
-    srcs = ["workspace.blood"],
-    resolver_inputs = ["workspace.blood", "package.lock", "**/package.blood"],
-)
-```
-
-See the [Blood page](/guide/graph/blood).

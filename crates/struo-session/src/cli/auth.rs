@@ -2,20 +2,22 @@ use usage_rs::Subcommands;
 
 #[derive(Subcommands)]
 pub enum AuthCmd {
-    /// Sign in to a provider so Struo can reuse its cache session.
+    /// Sign in to a provider and keep the session on this computer.
     Login {
-        /// Provider reference. Use `workspace` for the effective workspace provider.
+        /// Provider reference: `tuist`, the name of an `infrastructure(...)`
+        /// entry, or `workspace` for the cache provider this workspace uses.
         #[usage(long)]
         provider: String,
 
-        /// Print the authorization URL instead of opening the browser automatically.
+        /// Print the sign-in address instead of opening a browser.
         #[usage(long)]
         no_browser: bool,
     },
 
-    /// Remove the stored session for a provider.
+    /// Remove the stored session of a provider.
     Logout {
-        /// Provider reference. Use `workspace` for the effective workspace provider.
+        /// Provider reference: `tuist`, the name of an `infrastructure(...)`
+        /// entry, or `workspace` for the cache provider this workspace uses.
         #[usage(long)]
         provider: String,
     },

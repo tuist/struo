@@ -1,11 +1,42 @@
 # `gradle_java_compile`
 
-Compile Java sources directly into a deterministic classes-only archive. Native [`gradle_workspace`](/reference/prelude/gradle_workspace) discovery emits this target with supported Gradle compiler options and only its compile classpath dependency.
+A `gradle_java_compile` compiles Java sources with `javac` into an archive that holds only classes.
+[`gradle_workspace`](/reference/prelude/gradle_workspace) creates one, named `compileJava`, for a
+Gradle project. Declare it yourself when your project uses Gradle features that Struo can't read.
+
+## Example
 
 ```starlark
 gradle_java_compile(name = "compileJava", srcs = ["src/main/java/**/*.java"])
 ```
 
-`java_home` defaults to `JAVA_HOME` or the resolved `javac`. `compiler_args` accepts explicit compiler options. Gradle workspace discovery supplies Java 17 source/target compatibility or a supported literal `--release`, UTF-8 encoding and debug information, and disables annotation processing. The compiler identity and all source and classpath files participate in action caching. It does not resolve or require Kotlin.
+Print the complete starter, with its source files:
 
-The `gradle_compilation` provider exposes `classes_jar`, `transitive_compile_jars` and `affected_inputs`. It deliberately does not advertise a runtime or Java-library provider: a compile classpath is not a runtime classpath. Gradle resources, configured archive packaging and test execution are outside this contract.
+```sh
+struo query example gradle_java_compile gradle-java-compile-minimal
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `java_home` | string | no | `JAVA_HOME`, or the JDK of `javac` on your `PATH` | JDK to compile with |
+| `compiler_args` | list&lt;string&gt; | no |  | Options for `javac` |
+
+For a Gradle project, `gradle_workspace` sets `compiler_args` from the script: Java 17 or the version
+the script names, UTF-8, debug information, and no annotation processing.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `gradle_classpath` | The [compile classpath](/reference/prelude/gradle_classpath) |
+
+## Providers and verbs
+
+The target emits `gradle_compilation` with `classes_jar`, `transitive_compile_jars`, and
+`affected_inputs`. Its verb is `build`, with the `default` output group. It doesn't emit a Java
+library, because it knows nothing about the runtime classpath. Resources, JAR settings, and tests
+stay with Gradle.
+
+Struo compiles again when a source, a classpath file, or the compiler changes.

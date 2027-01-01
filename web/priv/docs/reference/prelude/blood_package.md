@@ -1,15 +1,18 @@
 # `blood_package`
 
-Check of a Blood package.
-
-## Description
-
-Runs `blood check` on one package, which finds errors in types and ownership in all of its
-code, including its tests and functions that no program uses. [`blood_workspace`](/reference/prelude/blood_workspace) creates it, so you don't declare it
-yourself.
+A `blood_package` runs `blood check` on one package. It finds errors in types and ownership in
+all of the package's code, including its tests and functions that no program uses.
+[`blood_workspace`](/reference/prelude/blood_workspace) creates one for each package, named
+`<package>.check`. You don't declare it yourself.
 
 A check fails on an error in the package itself. Errors in a package it uses show up in
 that package's own check, which runs at the same time.
+
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example blood_package blood-workspace-native-project
+```
 
 ## Attributes
 

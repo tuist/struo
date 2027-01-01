@@ -1,42 +1,30 @@
 # `zig_test`
 
-Zig test target.
+A `zig_test` compiles the tests in a Zig file and runs them. Declare one for each group of tests
+you want to run, cache, and select together.
 
-## Description
+## Example
 
-Compiles a Zig test binary with `zig test --test-no-exec`, then runs that
-binary through Struo's generic test verb. Struo writes a normalized test
-result file with one suite-level case and stores the native Zig test output as
-a log artifact.
+```starlark
+zig_test(
+    name = "math_tests",
+    srcs = ["src/**/*.zig"],
+    main = "src/math_test.zig",
+    labels = ["unit"],
+)
+```
 
-The root can be set with `main`, or omitted when `deps` contains exactly one
-Zig module dependency. Test execution is host-only. Cross-target test binaries
-can still be built, but running them needs a platform runner outside this
-target kind.
+```sh
+struo test math_tests
+```
 
-Canonical module names are generated from target labels with collision-safe
-escaping. `import_names` keys must match exactly one Zig module dependency by
-full label, short label name, import name, or canonical name; ambiguous or
-unknown keys fail validation.
+Set the root file with `main`. You can leave it out when `deps` contains exactly one Zig module.
 
-## Coverage-assisted selection
+Print the complete starter, with its source files:
 
-Set `coverage_per_test = true` and declare product source globs in
-`coverage_sources`. Struo measures the complete native test-binary invocation
-as one atomic execution unit, matching the target's existing normalized unit.
-It does not attribute the aggregate profile to individual Zig tests.
-Discovery builds the current binary without executing its tests.
-
-This mode requires Linux, Python 3 and kcov 43. Set `kcov` when the collector
-is not on PATH. Struo uses the LLVM backend and keeps debug information for
-native line instrumentation. Declare test sources, configuration and runtime
-data outside `coverage_sources` so edits invalidate the history scope.
-The compiler, collector, platform and configuration also bind the scope.
-
-Custom runners, arguments and cross-target execution cannot use this mode.
-Skipped or failed tests, subprocesses, missing source instrumentation and an
-unrecognized collector trace produce incomplete evidence and retain graph
-work. Ordinary test execution remains unchanged without the flag.
+```sh
+struo query example zig_test zig-test-minimal
+```
 
 ## Attributes
 
@@ -94,24 +82,51 @@ work. Ordinary test execution remains unchanged without the flag.
 | --- | --- | --- |
 | `deps` | `zig_module`, `zig_dependency_set`, `c_provider`, `llvm_ir_provider` | Zig modules, Zig dependency sets, C libraries and headers, and LLVM IR inputs |
 
-## Providers
+C dependencies add their headers, definitions, include directories, libraries, and linker flags.
+
+## Providers and verbs
 
 The target emits `zig_test` and `struo_test_info`.
 
-## Verbs
-
-| Verb | Output groups | Requires |
+| Verb | Output groups | Needs |
 | --- | --- | --- |
-| `build` | `binary`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |  |
+| `build` | `binary`, `asm`, `llvm_ir`, `llvm_bc` |  |
 | `test` | `default`, `test_results`, `logs` | `binary` |
+| `test-discovery` | `test_inventory` |  |
 
-## Example
+`test-discovery` lists the tests without running them.
 
-```starlark
-zig_test(
-    name = "math_tests",
-    srcs = ["src/**/*.zig"],
-    main = "src/math_test.zig",
-    labels = ["unit"],
-)
-```
+Struo runs only tests built for this computer. With another `target`, `struo build` still
+compiles them.
+
+## Results
+
+The whole target is one test case, and Zig's own output is in the log.
+
+## Coverage-assisted selection
+
+Set `coverage_per_test = True` and list product files in `coverage_sources` to measure which of
+them the tests reach. Struo measures the whole run as one unit, like the result, and does not
+split it by test. Finding the tests builds them without running them.
+
+You need Linux, Python 3, and kcov 43. Set `kcov` when it is not on `PATH`. Struo compiles with
+LLVM and keeps debug information for this. Keep test files, configuration, and run-time data out
+of `coverage_sources`, so that a change to them starts a new history. A change to the compiler,
+collector, platform, or configuration does that too.
+
+It does not work with a custom `test_runner`, `args`, or another `target`. Coverage is
+incomplete when a test fails or is skipped, when one starts a subprocess, or when a product file
+has no measurements. Struo then keeps selecting the tests through the graph.
+
+## Module names
+
+Struo makes a module's internal name from its target name, so two modules never collide. Each
+key of `import_names` must match exactly one Zig module dependency, by its full target name,
+short name, import name, or internal name. A key that matches none or several fails validation.
+
+## Caching and LLVM
+
+Struo compiles with LLVM, so the Zig compiler needs LLVM support for the target. A compilation
+that is not stripped bypasses the cache, because its debug information may differ between
+builds. Set `strip = True` to cache it. Adding `-fno-llvm` or an `@response` file to the flags
+also bypasses the cache.

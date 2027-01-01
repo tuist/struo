@@ -85,6 +85,7 @@ struct PositionalEntry {
     description: Option<String>,
     required: bool,
     after_double_dash: bool,
+    repeats: bool,
 }
 
 fn walk(
@@ -180,10 +181,11 @@ fn positional_entry(arg: &ArgMeta<'_>) -> PositionalEntry {
         description: arg.help.map(ToString::to_string),
         required: arg.required,
         after_double_dash: arg.arg.double_dash == DoubleDash::Required,
+        repeats: arg.arg.var,
     }
 }
 
-fn render_command_page(bin: &str, entry: &CommandEntry) -> String {
+fn render_command_page(bin: &str, entry: &CommandEntry, entries: &[CommandEntry]) -> String {
     let mut body = String::new();
     let command_path = format!("{bin} {}", entry.path.join(" "));
     writeln!(&mut body, "# `{command_path}`\n").ok();
@@ -206,7 +208,7 @@ fn render_command_page(bin: &str, entry: &CommandEntry) -> String {
 
     render_arguments(&mut body, &entry.positionals);
     render_options(&mut body, &entry.options);
-    render_subcommands(&mut body, bin, &entry.path, &entry.children);
+    render_subcommands(&mut body, bin, entry, entries);
 
     body
 }
@@ -234,10 +236,15 @@ fn build_synopsis(command_path: &str, entry: &CommandEntry) -> String {
     for positional in &entry.positionals {
         if positional.after_double_dash {
             write!(&mut synopsis, " [-- <{}>...]", positional.name).ok();
-        } else if positional.required {
+            continue;
+        }
+        if positional.required {
             write!(&mut synopsis, " <{}>", positional.name).ok();
         } else {
             write!(&mut synopsis, " [{}]", positional.name).ok();
+        }
+        if positional.repeats {
+            synopsis.push_str("...");
         }
     }
     if !entry.children.is_empty() {
@@ -286,20 +293,33 @@ fn render_options(body: &mut String, options: &[OptionEntry]) {
     body.push('\n');
 }
 
-fn render_subcommands(body: &mut String, bin: &str, path: &[String], children: &[String]) {
-    if children.is_empty() {
+fn render_subcommands(
+    body: &mut String,
+    bin: &str,
+    entry: &CommandEntry,
+    entries: &[CommandEntry],
+) {
+    if entry.children.is_empty() {
         return;
     }
     writeln!(body, "## Subcommands\n").ok();
     // Hoist `parent` to a local so every interpolation in the bullet
     // line is an inline capture; mixing implicit captures and
     // positional placeholders here is unnecessarily hard to read.
-    let parent = path.join(" ");
-    for child in children {
-        let mut child_path = path.to_vec();
+    let parent = entry.path.join(" ");
+    for child in &entry.children {
+        let mut child_path = entry.path.clone();
         child_path.push(child.clone());
         let child_link = format!("/reference/cli/{}", child_path.join("/"));
-        writeln!(body, "- [`{bin} {parent} {child}`]({child_link})").ok();
+        write!(body, "- [`{bin} {parent} {child}`]({child_link})").ok();
+        let about = entries
+            .iter()
+            .find(|candidate| candidate.path == child_path)
+            .and_then(|candidate| candidate.about.as_deref());
+        if let Some(about) = about {
+            write!(body, ": {about}").ok();
+        }
+        body.push('\n');
     }
     body.push('\n');
 }
@@ -310,8 +330,8 @@ pub(crate) fn cli_pages() -> Vec<(String, String)> {
     let mut entries = Vec::new();
     walk(spec.root, &mut Vec::new(), &mut entries, true);
     let mut pages = vec![("cli/index".to_owned(), render_index(bin, &entries))];
-    for entry in entries {
-        let body = render_command_page(bin, &entry);
+    for entry in &entries {
+        let body = render_command_page(bin, entry, &entries);
         pages.push((
             format!("cli/{}", entry.path.join("/")),
             trim_trailing_blank_lines(body),
@@ -376,7 +396,7 @@ pub(crate) fn render_mcp_tools_page() -> String {
     writeln!(&mut body, "# Model Context Protocol Tools\n").ok();
     writeln!(
         &mut body,
-        "Every tool the [`struo mcp`](/reference/cli/mcp) [Model Context Protocol](https://modelcontextprotocol.io/) server advertises in `tools/list`, with its input schema and a worked return example.\n"
+        "The tools that [`struo mcp`](/reference/cli/mcp) gives a coding agent over the [Model Context Protocol](https://modelcontextprotocol.io/), each with its input schema and an example result. Tools that need `--allow-run` stay hidden until you start the server with it. [Model Context Protocol](/reference/mcp/) describes how results and errors are wrapped.\n"
     )
     .ok();
     for tool in crate::commands::mcp::tool_catalog() {
@@ -405,7 +425,7 @@ fn render_index(bin: &str, entries: &[CommandEntry]) -> String {
     writeln!(&mut body, "# Command-line Reference\n").ok();
     writeln!(
         &mut body,
-        "Every subcommand the `{bin}` binary exposes, with its synopsis, options, and arguments. Use the sidebar to jump to a specific command.\n"
+        "Every `{bin}` command, with its arguments and options. `{bin} <command> --help` prints the same text for the version you have installed. All commands also accept the [global options](/reference/#global-options), such as `--format json`.\n"
     )
     .ok();
     writeln!(&mut body, "## Commands\n").ok();

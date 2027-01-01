@@ -6,28 +6,33 @@ use usage_rs::Subcommands;
 pub enum EvidenceCmd {
     /// Record a review's findings against a commit.
     ///
-    /// Struo stores what the review covered: with `--subject`, the whole
-    /// workspace except the input directories of targets the subject cannot
-    /// reach, as the build graph declares them; otherwise the whole
-    /// workspace. `struo query evidence --stale` then reports reviews whose
-    /// covered files changed. A recorded review is the recorder's claim and is
-    /// labeled `recorded_by: caller`.
+    /// The record covers the whole workspace. With `--subject`, it leaves out
+    /// the input directories of targets that the subject does not depend on.
+    /// `struo query evidence --stale` reports the reviews whose covered files
+    /// have changed.
+    ///
+    /// Struo does not check the findings. It labels the record
+    /// `recorded_by: caller` to show that they are the caller's claim.
     Record {
-        /// JSON findings: an array, or an object with a `findings` array such
-        /// as `struo.lint_results.v1`. `-` reads standard input.
+        /// JSON file with the findings: an array, or an object with a `findings`
+        /// array, such as the result of `struo lint --format json`. Each finding
+        /// needs a `severity` (`error`, `warning`, `note`, or `none`) and a
+        /// `message`. `-` reads standard input.
         #[usage(long, value_name = "PATH")]
         findings: PathBuf,
-        /// Who reached the conclusion, as `kind:identity[@version]`, where kind
-        /// is `tool`, `model`, or `person`.
+        /// Who reviewed the code, as `kind:identity[@version]`, where kind is
+        /// `tool`, `model`, or `person`.
         #[usage(long, value_name = "KIND:IDENTITY")]
         concluded_by: String,
-        /// The model a `model` concluder requested.
+        /// For a `model` reviewer, the model that was requested.
         #[usage(long, value_name = "MODEL")]
         model: Option<String>,
-        /// The model the provider reported serving, shown but not digested.
+        /// The model that the provider says it served. Shown with the record, but
+        /// not part of its digest.
         #[usage(long, value_name = "MODEL")]
         served_model: Option<String>,
-        /// The target the review is about. Omit for a review of the whole workspace.
+        /// The target the review is about. Leave it out for a review of the whole
+        /// workspace.
         #[usage(long, value_name = "TARGET")]
         subject: Option<String>,
         /// The commit the review read. Defaults to `HEAD`.
@@ -38,23 +43,25 @@ pub enum EvidenceCmd {
         whole_tree: bool,
     },
 
-    /// Write findings records created after a time as JSON lines.
+    /// Print the findings records created after a time, one JSON object per line.
     Export {
-        /// RFC 3339 time, such as `2026-12-20T09:00:00Z`, or Unix milliseconds.
+        /// Time in RFC 3339 form, such as `2026-12-20T09:00:00Z`, or in Unix
+        /// milliseconds.
         #[usage(long, value_name = "TIME")]
         since: String,
     },
 
-    /// Read exported findings records after checking them against this repository.
+    /// Add exported findings records to this checkout.
     ///
-    /// Import recomputes each record's coverage when its commit is here and
-    /// rejects records that do not match. Imported records are labeled with
-    /// `--from`; importing the same file twice is safe.
+    /// When the repository has a record's commit, Struo works out again what
+    /// the review covered and rejects the record if that does not match.
+    /// Importing the same file twice is safe.
     Import {
-        /// JSON lines written by `struo evidence export`. `-` reads standard input.
+        /// File written by `struo evidence export`. `-` reads standard input.
         #[usage(value_name = "PATH")]
         file: PathBuf,
-        /// Where the records came from, such as `ci`; shown on every record.
+        /// Label that says where the records came from, such as `ci`. Shown on
+        /// every imported record.
         #[usage(long, value_name = "LABEL")]
         from: String,
     },

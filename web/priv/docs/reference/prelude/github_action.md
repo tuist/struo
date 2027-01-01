@@ -1,14 +1,15 @@
 # `github_action`
 
-The files of a GitHub action at one commit.
+A `github_action` holds the files of a GitHub action at one commit. Struo adds these targets while
+[a workflow runs](/reference/prelude/github_workflows#run-workflows-for-an-event), fetches each
+commit once without credentials, and reuses it in every job and run. You don't declare them
+yourself.
 
-## Description
+To see a repository that leads to one, print its starter:
 
-Struo fetches a commit without credentials, once, and reuses it in every job and run.
-
-Struo adds this target while [a workflow
-runs](/reference/prelude/github_workflows#run-workflows-for-an-event). You never
-declare one.
+```sh
+struo query example github_action github-action
+```
 
 ## Attributes
 
@@ -17,15 +18,9 @@ declare one.
 | `repository` | string | yes | | Owner and name of the repository on GitHub |
 | `commit` | string | yes | | The full commit ID |
 
-## Providers
+## Providers and verbs
 
-The target emits `source` and `archive`.
-
-## Example
-
-```sh
-struo query example github_action github-action
-```
+The target emits `source` and `archive`. Its verb is `build`, with the `default` output group.
 
 ## Sources
 

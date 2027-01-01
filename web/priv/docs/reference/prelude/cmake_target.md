@@ -1,50 +1,14 @@
 # `cmake_target`
 
-Resolver-generated logical CMake target.
+A `cmake_target` describes one target of a CMake project, so that queries can show its sources,
+dependencies, and settings. [`cmake_workspace`](/reference/prelude/cmake_workspace) creates
+these targets, and [`cmake_native_workspace`](/reference/prelude/cmake_native_workspace) creates
+them for interface libraries. You don't declare them yourself.
 
-## Description
+It builds nothing. To build the project, use
+[`cmake_project`](/reference/prelude/cmake_project).
 
-`cmake_workspace` creates these targets from a checked configured graph. They
-make native CMake names, dependency edges, sources, artifacts, include
-directories, definitions, and configuration identity available to ordinary
-Struo graph queries.
-
-CMake native discovery also lists project-defined interface libraries reported
-by the File API. These nodes expose the library name and type without changing
-build inputs or test selection.
-
-The target is resolver-owned. Do not declare it directly in `struo.star`. It
-does not build independently; use the paired
-[`cmake_project`](/reference/prelude/cmake_project) target.
-
-## Attributes
-
-| Attribute | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `cmake_name` | string | yes |  | Original configured CMake target name |
-| `cmake_type` | string | yes |  | Configured CMake target type |
-| `artifacts` | list&lt;string&gt; | no | `[]` | Normalized configured artifact paths |
-| `include_dirs` | list&lt;string&gt; | no | `[]` | Normalized configured include directories |
-| `compile_definitions` | list&lt;string&gt; | no | `[]` | Configured compile definitions |
-| `snapshot_fingerprint` | string | yes |  | Canonical fingerprint shared by imported targets |
-| `_cmake_resolved` | bool | resolver-owned | `false` | Prevents direct manifest authoring |
-
-## Dependency Edges
-
-| Edge | Accepts | Description |
-| --- | --- | --- |
-| `deps` | `cmake_target` | Configured logical CMake dependencies |
-
-## Providers
-
-The target emits `cmake_target` with its logical metadata and dependency
-identifiers.
-
-## Verbs
-
-This target has no executable verb.
-
-## Query Example
+## Example
 
 ```sh
 struo query targets --kind cmake_target
@@ -54,3 +18,31 @@ struo query 'MATCH (root:Target {id: "cmake-greeting"})-[:DEPENDS_ON*]->(dep:Tar
 
 See the [CMake page](/guide/graph/cmake) for the complete build and snapshot
 workflow.
+
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example cmake_target cmake-project-minimal
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `cmake_name` | string | yes |  | Original configured CMake target name |
+| `cmake_type` | string | yes |  | Configured CMake target type |
+| `artifacts` | list&lt;string&gt; | no | `[]` | Configured artifact paths |
+| `include_dirs` | list&lt;string&gt; | no | `[]` | Configured include directories |
+| `compile_definitions` | list&lt;string&gt; | no | `[]` | Configured compile definitions |
+| `snapshot_fingerprint` | string | yes |  | Fingerprint of the snapshot, the same on all its targets |
+| `_cmake_resolved` | bool | no | `false` | Set by Struo. Without it the target is rejected |
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `cmake_target` | The CMake targets this one uses |
+
+## Providers and verbs
+
+The target emits `cmake_target` with its settings and dependencies. It has no verb.

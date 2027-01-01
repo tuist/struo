@@ -1,29 +1,9 @@
 # `zig_dependencies`
 
-Imports the pinned package graph from `build.zig.zon` and exposes selected direct packages as one Zig dependency set. Struo reads each package's dependencies and schedules acquisition separately. Native `zig fetch` acquires and verifies one specified source; it does not choose or recursively resolve the graph.
-
-Graph discovery is experimental. Read-only queries and affected-test selection require valid retained definitions and loading evidence; cold or stale graphs fail rather than running acquisition. Builds never rewrite `build.zig.zon`. Use `zig_dependency_update` to propose changes, then explicitly validate and apply the source transaction.
-
-## Attributes
-
-| Attribute | Type | Required | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `manifest` | string | no | `build.zig.zon` | Package-relative root Zig package manifest |
-| `resolver_inputs` | list of strings | no | `srcs` | Package-relative text globs supplied to the resolver |
-| `vendor_dir` | string | no | `zig-pkg` | Native source directory; another value selects a manually maintained vendor tree |
-| `packages` | list of strings | no | empty | Direct aliases needed by this set, including explicitly selected lazy packages; empty selects eager direct dependencies |
-| `package_paths` | map of strings | no | empty | Overrides from dependency alias or content multihash to a local source directory |
-| `module_paths` | map of strings | no | empty | Overrides from dependency alias or content multihash to its public root module |
-| `package_deps` | map of string lists | no | empty | Extra Zig module targets a package imports, keyed by dependency alias or content multihash |
-| `zig` | string | no | `zig` on `PATH` | Zig compiler used to acquire and verify specified packages |
-
-The resolver maintains typed internal root-package and lazy-alias attributes.
-
-## Providers
-
-- `zig_dependency_set`
-
-Zig binary, test, library, and configured targets accept this provider through their normal `deps` field. The set exposes selected packages directly declared by the root manifest. Transitive edges remain attached to the generated package targets.
+A `zig_dependencies` target makes the packages in `build.zig.zon` available to your Zig targets,
+which list it in `deps`. Struo reads which packages each package needs, then fetches and
+compiles them one by one. Declare one per `build.zig.zon`. Fetching packages this way is
+experimental.
 
 ## Example
 
@@ -42,34 +22,121 @@ zig_binary(
 )
 ```
 
-## Acquisition and readiness
+Print the complete starter, with its source files:
 
-Each selected pinned source becomes a [`zig_package_source`](/reference/prelude/zig_package_source) target. Its immutable output retains the native `zig-pkg/<hash>` shape beneath the target's output directory. It does not populate the workspace's native store. After verification, Struo reads that package's manifest, declares its children and exposes its module. A consumer can compile once its own closure is ready, without waiting for unrelated dependency sets. Use separate `packages` selections for independent consumers; depending on an aggregate of every direct dependency still waits for all of them.
+```sh
+struo query example zig_dependencies zig-binary-with-package
+```
 
-Within a selected set, generated packages whose complete dependency closure has no lazy declarations can become available before unrelated downloads finish, subject to resource admission and the partial-discovery allowance. Packages with lazy declarations, and packages that depend on them, wait for shared discovery to settle so an eagerly required package can enable the correct lazy aliases. A consumer depending on the aggregate set still waits for every selected root.
+The starter keeps its packages in the repository, so it needs no network.
 
-Aliases share acquisition when both URL and pin match. Different mirror URLs have separate acquisition identities, but verified packages with the same pin, module and options retain one compiler module identity. Acquisition keys include the source URL and Zig tool identity; URL-independent or compiler-installation-independent cache reuse is not promised.
+## Attributes
 
-Lazy dependencies are not fetched unless selected through `packages` or required eagerly elsewhere. An already required package may also be exposed under a lazy root alias when its selected module matches. Explicitly select a lazy alias when its build file exports a different module or needs a different `module_paths` override. Struo does not execute arbitrary `build.zig` code to discover lazy uses.
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `manifest` | string | no | `build.zig.zon` | Package-relative `build.zig.zon` of the project |
+| `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Files Struo reads to resolve the packages. Include the manifests and build files of local packages |
+| `vendor_dir` | string | no | `zig-pkg` | Directory with package sources. Any other value than the default names a directory you maintain yourself |
+| `zig` | string | no | `zig` on `PATH` | Zig command that fetches and checks packages |
+| `packages` | list&lt;string&gt; | no | `[]` | Names of the direct dependencies this target provides, including lazy ones. Empty selects all that are not lazy |
+| `package_paths` | map&lt;string, string&gt; | no | `{}` | Local source directories to use instead, by dependency name or content hash |
+| `module_paths` | map&lt;string, string&gt; | no | `{}` | Root module of a package, by dependency name or content hash |
+| `package_deps` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | More Zig module targets a package imports, by dependency name or content hash |
 
-Existing `zig-pkg` trees can supply acquisition bytes but are rehashed even when their manifests are in `resolver_inputs`. Manually maintained vendor trees remain readable without native verification and keep distinct physical module identities. Include local manifests and build files in `resolver_inputs`. Local `.path` dependencies and relative `file://` archives resolve from the declaring manifest. Inside a fetched package they must remain within its verified source tree and retain that producer dependency. Contained path packages derive logical identity from the verified owner hash and normalized relative path, so mirror locations do not split their Zig types. Use `package_paths` for an explicit local source layout override.
+Struo sets the attributes whose names start with `_`. Don't write them.
 
-A URL without a hash fails with a `zig fetch <url>` repair: add the printed hash to that entry. Zig 0.16's `--save` does not add a missing hash to an existing entry. Fetched bytes whose native hash differs from the pin cannot satisfy the declared output, so acquisition fails before a successful cache result is published.
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `zig_module`, `artifact` | The packages and their sources. Struo fills this in |
+
+## Providers and verbs
+
+The target emits `zig_dependency_set`.
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | none |
+
+The target provides the selected packages that the root manifest names directly. Packages they
+need are dependencies of those [`zig_package`](/reference/prelude/zig_package) targets.
+
+## How packages are fetched
+
+Each pinned package gets a [`zig_package_source`](/reference/prelude/zig_package_source) target.
+It fetches the source with `zig fetch` and checks the hash, and writes to its own output
+directory, not to the project's `zig-pkg`. Struo then reads the package's manifest and continues
+with what it needs. A package whose hash differs from the pin fails.
+
+A target can compile as soon as the packages it needs are ready. Depending on a set with every
+package still waits for all of them, so declare several targets with different `packages` for
+programs that need different ones. Packages without lazy dependencies anywhere below them can be
+ready before unrelated downloads finish. The others wait until Struo knows the whole set,
+because a package needed elsewhere can switch on a lazy one.
+
+Two names with the same URL and hash share one download. The same package from two URLs is
+downloaded twice but compiles as one module. A download is cached by its URL and the Zig
+installation.
+
+Sources in an existing `zig-pkg` directory are used, and hashed again. Struo does not check a
+source directory that you maintain yourself under another `vendor_dir`.
+
+Builds never change `build.zig.zon`. To propose a change, declare a
+[`zig_dependency_update`](/reference/prelude/zig_dependency_update).
+
+## Lazy dependencies
+
+Struo fetches a lazy dependency only when you name it in `packages` or when something else needs
+the same package. In the second case the lazy name works too, as long as it means the same
+module. Name it in `packages` when its build file exports another module or when it needs its
+own `module_paths` entry. Struo does not run `build.zig` to find out which lazy packages are
+used.
+
+## Local packages and archives
+
+A `.path` dependency or a relative `file://` archive starts at the manifest that names it.
+Inside a fetched package it must stay within that package. Use `package_paths` to read a package
+from another directory.
+
+The same relative path in two packages means two different packages.
+
+## Missing hashes
+
+A URL without a hash fails, and the error tells you to run `zig fetch <url>`. Add the hash it
+prints to that entry. In Zig 0.16, `zig fetch --save` does not add a missing hash to an entry
+that already exists.
 
 ## Module selection
 
-A package's public module is the one its `build.zig` exports with `addModule` under the dependency alias or package name, when that call gives a literal `root_source_file`. Otherwise the default is `src/root.zig`. If several modules are exported and none matches, or the selected root is computed, Struo asks for a `module_paths` entry. Fetched build files are read from verified producer outputs; include local build files in `resolver_inputs`.
+A package's public module is the one its `build.zig` exports with `addModule` under the
+dependency's name or the package's name, when that call contains the path as plain text.
+Otherwise it is `src/root.zig`. When a package exports several modules and none has that name,
+or computes the path, Struo asks for a `module_paths` entry.
 
-Packages without `build.zig.zon`, whose content hash starts with `N-V-`, get source acquisition targets but no invented Zig module. Their files need an appropriate consumer, such as a `c_library`.
+Packages without a `build.zig.zon`, whose hash starts with `N-V-`, are fetched but provide no
+Zig module. Use their files in another target, such as a
+[`c_library`](/reference/prelude/c_library).
 
-When `build.zig` attaches a module with `addOptions` or `addImport` that is not itself a package, declare that module as a target, often [`zig_options`](/reference/prelude/zig_options), and list it in `package_deps`:
+When a package's `build.zig` adds a module with `addOptions` or `addImport` that is not a
+package, declare that module yourself, often with
+[`zig_options`](/reference/prelude/zig_options), and list it in `package_deps`:
 
 ```starlark
 package_deps = {"websocket": ["websocket_options"]},
 ```
 
-## Inputs and limits
+## Queries and affected tests
 
-Each generated package declares its complete source tree as a build input, including non-Zig assets read through `@embedFile`. Fetched source ownership is also exposed through package metadata. Affected-test selection reuses the settled graph only while its evidence remains valid. Per-package cache hits alone do not establish per-entry precision for changes to the root manifest.
+Queries and affected-test selection never download anything. They work from what an earlier
+build found, and fail when that is missing or out of date. Run `struo build` first.
 
-Path identity uses the normalized source root, so the same relative spelling in two parents cannot collapse distinct packages. Distinct package contexts are bounded at 10,000. Experimental deferred discovery separately permits 1,024 full-snapshot requests and 1,024 partial-snapshot requests per session, including scheduled work. When the partial allowance is exhausted, discovery waits for complete producer frontiers. For the same selected graph and acquisition results, Zig's cumulative traversal needs no more full discovery rounds than the previous all-producer traversal. Cancelled and retried scheduled attempts still consume the session allowance. The full-request limit can be reached before the package limit. This is not support for 10,000 fetched packages.
+Every file of a package is an input of its target, including those that `@embedFile` reads. A
+change to the root manifest can select more tests than strictly needed.
+
+## Very large package sets
+
+A project can have up to 10,000 packages that differ in source or options. While it finds
+fetched packages, Struo also allows itself 1,024 complete and 1,024 partial looks at the graph
+per session, and can reach that limit first. When the partial ones run out, it waits for more
+downloads before each look. Cancelled and retried attempts count.

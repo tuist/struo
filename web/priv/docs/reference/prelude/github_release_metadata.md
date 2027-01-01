@@ -1,8 +1,14 @@
 # `github_release_metadata`
 
-What GitHub says about one release. `struo lock` generates it for a
-[`github_release`](/reference/prelude/github_release) target, and builds never do.
-You don't declare it.
+A `github_release_metadata` target holds what GitHub says about one release. `struo lock` creates
+it for a [`github_release`](/reference/prelude/github_release) target, and builds never do. You
+don't declare it yourself.
+
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example github_release_metadata github-release-lookup
+```
 
 ## Attributes
 
@@ -14,6 +20,4 @@ You don't declare it.
 
 ## Providers and verbs
 
-Providers: `github_release_metadata`.
-
-- `build`: no named output groups.
+The target emits `github_release_metadata`. Its verb is `build`, without named output groups.

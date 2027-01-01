@@ -1,34 +1,36 @@
 # `turbo_workspace`
 
-Native [Turborepo](https://turborepo.com) workspace seed.
+A `turbo_workspace` turns the tasks of a [Turborepo](https://turborepo.com) workspace into
+targets that Struo schedules and caches. Struo creates it when it finds a `turbo.json` or
+`turbo.jsonc`, so you need no `struo.star`. Declare one yourself to choose other tasks or change
+an attribute. The [Turborepo guide](/guide/graph/turborepo) starts from a workspace you already
+have.
 
-## Description
+## Example
 
-`turbo_workspace` reads the workspace's `package.json` files and its
-`turbo.json` or `turbo.jsonc` configuration, and emits one task target per
-package and task pair. Dependency edges follow `dependsOn`, including the
-upstream `^` form, `package#task` references, and package configurations that
-extend the root configuration.
+```starlark
+turbo_workspace(
+    name = "turbo",
+    srcs = ["turbo.json", "package.json"],
+    resolver_inputs = ["turbo.json", "package.json", "**/package.json"],
+    targets = ["build", "test", "lint", "typecheck"],
+)
+```
 
-Your Turborepo configuration remains the source of truth for packages and
-tasks. Struo does not run `turbo`: it schedules, caches, and optionally
-executes remotely the package scripts itself. Tasks named
-`test` become [`turbo_test`](/docs/reference/prelude/turbo_test) targets;
-the rest become [`turbo_task`](/docs/reference/prelude/turbo_task) targets.
+To list the tasks, you need Node.js but not the installed dependencies:
 
-The default task filter emits every `build`, `test`, and `lint` task,
-together with the tasks they depend on. Names that no package defines are
-skipped. Set `targets` to the empty list to include every task. Tasks
-without a script are bridged: their dependents depend on the runnable tasks
-behind them. Persistent and interactive tasks are not emitted.
+```sh
+struo query targets --kind turbo_task
+```
 
-Struo expands wildcard environment patterns against your environment, so a
-changed environment reloads the graph.
+Before you build or test, install the dependencies with the workspace's package manager. Struo
+never installs them or changes lockfiles.
 
-When the configuration uses a setting Struo cannot follow, such as `with`,
-structured `inputs`, or the loose `envMode`, loading stops with a
-`turbo.unsupported` error that names the setting, and no tasks are emitted.
-Remove the setting, or supply a `graph_file` snapshot that you have reviewed.
+Print the complete starter, with its source files:
+
+```sh
+struo query example turbo_workspace turbo-workspace-native-project
+```
 
 ## Attributes
 
@@ -40,64 +42,55 @@ Remove the setting, or supply a `graph_file` snapshot that you have reviewed.
 | `graph_file` | string | no |  | Optional workspace-relative graph snapshot with `packages` (the package items of `turbo query`) and `dry` (the output of `turbo run --dry=json`). Struo reads it instead of the Turborepo configuration. It is never used as a fallback |
 | `coverage_per_test` | bool | no | `false` | Forward isolated coverage opt-in to generated test targets running one native Jest or Vitest command |
 | `coverage_sources` | list&lt;string&gt; | no | `[]` | Product source globs forwarded to coverage-enabled test targets |
-| `_default_build` | bool | no | `true` | Resolver-owned eligibility for targetless builds; false if no package has a `build` task |
-| `_default_test_roots` | list&lt;string&gt; | no | `[]` | Resolver-owned test target names selected by targetless `struo test` |
-| `_affected_srcs` | list&lt;string&gt; | no | `[]` | Resolver-owned: every file, so a file no task reads, such as `README.md`, selects no tests in `affected-tests`, as turbo maps it to the root package |
 | `srcs_ignore_exceptions` | list&lt;string&gt; | no | `[]` | Workspace-relative globs from task `inputs` and `globalDependencies` that keep matching graph sources in the fingerprint despite Git ignore rules |
 
-## Providers
+Struo sets the attributes whose names start with `_`. Don't write them.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `turbo_task` | The tasks Struo creates. Struo fills this in |
+
+## Providers and verbs
 
 The target emits `turbo_workspace`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | none |
 
-Building the seed builds every emitted `build` task. Build a `lint` or other
-task by its target name, and run `test` tasks with `struo test`.
+Building this target builds every `build` task. Build a `lint` or other task by its name, and
+run `test` tasks with `struo test`.
 
-## Direct Use
+## How tasks become targets
 
-Inspect the automatically derived graph. This needs Node.js, but not the
-workspace's installed dependencies:
+Struo reads the `package.json` files and the Turborepo configuration, and creates one target per
+package and task. Dependencies follow `dependsOn`, including `^` for upstream packages,
+`package#task` references, and package configurations that extend the root one. Struo does not
+run `turbo`.
 
-```sh
-struo query workspace
-struo query targets --kind turbo_task
-```
+By default Struo creates every `build`, `test`, and `lint` task and the tasks they depend on. It
+skips names that no package defines. Set `targets` to an empty list to include every task.
 
-Before you build or test, install the dependencies with the workspace's
-package manager:
+- Tasks named `test` become [`turbo_test`](/reference/prelude/turbo_test) targets, and the
+  others [`turbo_task`](/reference/prelude/turbo_task) targets.
+- A task without a script gets no target. What depends on it depends on the tasks behind it
+  instead.
+- Persistent and interactive tasks get no target.
 
-```sh
-npm install
-```
+Struo expands wildcards in environment variable lists against your environment, so a change
+there reloads the graph.
 
-Struo never installs Node.js dependencies or updates lock files.
+## Unsupported settings
 
-No `struo.star` is required. To configure the resolver explicitly, author a
-target equivalent to:
-
-```starlark
-turbo_workspace(
-    name = "turbo",
-    srcs = ["turbo.json", "package.json"],
-    resolver_inputs = ["turbo.json", "package.json", "**/package.json"],
-    targets = ["build", "test", "lint", "typecheck"],
-)
-```
-
-## Example
-
-```sh
-struo query example turbo_workspace turbo-workspace-native-project
-```
+Loading stops with a `turbo.unsupported` error that names the setting when the configuration
+uses something Struo cannot follow, such as `with`, structured `inputs`, or the loose `envMode`.
+Remove the setting, or supply a `graph_file` that you have reviewed.
 
 ## Sources
 
-- [Turborepo task configuration](https://turborepo.com/docs/reference/configuration)
-  defines `dependsOn`, `outputs`, `cache`, `env`, and `passThroughEnv`.
-- [`turbo run --dry`](https://turborepo.com/docs/reference/run#--dry----dry-run)
-  produces the `dry` part of a `graph_file` snapshot.
+- [Turborepo task configuration](https://turborepo.com/docs/reference/configuration) defines
+  `dependsOn`, `outputs`, `cache`, `env`, and `passThroughEnv`.
+- [`turbo run --dry`](https://turborepo.com/docs/reference/run#--dry----dry-run) produces the
+  `dry` part of a `graph_file` snapshot.

@@ -1,29 +1,37 @@
 # `go_resolved_graph`
 
-Resolver-owned settled Go module graph. Provisional version choices never
-produce this target.
+A `go_resolved_graph` holds the versions that Struo chose for a Go module, once the choice is final.
+Struo creates it for [`go_module_resolution`](/reference/prelude/go_module_resolution) and
+[`go_workspace`](/reference/prelude/go_workspace). You don't declare it yourself.
 
-[`go_module_resolution`](/reference/prelude/go_module_resolution) and
-[`go_workspace`](/reference/prelude/go_workspace) generate the target. It writes
-`resolution.json` with the settled selection and graph metadata. When update
-proposals are enabled, it also writes native file copies beneath `proposed`
-and a `transaction.json` describing an explicit guarded source update.
-Building, querying or restoring cached outputs never applies that transaction.
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example go_resolved_graph go-module-resolution
+```
 
 ## Attributes
 
-| Attribute | Type | Default | Description |
-| --- | --- | --- | --- |
-| `resolution` | string | required | Resolver-produced JSON encoding of the settled graph |
-| `proposed_files` | map&lt;string,string&gt; | `{}` | Workspace-relative native file paths mapped to proposed text |
-| `source_guards` | string | `"{}"` | JSON preconditions derived from the original files and observed absences |
-| `source_directories` | string | `"[]"` | JSON shallow-directory membership guards for import-derived updates |
-| `_default_test_roots` | list&lt;string&gt; | `[]` | Resolver-owned generated test roots for graph selection |
+Struo sets every attribute, and their format can change.
 
-These attributes are generated records, not a stable hand-authored graph format.
-The `deps` role accepts `go_package` providers. The target emits `go_resolution`,
-including the resolution output path, and exposes `build` with the `default`
-output group.
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `resolution` | string | yes |  | The chosen versions, as JSON |
+| `proposed_files` | map&lt;string,string&gt; | no | `{}` | Text proposed for each file |
+| `source_guards` | string | no | `"{}"` | What the original files have to contain for the change to apply, as JSON |
+| `source_directories` | string | no | `"[]"` | Which files a directory has to hold for the change to apply, as JSON |
+| `_default_test_roots` | list&lt;string&gt; | no | `[]` | The tests that `struo test` runs without a name |
 
-See [Go requirement previews](/reference/modules#go-requirement-previews) for
-publication commands, preserved native formats and unsupported update semantics.
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `go_package`, `go_resolution` | The packages of the module and their versions |
+
+## Providers, verbs, and outputs
+
+The target emits `go_resolution`. Its verb is `build`, with the `default` output group. It writes
+the chosen versions to `resolution.json`. With `propose_updates`, it also writes the changed files
+to `proposed` and the change itself to `transaction.json`. Struo never applies that change on its
+own. See [Go requirement previews](/reference/modules#go-requirement-previews) for the command that
+does.

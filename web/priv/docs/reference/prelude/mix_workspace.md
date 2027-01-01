@@ -1,65 +1,31 @@
 # `mix_workspace`
 
-Native Mix project seed.
+A `mix_workspace` turns a Mix project into targets: its packages, the compiled application, its
+tests, and its releases. Struo creates it for a project with a `mix.exs`, so you need no
+`struo.star`. Declare one yourself only to change an attribute. The
+[Elixir guide](/guide/graph/elixir) starts from a project you already have.
 
-## Description
+## Example
 
-`mix_workspace` evaluates `mix.exs` for development, test, and production,
-then emits ordinary `mix_dependencies`, `mix_project`, `elixir_test`, and
-`mix_release` targets. The native manifest and lockfile stay authoritative.
-`struo query affected-tests` selects an application's tests and its dependents'
-tests when that application's `mix.exs` changes. A change to an umbrella's root
-`mix.exs` selects the tests of the detected children that share its lockfile.
-
-For a leaf project, the seed's build verb follows `mix_env`, then
-`MIX_ENV`, defaulting to the development application. For an umbrella root, it selects the detected child
-`mix_workspace` seeds and emits one `mix_dependencies` set per environment from
-the root lockfile. A child whose `lockfile` lies in the umbrella root depends on
-the root's packages it declares and on its `in_umbrella` siblings, and declares
-the root lockfile and configuration as its inputs. Commands run inside a child
-select that child and load the root and siblings it depends on. Nested projects and path dependencies preserve their
-workspace-relative layout. From an unconfigured project directory,
-`struo build` and `struo test` automatically select the current Mix project.
-The nearest Git repository root contains sibling path dependencies without
-requiring an extra manifest. Unrelated native integrations are not resolved by default. The same boundary
-and family scope apply to run, lint, and `--all`; an explicitly selected native
-seed in the selected package can choose another family. Repository-root commands
-without an explicit native target keep ordinary discovery, and containing
-explicit manifests take priority.
-
-Native compilation includes non-hidden project files outside generated build
-and dependency directories as conservative data inputs. It leaves out the
-project's `tmp/` directory, where ExUnit writes test scratch files, and keeps
-hidden `.ex` and `.exs` files, such as `.formatter.exs`, that `mix format`
-reads or checks. Compile-time resources
-and custom compiler sources therefore invalidate cached application output.
-Compilation identities also include the source location, so bytecode containing
-directory-sensitive resources is not reused across different checkout paths.
-
-Native test targets use Mix's configured test paths and aliases. They run on
-every invocation and inherit the host runtime environment so database setup
-and host tools behave like an ordinary `mix test`. Application and dependency
-compilers run through Struo's build actions, not again inside the test alias.
-The default runner uses a disposable build root at the same depth as Mix's
-`_build`, so paths relative to the compiled application can reach project
-fixtures without modifying the developer's `_build`.
-The resolver reports these targets through `_default_test_roots`, so targetless
-test selection includes them even when development and test applications have
-no shared dependency targets.
-
-Projects with external dependencies must already have a current `mix.lock` and
-materialized dependency sources. A project with only local path dependencies
-can omit its lockfile. Resolution runs with isolated Mix and Hex
-homes and Hex offline mode.
-
-Materialize the exact locked sources before previewing or loading the graph:
-
-```sh
-mix deps.get --check-locked
+```starlark
+mix_workspace(
+    name = "mix",
+    srcs = ["mix.exs"],
+    resolver_inputs = ["mix.exs", "mix.lock", ".formatter.exs", "config/**/*.exs"],
+)
 ```
 
-Use `mix deps.get` without `--check-locked` only when intentionally creating
-or updating the lockfile.
+To see the targets Struo creates:
+
+```sh
+struo query targets
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example mix_workspace mix-workspace-native-project
+```
 
 ## Attributes
 
@@ -70,57 +36,91 @@ or updating the lockfile.
 | `lockfile` | string | no | `mix.lock` | Package-relative authoritative lockfile |
 | `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Text inputs available while deriving the graph |
 | `test_staged_workspace` | bool | no | `false` | Enable a fresh private native `_build` layout for this project's generated test target |
-| `_default_test_roots` | list&lt;string&gt; | no | `[]` | Resolver-owned first-party test target names for targetless test selection |
+
+Struo sets the attributes whose names start with `_`. Don't write them.
 
 ## Dependency Edges
 
 | Edge | Accepts | Description |
 | --- | --- | --- |
-| `deps` | `mix_project`, `mix_workspace` | Default development application or nested workspace selected by the resolver |
+| `deps` | `mix_project`, `mix_workspace` | The application that a build without a target name builds, or a nested project. Struo fills this in |
 
-## Providers
+## Providers and verbs
 
 The target emits `mix_workspace`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | none |
 
-## Direct Use
+## What Struo creates
 
-Inspect the automatically derived graph:
+Struo evaluates `mix.exs` for development, test, and production, and creates
+[`mix_dependencies`](/reference/prelude/mix_dependencies),
+[`mix_project`](/reference/prelude/mix_project),
+[`elixir_test`](/reference/prelude/elixir_test), and
+[`mix_release`](/reference/prelude/mix_release) targets. `mix.exs` and `mix.lock` stay the
+source of truth.
+
+`struo build` builds the application in the environment from `mix_env`, then from the `MIX_ENV`
+variable, then `dev`.
+
+Every project file outside hidden, build, and dependency directories is an input, so changing a
+file that the code embeds rebuilds the application. Struo leaves out `tmp/`, where ExUnit writes
+test files, and includes hidden `.ex` and `.exs` files such as `.formatter.exs`. Compiled
+results also depend on the location of the checkout, because bytecode can contain paths.
+
+## Fetch dependencies first
+
+A project with external dependencies needs a current `mix.lock` and the sources in `deps`. Fetch
+them before you load the graph:
 
 ```sh
-struo query workspace
-struo query targets
+mix deps.get --check-locked
 ```
 
-No `struo.star` is required. To configure the resolver explicitly, author a
-target equivalent to:
+Leave out `--check-locked` only to create or update the lockfile. Struo resolves with private
+Mix and Hex home directories and Hex offline. A project with only path dependencies can do
+without a lockfile.
 
-```starlark
-mix_workspace(
-    name = "mix",
-    srcs = ["mix.exs"],
-    resolver_inputs = ["mix.exs", "mix.lock", ".formatter.exs", "config/**/*.exs"],
-)
-```
+## Umbrella projects
 
-For suites that depend on cwd-relative `_build/test/lib` paths, add
-`test_staged_workspace = True`. The generated test target
-then runs in a freshly copied private workspace with a native build layout,
-without writing developer `_build` outputs. The default remains the original
-package cwd. The opt-in preserves native compiler metadata and compiled source
-locations, so compiled `__DIR__` can differ from the private runtime cwd.
-It applies to this leaf project's test target, not implicitly to umbrella
-children. See [`elixir_test.staged_workspace`](/reference/prelude/elixir_test)
-for input declarations, symbolic-link restrictions, and setup behavior.
+At an umbrella root, Struo selects the `mix_workspace` of each child and creates one
+`mix_dependencies` target per environment from the root lockfile. A child whose `lockfile` lies
+in the umbrella root depends on the root's packages it declares and on its `in_umbrella`
+siblings, and declares the root lockfile and configuration as inputs.
+
+## Which project a command uses
+
+In a project directory without a `struo.star`, `struo build`, `struo test`, `struo run`,
+`struo lint`, and `--all` act on that Mix project. Inside an umbrella child they act on that
+child, and load the root and the siblings it depends on. Path dependencies next to the project
+are found up to the root of the Git repository, without extra configuration.
+
+Other kinds of project in the same repository are not loaded unless you name one. In the
+repository root, a command without a target keeps ordinary discovery. A `struo.star` above the
+directory takes priority.
+
+## Tests
+
+Tests use the paths and aliases that Mix configures. They run on every invocation and inherit
+your environment, so database setup and installed tools behave as under `mix test`. The
+application and its dependencies are compiled by build actions, not again by the test alias.
+
+Tests get a temporary build directory at the same depth as Mix's `_build`, so relative paths to
+fixtures work without touching your own `_build`. For tests that look for `_build/test/lib` from
+the working directory, set `test_staged_workspace = True`. The test target then runs in a fresh
+private copy of the project with Mix's own build layout. Code compiled with `__DIR__` still
+holds the original path, which can differ from that copy. The attribute applies to this project,
+not to umbrella children. See [`elixir_test.staged_workspace`](/reference/prelude/elixir_test)
+for its input and symbolic link rules.
+
+`struo query affected-tests` selects an application's tests and its dependents' tests when its
+`mix.exs` changes. A change to an umbrella's root `mix.exs` selects the tests of the children
+that share its lockfile.
 
 ## Sources
 
-- [Mix project configuration](https://hexdocs.pm/mix/Mix.Project.html)
-  defines the evaluated project metadata.
-- [Mix tasks](https://hexdocs.pm/mix/Mix.Task.html) define project task
-  behavior.
+- [Mix project configuration](https://hexdocs.pm/mix/Mix.Project.html) defines the evaluated
+  project metadata.
+- [Mix tasks](https://hexdocs.pm/mix/Mix.Task.html) define project task behavior.

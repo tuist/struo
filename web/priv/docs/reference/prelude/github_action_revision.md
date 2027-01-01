@@ -1,15 +1,16 @@
 # `github_action_revision`
 
-The commit that a tag or branch of an action's repository names during one run.
+A `github_action_revision` looks up the commit that a tag or branch of an action's repository
+names. Struo adds these targets while
+[a workflow runs](/reference/prelude/github_workflows#run-workflows-for-an-event). Tags such as
+`v4` move, so each run looks them up again, and all jobs of a run use the same commit. You don't
+declare them yourself.
 
-## Description
+To see a repository that leads to one, print its starter:
 
-Tags such as `v4` move, so each run looks them up again. All jobs of a run use the same
-commit.
-
-Struo adds this target while [a workflow
-runs](/reference/prelude/github_workflows#run-workflows-for-an-event). You never
-declare one.
+```sh
+struo query example github_action_revision github-action-revision
+```
 
 ## Attributes
 
@@ -19,15 +20,9 @@ declare one.
 | `ref` | string | yes | | The tag or branch, as written after `@` |
 | `run_id` | string | yes | | The run that asks |
 
-## Providers
+## Providers and verbs
 
-The target emits `response`.
-
-## Example
-
-```sh
-struo query example github_action_revision github-action-revision
-```
+The target emits `response`. Its verb is `build`, with the `default` output group.
 
 ## Sources
 

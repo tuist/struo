@@ -1,17 +1,21 @@
 # `cargo_source_set`
 
-Sources a Cargo lockfile pins for one workspace package's compile units, acquired while dependency selection is still being solved.
+A `cargo_source_set` groups the crate sources that `Cargo.lock` pins for one package, so that
+Struo can download them while it is still resolving versions. Struo creates these targets for a
+[`cargo_workspace`](/reference/prelude/cargo_workspace). You don't declare them yourself.
 
-See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace entry point.
+To see a project that leads to one, print its starter:
 
-## Dependencies
+```sh
+struo query example cargo_source_set cargo-registry-package
+```
 
-| Role | Accepted providers | Description |
+## Dependency Edges
+
+| Edge | Accepts | Description |
 | --- | --- | --- |
-| `deps` | `cargo_source`, `cargo_source_set` | The locked source producers and child source sets. |
+| `deps` | `cargo_source`, `cargo_source_set` | The sources, and the sets of the packages this one uses |
 
 ## Providers and verbs
 
-Providers: `cargo_source_set`.
-
-- `build`: no named output groups.
+The target emits `cargo_source_set`. Its verb is `build`, without named output groups.

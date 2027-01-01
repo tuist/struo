@@ -1,90 +1,35 @@
 # `kotlin_jvm_test`
 
-Host-side Kotlin tests for the Java virtual machine.
+A `kotlin_jvm_test` compiles Kotlin or Java test sources and runs the tests in them on this
+computer's Java runtime. Declare one for each group of tests you want to run, cache, and select
+together.
 
-## Description
+## Example
 
-Compiles Kotlin or Java test sources, scans the resulting classes for
-zero-argument test methods, and emits normalized Struo test results. A
-Java-only `srcs` set compiles with `javac`. Mixed test sources compile
-jointly, as described for
-[`kotlin_jvm_library`](/reference/prelude/kotlin_jvm_library#description), and
-Java test classes are discovered like Kotlin ones. Methods whose names begin
-with `test` run without an external test framework. The runner also recognizes
-the `org.junit.Test` annotation from [JUnit](https://junit.org/junit5/) and the
-`kotlin.test.Test` annotation when their libraries are on the dependency
-classpath. This default runner ignores setup and teardown methods and does not
-run parameterized tests. Set `test_framework` to `junit4` or `junit5` for tests
-that need them.
+```starlark
+kotlin_jvm_test(
+    name = "GreetingTests",
+    srcs = ["src/test/kotlin/**/*.kt"],
+    deps = ["./Greeting"],
+    dependencies = {"runtime_deps": ["./TestRuntime"]},
+    labels = ["unit"],
+    test_class = "dev.struo.greeting.GreetingTest",
+)
+```
 
-Static nested test classes are discovered as well as top-level classes.
-Public inherited test methods run on the concrete suite, with overridden
-methods selected once.
-Anonymous classes, local classes, abstract classes, and non-static inner
-classes are not independent test suites.
-Methods or suites annotated with `org.junit.Ignore` or `kotlin.test.Ignore`
-are reported as skipped without invoking them or initializing ignored suites.
+`struo test GreetingTests` runs every selected method. Pass a `Class#method` value in
+`test_class` or `args` for a narrower run. Struo runs the selected methods of a target once and
+in one place. To spread a slow suite, split it into several targets.
 
-Set `test_framework = "junit4"` to execute annotated tests through native
-JUnit 4 instead of invoking methods directly. Declare JUnit 4 and its runtime
-dependencies on the target's runtime classpath. Native execution honors
-inherited setup and teardown, class lifecycle, rules, expected exceptions,
-assumptions, and `@RunWith` runners, including parameterized tests. Results
-remain normalized per case, with assumption violations reported as skipped
-and setup or teardown failures reported as failed. `Class#method` selects all
-parameter values; `Class#method[0]` selects an exact parameterized case when
-the runner uses that name. Aggregate suites execute their child classes once;
-a class-only suite filter selects all its children. Invalid annotated methods
-are reported through native JUnit initialization failures. A class annotated
-with `@Ignore` reports each of its test methods, or each parameterized case,
-as skipped, matching JUnit's own counts, without initializing the class. Convention-only
-methods are not JUnit tests.
+Print the complete starter, with its source files:
 
-Set `test_framework = "junit5"` to run tests on the JUnit Platform, as
-Gradle's `useJUnitPlatform()` does. Every engine on the runtime classpath runs,
-such as Jupiter, or Vintage for JUnit 4 tests. Declare the engines, the JUnit
-Platform launcher, and their dependencies on the target's runtime classpath.
-Each test reports as `Class.method`; a nested class keeps its binary name, such
-as `Outer$Inner.method`, and overloaded test methods add their parameter types,
-such as `Class.method(org.junit.jupiter.api.TestInfo)`. Jupiter parameterized
-and dynamic tests report one case per invocation, such as `Class.method[2]`,
-numbered from 1 as Jupiter does. Vintage keeps JUnit 4's names, such as
-`Class.method[0]`. Tests from engines that do not report a method, such as
-specification-style engines, are named by their display names below the class,
-joined with `/`. A disabled class reports each of its tests as skipped. A
-failure in class-level setup or teardown reports as a failed `Class.classMethod`
-case, and an aborted class reports its tests as skipped. A class filter also
-selects its nested classes; `Class#method` selects every invocation of a
-parameterized or dynamic test, and `Class#method[2]` selects only that Jupiter
-invocation. Tests may run in parallel through JUnit's own configuration. Per-test
-coverage measures a Jupiter parameterized or dynamic test as one unit,
-`Class.method`, and each Vintage parameterized case as its own unit. A failure
-in class-level teardown is attached to each unit's log without failing a unit
-that passed. Per-test coverage and `Class#method` filters need tests known at
-discovery: engines that register tests while they run, such as Kotest, are
-reported as unresolved when listing coverage units.
+```sh
+struo query example kotlin_jvm_test kotlin-jvm-test-minimal
+```
 
-## Coverage-assisted Selection
+`kotlin-jvm-mixed-java` is a second starter, with Kotlin and Java tests in one target.
 
-Set `coverage_per_test = true`, declare product `coverage_sources`, and
-provide package-relative `jacoco_agent` and `jacoco_cli` JAR paths. Use
-matching JaCoCo releases compatible with your class-file version. The initial
-collector requires Linux, Python 3 and strace.
-
-Coverage measures classes compiled by targets in the graph. Classes from
-`java_import`, `classpath` and `runtime_classpath` jars are not measured, so
-each `coverage_sources` file must be compiled by a target.
-
-Struo discovers current execution units without invoking test bodies and runs
-each exact unit with its own JaCoCo profile. Class-file analysis preserves
-zero-hit sources. Duplicate identities, additional reported cases, missing
-instrumentation, subprocesses, failures and skips cannot establish complete
-coverage evidence. Native parameterized cases keep their discovered names;
-aggregate suites cannot substitute for individual evidence. Coverage runs
-bypass execution caching. Changes to test sources and configuration retain
-the target.
-
-## Test Attributes
+## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -104,9 +49,9 @@ the target.
 | `java` | string | no | host tool | Override the Java runtime path |
 | `javac` | string | no | host tool | Override the Java compiler used for Java sources and the generated runner |
 
-The compiler attributes from
-[`kotlin_jvm_library`](/reference/prelude/kotlin_jvm_library#attributes) also
-apply.
+The [attributes of `kotlin_jvm_library`](/reference/prelude/kotlin_jvm_library#attributes) also
+apply, except `manifest`, `jar`, `resource_dirs`, `versioned_java_sources`, and
+`java_module_name`.
 
 ## Dependency Edges
 
@@ -118,15 +63,18 @@ apply.
 | `provided_deps` | `kotlin_jvm_library`, `java_library` | Libraries available only while compiling |
 | `runtime_deps` | `kotlin_jvm_library`, `java_library` | Libraries available only while running tests |
 
-## Providers
+## Providers and verbs
 
 The target emits `kotlin_jvm_test` and `struo_test_info`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
+| `metadata` | none |
+
+`test-discovery` lists the tests without running them. `struo query affected-tests` uses
+`metadata` to find the files the target reads besides `srcs`.
 
 ## Outputs
 
@@ -136,20 +84,94 @@ The target emits `kotlin_jvm_test` and `struo_test_info`.
 | Test log | `.struo/out/<target>/test/kotlin-jvm-test.log` |
 | Native results | `.struo/out/<target>/test/native_results.txt` |
 
-## Example
+## Choose a test framework
 
-```starlark
-kotlin_jvm_test(
-    name = "GreetingTests",
-    srcs = ["src/test/kotlin/**/*.kt"],
-    deps = ["./Greeting"],
-    dependencies = {"runtime_deps": ["./TestRuntime"]},
-    labels = ["unit"],
-    test_class = "dev.struo.greeting.GreetingTest",
-)
-```
+`test_framework` decides how Struo finds and runs the tests.
 
-Run all selected methods with `struo test GreetingTests`. Pass a
-`Class#method` value through `test_class` or `args` for a narrower run. Struo
-runs the selected methods of a target once and in one place. To spread a slow
-suite, split it into several targets.
+### reflection
+
+The default runner needs no test framework. It runs methods without parameters whose names begin
+with `test`, and methods with the `org.junit.Test` annotation from
+[JUnit](https://junit.org/junit5/) or the `kotlin.test.Test` annotation when their libraries are
+on the classpath. It ignores setup and teardown methods and does not run parameterized tests.
+Use `junit4` or `junit5` for tests that need them.
+
+Struo finds tests in top-level classes and static nested classes. Inherited public test methods
+run on the concrete class, and an overridden method runs once. Anonymous, local, abstract, and
+non-static inner classes are not test classes of their own. Methods or classes annotated with
+`org.junit.Ignore` or `kotlin.test.Ignore` are reported as skipped. Struo neither calls them nor
+initializes ignored classes.
+
+### junit4
+
+Struo runs the annotated tests through JUnit 4. Declare JUnit 4 and its runtime dependencies on
+the target's runtime classpath. Inherited setup and teardown, class lifecycle, rules, expected
+exceptions, assumptions, and `@RunWith` runners work as JUnit defines them, including
+parameterized tests. Methods that only follow the `test` naming convention are not JUnit tests.
+
+Each case has its own result:
+
+- A failed assumption is reported as skipped.
+- A failure in setup or teardown is reported as failed.
+- An invalid annotated method is reported through JUnit's own initialization failure.
+- A class annotated with `@Ignore` reports each of its test methods, or each parameterized case,
+  as skipped, matching JUnit's own counts, without initializing the class.
+
+`Class#method` selects all parameter values. `Class#method[0]` selects one parameterized case
+when the runner uses that name. Aggregate suites run their child classes once, and a filter that
+names only the suite class selects all its children.
+
+### junit5
+
+Struo runs the tests on the JUnit Platform, as Gradle's `useJUnitPlatform()` does. Every engine
+on the runtime classpath runs, such as Jupiter, or Vintage for JUnit 4 tests. Declare the
+engines, the JUnit Platform launcher, and their dependencies on the target's runtime classpath.
+Tests may run in parallel through JUnit's own configuration.
+
+Results use these names:
+
+| Test | Name |
+| --- | --- |
+| Method | `Class.method` |
+| Method of a nested class | `Outer$Inner.method` |
+| Overloaded method | `Class.method(org.junit.jupiter.api.TestInfo)` |
+| Jupiter parameterized or dynamic test | `Class.method[2]`, one case per invocation, numbered from 1 |
+| Vintage parameterized test | `Class.method[0]`, as in JUnit 4 |
+| Test from an engine that does not report a method | its display names below the class, joined with `/` |
+
+A disabled class reports each of its tests as skipped. A failure in class-level setup or
+teardown is reported as a failed `Class.classMethod` case, and an aborted class reports its
+tests as skipped.
+
+A class filter also selects nested classes. `Class#method` selects every invocation of a
+parameterized or dynamic test, and `Class#method[2]` selects only that Jupiter invocation.
+`Class#method` filters need tests known at discovery, so they do not find tests from engines
+that register them while they run, such as Kotest.
+
+## Coverage-assisted Selection
+
+Struo can measure which product files each test reaches and use that to select tests. Set
+`coverage_per_test = True`, list the product files in `coverage_sources`, and give the
+package-relative paths of two matching JaCoCo JARs in `jacoco_agent` and `jacoco_cli`. The
+JaCoCo release must support your class-file version. The collector requires Linux, Python 3, and
+strace.
+
+Coverage measures classes compiled by targets in the graph. It does not measure classes from
+`java_import`, `classpath`, and `runtime_classpath` JARs, so a target must compile each file in
+`coverage_sources`.
+
+Struo lists the tests without running their bodies, then runs each one with its own JaCoCo
+profile. Product files that no test reaches stay in the record. Coverage runs bypass the action
+cache. Coverage is incomplete when a test has a duplicate name, reports extra cases, starts a
+subprocess, fails, or is skipped, or when instrumentation is missing. A change to test sources
+or configuration always selects the target.
+
+What counts as one test depends on the framework:
+
+- JUnit 4 parameterized cases are measured one by one under their own names. An aggregate suite
+  does not stand in for its tests.
+- A Jupiter parameterized or dynamic test is measured as one unit, `Class.method`.
+- Each Vintage parameterized case is its own unit.
+- A failure in JUnit 5 class-level teardown is attached to each unit's log without failing a
+  unit that passed.
+- Engines that register tests while they run, such as Kotest, are reported as unresolved.

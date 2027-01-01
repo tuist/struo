@@ -1,15 +1,26 @@
 # `filegroup`
 
-Name a group of files.
+A `filegroup` gives a set of files one name. Declare one when several targets need the same files,
+so that each can list the group instead.
 
-## Description
+## Example
 
-Groups the files that `srcs` matches with the files of the targets `srcs`
-names, such as a `genrule`. Targets that accept targets in `srcs` receive the
-whole group when they name the filegroup there, so several targets can list a
-set of files once.
+```starlark
+genrule(name = "stamp", outs = ["stamp.txt"], cmd = "echo generated > $@")
 
-A filegroup runs no command. Building it builds the targets it names.
+filegroup(
+    name = "data",
+    srcs = glob(["data/*.txt"]) + ["./stamp"],
+)
+```
+
+The group holds the files that match and the files that `stamp` generates.
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example filegroup filegroup-minimal
+```
 
 ## Attributes
 
@@ -26,13 +37,5 @@ A filegroup has no attributes beyond `srcs` and `visibility`.
 The target emits `files`, the group's paths, and exposes `build` with the
 `default` output group.
 
-## Example
-
-```starlark
-genrule(name = "stamp", outs = ["stamp.txt"], cmd = "echo generated > $@")
-
-filegroup(
-    name = "data",
-    srcs = glob(["data/*.txt"]) + ["./stamp"],
-)
-```
+Targets that accept targets in `srcs` receive every file of the group when they name it there. A
+filegroup runs no command. Building it builds the targets it names.

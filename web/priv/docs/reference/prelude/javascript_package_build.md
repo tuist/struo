@@ -1,35 +1,44 @@
 # `javascript_package_build`
 
-Materialize an approved dependency build in a private context after its selected
-dependency builds finish. `javascript_dependencies` generates these targets;
-consumers normally depend on a generated member layout instead.
+A `javascript_package_build` runs the install scripts of a package that you approved, such as one that
+compiles native code. [`javascript_dependencies`](/reference/prelude/javascript_dependencies) creates
+these targets. You don't declare them yourself. Your targets depend on a
+[`node_modules` target](/reference/prelude/javascript_node_modules) instead.
 
-The target runs approved `preinstall`, `install` and `postinstall` hooks while
-keeping acquired package trees immutable. Cyclic dependencies share one
-component, execute hooks in stable package-key order and export only after all
-component hooks finish. Independent components do not wait for unrelated
-package acquisition. Selected linked workspace sources are declared inputs.
+Its attributes all start with an underscore and are set by Struo.
 
-The `javascript_built_packages` provider maps package-context keys to completed
-package roots. Member layouts consume those outputs through their `builds`
-dependency role and include generated files in their content-keyed assembly.
+To see a project that leads to one, print its starter:
 
-Packages without approved hooks reuse content-keyed materialization results,
-including restoration after generated outputs are removed. Package contents,
-dependency outputs, materialization scripts, authorization, declared environment
-and toolchain identity participate in that key.
+```sh
+struo query example javascript_package_build javascript-dependencies-pnpm
+```
 
-Actual lifecycle execution remains uncached because arbitrary scripts can invoke host tools
-outside the declared Node and shell identities. A cached layout cannot skip a
-required lifecycle execution. Root/workspace hooks, implicit node-gyp builds
-and unmodeled native trust policies remain unsupported. Exported links must
-stay inside their original package under both lexical and effective resolution.
+## Dependency Edges
 
-All own packages are checked for unsupported automatic native builds before
-the component runs its first hook. A failure includes a structured
-`javascript.implicit_node_gyp` payload identifying the component target,
-`deps` attribute and repair. npm's `gypfile: false` disables its automatic
-detection; this flag is not treated as a portable approval policy.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `javascript_package` | The packages it needs |
+| `builds` | `javascript_built_packages` | Packages whose own scripts have to run first |
 
-See [dependency lifecycle builds](/reference/prelude/javascript_dependencies/#dependency-lifecycle-builds)
-for native authorization policies, suppression settings and context limits.
+## Providers and verbs
+
+The target emits `javascript_built_packages`, the directories of the finished packages. Its verb is
+`build`, with the `default` output group.
+
+## How scripts run
+
+Struo runs `preinstall`, `install`, and `postinstall` in that order, on a copy of the package. A
+package waits only for the packages it depends on. Packages that depend on each other share one
+target. Their scripts run one after another in a fixed order, and the results are available once all of
+them finished. Source files of linked workspace packages count as inputs.
+
+Struo runs the scripts again each time instead of reusing a result, because a script can call any
+program on your computer. Packages without approved scripts are cached.
+
+A link that a script creates has to stay inside its package. Install scripts of your own workspace
+packages and packages that npm would build with `node-gyp` by itself aren't supported. For the second,
+the build fails with `javascript.implicit_node_gyp` before any script of the target runs. With npm,
+`gypfile: false` in the package turns that build off.
+
+[Dependency lifecycle builds](/reference/prelude/javascript_dependencies/#dependency-lifecycle-builds)
+explains how to approve scripts.

@@ -1,23 +1,49 @@
 # `oci_load`
 
-Loads one or more image archives into a local container engine. This is a
-runtime operation: invoke it with `struo run`, not as a cacheable image build.
+An `oci_load` loads images that Struo built into Docker or Podman on your computer. Declare one
+to try an image locally, and start it with `struo run`. It does not start a container or publish
+anything.
 
-## Dependencies and engine
+## Example
 
-The `image` dependency role accepts `container_image` providers in load order.
-Set `daemon` to `docker` (the default) or `podman`. The selected engine must be
-installed and available locally.
-
-The target exposes `build` and `run` with no output groups. Building its
-prerequisites produces the archives; running it performs the engine load.
-It does not start a container or publish an image.
+```starlark
+oci_load(
+    name = "hello_load",
+    dependencies = {"image": ["hello_image"]},
+)
+```
 
 ```sh
-struo query schema oci_load
+struo run hello_load
+```
+
+Print the complete starter, with its source files:
+
+```sh
 struo query example oci_load oci-pull-and-extend
 ```
 
-Use [`oci_push`](/reference/prelude/oci_push) for registry publication instead.
-The [Container Images page](/guide/graph/containers) connects both operations
-to a built image.
+The starter pins `crane` with a `github_release`. Run `struo lock` in it once before you build.
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `daemon` | string | no | `docker` | `docker` or `podman`. It must be installed |
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `image` | `container_image` | The images to load, in order |
+
+## Providers and verbs
+
+The target emits `oci_load`.
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | none |
+| `run` | none |
+
+`build` builds the images. `run` loads them, every time you run it.

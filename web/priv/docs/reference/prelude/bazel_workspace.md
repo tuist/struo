@@ -1,19 +1,31 @@
 # `bazel_workspace`
 
-A [Bazel](https://bazel.build) workspace that Struo reads and builds itself.
-Experimental.
-
-## Description
-
-`bazel_workspace` reads the workspace's `MODULE.bazel`, `WORKSPACE`, or
-`WORKSPACE.bazel` with its `BUILD` and `.bzl` files, and adds one target for each
-rule. Bazel doesn't need to be installed. Struo finds such a workspace without a
-manifest; declare this target only to change a setting below. The
+A `bazel_workspace` reads an existing [Bazel](https://bazel.build) project and adds one target
+for each of its rules. Struo finds the project at the root of your workspace on its own, so
+declare this target only to change one of the settings below. It is experimental. The
 [Bazel page](/guide/graph/bazel) shows how to use it.
 
-Struo runs the build steps itself and reuses their results. A rule, repository, or
-step it doesn't support stops the build with an error, and Struo doesn't hand the
-work to Bazel. It never writes `MODULE.bazel.lock`.
+## Example
+
+```starlark
+bazel_workspace(
+    name = "bazel",
+    srcs = ["MODULE.bazel"],
+    native_flags = ["--compilation_mode=opt"],
+    exclude_packages = ["third_party"],
+)
+```
+
+```sh
+struo query targets
+struo build bz_src_server
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example bazel_workspace bazel-workspace-native-project
+```
 
 ## Attributes
 
@@ -33,20 +45,17 @@ work to Bazel. It never writes `MODULE.bazel.lock`.
 | `native_tool_env` | map&lt;string,string&gt; | no | `{}` | Environment variables for that installation. |
 | `bazel` | string | no | `bazel` | The Bazel executable that `native_tool` uses. |
 
-## Workspace `.bazelrc`
+## Dependency Edges
 
-Struo reads the `.bazelrc` in the workspace, with its `import` and `try-import`
-lines and named configurations. It doesn't read the files in your home or system
-directories. It ignores a flag it doesn't know, without a warning, so check the
-ones you rely on.
-
-With `native_tool`, a flag that isn't supported stops the build instead.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `bazel_target` | Set by Struo to the targets it found |
 
 ## Providers and verbs
 
-The workspace target provides `bazel_workspace` and supports `build`. By default,
-Struo uses the Bazel rule class, not the target name, to choose the target kind.
-For example, `cc_test(name = "checks")` creates a `bazel_test`.
+The workspace target emits `bazel_workspace` and has one verb, `build`. Each rule becomes a
+target of its own. The class of the rule decides its kind, so `cc_test(name = "checks")`
+creates a `bazel_test`.
 
 | Bazel rule | Kind | Verbs |
 | --- | --- | --- |
@@ -60,23 +69,25 @@ these targets but cannot use `struo test` or `struo run` on them.
 A target's name is the label with a `bz_` prefix and `_` for each `/` and `:`.
 `//src:server` becomes `bz_src_server`.
 
-## Direct use
+## What Struo reads and runs
 
-```starlark
-bazel_workspace(
-    name = "bazel",
-    srcs = ["MODULE.bazel"],
-    native_flags = ["--compilation_mode=opt"],
-    exclude_packages = ["third_party"],
-)
-```
+Struo reads `MODULE.bazel`, `WORKSPACE`, or `WORKSPACE.bazel` with the `BUILD` and `.bzl`
+files. Bazel doesn't need to be installed.
 
-```sh
-struo query targets
-struo build bz_src_server
-```
+Struo runs the build steps itself and reuses their results. A rule, repository, or
+step it doesn't support stops the build with an error, and Struo doesn't hand the
+work to Bazel. It never writes `MODULE.bazel.lock`.
+
+## Workspace `.bazelrc`
+
+Struo reads the `.bazelrc` in the workspace, with its `import` and `try-import`
+lines and named configurations. It doesn't read the files in your home or system
+directories. It ignores a flag it doesn't know, without a warning, so check the
+ones you rely on.
+
+With `native_tool`, a flag that isn't supported stops the build instead.
 
 ## Sources
 
-- [Bazel query language](https://bazel.build/query/language) describes rule enumeration.
+- [Bazel query language](https://bazel.build/query/language) describes the language of `query` and `test_query`.
 - [Bazel action queries](https://bazel.build/query/aquery) describe action analysis.

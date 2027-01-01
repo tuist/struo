@@ -1,47 +1,7 @@
 # `zig_configure_test`
 
-Struo-native configured Zig test target.
-
-## Description
-
-Compiles a Zig test binary with `zig test --test-no-exec`, then runs that
-binary through Struo's generic test verb. Configuration is declared
-directly on the target with attributes such as `mode`, `threaded`,
-`zig_version`, and `zigopt`.
-
-The root can be set with `main`, or omitted when `deps` contains exactly one
-Zig module dependency. Test execution is host-only.
-
-Canonical module names are generated from target labels with collision-safe
-escaping. `import_names` keys must match exactly one Zig module dependency by
-full label, short label name, import name, or canonical name; ambiguous or
-unknown keys fail validation.
-
-## Attributes
-
-This target accepts the complete attribute set documented by
-[`zig_test`](/reference/prelude/zig_test), including `strip`,
-`translate_c_identity`, `csrcs`, linker settings, `env_inherit`, `test_env`,
-`test_runner`, `labels`, and `timeout_ms`.
-It also accepts `coverage_per_test`, `coverage_sources` and `kcov` for the
-same atomic-invocation coverage mode and prerequisites as `zig_test`.
-
-## Dependency Edges
-
-| Edge | Accepts | Description |
-| --- | --- | --- |
-| `deps` | `zig_module`, `zig_dependency_set`, `c_provider`, `llvm_ir_provider` | Zig modules, Zig dependency sets, C libraries and headers, and LLVM IR inputs |
-
-## Providers
-
-The target emits `zig_test` and `struo_test_info`.
-
-## Verbs
-
-| Verb | Output groups | Requires |
-| --- | --- | --- |
-| `build` | `binary`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |  |
-| `test` | `default`, `test_results`, `logs` | `binary` |
+A `zig_configure_test` compiles and runs Zig tests with settings such as `mode` and `threaded`.
+It takes the same attributes and does the same as [`zig_test`](/reference/prelude/zig_test).
 
 ## Example
 
@@ -55,3 +15,45 @@ zig_configure_test(
     labels = ["unit"],
 )
 ```
+
+Set the root file with `main`. You can leave it out when `deps` contains exactly one Zig module.
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example zig_configure_test zig-configure-test-minimal
+```
+
+## Attributes
+
+All [attributes of `zig_test`](/reference/prelude/zig_test#attributes) apply, with the same
+defaults, including those for
+[coverage](/reference/prelude/zig_test#coverage-assisted-selection).
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `zig_module`, `zig_dependency_set`, `c_provider`, `llvm_ir_provider` | Zig modules, Zig dependency sets, C libraries and headers, and LLVM IR inputs |
+
+C dependencies add their headers, definitions, include directories, libraries, and linker flags.
+
+## Providers and verbs
+
+The target emits `zig_test` and `struo_test_info`.
+
+| Verb | Output groups | Needs |
+| --- | --- | --- |
+| `build` | `binary`, `asm`, `llvm_ir`, `llvm_bc` |  |
+| `test` | `default`, `test_results`, `logs` | `binary` |
+| `test-discovery` | `test_inventory` |  |
+
+`test-discovery` lists the tests without running them.
+
+Tests run only when they are built for this computer.
+
+## Module names
+
+Struo makes a module's internal name from its target name, so two modules never collide. Each
+key of `import_names` must match exactly one Zig module dependency, by its full target name,
+short name, import name, or internal name. A key that matches none or several fails validation.

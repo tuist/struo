@@ -1,17 +1,16 @@
 # `javascript_build`
 
-Build JavaScript workspace packages through their locked package manager.
+A `javascript_build` runs a script of a `package.json`, or an installed command such as `expo`, and
+keeps the files it produces. Declare one for each package you build. It needs a target that installs
+the packages: [`javascript_dependencies`](/reference/prelude/javascript_dependencies), or
+[`react_native_dependencies`](/reference/prelude/react_native_dependencies) for an application with
+React Native and Hermes.
 
-## Start Here
-
-Declare a locked dependency target at the installation root, including all
-workspace manifests, package-manager configuration, and lifecycle inputs. Use
-[`javascript_dependencies`](/reference/prelude/javascript_dependencies) for a
-standalone JavaScript package or
-[`react_native_dependencies`](/reference/prelude/react_native_dependencies)
-for an application that needs React Native and Hermes.
+## Example
 
 ```starlark
+javascript_dependencies(name = "dependencies")
+
 javascript_build(
     name = "Library",
     srcs = ["src/**/*", "tsconfig*.json", "scripts/**/*"],
@@ -21,77 +20,67 @@ javascript_build(
 )
 ```
 
-Run `struo build Library` to build the declared products. Installing dependencies
-alone does not build the package.
+`javascript_dependencies` creates the `node_modules` target. Run `struo build Library` to build the
+package. Building the dependencies alone doesn't.
+
+Print a complete starter, with its source files:
+
+```sh
+struo query example javascript_build javascript-locked-package
+struo query example javascript_build react-native-application-minimal
+```
+
+The React Native starter needs Node.js and its package manager for the library, and Xcode or the
+Android SDK for the applications.
 
 ## Attributes
 
-- `script` (string): package script passed to the package manager's `run`
-  command.
-- `command` (string): installed package binary, such as `expo`, run through the
-  package manager: `npm exec --no --`, `pnpm exec`, or `run` for Yarn and Bun.
-  npm never downloads a binary the lockfile did not install. Set exactly one of
-  `script` and `command`.
-- `package_dir` (string, default `.`): working directory relative to the
-  dependency installation root, even when this target is in a member manifest.
-- `outputs` (required list of strings): product paths relative to the
-  installation root, not `package_dir`. Paths must stay inside the staged
-  workspace and cannot name its root.
-- `args` (list of strings, default empty): additional script or command
-  arguments. npm arguments are forwarded after `--`.
-- `env` (map of strings, default empty): explicit non-secret environment values.
-  With pnpm, Struo sets `pnpm_config_verify_deps_before_run` and
-  `npm_config_verify_deps_before_run` to `false`, because the dependency target
-  already installed the tree; set them in `env` to override.
-- `node` (string, default `node`): Node.js executable.
-- `data` (list of strings, default empty): additional files the script reads,
-  such as configuration. They are copied like `srcs`.
-- `srcs_exclude` (list of strings, default empty): package-relative patterns to
-  leave out of `srcs` and `data`.
-- `ignore_source_symlinks` (boolean, default `false`): skip symbolic links
-  matched by `srcs` and `data` instead of copying the files they point to.
-- `export_products` (boolean, default `false`): let other `javascript_build`
-  targets list this one in `deps` and find its `outputs` at the same paths. Both
-  targets must use the same dependency installation, and their `outputs` must
-  not overlap.
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `script` | string | no | empty | Script of the `package.json`, run with the package manager's `run` command |
+| `command` | string | no | empty | Installed command, such as `expo`, run with `npm exec --no --`, `pnpm exec`, or `run` for Yarn and Bun. npm never downloads a command that the lockfile didn't install |
+| `outputs` | list&lt;string&gt; | yes |  | Files and directories the script produces, relative to the directory with the lockfile and not to `package_dir`. They have to be inside that directory and can't be the directory itself |
+| `package_dir` | string | no | `.` | Directory to run in, relative to the directory with the lockfile, also when this target is declared in another directory |
+| `args` | list&lt;string&gt; | no | `[]` | Arguments for the script or command. npm gets them after `--` |
+| `env` | map&lt;string, string&gt; | no | `{}` | Environment variables. Don't put secrets here |
+| `node` | string | no | `node` | Node.js to run with |
+| `data` | list&lt;string&gt; | no | `[]` | More files the script reads, such as configuration. They are copied like `srcs` |
+| `srcs_exclude` | list&lt;string&gt; | no | `[]` | Patterns to leave out of `srcs` and `data`, relative to the package |
+| `ignore_source_symlinks` | bool | no | `false` | Skip symbolic links that `srcs` and `data` match, instead of copying the files they point to |
+| `export_products` | bool | no | `false` | Let other `javascript_build` targets list this one in `deps` and find its `outputs` at the same paths. Both have to use the same installation, and their `outputs` can't overlap |
 
-Exactly one dependency must provide `javascript_dependency_set`. The provider
-contract is described in [Starlark modules](/reference/modules).
-Use the generated `node_modules` target for the root package, or the generated
-member layout such as `packages+library.node_modules` for a workspace member.
-For standalone pnpm packages without their own `pnpm-workspace.yaml`, Struo
-ignores ancestor workspaces for both version probes and package commands.
+Set exactly one of `script` and `command`.
 
-## Sources and caching
+With pnpm, Struo sets `pnpm_config_verify_deps_before_run` and `npm_config_verify_deps_before_run` to
+`false`, because the packages are already installed. Set them in `env` to change that.
 
-Each build copies the complete installation into a private workspace, then
-overlays `srcs` relative to the installation's original source root. Declare
-all source files and configuration read by the script. Nested installations
-and relative workspace links remain intact, and builds cannot mutate the
-shared installation. On Unix, each execution gets a fresh temporary directory,
-so tools such as Metro do not share a cache with other package builds. Struo
-leaves an explicit `TMPDIR`, `TEMP`, or `TMP` override alone. Windows keeps its
-existing temporary-directory behavior. Forced termination or a cleanup error
-can leave temporary files for the host to clean up.
+## Dependency Edges
 
-Sources, dependencies, arguments, environment, Node.js version, and the package
-manager identity participate in the action cache key. Only declared products
-are exposed through `products`. Successful actions can restore those products
-without executing the package script again.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `javascript_dependency_set`, `javascript_build` | Exactly one installation, and builds with `export_products = True` whose files this one needs |
 
-Package scripts retain their own shell semantics and must produce reproducible
-outputs. An Expo export builds JavaScript and assets, not native application
-binaries. See [library builds and Expo exports](/guide/graph/react-native) for
-Hermes reproducibility and native prebuild boundaries.
+For the root package, use the `node_modules` target. For a member of a workspace, use its own, such as
+`packages+library.node_modules`. In a pnpm package without a `pnpm-workspace.yaml`, Struo ignores a
+workspace in a directory above it.
 
-## Runnable starter
+## Providers and verbs
 
-The React Native starter includes a TypeScript library build alongside its
-platform application targets:
+The target emits `javascript_build`. Its verb is `build`, with the `default` and `products` output
+groups. Only the files in `outputs` are available to other targets.
 
-```sh
-struo query example javascript_build react-native-application-minimal --format json
-```
+## How the script runs
 
-The library build requires Node.js and the configured package manager. Native
-application targets additionally require the corresponding platform toolchain.
+Struo copies the installation into a private directory, puts `srcs` and `data` over it at their
+original paths, and runs the script there. List every source and configuration file the script reads.
+Links between packages of the workspace still work, and a script can't change the shared installation.
+
+On Linux and macOS, each run gets an empty temporary directory, so tools such as Metro don't share
+files between builds. Setting `TMPDIR`, `TEMP`, or `TMP` in `env` turns that off. Files can stay behind
+when a run is killed. On Windows, the temporary directory is the usual one.
+
+Struo reuses the outputs until a source, a dependency, an argument, a variable, or the version of
+Node.js or the package manager changes. The script has to produce the same files every time. An Expo
+export builds JavaScript and assets, not an app. See
+[library builds and Expo exports](/guide/graph/react-native) for builds with Hermes and for native
+projects.

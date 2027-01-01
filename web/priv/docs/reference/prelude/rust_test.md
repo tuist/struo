@@ -1,110 +1,43 @@
 # `rust_test`
 
-Rust test target.
+A `rust_test` compiles Rust tests and runs them, and reports each test case. Declare one for the
+tests inside a library, for a file in `tests/`, or for the examples in a library's
+documentation. In a plain Cargo project you don't need one:
+[`cargo_workspace`](/reference/prelude/cargo_workspace) creates these targets from `Cargo.toml`.
 
-## Description
-
-Compiles a Rust test crate with `rustc --test`, then runs the produced test
-binary through Struo's generic test verb. The target can model unit tests
-from a library root, or integration tests by setting `crate_root` to a test
-crate entry file and depending on the library under test.
-
-The runner uses the Rust test harness list output to populate
-`struo.test_results.v1`, stores the native test output, and returns the test
-binary exit status to Struo.
-
-Set `use_libtest_harness = false` for a custom harness such as `libtest-mimic`.
-Struo compiles the crate's own `main` with `cfg(test)` instead of generating a
-libtest harness. The custom harness must support libtest-compatible `--list`,
-case filters, `--exact`, `--skip`, and result output for discovery and reporting.
-
-Set `doctest = true` to run the documentation examples of the library at
-`crate_root` instead, the way `cargo test --doc` does. `rustdoc --test`
-compiles and runs the examples in one step against the library and the other
-`deps`, and each example reports as a case without a duration. As with Cargo,
-the cfgs, environment variables, and link arguments the library's build script
-prints, and the native search paths its dependencies' build scripts print,
-apply to the examples. Doctests run on the host target as one unit: a doctest
-target does not select individual examples and does not support
-`coverage_per_test`.
-
-## Testing a library's crate
-
-Set `crate` to a `rust_library` to run the unit tests inside it, the
-`#[cfg(test)]` modules next to its code, without repeating its sources and
-dependencies, as Bazel's rules_rust `crate` attribute does:
+## Example
 
 ```starlark
-rust_test(name = "greeting_test", crate = "./greeting")
+rust_library(
+    name = "hello",
+    srcs = ["src/**/*.rs"],
+    crate_name = "hello",
+    edition = "2021",
+)
+
+rust_test(
+    name = "hello_tests",
+    srcs = ["tests/**/*.rs"],
+    deps = ["./hello"],
+    crate_name = "hello_tests",
+    crate_root = "tests/greeting_test.rs",
+    edition = "2021",
+    labels = ["unit"],
+)
 ```
 
-The test compiles the library's crate root, crate name, edition and sources
-with `--test`. The library's `features`, `crate_features` and `rustc_flags`
-come first and the test's own follow them; the library's `env`, `rustc_env`,
-crate aliases and `cargo_config_env` apply under the test's own entries. When
-the graph loads, the test also depends on the library's own dependencies in
-every role `rust_test` declares, such as `deps`, `proc_macro_deps` and
-`link_deps`, placed before the test's own. The library's `compile_data`,
-`data` and `rustc_env_files` join the test's inputs. The
-test's own `srcs` add files to the crate, which the library's crate root
-declares as modules, for example `#[cfg(test)] mod extra_tests;`. Setting
-`crate_name` or `edition` on the test overrides the library's value.
+```sh
+struo test hello_tests
+```
 
-`crate` and the dependencies it brings in are ordinary dependencies: graph
-queries list them, and a change to the library or to one of its dependencies
-selects the test in `struo query affected-tests`. Visibility is checked from
-the test's package, so a library dependency visible only to the library's
-package must also be visible to a test in another package.
-Validation rejects a `crate` that names a target other than a Rust library,
-and rejects `crate_root` set together with `crate`. When the library has a
-`build_script`, the test compiles with the output directory and directives of
-the library's build script run, as `cargo test` does, without running it
-again. When the library's `srcs` name generated files, the test compiles the
-library's sources and its own from one copy of the source tree, so the
-library's crate root still finds the test's modules. A Cargo package whose
-sources Struo materializes cannot be used as `crate` yet; declare that test's
-sources and dependencies on it instead. `doctest = true` does not accept
-`crate`.
+Print the complete starter, with its source files:
 
-## Test results
+```sh
+struo query example rust_test rust-test-minimal
+```
 
-Each case reports its status. A failed case carries the output the test
-harness captured for it, truncated to 4000 characters, as its failure message.
-
-The stable Rust test harness does not print per-test durations. When
-`report_time` is `true`, the runner asks the harness for its timing report
-with `-Z unstable-options --report-time` and sets `RUSTC_BOOTSTRAP=1` for the
-test process, unless the test environment already sets that variable. The
-runner first lists the tests with those flags, and only uses them for the run
-when the binary accepts them and lists the same tests; otherwise the run uses
-the plain invocation and cases report no duration. Ignored cases never report
-a duration.
-
-The test process, and any compiler or Cargo invocation it spawns, inherits
-`RUSTC_BOOTSTRAP=1`, which lets those tools accept unstable features. Set
-`report_time = false` for tests whose behavior depends on that variable, such
-as tests that build crates whose build scripts probe for nightly features.
-
-## Coverage-assisted Selection
-
-Set `coverage_per_test = true` and declare product source globs in
-`coverage_sources`. Struo discovers current cases with libtest, then measures
-one exact case per process with LLVM source coverage. The collector preserves
-zero-hit sources and rejects missing profiles, subprocess execution and
-failed or skipped observations. Coverage runs bypass execution caching.
-
-The collector requires Python 3 and the compiler's `llvm-tools` component,
-plus strace on Linux or a C compiler on macOS, where Struo injects a small
-library into the test process to see the processes it starts. Windows has no
-collector yet, so there Struo warns, ignores `coverage_per_test` (including on
-a `cargo_workspace`), and builds and runs the tests as usual. You can override
-the matching `llvm-cov` and `llvm-profdata` executables. Instrument dependency crates with `coverage = true`.
-Struo includes the entire test crate in compatibility inputs because Rust can
-declare tests beside product code. Use a separate integration test crate to
-allow coverage exclusion for changes to a product dependency. Changes inside
-the test crate retain the target. The collector accepts only ignored-test,
-capture and thread-count arguments; other libtest modes require disabling
-isolated coverage.
+`rust-test-crate-minimal` is a second starter, which
+[tests a library's crate](#testing-a-librarys-crate).
 
 ## Attributes
 
@@ -113,7 +46,7 @@ isolated coverage.
 | `crate_name` | string | no | target name | Rust crate name passed to `rustc`; `-` and `.` are rewritten as `_` when omitted |
 | `crate_root` | string | no | `src/lib.rs` | Package-relative test crate root |
 | `edition` | string | no | `2021` | Rust edition passed to `rustc` |
-| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names lowered to `--cfg=feature=...` flags |
+| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names passed as `--cfg=feature=...` flags |
 | `crate_features` | list&lt;string&gt; | no | `[]` | Bazel-compatible alias for `features` |
 | `target` | string | no | host target | Rust target triple passed to `rustc --target` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for `rustc` |
@@ -129,7 +62,7 @@ isolated coverage.
 | `llvm_profdata` | string | no | compiler component | Matching `llvm-profdata` executable |
 | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints` |
 | `linker` | string | no | inferred | Optional linker path passed as `-C linker=...` |
-| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags lowered to `-C link-arg=...` |
+| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags passed as `-C link-arg=...` |
 | `native_linkopts` | list&lt;string&gt; | no | `[]` | Linker flags propagated to downstream native consumers when this target is used as native input |
 | `exported_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible alias for native linker flags propagated to downstream native consumers |
 | `exported_post_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible propagated linker flags appended after normal exported linker flags |
@@ -158,13 +91,15 @@ isolated coverage.
 | `size` | string | no | `medium` | `small`, `medium`, `large` or `enormous`. Counts as a tag for `test_suite` filters. Set `timeout_ms` separately |
 | `timeout_ms` | int | no |  | Optional test timeout in milliseconds |
 | `cacheable` | bool | no | `true` | Whether successful test results may be restored from the action cache. Disable it for tests whose outcome depends on host tools or configuration that are not declared inputs, such as tests that inherit `PATH` or `HOME` through `env_inherit`. Compilation stays cacheable |
+| `android_abi` | string | no |  | Android ABI directory for dynamic library outputs, such as `arm64-v8a` |
+| `android_api` | int | no | `23` | Android API level used to select the NDK clang wrapper for Android targets |
+| `android_ndk` | string | no |  | Android NDK root used to find clang wrapper linkers. Defaults to `ANDROID_NDK_HOME` |
 
-Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
-`doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
-`mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Passing a non-empty value fails validation.
-Use `link_deps` and `proc_macro_deps` as keys in `dependencies`, not as
-top-level attributes.
+Struo also declares `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`, `doc_linker_flags`,
+`doc_named_deps`, `link_style`, `mapped_srcs`, `rpath`, `runtime_dependency_handling`, and
+`rustdoc_flags`, which other tools have, but does not support them: a non-empty value stops the
+build. `link_deps` and `proc_macro_deps` are dependency roles. Write them as keys of
+`dependencies`, not as attributes.
 
 ## Dependency Edges
 
@@ -177,20 +112,25 @@ top-level attributes.
 | `crate` | `rust_crate` | At most one `rust_library`, written as the `crate` attribute, whose crate this test compiles as a test harness; the test also depends on the library's dependencies |
 | `build_script_deps` | `rust_build_script` | At most one target that compiles and runs this target's `build_script` without waiting for its normal dependencies; this target compiles with the script's output |
 | `srcs` | `files` | Targets named in `srcs`, such as a `genrule`, whose files are compiled with the crate at their source tree paths. `crate_root` may name one of them |
+| `build_deps` | `rust_crate`, `rust_proc_macro`, `rust_dependency_set`, `c_provider` | Dependencies compiled for this target's `build_script` |
 
-## Providers
+In a Cargo workspace, Struo also uses the roles `source_deps`, `resolution_deps`,
+`readiness_deps`, and `acquisition_deps` to order downloads and compilation. Don't write them.
+
+## Providers and verbs
 
 The target emits `rust_test` and `struo_test_info`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `binary` |
 | `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
 
-`struo test` runs only binaries built for your computer. With another `target`,
-use `struo build` and run the test binary on the matching platform yourself.
+`test-discovery` lists the tests without running them.
+
+`struo test` runs only binaries built for your computer. With another `target`, use
+`struo build` and run the test binary on the matching platform yourself.
 
 ## Outputs
 
@@ -201,40 +141,107 @@ use `struo build` and run the test binary on the matching platform yourself.
 | Test log | `.struo/out/<target>/test/rust-libtest.log` |
 | Native runner output | `.struo/out/<target>/test/native_results.txt` |
 
-## Environment
+## Testing a library's crate
 
-The test process starts with a cleared environment. Struo gives it a private
-`HOME` under the target's output directory, the standard system tool
-directories on `PATH`, the package's `CARGO_*` description, a
-`CARGO_BIN_EXE_<name>` entry for every `bin_deps` executable, and any
-`cargo_config_env` entries. `env_inherit` names host variables to add, and
-`test_env` overrides everything else.
-
-Read `CARGO_BIN_EXE_<name>` with `std::env::var` when the test runs. The `env!`
-macro captures the path when the test compiles, and that path is wrong under a
-sandbox policy or remote execution.
-
-A test can run programs from the system tool directories, but Struo does not
-notice when one of them is upgraded, so it can reuse an earlier result. Declare
-the tool through a target the test depends on, or set `cacheable = false`.
-
-## Example
+Set `crate` to a `rust_library` to run the tests inside it, the `#[cfg(test)]` modules next to
+its code, without repeating its sources and dependencies. Bazel's rules_rust has the same
+attribute.
 
 ```starlark
-rust_library(
-    name = "hello",
-    srcs = ["src/**/*.rs"],
-    crate_name = "hello",
-    edition = "2021",
-)
-
-rust_test(
-    name = "hello_tests",
-    srcs = ["tests/**/*.rs"],
-    deps = ["./hello"],
-    crate_name = "hello_tests",
-    crate_root = "tests/greeting_test.rs",
-    edition = "2021",
-    labels = ["unit"],
-)
+rust_test(name = "greeting_test", crate = "./greeting")
 ```
+
+The test takes these from the library:
+
+- The crate root, crate name, edition, and sources. `crate_name` and `edition` on the test
+  replace the library's.
+- `features`, `crate_features`, and `rustc_flags`, before the test's own.
+- `env`, `rustc_env`, crate aliases, and `cargo_config_env`, which the test's own entries
+  override.
+- Its dependencies in every role, before the test's own.
+- `compile_data`, `data`, and `rustc_env_files`.
+- The output directory and directives of its `build_script`, without running the script again.
+
+Files in the test's own `srcs` join the crate. Declare them as modules in the library's crate
+root, for example `#[cfg(test)] mod extra_tests;`. This also works when the library's `srcs`
+name generated files.
+
+The library and its dependencies are ordinary dependencies of the test. Queries list them, and a
+change to one selects the test in `struo query affected-tests`. Visibility is checked from the
+test's package, so a dependency that only the library's package may see must also be visible to
+a test in another package.
+
+Validation rejects a `crate` that is not a Rust library, and `crate_root` or `doctest = True`
+together with `crate`. `crate` cannot name a Cargo package whose sources Struo downloads;
+declare that test's sources and dependencies instead.
+
+## Documentation examples
+
+Set `doctest = True` to run the examples in the documentation of the library at `crate_root`, as
+`cargo test --doc` does. `rustdoc --test` compiles and runs them in one step with the library
+and the other `deps`. The cfgs, environment variables, and link arguments that the library's
+build script prints apply, and so do the native search paths from its dependencies' build
+scripts.
+
+Each example is a case without a duration. The target runs on this computer's platform as one
+unit, so you cannot select single examples or use `coverage_per_test`.
+
+## Custom test harnesses
+
+Struo uses Rust's own test harness, libtest, to list and run the tests. Set
+`use_libtest_harness = false` for another one, such as `libtest-mimic`. Struo then compiles the
+crate's own `main` with `cfg(test)`. The harness must understand `--list`, case filters,
+`--exact`, and `--skip`, and print results as libtest does.
+
+## Test results
+
+Each case reports its status. A failed case carries the output the test harness captured for it,
+truncated to 4000 characters, as its failure message.
+
+The stable Rust test harness does not print per-test durations. When `report_time` is `true`,
+the runner asks the harness for its timing report with `-Z unstable-options --report-time` and
+sets `RUSTC_BOOTSTRAP=1` for the test process, unless the test environment already sets that
+variable. The runner first lists the tests with those flags, and only uses them for the run when
+the binary accepts them and lists the same tests; otherwise the run uses the plain invocation
+and cases report no duration. Ignored cases never report a duration.
+
+The test process, and any compiler or Cargo invocation it spawns, inherits `RUSTC_BOOTSTRAP=1`,
+which lets those tools accept unstable features. Set `report_time = false` for tests whose
+behavior depends on that variable, such as tests that build crates whose build scripts probe for
+nightly features.
+
+## Environment
+
+The test process starts with a cleared environment. Struo gives it a private `HOME` under the
+target's output directory, the standard system tool directories on `PATH`, the package's
+`CARGO_*` description, a `CARGO_BIN_EXE_<name>` entry for every `bin_deps` executable, and any
+`cargo_config_env` entries. `env_inherit` names host variables to add, and `test_env` overrides
+everything else.
+
+Read `CARGO_BIN_EXE_<name>` with `std::env::var` when the test runs. The `env!` macro captures
+the path when the test compiles, and that path is wrong under a sandbox policy or remote
+execution.
+
+A test can run programs from the system tool directories, but Struo does not notice when one of
+them is upgraded, so it can reuse an earlier result. Declare the tool through a target the test
+depends on, or set `cacheable = false`.
+
+## Coverage-assisted Selection
+
+Set `coverage_per_test = True` and list product files in `coverage_sources` to measure which of
+them each test reaches. Struo lists the cases, then runs each one in its own process with LLVM
+source coverage. Files that no test reaches stay in the record. Coverage runs bypass the action
+cache. Coverage is rejected when a profile is missing, or when a test starts another process,
+fails, or is skipped.
+
+You need Python 3, the compiler's `llvm-tools` component, and strace on Linux or a C compiler on
+macOS, where Struo loads a small library into the test to see the processes it starts. On
+Windows, Struo warns, ignores `coverage_per_test` (also on a `cargo_workspace`), and runs the
+tests as usual. `llvm_cov` and `llvm_profdata` choose other copies of those tools.
+
+Set `coverage = True` on the crates you want to measure. Rust can declare tests beside product
+code, so every change inside the test's own crate selects the target. To let Struo skip tests
+after a product change, put them in a separate integration test crate.
+
+With coverage on, `args` may only contain libtest's options for ignored tests, output capture,
+and thread count.

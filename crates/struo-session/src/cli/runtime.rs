@@ -19,45 +19,45 @@ pub enum RuntimeCmd {
         private_proc_mounts: bool,
     },
 
-    /// Start a target in a persisted runtime session.
+    /// Start a target in the background and print its session id.
     Start {
-        /// Target id, e.g. `tools/demo/LaunchApp` or `./LaunchApp`.
+        /// Target id, such as `tools/demo/LaunchApp` or `./LaunchApp`.
         target: Option<String>,
     },
 
-    /// Show the latest status for a runtime session.
+    /// Show the latest status of a session.
     Status {
         /// Session id returned by `struo runtime start`.
         session: String,
     },
 
-    /// Read persisted stdout or stderr records for a runtime session.
+    /// Print the output that a session has written so far.
     Logs {
         /// Session id returned by `struo runtime start`.
         session: String,
 
-        /// Log source to read: `stdout` or `stderr`.
+        /// Print only `stdout` or only `stderr`.
         #[usage(long, choices("stdout", "stderr"))]
         source: Option<String>,
 
-        /// Cursor returned by a previous logs call.
+        /// Print only what follows this cursor, which an earlier call returned.
         #[usage(long)]
         cursor: Option<String>,
 
-        /// Maximum number of log records to return.
+        /// Maximum number of lines to print.
         #[usage(long)]
         limit: Option<usize>,
     },
 
-    /// Request that a runtime session stop.
+    /// Ask a session to stop.
     Stop {
         /// Session id returned by `struo runtime start`.
         session: String,
     },
 
-    /// Serve the local runtime JSON-RPC endpoint for a session directory.
+    /// Open a local JSON-RPC socket that controls a session.
     Rpc {
-        /// Runtime session directory containing session.json and logs.
+        /// Directory of the session, such as `.struo/runtime/<session>`.
         session_dir: PathBuf,
 
         /// Socket path. Defaults to `<session-dir>/control.sock`.

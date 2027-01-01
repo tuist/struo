@@ -1,35 +1,38 @@
 # `go_package_dependencies`
 
-Resolver-owned dependency inputs for one Go package consumer.
-[`go_workspace`](/reference/prelude/go_workspace) generates these targets after
-settled module selection and offline package evaluation. Ordinary Go package
-targets consume their `go_dependency_set` provider; do not hand-author the
-serialized resolver state.
+A `go_package_dependencies` target collects the external modules that one Go package needs to
+compile. Struo creates these targets for [`go_workspace`](/reference/prelude/go_workspace). You
+don't declare them yourself.
 
-For downloaded modules, the target assembles a consumer-scoped native-layout
-`gomodcache` from authenticated [`go_module`](/reference/prelude/go_module)
-outputs. It includes separately authenticated module manifests rather than
-substituting a source archive's `go.mod`. Local replacements and workspace
-members contribute their selected source files. Vendoring uses the native
-vendor tree and its consistency metadata instead of constructing a module cache.
+A package depends only on the modules it uses, so it can compile while others still download.
 
-The consumer depends on its needed modules, not every archive in the settled
-graph. Its compilation can therefore start while unrelated downloads continue.
-These per-consumer views are graph outputs, not shared mutable global caches.
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example go_package_dependencies go-module-resolution
+```
 
 ## Attributes
 
-| Attribute | Type | Default | Description |
-| --- | --- | --- | --- |
-| `state` | string | required | Resolver-produced JSON describing selected sources, native manifests, checksum files and cache metadata |
-| `local_sources` | list&lt;string&gt; | `[]` | Workspace-relative local dependency files selected for this consumer |
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `state` | string | yes |  | Set by Struo: the sources, manifests, and checksum files, as JSON |
+| `local_sources` | list&lt;string&gt; | no | `[]` | Files of local modules that the package uses |
 
-## Provider and verb
+## Dependency Edges
 
-The `deps` role accepts `go_module` providers. The target emits
-`go_dependency_set` with the module root, native manifest/workspace/checksum
-paths, assembled cache or vendor location, and transitive source inputs.
-It exposes `build` with the `default` output group.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `go_module` | The modules the package uses |
 
-This target assembles already selected dependencies. It neither selects versions
-nor edits `go.mod`, `go.sum` or `go.work`.
+## Providers and verbs
+
+The target emits `go_dependency_set`, with the paths of the manifests, the checksum files, and the
+module cache or vendor directory. Its verb is `build`, with the `default` output group.
+
+## What it contains
+
+For downloaded modules, it is a module cache in the layout Go expects, built from
+[`go_module`](/reference/prelude/go_module) targets and the `go.mod` files that were checked on
+their own. Local replacements and workspace members add their source files. A project with a
+`vendor` directory uses that instead. The target doesn't choose versions or change your files.

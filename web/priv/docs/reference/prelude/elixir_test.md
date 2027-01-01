@@ -1,129 +1,71 @@
 # `elixir_test`
 
-Runs ExUnit tests against an `elixir_app` provider already compiled with
-`mix_env = "test"`.
+An `elixir_test` runs ExUnit tests against an application that Struo has already compiled. Declare
+one for the tests of an [`elixir_library`](/reference/prelude/elixir_library). For a Mix project,
+Struo creates the test targets through [`mix_workspace`](/reference/prelude/mix_workspace).
 
-## Description
+## Example
 
-`elixir_test` depends on exactly one target that provides a complete
-`elixir_app` record, such as `elixir_library` or `mix_project`. The application
-must compile with `mix_env = "test"`. During the test action, Struo creates a
-test layout with copies of the compiled application and dependency bytecode,
-then runs the tests without recompiling the application.
+```starlark
+elixir_library(
+    name = "greeting",
+    srcs = ["lib/**/*.ex"],
+    app_name = "greeting",
+    mix_env = "test",
+)
 
-That split lets a changed test file rerun tests without recompiling the
-application for explicitly declared targets. Native discovery uses conservative
-project-wide inputs, so a test-file change can also invalidate compilation.
-A changed library source invalidates both the compiled library and the dependent
-test result.
-By default, tests run through direct ExUnit with `elixir`, so a package does not
-need `mix.exs`. A `mix_project` dependency selects Mix mode automatically.
-Struo includes declared project, configuration, data, tool, test, and lockfile
-inputs in the action identity before running `mix test --no-compile
---no-deps-check`. By default, the command runs in the original package directory,
-with a separate build tree. Library bytecode must already be built by Struo in
-both modes. Mix mode retains native test aliases while consuming the
-already-compiled application. It loads
-modules used by Mix's recompilation probes without rerunning project compilers.
-Application resources, compile metadata, and protocol consolidation outputs are
-staged as explicit action inputs, including when a previous scratch directory
-has been removed. Command output is streamed to log artifacts rather than
-retained in memory. Mix-mode summaries come from structured ExUnit formatter
-events rather than log text. Skipped tests count once, excluded tests are omitted
-from executed totals, and invalid tests caused by failed setup count as failures.
-This avoids differences between Elixir versions and summary-looking test output.
+elixir_test(
+    name = "greeting_test",
+    srcs = ["test/**/*_test.exs"],
+    deps = ["./greeting"],
+    labels = ["unit"],
+)
+```
 
-## Coverage-assisted selection
+Print the complete starter, with its source files:
 
-Set `coverage_per_test = true` and declare product Elixir sources in
-`coverage_sources`. Struo discovers current ExUnit module/test IDs without
-executing their bodies, then measures each exact ID in a new VM with OTP
-`cover`. Duplicate test names in different modules keep distinct identities.
-Every declared source must map to instrumented dependency bytecode, including
-zero-hit modules. Test inputs, configuration, runtime and collector versions
-bind the history scope.
+```sh
+struo query example elixir_test elixir-test-minimal
+```
 
-This mode requires Python 3 and the native default test configuration.
-Additional `test_args`, setup tasks, shell setup and `staged_workspace` are
-currently rejected. Mix test aliases are also rejected rather than bypassed.
-Mix discovery respects native test paths, patterns and load filters. Ports
-opened during the observation, distributed VMs, failures, skipped tests and
-incomplete instrumentation cannot establish complete exclusion evidence.
-Ordinary test execution is unchanged when `coverage_per_test` is false.
+The library has to be compiled with `mix_env = "test"`.
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `coverage_per_test` | bool | no | `false` | Isolated native ExUnit discovery and OTP coverage |
-| `coverage_sources` | list&lt;string&gt; | no | `[]` | Instrumented product source globs |
-| `_mix_test_defaults` | bool | no | `false` | Resolver-owned marker that delegates test path and file-pattern selection to Mix |
-| `staged_workspace` | bool | no | `false` | Run Mix tests in a fresh private copy of declared files with a native `_build/test` layout |
-| `mix_config` | string | no | empty | Optional package-relative Mix project file. When omitted, tests run through direct ExUnit without requiring a Mix project |
-| `lockfile` | string | no | `mix.lock` | Package-relative lockfile staged when present |
-| `config` | list&lt;string&gt; | no | `["config/**/*.exs"]` | Config file globs included in the test action key |
-| `config_files` | list&lt;string&gt; | no | `[]` | Buck-compatible alias for additional config file globs |
+| `coverage_per_test` | bool | no | `false` | Measure which code each test runs. See [coverage](#coverage-assisted-selection) |
+| `coverage_sources` | list&lt;string&gt; | no | `[]` | Source files to measure |
+| `_mix_test_defaults` | bool | no | `false` | Set by Struo. Leaves test path and file-pattern selection to Mix |
+| `staged_workspace` | bool | no | `false` | Run Mix tests in a copy of the project. See [run in a private copy](#private-native-test-layout) |
+| `mix_config` | string | no | empty | Path of a `mix.exs`. Set it to run the tests through Mix |
+| `lockfile` | string | no | `mix.lock` | Path of the lockfile, used when it exists |
+| `config` | list&lt;string&gt; | no | `["config/**/*.exs"]` | Config file globs that the tests depend on |
+| `config_files` | list&lt;string&gt; | no | `[]` | Another name for `config`, as in Buck2: config file globs |
 | `data` | list&lt;string&gt; | no | `[]` | Data file globs available during tests |
-| `os_env` | map&lt;string, string&gt; | no | `{}` | Buck-compatible environment variables exported before running tests |
+| `os_env` | map&lt;string, string&gt; | no | `{}` | Another name for `env`, as in Buck2: variables exported before running tests |
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variable names inherited before explicit `env` values |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables exported before running tests |
 | `test_args` | list&lt;string&gt; | no | `[]` | Additional arguments appended to the test runner |
-| `setup_tasks` | list&lt;list&lt;string&gt;&gt; | no | `[]` | Ordered Mix tasks and their exact arguments run before the test task |
-| `elixir_opts` | list&lt;string&gt; | no | `[]` | Bazel-compatible options passed to the direct Elixir interpreter before test files |
-| `setup` | string | no | empty | Shell snippet run after the test environment is prepared and before ExUnit starts |
-| `no_start` | bool | no | `false` | Pass `--no-start` to `mix test` when `mix_config` enables Mix mode |
-| `ez_deps` | list&lt;string&gt; | no | `[]` | Reserved archive dependencies |
-| `tools` | list&lt;string&gt; | no | `[]` | Package-relative executable or support-file globs available to the test setup command |
+| `setup_tasks` | list&lt;list&lt;string&gt;&gt; | no | `[]` | Mix tasks to run before the tests, in order. See [setup tasks](#setup-tasks) |
+| `elixir_opts` | list&lt;string&gt; | no | `[]` | Options for `elixir`, when the tests run without Mix |
+| `setup` | string | no | empty | Shell commands to run before the tests |
+| `no_start` | bool | no | `false` | Pass `--no-start` to `mix test` |
+| `ez_deps` | list&lt;string&gt; | no | `[]` | Unsupported. Setting it fails |
+| `tools` | list&lt;string&gt; | no | `[]` | Programs and files that the setup uses |
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through `struo_test_info` |
 | `timeout_ms` | int | no | empty | Optional test timeout in milliseconds |
-| `cacheable` | bool | no | `true` | Whether successful test results may be restored from the action cache |
+| `cacheable` | bool | no | `true` | Reuse a passing result while nothing changed |
 
-A non-empty `ez_deps` value fails validation because Struo cannot place Erlang
-archives on the ExUnit code path.
+`elixir_opts` fails together with `mix_config`; use `test_args` there. `setup_tasks` needs Mix.
 
-`elixir_opts` applies only to direct ExUnit mode. When `mix_config` selects Mix
-mode, use `test_args`; combining Mix mode with `elixir_opts` fails validation.
-`setup_tasks` also requires Mix mode. Set `cacheable = false` when setup or the
-test suite must exercise an external service on every invocation. Uncacheable
-tests inherit the host environment, home directory, and tool search path.
-Native discovery selects this mode automatically; explicitly declared targets
-retain the cacheable default.
+Set `cacheable = False` when the tests use a service outside the project, such as a database. They then
+run every time and see your environment variables, home directory, and `PATH`. Struo does this for the
+test targets it creates from a Mix project.
 
-### Private native test layout
+### Setup tasks
 
-Set `staged_workspace = true` for Mix suites that write or read paths relative
-to `_build/test/lib`. Struo recreates a private workspace from declared project,
-test, configuration, data, tool, manifest, lockfile, and dependency source inputs.
-Workspace-relative sibling path dependencies keep their layout. Unlisted files,
-developer build outputs, and repository metadata are not copied implicitly.
-Declare every fixture and dynamically loaded script through `srcs`, `data`,
-`config`, or `tools`, as appropriate.
-
-Before each execution, Struo removes the previous private workspace and copies
-fresh application and dependency trees, including their native `.mix` metadata,
-to its `_build/test/lib` directory. Mix application lookup and cwd-relative
-`_build` paths use the same tree. Tests cannot contaminate later runs by leaving
-files in that copy, and their cwd-relative writes do not change developer build
-outputs. The test home is fresh and private even for uncached tests; host tools
-and the remaining runtime environment are still inherited for uncached tests.
-
-This opt-in changes `File.cwd!()` and the locations of interpreted test files.
-It does not rewrite compiled `__DIR__`, source paths, or native manifests. Code
-that compares a compiled source directory with runtime cwd should keep the
-default mode. This is not a security sandbox: absolute paths, external services,
-or code that explicitly accesses the original checkout can still have effects.
-Symbolic-link inputs and application trees are rejected rather than permitting
-writes through links outside the private tree. Direct ExUnit mode and shell
-`setup` are unsupported with this option; use exact `setup_tasks` vectors for
-Mix setup. Test discovery reports the staged cwd and a `staged_workspace`
-metadata flag. The private cwd is prepared by Struo, not a standalone command
-that can be executed before staging.
-
-For generated native test targets, configure
-[`mix_workspace.test_staged_workspace`](/reference/prelude/mix_workspace).
-
-Each setup task is an exact argument vector. Do not include the `mix`
-executable:
+Each setup task is a list with the task and its arguments, without `mix`:
 
 ```starlark
 setup_tasks = [
@@ -147,21 +89,48 @@ The target emits `struo_test_info`.
 | Verb | Output groups |
 | --- | --- |
 | `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
 
-## Example
+## With and without Mix
 
-```starlark
-elixir_library(
-    name = "greeting",
-    srcs = ["lib/**/*.ex"],
-    app_name = "greeting",
-    mix_env = "test",
-)
+Tests run with `elixir` and ExUnit directly, so a package needs no `mix.exs`. They run with
+`mix test --no-compile --no-deps-check` when `mix_config` is set or the application is a
+[`mix_project`](/reference/prelude/mix_project). In both cases Struo compiles the application
+first and the test run doesn't compile it again. Aliases of the `test` task still apply.
 
-elixir_test(
-    name = "greeting_test",
-    srcs = ["test/**/*_test.exs"],
-    deps = ["./greeting"],
-    labels = ["unit"],
-)
-```
+Tests run in the directory of the package, with a separate build directory. Changing a test file
+runs the tests again without compiling the application. In a Mix project that Struo found itself,
+a changed test file can also compile the application again, because Struo can't tell which files it
+reads. Changing a source of the library does both.
+
+Struo saves the output in log files and takes the results from ExUnit itself. Skipped tests count
+once, excluded tests don't count, and a test whose setup failed counts as a failure.
+
+### Private native test layout
+
+Some suites read or write files in `_build/test/lib`. With `staged_workspace = True`, Struo copies the
+project, its dependencies, and their compiled applications into a new directory before each run, and runs
+the tests there. Tests can't leave files behind for the next run or change your own `_build`. The home
+directory is new as well.
+
+Only files you list in `srcs`, `data`, `config`, or `tools`, the lockfile, and the sources of
+dependencies are copied. Local dependencies keep their place relative to the project.
+
+The copy changes `File.cwd!()` and the location of the test files. It doesn't change `__DIR__` in compiled
+code, so a test that compares the two fails. It also isn't a sandbox: code can still use absolute paths
+and the network. Inputs that are symbolic links fail. This needs Mix, and `setup_tasks` instead of
+`setup`.
+
+For test targets that Struo creates from a Mix project, set `test_staged_workspace` on
+[`mix_workspace`](/reference/prelude/mix_workspace).
+
+## Coverage-assisted selection
+
+With `coverage_per_test = True`, Struo runs each test in its own Erlang VM and records the code it
+reaches, so that [test selection](/guide/graph/test-selection#coverage-assisted-selection) can leave out
+tests that a change doesn't affect. List the code to measure in `coverage_sources`. Each of those files
+has to be compiled by a dependency. Tests with the same name in different modules are kept apart.
+
+This needs Python 3 and a standard test configuration: `test_args`, `setup_tasks`, `setup`,
+`staged_workspace`, and aliases of the `test` task fail. Coverage is incomplete for a test that fails, is
+skipped, opens a port, or starts another VM, and Struo keeps selecting it by its dependencies.

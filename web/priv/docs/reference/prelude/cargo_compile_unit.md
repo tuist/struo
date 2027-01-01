@@ -1,18 +1,23 @@
 # `cargo_compile_unit`
 
-Manifest-ready selected Cargo compile unit, demanded independently of its consumer definition.
+A `cargo_compile_unit` marks the point where one crate of a Cargo project is ready to compile,
+so that crates that need it can start before the rest of the project is resolved. Struo creates
+these targets for a [`cargo_workspace`](/reference/prelude/cargo_workspace). You don't declare
+them yourself.
 
-See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace entry point.
+To see a project that leads to one, print its starter:
 
-## Dependencies
+```sh
+struo query example cargo_compile_unit cargo-registry-package
+```
 
-| Role | Accepted providers | Description |
+## Dependency Edges
+
+| Edge | Accepts | Description |
 | --- | --- | --- |
-| `deps` | `rust_crate`, `rust_proc_macro` | The exact selected compile unit. |
-| `readiness_deps` | `cargo_compile_unit` | Selected Cargo compile units reachable before this compile unit's definition settles. |
+| `deps` | `rust_crate`, `rust_proc_macro` | The crate |
+| `readiness_deps` | `cargo_compile_unit` | Other crates that have to be resolved first |
 
 ## Providers and verbs
 
-Providers: `cargo_compile_unit`.
-
-- `build`: no named output groups.
+The target emits `cargo_compile_unit`. Its verb is `build`, without named output groups.

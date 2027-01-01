@@ -4,112 +4,126 @@ use usage_rs::Subcommands;
 
 #[derive(Subcommands)]
 pub enum EditCmd {
-    /// Explicitly publish a source transaction, or validate it without writing.
+    /// Copy generated files into the source tree, or check that it would work.
     ///
-    /// Reads a JSON object with an `updates` array, bounded to 512 KiB.
-    /// Each update declares a workspace-relative `destination`, an `expected`
-    /// state (`absent` or `sha256` with a hex `digest`), and a `change`:
-    /// `delete`, or `output` with an output-relative `path` and raw-file
-    /// BLAKE3 `digest`. All paths must stay inside the workspace.
-    /// Apply is recoverable, not an atomic multi-file rename. Stop other writers
-    /// during apply and recovery. After an interrupted apply, recover before
-    /// retrying; a failed apply does not guarantee unchanged sources.
+    /// Reads a JSON object with an `updates` array, of at most 512 KiB. Each
+    /// update names the file to change in `destination`, relative to the
+    /// workspace. All paths must stay inside the workspace.
+    ///
+    /// `expected` is the state the file must be in before the change: `absent`,
+    /// or `sha256` with a hex `digest`.
+    ///
+    /// `change` is what to do with it: `delete`, or `output` with a `path`
+    /// inside `--outputs` and the BLAKE3 `digest` of that file.
+    ///
+    /// The files do not all change at the same instant, so stop other programs
+    /// that write to them. A failed command can leave some files changed. If it
+    /// is interrupted, run `struo edit recover-sources` before you try again.
     Sources {
-        /// Proposal JSON inside the workspace. Reads stdin when omitted.
+        /// JSON file inside the workspace. Without it, reads standard input.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
-        /// Existing output directory inside the workspace, relative to its root.
+        /// Existing directory with the generated files, relative to the workspace.
         #[usage(long, value_name = "DIR")]
         outputs: PathBuf,
-        /// Validate preimages and outputs without journal, lock-file, or source writes.
+        /// Check the expected states and the generated files without writing
+        /// anything.
         #[usage(long)]
         check: bool,
     },
 
-    /// Explicitly recover an interrupted source transaction in the workspace.
+    /// Clean up after an interrupted `struo edit sources`.
     ///
-    /// Rolls back uncommitted changes or cleans a committed journal. Conflicts
-    /// retain the journal and backups for manual resolution, never force edits.
+    /// Undoes the changes if the edit had not finished, or removes its leftover
+    /// records if it had. If a file has changed since, the command leaves it
+    /// alone and keeps the records and backups for you to resolve by hand.
     RecoverSources,
 
-    /// Atomically edit root trigger declarations without changing activation.
+    /// Create, replace, or delete triggers in the root `struo.star`.
+    ///
+    /// The edits have no effect until you run `struo edit activate-triggers`.
     Triggers {
-        /// JSON document containing trigger operations. Reads stdin when omitted.
+        /// JSON file with the operations. Without it, reads standard input.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
 
-    /// Activate root trigger declarations from an exact committed revision.
+    /// Put the triggers of a commit into effect.
     ActivateTriggers {
-        /// Full source revision containing the declarations to activate.
+        /// Full hash of the commit whose triggers to activate.
         #[usage(long, value_name = "FULL_SHA")]
         revision: String,
     },
 
-    /// Apply a batch of operations to the root `struo.star` atomically.
+    /// Create, update, or delete targets in the root `struo.star`.
     ///
-    /// Reads `{ "package": "...", "operations": [...] }` from `--file`
-    /// or, if omitted, from stdin. On success, the manifest is
-    /// rewritten and the resolved path is printed. On failure,
-    /// structured diagnostics are emitted and the manifest is left
-    /// untouched.
+    /// Reads `{ "package": "...", "operations": [...] }`, where `package` is
+    /// the directory of the targets. Each operation has an `op` of `create`,
+    /// `update`, or `delete`. Target attributes go under `attrs`. The `attrs` of
+    /// an update replace every attribute, so include the ones to keep.
     ///
-    /// Commands that change `struo.star` wait for each other, so edits
-    /// made at the same time are all kept. If an editor saves the file
-    /// during an edit, the command fails without writing; run it again.
+    /// Struo applies all the operations or none. It prints the path of the file
+    /// it changed, or what is wrong with the operations.
+    ///
+    /// Commands that change `struo.star` wait for each other, so edits made at
+    /// the same time are all kept. If an editor saves the file during an edit,
+    /// the command fails without writing. Run it again.
     Apply {
-        /// Path to a JSON file. When omitted, the JSON document is read from stdin.
+        /// JSON file with the operations. Without it, reads standard input.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
 
-    /// Regenerate the committed facts of `toolchain(...)` instances.
+    /// Measure installed toolchains again and update their committed facts.
     ///
-    /// Measures each installation, evaluates its family's producer, and
-    /// commits each instance's record and sidecars atomically. Rerunning is
-    /// safe: unchanged installations leave the files untouched.
+    /// Facts are what Struo knows about the installation that a
+    /// `toolchain(...)` entry, called an instance, stands for. Each instance's
+    /// files are replaced together, and stay untouched when the installation
+    /// has not changed.
     RefreshToolchainFacts {
-        /// Instances to refresh. Refreshes every instance when omitted.
+        /// Instance to refresh. Without it, refreshes every instance.
         #[usage(value_name = "INSTANCE")]
         instances: Vec<String>,
-        /// Infrastructure whose executor measures the installation on one of
-        /// its workers. Defaults to the local host. With --verify, repeat it
-        /// to name a second infrastructure instead of the local host.
+        /// Infrastructure on whose worker to measure the installation. Defaults
+        /// to this computer. With `--verify`, repeat it to name a second
+        /// infrastructure instead of this computer.
         #[usage(long = "executor", value_name = "NAME")]
         executors: Vec<String>,
-        /// Measure on two sources with different image identities, bypassing
-        /// caches, and commit only when both produce the same record.
+        /// Measure in two places with different system images, without caches,
+        /// and write only if both give the same record.
         #[usage(long)]
         verify: bool,
-        /// Regenerate even when the committed record matches the installation.
+        /// Accepted, but has no effect in this version.
         #[usage(long)]
         force: bool,
-        /// Add the measured evidence set to a family that accepts several.
+        /// Accepted, but has no effect in this version.
         #[usage(long)]
         add_set: bool,
-        /// Keep only the evidence sets that eligible executors still observe.
+        /// Accepted, but has no effect in this version.
         #[usage(long)]
         prune_sets: bool,
     },
 
-    /// Add, change or remove one toolchain instance in the root `struo.star`.
+    /// Add, change, or remove a `toolchain(...)` entry in the root `struo.star`.
     ///
-    /// Fields left out keep their value. The result is validated with the
-    /// same rules that load the manifest, and the file is left untouched when
-    /// it fails.
+    /// Options you leave out keep their value. Struo checks the result with the
+    /// rules it uses to load `struo.star`, and does not write the file if the
+    /// check fails.
     Toolchain {
-        /// Instance name.
+        /// Name of the entry, called an instance.
         instance: String,
         /// Toolchain family, as a target kind defines it.
         #[usage(long)]
         family: Option<String>,
-        /// Selector field. Repeat for several; replaces the whole `select` table.
+        /// Field that selects the installation. Repeat for several. Replaces the
+        /// whole `select` table.
         #[usage(long = "select", value_name = "KEY=VALUE")]
         select: Vec<String>,
-        /// Execution platform the facts cover. Repeat for several; replaces the list.
+        /// Execution platform the facts cover. Repeat for several. Replaces the
+        /// whole list.
         #[usage(long = "platform", value_name = "OS-ARCH")]
         platforms: Vec<String>,
-        /// Component the facts cover. Repeat for several; replaces the list.
+        /// Component the facts cover. Repeat for several. Replaces the whole list.
         #[usage(
             long = "component",
             value_name = "NAME",
@@ -119,7 +133,7 @@ pub enum EditCmd {
         /// Remove `components`, so the family's defaults apply.
         #[usage(long)]
         clear_components: bool,
-        /// Workspace-relative path of the facts file.
+        /// Facts file, relative to the workspace.
         #[usage(long, value_name = "PATH")]
         facts: Option<String>,
         /// Mark this instance as its family's default.

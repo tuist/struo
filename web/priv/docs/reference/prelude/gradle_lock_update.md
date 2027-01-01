@@ -1,17 +1,38 @@
 # `gradle_lock_update`
 
-Stage a native Gradle lockfile update from settled configuration selections.
+A `gradle_lock_update` proposes a new `gradle.lockfile`.
+[`gradle_dependencies`](/reference/prelude/gradle_dependencies) creates it, named
+`<owner>.lock-update`, when you set `lock_mode = "update"` and `lock_proposal = True`. You don't
+declare it yourself. [Explicit lock updates](/reference/prelude/gradle_dependencies#explicit-lock-updates)
+explains how to build and apply it.
 
-Enable `lock_proposal = true` with `lock_mode = "update"` in declared or repository mode on [`gradle_dependencies`](/reference/prelude/gradle_dependencies) to expose `<owner>.lock-update`. Native declaration mode rejects proposals because executable evaluation lacks complete input provenance. Building a supported proposal writes a proposed native lockfile and `proposal.json` into target outputs, never into the source workspace. Explicit `struo edit sources` validation and application use the shared guarded publication contract.
+## Example
 
-The selected configurations replace their previous entries. Unselected configurations and native empty-configuration entries remain intact. Explicit `remove_configurations` entries remove obsolete configurations; removing the last one stages native lockfile deletion. Exact original native inputs and graph configuration preimages guard publication against concurrent edits. Declare an existing lockfile in the owner's inputs. If the lockfile does not exist, the proposal requires it to remain absent until application; a concurrently created file rejects publication. Reviewed `verification_additions` on the owner stage native verification bytes in the same guarded proposal. Verification trust is never enrolled automatically from downloads.
+Print a project that proposes a lockfile:
 
-| Attribute | Type | Required | Description |
-| --- | --- | --- | --- |
-| `destination` | string | yes | Workspace-relative native lockfile destination |
-| `previous` | string | no | Exact original native lockfile bytes; omit only for a previously absent lockfile |
-| `remove_configurations` | list&lt;string&gt; | no | Explicit obsolete configurations to remove |
-| `verification_update` | map&lt;string,any&gt; | no | Resolver-owned destination, original bytes or absence, and proposed native verification XML |
-| `reads` | list&lt;any&gt; | yes | Original semantic input preconditions |
+```sh
+struo query example gradle_lock_update gradle-lock-update-minimal
+```
 
-The `deps` role consumes `gradle_classpath` providers with settled coordinates. The `build` verb exposes the default output group. Use the dependency owner's generated target rather than constructing this target manually.
+## Attributes
+
+Struo sets every attribute.
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `destination` | string | yes |  | Path of the lockfile, relative to the workspace root |
+| `previous` | string | no |  | Text of the current lockfile. Absent when there is none |
+| `remove_configurations` | list&lt;string&gt; | no | `[]` | Configurations to remove from the lockfile |
+| `verification_update` | map&lt;string,any&gt; | no | `{}` | The change to the verification file, when there is one |
+| `reads` | list&lt;any&gt; | yes |  | The files the proposal was made from. It applies only while they stay the same |
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `gradle_classpath` | The configurations to write |
+
+## Providers, verbs, and outputs
+
+The target emits no providers. Its verb is `build`, with the `default` output group. It writes
+`gradle.lockfile` and `proposal.json` to its output directory, and never to your sources.

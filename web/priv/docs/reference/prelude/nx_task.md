@@ -1,67 +1,35 @@
 # `nx_task`
 
-One task in a native [Nx](https://nx.dev) workspace.
+An `nx_task` is one task of one project in an [Nx](https://nx.dev) workspace, such as the
+`build` of `my-app`. [`nx_workspace`](/reference/prelude/nx_workspace) creates one for each
+task, so you rarely declare it yourself. Do it only for a task that Nx's project graph does not
+cover.
 
-## Description
+## Example
 
-`nx_task` represents a single project and task pair from Nx's project
-graph. Struo hashes its declared inputs, schedules it against the resolved
-graph, and runs the task's underlying command directly.
+```starlark
+nx_task(
+    name = "hello_world__build",
+    srcs = ["apps/hello-world/**/*.js"],
+    commands = ["mkdir -p dist/apps/hello-world && cp apps/hello-world/src/*.js dist/apps/hello-world/"],
+    outputs = ["dist/apps/hello-world"],
+    project = "hello-world",
+    project_root = "apps/hello-world",
+    runnable = True,
+    task = "build",
+)
+```
 
-Resolved command executors run directly:
+A task declared by hand needs `commands` and `runnable = True`. Without them the build stops,
+because Struo has nothing to run.
 
-- `nx:run-commands` and its aliases (`@nx/run-commands:run-commands`,
-  `@nrwl/run-commands:run-commands`, `@nx/workspace:run-commands`,
-  `@nrwl/workspace:run-commands`). The resolver lowers `options.command`
-  or `options.commands` into a shell command executed via a POSIX shell
-  on Linux and macOS, or `cmd.exe` on Windows.
-- `nx:run-script`. The resolver reads `metadata.runCommand`, which Nx
-  pre-resolves to the package-manager invocation for the requested
-  script, and runs it from the project directory.
+Print the complete starter, with its source files:
 
-For `run-commands`, the resolver forwards `options.args` unless the task or
-individual command sets `forwardAllArgs` to false.
+```sh
+struo query example nx_task nx-task
+```
 
-Other executors run through the installed Nx `runExecutor` API with the
-resolved project graph and default configuration. Struo still owns scheduling,
-hashing, caching, and output restoration; Nx's task runner is not invoked.
-
-Most attributes on this target are filled in by the `nx_workspace`
-resolver. Declaring an `nx_task` by hand is only necessary when the
-workspace is not fully covered by the `nx` native project.
-
-Commands can invoke installed tools such as `tsc` and `vitest` by name.
-The command's `PATH` holds the `node_modules/.bin` directories from its
-working directory through the workspace root, with the nearest package taking
-precedence, then the directories of Node.js and of the workspace's package
-manager, then the system directories. It does not include your shell's
-`PATH`, so changing it does not invalidate cached tasks. A task whose Nx
-`inputs` include `{"env": "PATH"}` inherits your shell's value instead, as part
-of its cache key. `HOME` is only passed when the inputs declare
-`{"env": "HOME"}` in the same way.
-
-Source hashing conservatively includes workspace sources and installed
-dependencies, excluding declared outputs and runtime caches. Dependency output
-snapshots are explicit action inputs, including transitive snapshots, so generated
-content changes invalidate consumers even when workspace sources are unchanged. Default
-configuration options resolve output tokens, including nested tokens such as
-`{options.outputPath.base}`. For live graphs, Nx 24 resolves output fallbacks
-such as `{options.outputPath ?? dist/{projectRoot}}`. Replace
-fallback expressions with their resolved paths or patterns in an offline graph
-snapshot.
-
-Tasks named in the workspace's `test_targets`, `test` by default, are emitted
-as [`nx_test`](/docs/reference/prelude/nx_test) targets with the same attributes and both build and test verbs, so test
-prerequisites also execute during builds. Each project produces one normalized,
-cacheable suite batch.
-
-Nx output declarations are cache patterns, not required products. Struo stores
-a required snapshot and a manifest of existing matches, then restores those
-matches to their original workspace paths. An absent coverage directory is
-valid when coverage was not requested. Output patterns use the installed
-Nx version's native matcher, including brace alternatives such as
-`{projectRoot}/dist/**/*.{js,d.ts}`. Ordinary Struo action outputs remain required.
-Generated Vite caches under `node_modules/.vite` are not source inputs.
+The starter has no `commands`. Add them before you build it.
 
 ## Attributes
 
@@ -72,36 +40,89 @@ Generated Vite caches under `node_modules/.vite` are not source inputs.
 | `project_root` | string | no |  | Workspace-relative directory that holds the project's sources |
 | `srcs_exclude` | list&lt;string&gt; | no | `[]` | Excludes installed packages from declared sources and graph fingerprints. Execution still tracks installed dependencies separately. |
 | `outputs` | list&lt;string&gt; | no | `[]` | Workspace-relative Nx output paths or patterns with `{projectRoot}`, `{workspaceRoot}`, and `{projectName}` expanded. Only existing matches are cached; absent outputs are valid |
-| `executor` | string | no |  | Nx executor id, kept for provenance so cache keys segregate between executors |
+| `executor` | string | no |  | Nx executor name, part of the cache key |
 | `executor_graph` | string | no |  | Resolver-owned canonical graph used by plugin executor actions |
 | `workspace_outputs` | list&lt;string&gt; | no | `[]` | Resolver-owned output patterns excluded from workspace source hashing |
 | `project_type` | string | no |  | Nx project type reported by the graph: `app`, `lib`, or `e2e` |
-| `runnable` | bool | no | `false` | Resolver-owned flag: true when commands or a plugin executor graph are available |
-| `commands` | list&lt;string&gt; | no | `[]` | Resolver-owned shell commands lowered from the Nx executor options |
-| `command_cwd` | string | no |  | Resolver-owned working directory for the lowered command |
+| `runnable` | bool | no | `false` | Whether there is something to run. Set it with `commands` |
+| `commands` | list&lt;string&gt; | no | `[]` | Shell commands to run. `nx_workspace` takes them from the executor's options |
+| `command_cwd` | string | no |  | Resolver-owned working directory of the command |
 | `command_env` | map&lt;string, string&gt; | no | `{}` | Resolver-owned environment variables from the executor's `env` option |
 | `node` | string | no | `node` | Node.js executable used to identify the toolchain in the cache key |
 | `dependencies` | list&lt;string&gt; | no | `["node_modules/**/*"]` | Installed package files required at execution time |
 | `config` | list&lt;string&gt; | no | `["nx.json", "package.json", "pnpm-lock.yaml", "yarn.lock", "package-lock.json"]` | Workspace-level configuration inputs |
 | `env` | map&lt;string, string&gt; | no | `{}` | User-supplied environment variables applied after `command_env` |
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variables inherited by name |
-| `_affected_srcs` | list&lt;string&gt; | no | `srcs` | Resolver-owned project sources and workspace file patterns named by Nx task inputs for affected test selection |
 
-## Providers
+Struo sets the attributes whose names start with `_`. Don't write them.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `nx_task` | Tasks whose outputs this task needs |
+
+## Providers and verbs
 
 The target emits `nx_task`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | none |
 
+## How a task runs
+
+Struo schedules, hashes, and caches the task, and restores its outputs. Nx's own task runner is
+never started. What runs depends on the task's executor:
+
+- **`nx:run-commands`** and its aliases (`@nx/run-commands:run-commands`,
+  `@nrwl/run-commands:run-commands`, `@nx/workspace:run-commands`, and
+  `@nrwl/workspace:run-commands`): Struo runs `options.command` or `options.commands` in a POSIX
+  shell on Linux and macOS, or `cmd.exe` on Windows. It adds `options.args` unless the task or a
+  command sets `forwardAllArgs` to false.
+- **`nx:run-script`**: Struo runs the package manager command that Nx puts in
+  `metadata.runCommand`, in the project's directory.
+- **Any other executor** runs through the `runExecutor` function of the installed Nx, with the
+  project graph and the default configuration.
+
+## Environment
+
+Commands can call installed tools such as `tsc` and `vitest` by name. `PATH` holds, in this
+order:
+
+1. the `node_modules/.bin` directories from the command's working directory up to the workspace
+   root;
+2. the directories of Node.js and of the workspace's package manager;
+3. the system directories.
+
+Your shell's `PATH` is not in it, so changing it does not invalidate cached tasks. A task whose
+Nx `inputs` include `{"env": "PATH"}` gets your shell's value instead, as part of its cache key.
+`HOME` is passed only when the inputs name it the same way.
+
+## Inputs and outputs
+
+The workspace's sources and installed dependencies are inputs, without declared outputs, runtime
+caches, and `node_modules/.vite`. The outputs of upstream tasks are inputs too, also indirect
+ones, so a change in generated files reruns the tasks that use them.
+
+In Nx, an output is a pattern for the cache and does not have to exist. Struo saves the files
+that match and restores them to their original paths. A missing coverage directory is fine when
+no coverage was requested. Patterns use the installed Nx's own matcher, including alternatives
+such as `{projectRoot}/dist/**/*.{js,d.ts}`.
+
+Output tokens take their values from the default configuration, including nested ones such as
+`{options.outputPath.base}`. With Nx 24, Struo also resolves fallbacks such as
+`{options.outputPath ?? dist/{projectRoot}}`. In a saved graph file, replace them with the
+resolved paths.
+
+Tasks named in the workspace's `test_targets` become [`nx_test`](/reference/prelude/nx_test)
+targets, with the same attributes.
+
 ## Sources
 
-- [Nx executors](https://nx.dev/concepts/executors-and-configurations)
-  describe the per-task contract Struo translates.
-- [Nx run-commands](https://nx.dev/nx-api/nx/executors/run-commands)
-  defines the shell command executor that Struo runs natively.
-- [Nx run-script](https://nx.dev/nx-api/nx/executors/run-script) defines
-  the package.json script executor that Struo runs natively.
+- [Nx executors](https://nx.dev/concepts/executors-and-configurations) describe the per-task
+  contract Struo translates.
+- [Nx run-commands](https://nx.dev/nx-api/nx/executors/run-commands) defines the shell command
+  executor that Struo runs natively.
+- [Nx run-script](https://nx.dev/nx-api/nx/executors/run-script) defines the package.json script
+  executor that Struo runs natively.

@@ -1,71 +1,65 @@
 # `go_package_probe`
 
-Resolver-owned offline package evaluation against settled Go module versions.
-[`go_workspace`](/reference/prelude/go_workspace) generates these targets after
-graph-owned module selection. Do not declare them instead of a workspace seed
-or ordinary Go package targets.
+A `go_package_probe` lists the packages of a Go module, with their files, imports, and tests. Struo
+creates these targets for [`go_workspace`](/reference/prelude/go_workspace) once the versions of
+all modules are known. You don't declare them yourself.
 
-The target assembles an isolated native-layout module cache from authenticated
-graph outputs, then evaluates packages with Go's own build-constraint and import
-rules. Network acquisition is disabled. The JSON records in
-`packages.json` describe files, imports and tests for the selected build
-configuration. Native package evaluation is not allowed to choose different
-module versions; mismatches and unresolved package errors stop expansion.
+To see a project that leads to one, print its starter:
 
-The package scanner is compiled by its own action, keyed on the selected Go
-toolchain, into the target's `scan` output (`scan.exe` on Windows).
-
-The initial probe first runs the scanner once per directory, or once per group of
-directories in a module with more than 64. Each run reads the Go files of its
-directories and keeps the part package evaluation needs: everything up
-to the end of the imports, or the whole file when it embeds files or does not
-parse. Evaluation then sees those headers in place of the Go sources. An edit
-below the imports reruns one scan and leaves every evaluation
-cached. An edit that changes a package clause, a build constraint or an import
-evaluates packages again.
-
-The initial probe discovers local packages without waiting for every source
-archive. Follow-up consumer probes request only selected modules needed by
-their imports. Once a consumer's package closure is ready, unrelated source
-downloads need not delay its build. In a standalone module with graph pruning,
-an import-path prefix that appears only in the transitive module graph does
-not trigger an archive download when that archive has no source checksum.
-If Go actually needs it for package lookup, offline evaluation still fails.
+```sh
+struo query example go_package_probe go-module-resolution
+```
 
 ## Attributes
 
-| Attribute | Type | Default | Description |
-| --- | --- | --- | --- |
-| `state` | string | required | Resolver-produced JSON containing settled versions, source identities and file inventory |
-| `pattern` | string | required | Native package pattern; consumer patterns also request dependency metadata |
-| `tests` | bool | `false` | Include native test-package variants |
-| `all_tags` | bool | `false` | Resolver-owned update mode scanning main roots and explicitly requested packages under native AnyTags rules |
-| `go` | string | discovered Go command | Package evaluator command |
-| `cgo` | bool | `false` | Whether cgo participates in the selected configuration |
-| `_go_toolchain` | map&lt;string,string&gt; | `{}` | Resolver-owned selected SDK identity |
-| `_affected_srcs` | list&lt;string&gt; | `[]` | Resolver-owned manifest inputs for conservative graph-wide test selection |
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `state` | string | yes |  | Set by Struo: JSON with the chosen versions, the sources, and the list of files |
+| `pattern` | string | yes |  | Packages to read, as Go writes them, such as `./...` |
+| `tests` | bool | no | `false` | Read the test packages too |
+| `all_tags` | bool | no | `false` | Set by Struo for updates: read the packages with every build tag on |
+| `go` | string | no | discovered Go command | Go command |
+| `cgo` | bool | no | `false` | Whether cgo is on |
+| `_go_toolchain` | map&lt;string,string&gt; | no | `{}` | Set by Struo: the Go toolchain |
+| `_affected_srcs` | list&lt;string&gt; | no | `[]` | Set by Struo: manifests that select every test when they change |
 
-The `deps` role accepts authenticated `go_module` providers and the initial
-probe, whose headers the consumer probes reuse. The target emits `go_metadata`
-and `go_headers`, and exposes `build` with the `default` output group. Generated
-package/test targets own precise source, embed and runtime-data selection.
+## Dependency Edges
 
-In `all_tags` mode, `state` instead contains module records with logical `Path`,
-execution `Directory`, `Main`, optional workspace-relative `Workspace`, and
-explicitly requested import paths in `Packages`. A bounded import-only reader
-handles native build headers without invoking native dependency selection.
-The inventory separates ordinary and test imports. Excluded source trees are
-not traversed unless a requested package needs them. Local-file digests use
-workspace-relative paths; authenticated external source trees remain graph
-inputs. The resolver, not this scanner, decides which dependency tests to load.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `go_module`, `go_metadata` | The modules to read, and the first probe, whose results later ones reuse |
 
-The scanner caps files at 16 MiB, processed files at 100,000, quoted imports at
-10,000 per file, retained metadata at 8 MiB and encoded output at 16 MiB.
-Workspace-relative digest keys count against the retained budget. Non-UTF-8
-identity paths fail instead of being normalized into colliding JSON keys.
-Explicitly requested providers remain visible even when every Go file is
-excluded, preserving ambiguity checks. Package-local errors are deferred until
-a package is reached; admission estimates remain subject to the command's
-memory budget. Generic resolver-input limits also apply before execution.
-Neither probe mode discovers undeclared module versions or provides full
-native update semantics.
+## Providers and verbs
+
+The target emits `go_metadata` and `go_headers`. Its verb is `build`, with the `default` output
+group. It writes the packages to `packages.json`.
+
+## How packages are read
+
+Struo puts the modules in an isolated module cache and reads the packages with Go's own rules for
+build tags and imports, without the network. When Go would need another version of a module, or a
+package can't be read, the build stops.
+
+The first probe reads your own packages and doesn't wait for modules to download. Later ones ask
+for just the modules that a package imports. When only the prefix of an import path appears in the
+requirements of other modules, and the module has no checksum, Struo doesn't download it. If Go
+needs it after all, the build fails.
+
+The scanner that reads the files is compiled once for each Go toolchain, into the `scan` output
+(`scan.exe` on Windows). It runs once per directory, or once per group of directories in a module
+with more than 64, and keeps only the part of each file up to the end of the imports. A file that
+embeds others or doesn't parse is kept whole. An edit below the imports therefore repeats one scan
+and nothing else. An edit to a package name, a build tag, or an import reads the packages again.
+
+## Update mode
+
+With `all_tags`, which `operation = "tidy"` of a
+[`go_module_resolution`](/reference/prelude/go_module_resolution) uses, the scanner reads the imports
+of every file whatever its build tags are, and keeps ordinary imports and test imports apart. It
+skips directories that Go leaves out, unless a package you asked for is in one. `state` then lists
+the modules, with their `Path`, `Directory`, `Main`, and `Workspace`, and the import paths to read in
+`Packages`.
+
+One scan reads at most 100,000 files of up to 16 MiB each, with at most 10,000 imports per file. It
+keeps at most 8 MiB of results and writes at most 16 MiB. A path that isn't UTF-8 fails. An error in
+a package counts only when something needs that package.

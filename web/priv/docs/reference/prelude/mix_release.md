@@ -1,26 +1,35 @@
 # `mix_release`
 
-Assembles a Mix release from a compiled `mix_project`.
+A `mix_release` assembles a Mix release from a compiled
+[`mix_project`](/reference/prelude/mix_project). Declare one for each release you ship.
+`mix_workspace` creates one for a plain Mix project.
 
-## Description
+## Example
 
-`mix_release` depends on exactly one target that provides `mix_project`. It
-stages the project manifest, lockfile, configuration, declared data and tools,
-the compiled project environment, and separately cached dependency
-applications into an isolated project. The complete compiled environment includes
-compiler-generated resources outside application and consolidation directories,
-so pre-release asset tasks can consume them after a cache restore. Dependency
-application overlays restore the enclosing build tree first.
+```starlark
+mix_project(
+    name = "application_prod",
+    srcs = ["lib/**/*"],
+    deps = ["./dependencies_prod"],
+    app_name = "greeting",
+    mix_env = "prod",
+)
 
-Optional `pre_tasks` run as ordered, exact task argument vectors before release
-assembly. The release task runs with compilation and dependency checks
-disabled, so it consumes the graph outputs instead of rebuilding them. The
-assembled release is cacheable by default.
+mix_release(
+    name = "release",
+    srcs = ["mix.exs"],
+    deps = ["./application_prod"],
+    manifest = "mix.exs",
+    config = ["config/**/*.exs"],
+    pre_tasks = [["assets.deploy"]],
+)
+```
 
-Release artifacts are specific to the host operating system and processor
-architecture used to assemble them. The release uses the `mix_env` selected by
-its `mix_project` dependency. Use a production-environment project when the
-artifact is intended for deployment.
+Print the complete starter, with its source files:
+
+```sh
+struo query example mix_release mix-project-minimal
+```
 
 ## Attributes
 
@@ -46,39 +55,29 @@ artifact is intended for deployment.
 | --- | --- | --- |
 | `deps` | `mix_project` | Exactly one compiled first-party Mix project |
 
-## Providers
+## Providers and verbs
 
-The target emits `mix_release` with the assembled `release_dir`, release log,
-warning log, application name, and affected inputs.
-
-## Verbs
+The target emits `mix_release`.
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `release` |
 
-## Example
+The provider contains the assembled `release_dir`, the release log, the warning log, the
+application name, and the inputs that affect it.
 
-```starlark
-mix_project(
-    name = "application_prod",
-    srcs = ["lib/**/*"],
-    deps = ["./dependencies_prod"],
-    app_name = "greeting",
-    mix_env = "prod",
-)
+## How a release is assembled
 
-mix_release(
-    name = "release",
-    srcs = ["mix.exs"],
-    deps = ["./application_prod"],
-    manifest = "mix.exs",
-    config = ["config/**/*.exs"],
-    pre_tasks = [["assets.deploy"]],
-)
-```
+Struo copies the manifest, lockfile, configuration, data, tools, the compiled project, and its
+dependencies into a private project. It runs `pre_tasks` there in order, such as
+`assets.deploy`, and then `mix release` with compilation and dependency checks turned off. Files
+that compilers generated outside the application directory are there too, so asset tasks can use
+them even when the project came from the cache.
+
+The release uses the `mix_env` of its `mix_project`, so point it at a `prod` project for
+deployment. It runs only on the operating system and processor architecture it was assembled on.
 
 ## Sources
 
-- [Mix releases](https://hexdocs.pm/mix/Mix.Tasks.Release.html) documents
-  release naming, configuration, assembly, and runtime behavior.
+- [Mix releases](https://hexdocs.pm/mix/Mix.Tasks.Release.html) documents release naming,
+  configuration, assembly, and runtime behavior.

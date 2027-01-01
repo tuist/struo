@@ -65,7 +65,7 @@ Server reply:
   "result": { "protocolVersion": "2025-11-25",
               "capabilities": { "tools": {} },
               "serverInfo": { "name": "struo-mcp", "version": "0.0.0" },
-              "instructions": "Struo is a self-describing build graph…" } }
+              "instructions": "Struo is an automation engine. …" } }
 ```
 
 ## Error model

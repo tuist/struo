@@ -1,12 +1,15 @@
 # `swift_package_pin`
 
-Synthetic locked Swift package identity.
+A `swift_package_pin` is one locked package in a saved Swift package graph, so that queries can
+show it. [`swift_package_dependencies`](/reference/prelude/swift_package_dependencies) creates
+one for each package. You don't declare it yourself, and it cannot be built into anything. To
+build packages, use [`swift_package_workspace`](/reference/prelude/swift_package_workspace).
 
-## Description
+Print a starter that creates some:
 
-`swift_package_pin` is emitted by `swift_package_dependencies`. It makes the external package graph visible through the same typed graph and query surfaces as first-party targets. Users should not declare it directly.
-
-Each pin records the package identity, source location, locked state, checkout location, and dependencies on other pins. Source-control packages retain versions, revisions, and branches. Registry packages also retain their checksum. Local packages use a `local` identity suffix.
+```sh
+struo query example swift_package_pin swift-package-dependencies-minimal
+```
 
 ## Attributes
 
@@ -22,27 +25,27 @@ Each pin records the package identity, source location, locked state, checkout l
 | `checksum` | string | no | Locked registry checksum |
 | `checkout_path` | string | no | Workspace-relative checkout path reported by Swift Package Manager |
 
-## Dependency edges
+Packages from source control keep their version, revision, and branch. Registry packages also
+keep their checksum. The name of a local package ends in `local`.
+
+## Dependency Edges
 
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `swift_package_pin` | Locked transitive package dependencies |
 
-## Providers
+## Providers and verbs
 
-The target emits `swift_package_pin`. Its provider repeats the lock identity and lists the identities of its direct package dependencies.
-
-## Verbs
+The target emits `swift_package_pin`.
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | none |
 
-Pins support read-only snapshot inspection and have no compile action. The
-legacy `swift_package_dependencies` target also rejects builds. Use
-[`swift_package_workspace`](/reference/prelude/swift_package_workspace) for new
-package builds.
+The provider repeats the locked identity and lists the packages it depends on directly.
 
-## Upstream contract
+## Sources
 
-The fields follow Swift Package Manager's [`ResolvedPackagesStore`](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/PackageGraph/ResolvedPackagesStore.swift) model.
+- Swift Package Manager's
+  [`ResolvedPackagesStore`](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/PackageGraph/ResolvedPackagesStore.swift)
+  defines the fields.

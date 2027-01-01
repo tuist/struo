@@ -1,28 +1,36 @@
 # `zig_configure`
 
-Struo-native configured Zig library target.
+A `zig_configure` compiles a Zig library with settings such as `mode` and `threaded`, as a
+static or shared library. It takes the same settings as
+[`zig_static_library`](/reference/prelude/zig_static_library) and
+[`zig_shared_library`](/reference/prelude/zig_shared_library). Declare one when one target
+should be able to switch between the two.
 
-## Description
+## Example
 
-Compiles a Zig library with configuration declared directly on the target. Set
-`output = "static"` for `zig build-lib`, or `output = "shared"` for
-`zig build-lib -dynamic`.
+```starlark
+zig_configure(
+    name = "math_release",
+    deps = ["./math"],
+    mode = "release_fast",
+    threaded = "single",
+    output = "static",
+)
+```
 
-The root can be set with `main`, or omitted when `deps` contains exactly one
-Zig module dependency. C provider deps contribute headers, definitions, include
-directories, library inputs, and linker flags.
+`math` is a [`zig_library`](/reference/prelude/zig_library). Set the root file with `main`. You
+can leave it out when `deps` contains exactly one Zig module.
 
-Canonical module names are generated from target labels with collision-safe
-escaping. `import_names` keys must match exactly one Zig module dependency by
-full label, short label name, import name, or canonical name; ambiguous or
-unknown keys fail validation.
+Print the complete starter, with its source files:
+
+```sh
+struo query example zig_configure zig-configure-library-minimal
+```
 
 ## Attributes
 
-This target accepts the complete build configuration attribute set documented by
-[`zig_static_library`](/reference/prelude/zig_static_library), including
-`import_name`, `import_names`, `strip`, `translate_c_identity`, `csrcs`, linker
-settings, and auxiliary output settings. It also accepts:
+All [attributes of `zig_static_library`](/reference/prelude/zig_static_library#attributes)
+apply. These are new or differ:
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -38,25 +46,22 @@ settings, and auxiliary output settings. It also accepts:
 | --- | --- | --- |
 | `deps` | `zig_module`, `zig_dependency_set`, `c_provider`, `llvm_ir_provider` | Zig modules, Zig dependency sets, C libraries and headers, and LLVM IR inputs |
 
-## Providers
+C dependencies add their headers, definitions, include directories, libraries, and linker flags.
 
-The target emits the same native provider fields as `zig_static_library` or
-`zig_shared_library`, depending on `output`.
+## Providers and verbs
 
-## Verbs
+The target emits `zig_static_library`, `zig_shared_library`, `c_provider`, `native_linkable`,
+`apple_linkable`, and `android_native_library`.
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `static_library`, `shared_library`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |
 
-## Example
+The provider fields are those of `zig_static_library` or `zig_shared_library`, depending on
+`output`.
 
-```starlark
-zig_configure(
-    name = "math_release",
-    deps = ["./math"],
-    mode = "release_fast",
-    threaded = "single",
-    output = "static",
-)
-```
+## Module names
+
+Struo makes a module's internal name from its target name, so two modules never collide. Each
+key of `import_names` must match exactly one Zig module dependency, by its full target name,
+short name, import name, or internal name. A key that matches none or several fails validation.

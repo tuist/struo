@@ -1,35 +1,38 @@
 # `mix_source_metadata`
 
-Evaluates a dependency manifest without selecting versions or fetching its dependencies; resolver-owned Git sources are acquired at an exact commit first.
+A `mix_source_metadata` evaluates the `mix.exs` of a project, path dependency, or Git dependency
+and reports its version and the dependencies it declares.
+[`mix_dependencies`](/reference/prelude/mix_dependencies) creates it while it resolves. You
+don't declare it yourself.
 
-See [`mix_dependencies`](/reference/prelude/mix_dependencies) for the workspace entry point.
+Print a starter that declares one of each kind in this group:
+
+```sh
+struo query example mix_source_metadata mix-acquisition-minimal
+```
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `source_root` | string | yes |  |  |
-| `mix_env` | string | no | `prod` |  |
-| `mix_target` | string | no | `host` |  |
-| `env` | map&lt;string, string&gt; | no | `{}` | Keyed dependency system environment used during manifest evaluation. |
-| `_mix_env_unset` | list&lt;string&gt; | no | `[]` | Resolver-owned dependency system environment removals. |
-| `_mix_context_inputs` | list&lt;string&gt; | no | `[]` | Resolver-owned supporting input globs projected at workspace-relative paths. |
-| `_mix_root` | bool | no | `false` | Resolver-owned root manifest evaluation mode. |
-| `_mix_manifest` | string | no | `mix.exs` | Resolver-owned root manifest path. |
-| `_mix_lockfile` | string | no | `mix.lock` | Resolver-owned native lock path. |
-| `_mix_publication` | string | no | `{}` | Resolver-owned original configuration, file and directory preimages. |
-| `_mix_git_url` | string | no | `` | Resolver-owned anonymous Git source URL. |
-| `_mix_git_revision` | string | no | `` | Resolver-owned immutable Git commit; absence requests retained references. |
-| `_mix_git_subdir` | string | no | `` | Resolver-owned project directory inside the acquired repository. |
-| `_mix_git_submodules` | bool | no | `false` | Resolver-owned recursive acquisition of exact nested Git pins. |
-| `_mix_source_app` | string | no | `` | Resolver-owned native application identity for local or acquired source metadata. |
-| `_mix_source_manager` | string | no | `` | Resolver-owned explicit or inherited native build manager. |
-| `_mix_git_offline` | bool | no | `false` | Resolver-owned cache-only Git acquisition policy. |
-| `_mix_git_refresh` | string | no | `initial` | Resolver-owned retained Git reference observation generation. |
-| `srcs_exclude` | list&lt;string&gt; | no | `[]` | Package-relative globs that test selection and test discovery bindings leave out of `srcs`. Generated local metadata targets list the build, dependency, and `node_modules` trees inside the dependency, which manifest evaluation never reads. |
+| `source_root` | string | yes |  | Directory of the project. All its files are inputs, apart from generated ones |
+| `mix_env` | string | no | `prod` | Mix environment to evaluate in |
+| `mix_target` | string | no | `host` | Mix target to evaluate for |
+| `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the evaluation, part of the cache key |
+| `srcs_exclude` | list&lt;string&gt; | no | `[]` | Package-relative globs that test selection leaves out of `srcs`, such as the dependency's own build and `node_modules` directories |
+
+Struo sets the attributes whose names start with `_`. Don't write them.
 
 ## Providers and verbs
 
-Providers: `mix_metadata`, `mix_source`.
+The target emits `mix_metadata` and `mix_source`.
 
-- `build`: output groups `default`.
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default` |
+
+## Details
+
+Evaluation runs with read-only access to the project and no network, and is never cached. It
+chooses no versions and fetches no dependencies. For a Git dependency, Struo first fetches the
+exact commit.

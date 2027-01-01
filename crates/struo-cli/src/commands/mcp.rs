@@ -54,7 +54,7 @@ use views::{TargetKindSummary, TargetView, VerbView};
 /// MCP protocol version we negotiate.
 const PROTOCOL_VERSION: &str = "2025-11-25";
 const SERVER_INSTRUCTIONS: &str = concat!(
-    "Struo is a self-describing build graph and cacheable automation server. ",
+    "Struo is an automation engine. It describes a project's work as a graph of targets and decides what to run, skip, or reuse. ",
     "For questions about this version of Struo, use struo_search_docs and pass a matching id to struo_read_docs. ",
     "Before inspecting a project, call struo_query_workspace to confirm the exact configured root and current graph state. ",
     "For a new typed graph with no named upstream rule, continue with struo_list_target_kinds. ",

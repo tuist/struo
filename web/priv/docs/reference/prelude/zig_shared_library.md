@@ -1,21 +1,27 @@
 # `zig_shared_library`
 
-Zig shared library target.
+A `zig_shared_library` compiles Zig code into a shared library that C, C++, and other native
+targets link. Declare one when code outside Zig uses your Zig code. With `android_abi`, Android
+apps can package the library too. Zig targets import a
+[`zig_library`](/reference/prelude/zig_library) instead.
 
-## Description
+## Example
 
-Compiles a Zig shared library with `zig build-lib -dynamic`. The root can be
-set with `main`, or omitted when `deps` contains exactly one Zig module
-dependency. The output is exposed as a C provider and, when `android_abi` is
-set, as an Android native-library provider.
+```starlark
+zig_shared_library(
+    name = "math",
+    srcs = ["src/**/*.zig"],
+    main = "src/math.zig",
+)
+```
 
-The target also declares a documentation action that emits the `zig_docs`
-output group.
+Set the root file with `main`. You can leave it out when `deps` contains exactly one Zig module.
 
-Canonical module names are generated from target labels with collision-safe
-escaping. `import_names` keys must match exactly one Zig module dependency by
-full label, short label name, import name, or canonical name; ambiguous or
-unknown keys fail validation.
+Print the complete starter, with its source files:
+
+```sh
+struo query example zig_shared_library zig-shared-library-minimal
+```
 
 ## Attributes
 
@@ -74,23 +80,29 @@ unknown keys fail validation.
 | --- | --- | --- |
 | `deps` | `zig_module`, `zig_dependency_set`, `c_provider`, `llvm_ir_provider` | Zig modules, Zig dependency sets, C libraries and headers, and LLVM IR inputs |
 
-## Providers
+C dependencies add their headers, definitions, include directories, libraries, and linker flags.
+
+## Providers and verbs
 
 The target emits `zig_shared_library`, `c_provider`, `native_linkable`, and
 `android_native_library`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `shared_library`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |
 
-## Example
+The build also generates documentation in the `zig_docs` group unless you set
+`emit_docs = False`.
 
-```starlark
-zig_shared_library(
-    name = "math",
-    srcs = ["src/**/*.zig"],
-    main = "src/math.zig",
-)
-```
+## Module names
+
+Struo makes a module's internal name from its target name, so two modules never collide. Each
+key of `import_names` must match exactly one Zig module dependency, by its full target name,
+short name, import name, or internal name. A key that matches none or several fails validation.
+
+## Caching and LLVM
+
+Struo compiles with LLVM, so the Zig compiler needs LLVM support for the target. A compilation
+that is not stripped bypasses the cache, because its debug information may differ between
+builds. Set `strip = True` to cache it. Adding `-fno-llvm` or an `@response` file to the flags
+also bypasses the cache.

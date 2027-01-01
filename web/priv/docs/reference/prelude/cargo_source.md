@@ -1,25 +1,29 @@
 # `cargo_source`
 
-One Cargo source acquired by its native archive checksum or exact Git commit.
+A `cargo_source` downloads the source of one crate and checks it against its checksum or Git
+commit. Struo creates one for each crate of a
+[`cargo_workspace`](/reference/prelude/cargo_workspace). You don't declare them yourself.
 
-See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace entry point.
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example cargo_source cargo-registry-package
+```
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `url` | string | yes |  |  |
-| `checksum` | string | yes |  |  |
-| `directory` | string | no |  | Workspace-relative selected package directory to snapshot for deferred checksum validation. Set `url` to an empty string in this mode. |
-| `revision` | string | no |  | Exact Git commit instead of an archive checksum, including recursively pinned Git submodules. |
+| `url` | string | yes |  | URL of the archive or the Git repository. Empty when `directory` is set |
+| `checksum` | string | yes |  | SHA-256 checksum of the archive. Empty for a Git repository |
+| `directory` | string | no |  | Package directory to copy instead, relative to the workspace root |
+| `revision` | string | no |  | Full Git commit ID, for a Git repository |
+| `submodules` | string | no | `recursive` | What to do with the Git submodules of the commit: `recursive`, `omit`, or `reject` |
+| `cache_urls` | list&lt;string&gt; | no | `[]` | URLs to try before `url` |
 
 ## Providers and verbs
 
-Providers: `cargo_source`.
+The target emits `cargo_source`. Its verb is `build`, without named output groups.
 
-- `build`: no named output groups.
-
-For directory sources, `cargo_workspace` validates the captured native manifest,
-checksum metadata, and present declared files before emitting compiler targets.
-The source snapshot itself does not resolve dependencies or validate the
-selected package graph.
+With `directory`, this target only copies the files. Struo checks the manifest and the
+checksums of the files before it compiles the crate.

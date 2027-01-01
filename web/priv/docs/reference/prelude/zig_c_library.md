@@ -1,18 +1,32 @@
 # `zig_c_library`
 
-Zig module generated from C provider headers.
+A `zig_c_library` translates the headers of a C library into a Zig module. Declare one to call C
+code from Zig. Targets that import the module also link the C library.
 
-## Description
+## Example
 
-Runs `zig translate-c` over headers from one or more `c_provider`
-dependencies and exposes the generated Zig source as a `zig_module`.
-The C provider link inputs are preserved so downstream Zig build targets can
-compile against the translated declarations and link against the native
-library inputs.
+```starlark
+c_library(
+    name = "native_math",
+    srcs = ["src/*.c"],
+    hdrs = ["include/native_math.h"],
+    includes = ["include"],
+)
 
-Set `translate_c_identity` when using a standalone `translate-c` path that can
-change in place and the action cache should distinguish different executable
-builds.
+zig_c_library(
+    name = "native_math_zig",
+    deps = ["./native_math"],
+    import_name = "native_math",
+)
+```
+
+Zig code that depends on `native_math_zig` uses it with `@import("native_math")`.
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example zig_c_library zig-c-library-with-c-provider
+```
 
 ## Attributes
 
@@ -46,22 +60,16 @@ builds.
 | --- | --- | --- |
 | `deps` | `c_provider` | C provider dependencies whose headers are translated and whose link inputs are propagated |
 
-## Providers
+## Providers and verbs
 
 The target emits `zig_module`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `source` |
 
-## Example
+## Translation
 
-```starlark
-zig_c_library(
-    name = "native_math_zig",
-    deps = ["./native_math"],
-    import_name = "native_math",
-)
-```
+Struo runs `zig translate-c`, or a standalone `translate-c` program when you set `translate_c`.
+When that program can change while its path stays the same, set `translate_c_identity` to its
+version, so that the cache tells the versions apart.

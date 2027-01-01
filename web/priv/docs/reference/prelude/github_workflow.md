@@ -1,17 +1,26 @@
 # `github_workflow`
 
-One [GitHub Actions](https://docs.github.com/actions) workflow.
+A `github_workflow` is one [GitHub Actions](https://docs.github.com/actions) workflow file.
+[`github_workflows`](/reference/prelude/github_workflows) adds one for each file. You don't
+declare it yourself.
 
-## Description
+Its name is the file's name, which is also how GitHub's own command line names a workflow:
+`.github/workflows/ci.yml` is `ci.yml`. It depends on the workflow's jobs.
 
-[`github_workflows`](/reference/prelude/github_workflows) adds this target for each
-workflow file. Its name is the file's name, which is also how GitHub's own command line
-names a workflow: `.github/workflows/ci.yml` is `ci.yml`. It depends on the workflow's
-jobs.
+## Example
 
-`struo run ci.yml --event event.json` [runs the
-workflow](/reference/prelude/github_workflows#run-workflows-for-an-event). It fails
+```sh
+struo run ci.yml --event event.json
+```
+
+This [runs the workflow](/reference/prelude/github_workflows#run-workflows-for-an-event). It fails
 when a job failed or could not run, or when the event does not start the workflow.
+
+Print a repository with a workflow:
+
+```sh
+struo query example github_workflow github-workflow
+```
 
 ## Attributes
 
@@ -23,21 +32,16 @@ when a job failed or could not run, or when the event does not start the workflo
 | `not_started` | string | no | | Why the event given to `struo run` does not start the workflow |
 | `_optional_resolution` | bool | no | `false` | Set on a file GitHub would reject, so that it does not stop queries about the rest of the graph |
 
-## Dependency edges
+## Dependency Edges
 
-| Edge | Expected providers | Description |
+| Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `job` | The jobs of the workflow |
 
-## Providers
+## Providers and verbs
 
-The target emits `jobs`, the result of each job, and `summary` when you run it.
-
-## Example
-
-```sh
-struo query example github_workflow github-workflow
-```
+The target emits `jobs`, the result of each job, and `summary` when you run it. Its verb is `run`,
+with the `default` output group.
 
 ## Sources
 

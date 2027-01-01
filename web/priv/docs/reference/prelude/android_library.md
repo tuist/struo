@@ -1,17 +1,25 @@
 # `android_library`
 
-Android library target.
+An `android_library` compiles Java and Kotlin code for Android, with optional resources, into
+a JAR and an AAR that apps and other libraries use. Declare one for each reusable part of an
+app.
 
-## Description
+## Example
 
-Compiles Android Java and Kotlin sources with optional resources into a classes
-jar, a static resource package, and an AAR. Downstream Android targets
-consume the emitted jars, resource package, and any transitive native library
-providers through the normal `deps` edge. Prefer a separate
-`android_resource` target for reusable resources and assets.
+```starlark
+android_library(
+    name = "Greeting",
+    srcs = ["src/**/*.kt"],
+    namespace = "dev.struo.greeting",
+    manifest = "AndroidManifest.xml",
+)
+```
 
-JAR and AAR packaging uses JDK 17 or newer `jar` with fixed entry timestamps,
-so filesystem modification times do not change archive contents.
+Print the complete starter, with its source files:
+
+```sh
+struo query example android_library android-library-minimal
+```
 
 ## Attributes
 
@@ -22,10 +30,10 @@ so filesystem modification times do not change archive contents.
 | `resource_dirs` | list&lt;string&gt; | no | `["res"]` | Resource roots passed to `aapt2 compile` |
 | `assets` | list&lt;string&gt; | no | `[]` | Android asset file glob patterns |
 | `asset_dirs` | list&lt;string&gt; | no | `["assets"]` | Asset roots packaged into the AAR |
-| `assets_dir` | string | no |  | Single package-relative asset root alias |
+| `assets_dir` | string | no |  | One asset root, as another way to write `asset_dirs` |
 | `namespace` | string | no |  | Java package for generated R classes |
-| `custom_package` | string | no |  | Alias for generated R package |
-| `package` | string | no |  | Generated R package fallback |
+| `custom_package` | string | no |  | Java package for generated R classes, as in Bazel. Used instead of `namespace` when both are set |
+| `package` | string | no |  | Java package for generated R classes when `namespace` and `custom_package` are unset |
 | `compile_sdk` | int | no | highest installed | Android SDK API level used for android.jar |
 | `min_sdk_version` | int | no | `23` | Minimum Android API level |
 | `target_sdk_version` | int | no | `compile_sdk` | Target Android API level |
@@ -37,10 +45,11 @@ so filesystem modification times do not change archive contents.
 | `kotlinc_opts` | list&lt;string&gt; | no | `[]` | Additional `kotlinc` flags |
 | `source_sets` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | Kotlin Multiplatform source set name, such as `commonMain`, to Kotlin source patterns, each compiled as its own fragment. Kotlin sources in `srcs` form the Android fragment, which refines every source set |
 | `source_set_depends_on` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | Source set name to the source sets it depends on |
-| `neverlink` | bool | no | `false` | Keep this library on compile classpaths while omitting its runtime dependency closure from application classpaths |
+| `neverlink` | bool | no | `false` | Use this library only for compiling, and leave it and what it needs at run time out of applications |
 
-Tool override attrs are also available for `javac`, `jar`, `java`,
-`java_home`, `kotlinc`, `kotlin_home`, `kotlin_stdlib`, and `aapt2`.
+To use another copy of a tool than the one Struo finds, set its path in `javac`, `jar`,
+`java`, `java_home`, `kotlinc`, `kotlin_home`, `kotlin_stdlib`, or `aapt2`. All are
+strings and optional.
 
 Accepted but unsupported attributes: `enable_data_binding`, `idl_srcs`,
 `idl_import_root`, `idl_parcelables`, `idl_preprocessed`, `plugins`, and
@@ -66,18 +75,6 @@ The target emits `android_library`, `android_archive`, and
 | --- | --- |
 | `build` | `default`, `jar`, `aar`, `resources` |
 
-## Source References
-
-Target kind discovery returns these external concepts for partial graph
-adoption:
-
-- [`android_library` from Bazel rules_android](https://bazelbuild.github.io/rules_android/#android_library)
-- [`android_library` from Buck2](https://buck2.build/docs/prelude/rules/android/android_library/)
-- [`com.android.library` from the Android Gradle plugin](https://developer.android.com/build)
-
-Use them when the requested dependency slice needs one reusable Android
-library but does not need the complete source build.
-
 ## Outputs
 
 | Output | Location |
@@ -91,13 +88,18 @@ The AAR does not contain native libraries or ProGuard consumer rules. Struo
 targets still receive native libraries through `deps`. If you publish the AAR
 for other builds, distribute its native libraries and consumer rules separately.
 
-## Example
+Packaging needs `jar` from JDK 17 or newer. Entries get fixed timestamps, so the same
+content always gives the same JAR and AAR.
 
-```starlark
-android_library(
-    name = "Greeting",
-    srcs = ["src/**/*.kt"],
-    namespace = "dev.struo.greeting",
-    manifest = "AndroidManifest.xml",
-)
-```
+## Resources
+
+Put resources and assets that several targets share in an
+[`android_resource`](/reference/prelude/android_resource) target and list it in `deps`.
+Targets that depend on this library receive its JARs, its resource package, and the native
+libraries of everything in its `deps`.
+
+## The same target in other tools
+
+- [`android_library` in Bazel's rules_android](https://bazelbuild.github.io/rules_android/#android_library)
+- [`android_library` in Buck2](https://buck2.build/docs/prelude/rules/android/android_library/)
+- [`com.android.library` in the Android Gradle plugin](https://developer.android.com/build)

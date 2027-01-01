@@ -1,20 +1,25 @@
 # `rust_library`
 
-Rust library compiled with `rustc`.
+A `rust_library` compiles one of your Rust libraries with `rustc`. Declare one for each library
+when you write Rust targets yourself. In a plain Cargo project you don't need one:
+[`cargo_workspace`](/reference/prelude/cargo_workspace) creates these targets from `Cargo.toml`.
 
-## Description
+## Example
 
-Compiles a first-party Rust library target. Direct Rust deps are passed
-through `--extern`; transitive rlibs are exposed as dependency search
-paths for downstream Rust targets. The default output is an rlib. Final
-artifact targets may set `crate_type` to `staticlib`, `cdylib`, or
-`dylib`. Static libraries expose Apple linkable provider fields, and
-Android dynamic libraries expose Android application package
-native-library provider fields. Use
-[`rust_mobile_library`](/reference/prelude/rust_mobile_library) when one
-Rust target should emit both the Apple and Android native outputs.
-Use [`rust_test`](/reference/prelude/rust_test) when a Rust crate should run
-tests through Struo.
+```starlark
+rust_library(
+    name = "hello",
+    srcs = ["src/**/*.rs"],
+    crate_name = "hello",
+    edition = "2021",
+)
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example rust_library rust-library-minimal
+```
 
 ## Attributes
 
@@ -23,7 +28,7 @@ tests through Struo.
 | `crate_name` | string | no | target name | Rust crate name passed to `rustc`; `-` and `.` are rewritten as `_` when omitted |
 | `crate_root` | string | no | `src/lib.rs` | Package-relative library root |
 | `edition` | string | no | `2021` | Rust edition passed to `rustc` |
-| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names lowered to `--cfg=feature=...` flags |
+| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names passed as `--cfg=feature=...` flags |
 | `crate_features` | list&lt;string&gt; | no | `[]` | Bazel-compatible alias for `features` |
 | `target` | string | no | host target | Rust target triple passed to `rustc --target` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for rustc, matching Buck2's `env` attribute |
@@ -35,7 +40,7 @@ tests through Struo.
 | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
 | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` |
 | `linker` | string | no | empty | Optional linker path passed as `-C linker=...`; defaults to `cc` for host Unix binary-like targets and to the Android Native Development Kit clang wrapper for Android targets when available |
-| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags lowered to `-C link-arg=...` |
+| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags passed as `-C link-arg=...` |
 | `native_linkopts` | list&lt;string&gt; | no | `[]` | Linker flags propagated to native consumers such as Apple app or framework targets |
 | `exported_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible alias for native linker flags propagated to downstream native consumers |
 | `exported_post_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible propagated linker flags appended after normal exported linker flags |
@@ -64,12 +69,11 @@ tests through Struo.
 | `archiver` | string | no | `llvm-ar` or `ar` on PATH | Archiver path when `llvm_ir_mode` is enabled |
 | `python` | string | no | `python3` on PATH | Path to Python 3 used by the IR partitioner when `llvm_ir_partitions > 1` |
 
-Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
-`doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
-`mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Passing a non-empty value fails validation.
-Use `link_deps` and `proc_macro_deps` as keys in `dependencies`, not as
-top-level attributes.
+Struo also declares `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`, `doc_linker_flags`,
+`doc_named_deps`, `link_style`, `mapped_srcs`, `rpath`, `runtime_dependency_handling`, and
+`rustdoc_flags`, which other tools have, but does not support them: a non-empty value stops the
+build. `link_deps` and `proc_macro_deps` are dependency roles. Write them as keys of
+`dependencies`, not as attributes.
 
 ## Dependency Edges
 
@@ -80,14 +84,23 @@ top-level attributes.
 | `link_deps` | `c_provider` | Native libraries and linker options consumed by final Rust artifacts |
 | `build_script_deps` | `rust_build_script` | At most one target that compiles and runs this target's `build_script` without waiting for its normal dependencies; this target compiles with the script's output |
 | `srcs` | `files` | Targets named in `srcs`, such as a `genrule`, whose files are compiled with the crate at their source tree paths. `crate_root` may name one of them |
+| `build_deps` | `rust_crate`, `rust_proc_macro`, `rust_dependency_set`, `c_provider` | Dependencies compiled for this target's `build_script` |
 
-## Providers
+In a Cargo workspace, Struo also uses the roles `source_deps`, `resolution_deps`,
+`readiness_deps`, and `acquisition_deps` to order downloads and compilation. Don't write them.
 
-The target emits `rust_crate`, `native_linkable`, `apple_linkable`, and
-`android_native_library`. Native provider fields are populated only when
-the selected `crate_type` produces a native artifact that the consumer can
-use. With `llvm_ir_mode` set, the target also emits `llvm_ir_provider`, which
-Zig targets accept as a dependency.
+## Providers and verbs
+
+The target emits `rust_crate`, `llvm_ir_provider`, `native_linkable`, `apple_linkable`, and
+`android_native_library`.
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | `library` |
+
+The native providers have values only when `crate_type` makes something their consumers can use.
+With `llvm_ir_mode` set, the target also emits `llvm_ir_provider`, which Zig targets and
+[`llvm_binary`](/reference/prelude/llvm_binary) accept.
 
 ## Provider Record
 
@@ -106,12 +119,6 @@ Zig targets accept as a dependency.
 | `android_native_libraries` | list&lt;record&gt; | Direct Android native libraries with `abi` and `path` fields |
 | `transitive_android_native_libraries` | list&lt;record&gt; | Direct and dependency Android native libraries packaged into Android applications |
 
-## Verbs
-
-| Verb | Output groups |
-| --- | --- |
-| `build` | `library` |
-
 ## Outputs
 
 | Output | Location |
@@ -120,16 +127,13 @@ Zig targets accept as a dependency.
 | Static library | `.struo/out/<target>/lib<crate_name>.a` or `.lib` |
 | Dynamic library | `.struo/out/<target>/lib<crate_name>.dylib` or `.so`, `<crate_name>.dll` on Windows, and `<crate_name>.wasm` on WebAssembly targets |
 
-## Example
+## Choose a crate type
 
-```starlark
-rust_library(
-    name = "hello",
-    srcs = ["src/**/*.rs"],
-    crate_name = "hello",
-    edition = "2021",
-)
-```
+The default, `rlib`, is for other Rust targets. Set `crate_type` when the result leaves Rust:
 
-For mobile shared code that needs both Apple and Android artifacts from
-one label, use [`rust_mobile_library`](/reference/prelude/rust_mobile_library).
+- `staticlib` for Apple targets, which link it.
+- `cdylib` or `dylib` for Android apps, which package it.
+
+To give Apple and Android apps the same library from one target, use
+[`rust_mobile_library`](/reference/prelude/rust_mobile_library). To run the tests inside a
+library, declare a [`rust_test`](/reference/prelude/rust_test).

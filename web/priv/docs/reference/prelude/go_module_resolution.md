@@ -1,17 +1,8 @@
 # `go_module_resolution`
 
-Resolves native Go requirements as graph actions, with optional guarded update
-proposals. Use [`go_workspace`](/reference/prelude/go_workspace) when you also
-want package, command and test targets.
-
-Struo reads `go.mod`, `go.sum` and an optional `go.work` with its member manifests
-and checksums. Starlark owns minimum version selection, graph pruning,
-exclusions and replacement selection. Generated
-[`go_module_metadata`](/reference/prelude/go_module_metadata) actions acquire
-individual exact-version manifests or read local replacements. The resolver
-publishes a [`go_resolved_graph`](/reference/prelude/go_resolved_graph) only
-after selection converges. Native Go authenticates exact acquisitions; it does
-not select the graph.
+A `go_module_resolution` chooses the versions of a Go module's requirements and can propose changes
+to `go.mod` and `go.sum`. Declare one to update requirements or to preview `go mod tidy`. To build
+the module, use [`go_workspace`](/reference/prelude/go_workspace).
 
 ## Example
 
@@ -24,53 +15,63 @@ go_module_resolution(
 )
 ```
 
-The requirement must already exist in `go.mod`. Building `resolve` writes
-proposals, not source files. Review the generated `proposed` directory and use
-the explicit [source transaction](/reference/modules#go-requirement-previews)
-to apply the changes.
+This proposes version 1.2.3 of a module that `go.mod` already requires. Building `resolve` writes
+the new files to a `proposed` directory among its outputs. Review them, then
+[apply the change](/reference/modules#go-requirement-previews) to your sources.
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example go_module_resolution go-module-resolution
+```
 
 ## Attributes
 
-| Attribute | Type | Default | Description |
-| --- | --- | --- | --- |
-| `manifest` | string | `go.mod` | Package-relative module manifest |
-| `workspace_file` | string | unset | Package-relative `go.work`; member manifests and checksums participate in resolution |
-| `go` | string | discovered Go command | Command used for authenticated exact-version acquisition |
-| `metadata_refresh` | string | `declared-pins-v1` | Change this value to look up module metadata again instead of reusing saved answers |
-| `propose_updates` | bool | `false` | Emit native manifest/checksum proposals and an explicitly applicable guarded transaction |
-| `operation` | string | `reconcile` | Reconcile declared requirements, or use `tidy` to derive standalone Go 1.18+ requirements from known package providers |
-| `upgrade_versions` | map&lt;string,string&gt; | `{}` | Canonical exact upgrades of already declared standalone requirements; requires `propose_updates = true` |
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `manifest` | string | no | `go.mod` | Package-relative module manifest |
+| `workspace_file` | string | no | unset | Package-relative `go.work`; the manifests and checksums of its members count too |
+| `go` | string | no | discovered Go command | Go command that downloads and checks modules |
+| `metadata_refresh` | string | no | `declared-pins-v1` | Change this value to look up module metadata again instead of reusing saved answers |
+| `propose_updates` | bool | no | `false` | Write the changed `go.mod` and `go.sum`, and a change you can apply |
+| `operation` | string | no | `reconcile` | `reconcile` keeps the declared requirements consistent. `tidy` derives them from the imports, for a single module with Go 1.18 or later |
+| `upgrade_versions` | map&lt;string,string&gt; | no | `{}` | Exact versions to move declared requirements to. Needs `propose_updates = True`. Not for a `go.work` workspace |
 
-Include native manifests and checksum files in `srcs`; workspace members can
-use globs such as `**/go.mod` and `**/go.sum`. Missing optional checksum files
-are observed as absent. The generated `deps` role accepts `go_resolution`.
-The target emits `go_resolution` and exposes `build` without an output group.
-Its generated ready target owns the output files.
+List `go.mod` and `go.sum` in `srcs`. For a `go.work` workspace, use patterns such as `**/go.mod`
+and `**/go.sum`. A checksum file that doesn't exist counts as absent.
 
-## Update limits
+## Dependency Edges
 
-Exact requests reject undeclared modules, explicit downgrades, noncanonical or
-path-major-incompatible versions, version queries and workspace operations.
-The settled graph must select each requested version exactly. Legacy unpruned
-graphs retain their original selected versions as floors before applying
-upgrades; superseded requirements of the upgraded version do not become new
-constraints.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `go_resolution` | Set by Struo to the [`go_resolved_graph`](/reference/prelude/go_resolved_graph) that holds the output files |
 
-The default operation preserves existing comments, directives and checksum
-history while reconciling declared requirements. With `operation = "tidy"`,
-Struo scans main packages under native all-build-tags rules, follows ordinary
-and test imports, removes unused requirements, recomputes directness and prunes
-unused sums. The transaction guards source contents and directory membership,
-so adding a new source file invalidates an outstanding proposal. Include source
-globs such as `**/*.go` in `srcs` when requesting this operation.
+## Providers and verbs
 
-Tidy currently requires a standalone Go 1.18+ module with all import providers
-already represented by its selected requirements or replacements. It rejects
-workspace mode, simultaneous exact upgrades, `tool` and `ignore` directives,
-legacy compatibility graphs and missing providers rather than delegating to a
-native solver. Full `go get`, version discovery, reverse-dependency downgrades
-and import-derived `go work sync` remain unsupported. Ambiguous lookups fail;
-Struo does not yet promote test-only roots to disambiguate a graph after pruning.
-See
-[Module downloads](/reference/prelude/go_workspace#module-downloads) for proxy
-settings and private modules.
+The target emits `go_resolution`. Its verb is `build`, without named output groups.
+
+## How versions are chosen
+
+Struo follows Go's rules: the highest version that anything requires wins, with module graph
+pruning, `exclude`, and `replace`. It looks up each version in a
+[`go_module_metadata`](/reference/prelude/go_module_metadata) target. Go checks what it downloads
+and doesn't choose versions.
+
+## What an update can change
+
+`upgrade_versions` takes exact versions of modules that `go.mod` already requires, and fails for a lower
+version, a version that doesn't fit the module path, and a query such as `latest`. It also fails when
+another requirement leads to a different version. A module older than Go 1.17, whose `go.mod` doesn't list
+every requirement, keeps its current versions as a minimum.
+
+By default, an update keeps your comments, directives, and old checksums. With `operation = "tidy"`, Struo
+reads the imports of all packages and tests whatever their build tags, removes unused requirements and
+checksums, and corrects the `// indirect` comments. List the sources too, such as `**/*.go`, in `srcs`. A
+proposal no longer applies once a source file changes or is added.
+
+`tidy` needs a single module with Go 1.18 or later, whose requirements already provide every import. It
+fails for a `go.work` workspace, together with `upgrade_versions`, and with `tool` or `ignore` directives.
+It also fails when two modules could provide a package. Struo can't do what `go get` and `go work sync` do,
+such as finding new versions or downgrading. See
+[Module downloads](/reference/prelude/go_workspace#module-downloads) for proxy settings and private
+modules.

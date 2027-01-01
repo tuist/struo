@@ -4,22 +4,22 @@ use usage_rs::Subcommands;
 pub enum LoopCmd {
     /// Answer a loop's `ask_person` step, then continue with `struo run`.
     ///
-    /// The answer is recorded on the run that the inputs select. The next
+    /// Records the answer on the run that the inputs select. The next
     /// `struo run <loop>` reads it and moves past the step.
     Answer {
         /// Loop target id, such as `workflows/fix-issue`.
         #[usage(value_name = "LOOP")]
         loop_target: String,
-        /// Name of the `ask_person` step. A loop function that asks again
-        /// numbers its questions, such as `confirm:2`; the waiting run says
-        /// which one it asks.
+        /// Name of the `ask_person` step. When a loop function asks again, its
+        /// questions get numbers, such as `confirm:2`. The waiting run shows
+        /// which one to answer.
         #[usage(value_name = "STEP")]
         step: String,
-        /// The answer: `yes` or `no` for a loop function. For a `steps`
-        /// loop, JSON, or else a string.
+        /// The answer. A loop function takes `yes` or `no`. A loop with `steps`
+        /// takes JSON, and reads anything else as a string.
         #[usage(value_name = "ANSWER")]
         answer: String,
-        /// What to tell the loop function with a `yes` or `no`, such as why
+        /// Message for the loop function to go with a `yes` or `no`, such as why
         /// a plan is not good enough.
         #[usage(long, value_name = "TEXT")]
         note: Option<String>,
@@ -33,11 +33,11 @@ pub enum LoopCmd {
         run: Option<String>,
     },
 
-    /// Grant a run what a `require(granted(...))` asks for, at this terminal.
+    /// Give a run the permission that a `require(granted(...))` asks for.
     ///
-    /// Shows what the guarded steps can do and records the grant for the
-    /// run on this machine. It needs an interactive terminal. A run a
-    /// server started takes grants only from a person on the server.
+    /// Shows what the protected steps can do, then records the grant for the
+    /// run on this computer. Needs an interactive terminal. If a server started
+    /// the run, a person has to grant it on the server.
     Grant {
         /// Loop target id.
         #[usage(value_name = "LOOP")]
@@ -52,9 +52,9 @@ pub enum LoopCmd {
 
     /// Ask the configured server to run a loop at a commit.
     ///
-    /// The server reads the loop's rules from its activated definition and
-    /// starts a worker. A run for the same key that is still going is
-    /// returned instead of starting another.
+    /// The server reads the loop's rules from the definition activated there and
+    /// starts a worker. If a run for the same key is still going, the server
+    /// returns that one instead of starting another.
     Start {
         /// Loop target id.
         #[usage(value_name = "LOOP")]
@@ -65,7 +65,8 @@ pub enum LoopCmd {
         /// Loop input as `name=value`.
         #[usage(long, value_name = "NAME=VALUE")]
         input: Vec<String>,
-        /// Start a new run when the key's run has finished, failed, or was fenced.
+        /// Start a new run when the key's run has finished, has failed, or was
+        /// `fenced`, which means that a changed definition replaced it.
         #[usage(long)]
         restart: bool,
     },
@@ -79,35 +80,39 @@ pub enum LoopCmd {
 
     /// Advance one of the server's runs as its worker.
     ///
-    /// Takes the run's lease, reads the rules from the run's definition
-    /// revision, which must be checked out, writes the run's state back to
-    /// the server after every step, and gives the lease back when the run
-    /// stops. Servers start this with a launch token that works once; the
-    /// worker never uses a general credential for the run.
+    /// Servers start this command. You do not need it to use loops yourself.
+    ///
+    /// The worker takes a lease on the run, so that no other worker advances
+    /// it, and gives the lease back when the run stops. It reads the rules from
+    /// the run's definition revision, which must be checked out, and sends the
+    /// run's state to the server after every step. The launch token works once,
+    /// and the worker never uses a general credential for the run.
     Work {
         /// The run's id.
         #[usage(value_name = "RUN")]
         run: String,
-        /// A file holding the single-use launch token the server started
-        /// this worker with. The worker reads and deletes it.
+        /// File with the launch token from the server. The worker reads the file
+        /// and deletes it.
         #[usage(long, value_name = "PATH")]
         launch_token_file: std::path::PathBuf,
     },
 
-    /// Print the data-only record of every loop at HEAD.
+    /// Print or publish the loop definitions of the current commit.
     ///
-    /// A server reads loops from this record, so it never evaluates project
-    /// code: each loop's input schemas, key, and definition digest.
+    /// A server reads loops from this record, so it never runs the project's
+    /// code. The record has the input schemas, key, and definition digest of
+    /// each loop at `HEAD`.
     Activation {
-        /// Upload it to the configured server as HEAD's activation.
+        /// Send the record to the configured server, which activates the loops of
+        /// this commit.
         #[usage(long)]
         publish: bool,
     },
 
     /// Move a run's base to its merge base with the current base branch.
     ///
-    /// The base decides what `affected` steps and diffs compare against. Use
-    /// after merging the base branch into the run's commits; the run's
+    /// The base is the commit that `affected` steps and diffs compare against.
+    /// Use this after you merge the base branch into the run's commits. The
     /// commits themselves do not move.
     Rebase {
         /// Loop target id.

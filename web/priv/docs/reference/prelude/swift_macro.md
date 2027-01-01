@@ -1,33 +1,29 @@
 # `swift_macro`
 
-Swift compiler-plugin executable built for the host.
+A `swift_macro` compiles a Swift macro into the program that the Swift compiler calls while it
+builds your code. Declare one for each macro and list it in the `deps` of the
+[`apple_library`](/reference/prelude/apple_library) targets that use it. It needs macOS.
 
-## Description
+## Example
 
-Compiles Swift sources into a macOS host executable that the Swift compiler
-loads at compile time. The macro implementation typically depends on a
-swift-syntax checkout supplied through `deps`. Any
-[`apple_library`](/reference/prelude/apple_library) dependency edge that
-reaches a `swift_macro` target picks up the executable and declaring module
-automatically.
+```starlark
+swift_macro(
+    name = "StringifyMacro",
+    srcs = ["Sources/**/*.swift"],
+    deps = [
+        "//third_party/swift-syntax:SwiftSyntax",
+        "//third_party/swift-syntax:SwiftCompilerPlugin",
+    ],
+)
+```
 
-A macro is a tool for the targets that expand it, so its code stays out of what
-they link. A target that unit-tests the macro is the exception: it imports the
-module to reach the implementation types, so an
-[`apple_test_bundle`](/reference/prelude/apple_test_bundle) that depends on a
-macro compiles and links against it. A macro only ever builds for the host, so
-such a test target builds for the host too, and so does everything it depends
-on.
+Print the complete starter, with its source files:
+
+```sh
+struo query example swift_macro swift-macro-minimal
+```
 
 ## Attributes
-
-`explicit_modules` is a boolean, defaulting to `false`, that enables
-compiler-scanned, cacheable Swift and Clang module actions.
-`dependency_check` accepts `"off"` (the default) or `"error"`; checking
-requires explicit modules. See [explicit modules](/guide/graph/apple#explicit-modules-and-dependency-checks)
-for native propagation, dependency errors, and current limitations.
-The resolver-owned `_declared_deps` metadata preserves declarations before
-import inference and should not be authored manually.
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -35,6 +31,11 @@ import inference and should not be authored manually.
 | `module_name` | string | no | target name | Compiled module name (not configurable) |
 | `swift_flags` | list&lt;string&gt; | no | `[]` | Extra Swift compiler flags |
 | `xcode_developer_dir` | string | no |  | Pin a specific Xcode by overriding `DEVELOPER_DIR`. Folded into the action cache key |
+| `explicit_modules` | bool | no | `false` | Find and cache the modules each file imports as separate actions |
+| `dependency_check` | string | no | `off` | `off`, or `error` to reject imports that `deps` does not declare. Needs `explicit_modules` |
+
+See [explicit modules](/guide/graph/apple#explicit-modules-and-dependency-checks) for the last
+two. Struo sets the attributes whose names start with `_`. Don't write them.
 
 ## Dependency Edges
 
@@ -42,17 +43,15 @@ import inference and should not be authored manually.
 | --- | --- | --- |
 | `deps` | `apple_linkable`, `apple_generated_files` | Libraries and generated sources used to compile the plugin |
 
-## Providers
+## Providers and verbs
 
 The target emits `apple_swift_plugin`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `plugin_executable`, `swiftmodule` |
 
-## Provider record
+## Provider Record
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -68,15 +67,9 @@ The target emits `apple_swift_plugin`.
 | Plugin executable | `.struo/out/<target>/<module_name>-tool` |
 | Swift module | `.struo/out/<target>/<module_name>.swiftmodule` |
 
-## Example
+## Test a macro
 
-```starlark
-swift_macro(
-    name = "StringifyMacro",
-    srcs = ["Sources/**/*.swift"],
-    deps = [
-        "//third_party/swift-syntax:SwiftSyntax",
-        "//third_party/swift-syntax:SwiftCompilerPlugin",
-    ],
-)
-```
+The code that uses a macro does not link the macro's own code. A test of the macro is the
+exception: an [`apple_test_bundle`](/reference/prelude/apple_test_bundle) that depends on a
+macro also compiles and links against it, so that it can import the implementation. A macro
+builds only for the host, so such a test and everything it depends on build for the host too.

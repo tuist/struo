@@ -1,12 +1,12 @@
 # Model Context Protocol Tools
 
-Every tool the [`struo mcp`](/reference/cli/mcp) [Model Context Protocol](https://modelcontextprotocol.io/) server advertises in `tools/list`, with its input schema and a worked return example.
+The tools that [`struo mcp`](/reference/cli/mcp) gives a coding agent over the [Model Context Protocol](https://modelcontextprotocol.io/), each with its input schema and an example result. Tools that need `--allow-run` stay hidden until you start the server with it. [Model Context Protocol](/reference/mcp/) describes how results and errors are wrapped.
 
 ## `struo_query_artifacts`
 
-Inspect a target's portable artifact export contract without building.
+Show whether a target can export artifacts, and how, without building it.
 
-Matches `struo query artifacts <target>`. Returns verb support, provider declaration shape, metadata bounds, and publication commands. Unknown versioned interfaces are preserved as data, never executed automatically.
+Returns whether the target supports exporting, the shape of what it declares, the size limits for metadata, and the commands that publish it. Interfaces with a version Struo does not know are returned as data and never run. Matches `struo query artifacts <target>`.
 
 **Input schema**
 
@@ -33,9 +33,9 @@ Matches `struo query artifacts <target>`. Returns verb support, provider declara
 
 ## `struo_export_artifacts`
 
-Build and export a self-contained content-addressed artifact set.
+Build a target and export its artifacts to a local directory.
 
-Requires `struo mcp --allow-run`. Matches `struo artifact export <target>`. Packages declared outputs using bounded streaming copies. Does not publish remotely or start compute. The output option selects the parent directory; the package directory is named by immutable root digest. config accepts KEY=VALUE configuration overrides.
+Requires `struo mcp --allow-run`. Copies the declared outputs into a self-contained package directory named by the digest of its contents. Does not publish anything or start remote compute; use `struo_publish_artifacts` to publish. `output` selects the parent directory. `config` takes `KEY=VALUE` configuration overrides. Matches `struo artifact export <target>`.
 
 **Input schema**
 
@@ -71,9 +71,9 @@ Requires `struo mcp --allow-run`. Matches `struo artifact export <target>`. Pack
 
 ## `struo_publish_artifacts`
 
-Explicitly publish exported artifacts through named infrastructure.
+Publish a target's artifacts through an infrastructure provider.
 
-Requires `struo mcp --allow-run` and authorization to publish to the selected infrastructure. Matches `struo artifact publish <target>`. Defaults to `use_infrastructure(artifacts = ...)`; provider overrides its name. local retains arbitrary artifact types. Check the selected provider's supported formats and retry guarantees before publishing or retrying. A cache hit never skips publication. Publishing does not run the published content. config accepts KEY=VALUE overrides; track is publication context, not content identity.
+Requires `struo mcp --allow-run` and authorization to publish to the selected infrastructure. Publishes to the provider in `use_infrastructure(artifacts = ...)` unless `provider` names another; `local` keeps artifacts of any type on this computer. Check the provider's supported formats and retry guarantees before publishing or retrying. A cache hit never skips publication. Publishing does not run the published content. `track` labels the publication and does not change the digest of the content. `config` takes `KEY=VALUE` configuration overrides. Matches `struo artifact publish <target>`.
 
 **Input schema**
 
@@ -173,9 +173,9 @@ Pass an id from `struo_search_docs`, including its #heading for a single section
 
 ## `struo_query_workspace`
 
-Return the configured workspace root, root manifest state, graph loading state, and next calls.
+Show which workspace Struo uses, whether its graph loads, and which tools to call next.
 
-Call this first when filesystem tools and the Struo server may have different working directories. The result identifies the exact workspace every other Struo tool uses, reports the target operating system, architecture, and ordered selection tokens, reports whether the root manifest exists, lists loaded packages and target count, preserves graph loading errors as data, and recommends the next discovery or validation call. The matching command-line operation is `struo query workspace --format json`.
+Call this first when filesystem tools and the Struo server may have different working directories. Every other Struo tool uses the workspace in `root`. The result also gives the target operating system and architecture, the tokens that `select()` matches in order, whether the root `struo.star` exists, the packages, and the number of targets. An error while loading the graph is part of the result and does not fail the call. Matches `struo query workspace --format json`.
 
 **Input schema**
 
@@ -287,9 +287,9 @@ Reads only the root `struo.star` and the files it loads, without walking the rep
 
 ## `struo_list_triggers`
 
-List root trigger declarations and their separately activated snapshot.
+List the triggers in the root struo.star and the ones in effect.
 
-Reads data-only root manifest metadata and activation state without loading the graph or evaluating project modules. Candidate declaration edits do not replace the activated contract. Matches `struo query triggers`.
+`triggers` lists what `struo.star` declares now, and `activation` holds the triggers in effect. Editing `struo.star` does not change `activation`; `struo_activate_triggers` does. Does not load the graph or evaluate project modules. Matches `struo query triggers`.
 
 **Input schema**
 
@@ -309,9 +309,9 @@ Reads data-only root manifest metadata and activation state without loading the 
 
 ## `struo_validate_trigger`
 
-Validate one data-only trigger declaration: its event, refs or ref patterns, and configured invocations.
+Check one proposed trigger: its event, its refs or ref patterns, and what it runs.
 
-Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, verb, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. An invocation names one `target`, or sets `affected: true` with verb `test` to run the tests the change affects. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.
+Takes `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, verb, configuration: { os, arch, tokens, platform?, flags? } }] } }`. Each entry of `invoke` names one `target`, or sets `affected: true` with the verb `test` to run the tests the change affects. Always give `os`, `arch`, and `tokens`; use an empty list when no extra tokens are needed. `platform` names a platform and `flags` maps flag names to values. The root `struo.star` declares both, and they apply as `--config` values. They are checked when the trigger runs, not here. Does not load the graph or evaluate project modules, so a valid trigger can still name a target that does not exist or fails. Matches `struo query validate-trigger --file <path>`.
 
 **Input schema**
 
@@ -453,9 +453,9 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, v
 
 ## `struo_edit_triggers`
 
-Atomically create, replace, or delete root trigger declarations without activating them.
+Create, replace, or delete triggers in the root struo.star without activating them.
 
-Requires `struo mcp --allow-run`. Applies an ordered operation batch to the triggers in the root struo.star. An update replaces the complete declaration identified by id. A rejected batch leaves the manifest unchanged; no edit changes the activated snapshot. Matches `struo edit triggers --file <path>`; the CLI also accepts stdin.
+Requires `struo mcp --allow-run`. Applies the operations in order, either all or none. An `update` replaces the whole trigger with that `id`. The triggers in effect stay as they are until you call `struo_activate_triggers`. Matches `struo edit triggers --file <path>`.
 
 **Input schema**
 
@@ -771,9 +771,9 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
 
 ## `struo_activate_triggers`
 
-Activate root trigger declarations from an exact committed definition revision.
+Put the triggers of a commit into effect.
 
-Requires `struo mcp --allow-run`. Replaces the activated snapshot separately from candidate edits, using declarations from the full source revision supplied by the caller. Activation is local state, not authenticated event provenance or external required-check authorization. Matches `struo edit activate-triggers --revision <full-sha>`.
+Requires `struo mcp --allow-run`. Replaces the triggers in effect with the ones that `struo.star` declares at `revision`, a full commit hash. Edits that are not committed have no effect. The activation is local to this workspace. It does not prove where an event came from or authorize a required check on the code host. Matches `struo edit activate-triggers --revision <full-sha>`.
 
 **Input schema**
 
@@ -801,9 +801,9 @@ Requires `struo mcp --allow-run`. Replaces the activated snapshot separately fro
 
 ## `struo_plan_trigger`
 
-Simulate an event against one activated trigger without executing work.
+Show what an activated trigger would run for an event, without running it.
 
-Matches the event and ref against the activated declaration's event and ref patterns and returns its target or affected-test, verb, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.
+Compares the event and ref with the trigger's event and ref patterns, and returns the targets or affected tests it selects, with their verbs and configurations. Does not load the graph, evaluate project modules, verify where the event came from, or publish a status. To run the trigger, call `struo_run_trigger`. Matches `struo query trigger-plan <id> --file <event-path>`.
 
 **Input schema**
 
@@ -865,9 +865,9 @@ Matches the event and ref against the activated declaration's event and ref patt
 
 ## `struo_run_trigger`
 
-Execute an activated trigger on the existing CI worker within one resource budget.
+Run everything an activated trigger selects for an event, on this computer.
 
-Requires `struo mcp --allow-run`. Executes the activated exact configured invocations using the supplied local event document and the server's memory budget. The event does not authenticate origin or authorize privileges. The CI worker remains responsible for isolation, lifecycle, credentials, and external checks. No native webhook, controller, or status publication is created. A failed aggregate returns isError while retaining the structured result. Matches `struo run --trigger <id> --event <event-path>`.
+Requires `struo mcp --allow-run`. Runs the trigger's targets or affected tests with the configurations it declares, within the server's memory budget. Struo does not verify where the event came from, and the event grants no permissions. Isolation, credentials, and reporting a status to the code host stay with the CI job that runs the server. If any part fails, the call returns `isError` together with the full result. Matches `struo run --trigger <id> --event <event-path>`.
 
 **Input schema**
 
@@ -931,7 +931,7 @@ Requires `struo mcp --allow-run`. Executes the activated exact configured invoca
 
 List every declared target in the workspace, optionally filtered by target kind.
 
-Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed verbs. The optional `target` argument returns that target and everything it depends on, as `struo query targets <target>` does; it accepts the path of a script with `# struo` lines, and a script's record carries its `inputs` and `outputs`. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.
+Returns one entry per target with its id, package, name, kind, visibility rules, dependencies, and verbs, as `struo query targets --format json` does. For a target's sources and attributes, call `struo_get_target`. Pass `target` to get that target and everything it depends on. It also accepts the path of a script with `# struo` lines, whose record has `inputs` and `outputs`. Pass `kind` to get only one target kind. A target that needs a tool this computer does not have, such as a platform SDK, stays in the list with its `diagnostics`; any other loading error fails the call. A target that cannot be built for the current configuration has `incompatible`, which lists the `unmet` tokens of `target_compatible_with`. When the cause is a dependency, `through` gives the chain that leads to it.
 
 **Input schema**
 
@@ -968,9 +968,9 @@ Returns the same record shape as `struo query targets --format json`: one entry 
 
 ## `struo_query_verbs`
 
-Return the verbs (`build`, `lint`, `run`, `test`) a target exposes, with their output groups and required inputs.
+List a target's verbs (`build`, `lint`, `run`, `test`) and what each produces and needs.
 
-Returns the same record `struo query verbs <target> --format json` emits: the target's id and kind plus one entry per verb with its output groups (what running the verb produces) and required outputs (what it depends on having built).
+Returns the target's id and kind, and one entry per verb. `output_groups` names what running the verb produces, and `requires_outputs` names what must be built first. Matches `struo query verbs <target> --format json`.
 
 **Input schema**
 
@@ -1007,9 +1007,9 @@ Returns the same record `struo query verbs <target> --format json` emits: the ta
 
 ## `struo_query_schema`
 
-Return the typed contract for a target kind: attributes, dep edges, providers, verbs, source references, and runnable starters.
+Return the schema of a target kind: its attributes, dependencies, providers, verbs, and starter examples.
 
-Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed verbs, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_query_example` to read the files of a starter.
+Read this before you write a target of this kind. Each attribute has its type and says whether it is required, whether `select()` can set it (`configurable`), and which values it allows. Do not use attributes marked `implemented: false`: validation rejects them. The schema also lists the providers that dependencies must have, the providers the target gives, the tools it needs, and `source_references`, the rules of other build systems it corresponds to. Call `struo_query_example` to read the files of an example. Matches `struo query schema <kind> --format json`.
 
 **Input schema**
 
@@ -1058,9 +1058,9 @@ Returns the target kind schema (the typed contract a target of that kind must ma
 
 ## `struo_query_example`
 
-Return the complete file bundle for one target kind starter example.
+Return every file of one starter example of a target kind.
 
-Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. Adapt the starter to the project instead of copying it: its source files, target names, and paths are samples. A starter that is a complete project, or that has binary files, is best written to disk by a script that reads the JSON output of the command.
+`struo_list_target_kinds` and `struo_query_schema` list the slugs. Adapt the starter to the project instead of copying it: its source files, target names, and paths are samples. Text files have `contents`; binary files have `contents_base64`. To write a whole starter to disk, or one with binary files, use a script that reads the JSON output of the matching command, `struo query example <kind> <slug> --format json`.
 
 **Input schema**
 
@@ -1100,9 +1100,9 @@ Returns the same record as `struo query example <kind> <slug> --format json`: th
 
 ## `struo_list_target_kinds`
 
-List target kinds with their docs, external source references, and example slugs, optionally filtered by ecosystem or intent.
+Find target kinds by ecosystem or task, with a description and starter examples for each.
 
-Lightweight discovery entry point. Returns matching target kinds with documentation, external build-system concepts they can partially replace, and bundled starter examples. When the request names one or more ecosystems or runner families, include all of their names in the short `query` copied from the request. Struo combines those specific matches while ignoring generic intent words, which lets a harness discover every native test integration in a mixed repository with one call. Omit the query when the intent is unknown. Call `struo_query_schema` for the full contract of each chosen target kind. The matching command-line operation is `struo query target-kinds --query <text> --format json`.
+Start here to choose a target kind. When the request names ecosystems or test runners, put all of their names in one short `query`, copied from the request. Struo returns the kinds of every one it recognizes and ignores general words, so one call covers a repository with several languages. Omit `query` when you do not know what to look for. `source_references` names the rules of other build systems that a kind can partly replace. Then call `struo_query_schema` for each kind you choose. Matches `struo query target-kinds --query <text> --format json`.
 
 **Input schema**
 
@@ -1140,9 +1140,9 @@ Lightweight discovery entry point. Returns matching target kinds with documentat
 
 ## `struo_query_module_contract`
 
-Return the complete project-module authoring contract, primitives, invariants, verb starters, and normalized result examples.
+Return everything needed to write a project module, which defines a target kind of your own.
 
-Use this when no discovered target kind covers an external rule or plugin. The result contains the exact Starlark declaration helpers, schema invariants, implementation context fields, generic host-analysis and action primitives, module registration snippet, maintenance loop, and runnable generic, lint, and test starters with normalized result examples. A coding harness can use it to author and maintain a project-local target kind without waiting for a built-in integration. The matching command-line operation is `struo query module-contract --format json`.
+Use this when no existing target kind covers an external rule or plugin. Returns the Starlark helpers that declare a kind, the rules its schema must follow, the fields of the implementation's `ctx`, the functions that inspect the computer and declare actions, the line that registers the module, and the steps to maintain it. Includes working starters for a general, a lint, and a test kind, with example results. Check the module with `struo_validate_module`. Matches `struo query module-contract --format json`.
 
 **Input schema**
 
@@ -1183,9 +1183,9 @@ Use this when no discovered target kind covers an external rule or plugin. The r
 
 ## `struo_fetch_external_source`
 
-Fetch bounded UTF-8 source code, metadata, or documentation from a public HTTPS address.
+Fetch source code, metadata, or documentation in UTF-8 from a public HTTPS address.
 
-Fetches an authoritative external rule, plugin, registry record, or build-system reference for a coding harness to inspect before generating a local Struo target kind. Only public HTTPS addresses are accepted, redirects are not followed, and response content is bounded to one mebibyte. The result includes the content, media type, digest, byte count, and truncation state. The matching command-line operation is `struo query external-source <url> --format json`.
+Use it to read the original rule, plugin, registry record, or build system reference before you write a Struo target kind for it. Accepts only public HTTPS addresses, does not follow redirects, and returns at most 1 MiB. The result has the content, its media type, digest, and size, and `truncated`, which is true when the content was cut. Matches `struo query external-source <url> --format json`.
 
 **Input schema**
 
@@ -1227,9 +1227,9 @@ Fetches an authoritative external rule, plugin, registry record, or build-system
 
 ## `struo_validate_module`
 
-Validate a project-local Starlark module and return its target kind contracts before registration or execution.
+Check a project's Starlark module and return the target kinds it defines, before struo.star registers it.
 
-Reads one workspace-relative module file, evaluates it with the public Struo declarations and generic primitives, and returns either its discovered target kind schemas or a structured repair diagnostic. Use it after a harness writes or updates an external-rule adaptation and before registering targets that depend on it. The matching command-line operation is `struo query validate-module <path> --format json`.
+Call it after you write or change a module and before you declare targets that use it. Evaluates the one file at `path` and returns the schemas of its target kinds, or diagnostics that say how to repair it. Matches `struo query validate-module <path> --format json`.
 
 **Input schema**
 
@@ -1264,9 +1264,9 @@ Reads one workspace-relative module file, evaluates it with the public Struo dec
 
 ## `struo_get_target`
 
-Return one resolved target with its sources, dependency roles, typed attributes, verbs, and providers.
+Return one target with its sources, dependencies, attributes, verbs, and providers.
 
-Pass the `id` from a `struo_query_targets` summary. The full target has its ID in `label.id`, default dependencies in `deps`, named roles in `dependency_edges`, and typed values in `attrs`. Inspect these before editing the target.
+Pass the `id` from a `struo_query_targets` summary. The result has the id in `label.id`, dependencies in `deps`, dependencies with a named role in `dependency_edges`, and attributes in `attrs`. Read these before you edit the target. Matches `struo query target <target> --format json`.
 
 **Input schema**
 
@@ -1304,9 +1304,9 @@ Pass the `id` from a `struo_query_targets` summary. The full target has its ID i
 
 ## `struo_query_tests`
 
-List targets that expose Struo's generic test verb.
+List the targets that have a `test` verb.
 
-Returns every target with a `test` verb, including its target kind, dependencies, runner type when the target kind exposes `struo_test_info`, labels, and normalized result path. Use this as the agent test discovery entry point before running or filtering tests.
+Call this first to find tests, before you run or filter them. Returns each target's kind, dependencies, labels, and the path of its results, and its test runner when the kind reports one. Matches `struo query tests --format json`.
 
 **Input schema**
 
@@ -1335,9 +1335,9 @@ Returns every target with a `test` verb, including its target kind, dependencies
 
 ## `struo_query_affected_tests`
 
-Return test targets likely affected by a set of changed workspace paths.
+List the test targets that changed files can affect, with the reason for each.
 
-Maps changed paths to test targets using graph relationships, declared inputs, and package ownership. A test is affected when a changed path belongs to the test target itself or to one of its declared dependencies. Declared source patterns are matched without requiring the changed file to still exist. An otherwise unowned path, including a package manifest, belongs to the nearest package and selects only that package's reverse dependency closure. The root manifest, configured graph modules, and paths outside every known package conservatively select every test. Selection does not depend on a particular test runner.
+A test is affected when a changed file is an input of the test or of something it depends on, even if the file no longer exists. A file that is no target's input, such as a package manifest, counts as part of the nearest package, and selects the tests that depend on that package. A change to the root `struo.star`, to a module the graph uses, or to a file outside every package selects every test. To run the tests, pass the same paths to `struo_run_tests`. Matches `struo query affected-tests --changed-path <path> --format json`.
 
 **Input schema**
 
@@ -1371,9 +1371,9 @@ Maps changed paths to test targets using graph relationships, declared inputs, a
 
 ## `struo_query_test_plan`
 
-Export a replayable test plan with complete discovery and input bindings.
+Return a test plan: which tests to run, why, and in which batches.
 
-Returns a `struo.portable_test_plan.v1` document with selection reasons, stable batches, complete discovery inventories, and input/configuration bindings. Every exported plan can be replayed on a fresh worker using `struo test --plan <file> --batch <id>` without copying private state or reconstructing runner filters. Select targets with either target or changed_paths, never both. Plans always cover complete selected targets; choose batches at execution, not during export. Missing or stale discovery produces a whole-target fallback. Run targets completely with struo_run_tests, then query again for automatic file or case batches. Worker counts and placement are not part of batch identity. The matching command is `struo query test-plan --format json`.
+Saved to a file, the plan can run on another computer with `struo test --plan <file> --batch <id>`, without copying anything else from this one. Select tests with `target` or `changed_paths`, never both. A plan always covers whole targets; choose the batches when you run it. The result gives the reason for each selected test, the test cases Struo knows, and the inputs and configuration the plan is for. When Struo does not know a target's test cases, or they are out of date, the target is one batch. Run it completely with `struo_run_tests` and query again to get batches by file or case. Batch ids do not depend on how many workers run or where. Matches `struo query test-plan --format json`.
 
 **Input schema**
 
@@ -1426,11 +1426,17 @@ Returns a `struo.portable_test_plan.v1` document with selection reasons, stable 
 
 ## `struo_run_tests`
 
-Run test targets by id, or run tests affected by changed workspace paths.
+Run test targets by id, or the tests that changed files can affect.
 
-Requires `struo mcp --allow-run`.
+Requires `struo mcp --allow-run`. Pass `target` or `targets` to run exactly those. Otherwise, `changed_paths` selects the tests as `struo_query_affected_tests` does.
 
-Schedules selected test scopes through a shared local queue. Batches with longer historical uncached durations are queued first, and idle workers dynamically take the next batch. Explicit `target` or `targets` produce an exact plan; otherwise `changed_paths` drive conservative graph selection. With exactly one target, `test_unit` runs a stable unit returned by `struo_query_test_manifest` when the target kind declares filtering support. With exactly one target, `test_batch` reruns one batch ID from the target's current plan without splitting its fixture scope. It conflicts with `test_unit` and changed paths. Unknown or obsolete IDs fail before execution and suggest current batches. The matching command is `struo test <target> --test-batch <id> --format json`. `jobs` caps workers without changing plan or batch identity. Set `summary_only` for compact normalized totals without case-level records. The result's `plan` is the work that just executed. Its `next_plan` is recomputed after complete runs refresh discovery, so use that field to assess file or case batching for the next run. The result also includes actual schedule attempts and normalized test results. Failed tests are returned as normal tool content with `success: false` rather than a tool protocol error, so agents can inspect failures and iterate. The matching command-line operations are `struo test --changed-path <path> --jobs <count> --format json` and `struo test <target> --test-unit <unit> --format json`.
+With exactly one target you can run less. `test_unit` runs one id from `struo_query_test_manifest`, if the target kind supports filtering. `test_batch` runs one batch id from the target's current plan, and cannot be combined with `test_unit` or `changed_paths`. An unknown or outdated batch id fails before anything runs, and the error suggests current ones.
+
+Batches run on local workers, the longest first, judged by earlier runs that did not use the cache. `jobs` limits the workers and does not change the plan or batch ids. `summary_only` returns totals without the test cases.
+
+Failed tests come back as a normal result with `success: false`, not as a tool error. `plan` describes what just ran. `next_plan` is made after the run, from the test cases it found, so use it to see how the next run is divided into batches by file or case. The result also has each batch's attempts and test results.
+
+Matches `struo test <target> --format json` with `--test-unit <unit>` or `--test-batch <id>`, and `struo test --changed-path <path> --jobs <count> --format json`.
 
 **Input schema**
 
@@ -1509,9 +1515,15 @@ Schedules selected test scopes through a shared local queue. Batches with longer
 
 ## `struo_query_test_results`
 
-Read normalized struo.test_results.v1 results for a target.
+Return the results of a target's last test run, or of one test case in it.
 
-Reads retained normalized results without graph evaluation, discovery updates, or execution, even if the current manifest is missing or broken. Set `summary_only` for totals without cases. Set `case` to an exact retained case id for struo.test_case_result.v1 evidence, and optionally `attempt` to a one-based producer attempt array position (defaults to the last element, not timestamp order). Positions are not schedule retries or durable cross-run ids; results_digest is the BLAKE3 digest of the same bytes read. Raw target status, case status, and the complete selected attempt object remain distinct, including unknown producer fields and statuses. target_artifacts stays separate with artifact_availability=not_checked; paths are inert and no attachments are read, fetched, or published. Rerun argv is only a whole-target suggestion using current configuration, not an exact-case or historical replay promise. Focused reads accept at most 16777216 raw file bytes and 1048576 compact logical projection JSON bytes, checked by counting serialization before materialization. These are not peak-memory or wire-envelope limits: CLI pretty printing and MCP's duplicated structured/text envelope can be larger. Focused failures return structured diagnostics with code, target, attribute, and repairs. `case` conflicts with `summary_only`; `attempt` requires `case` and must be positive. Matches `struo query test-results <target> --case <id> --attempt <position> --format json`. Without selectors the legacy full/summary views and their limits are unchanged.
+Reads the saved results in the `struo.test_results.v1` format. Runs nothing and does not load the graph, so it works even when `struo.star` is missing or broken. Set `summary_only` for totals without the test cases.
+
+To inspect one failure, set `case` to the exact id of a test case, which returns a `struo.test_case_result.v1` record. `attempt` picks one of its attempts, counted from 1 in the order the test runner listed them, which may differ from the order in time. It defaults to the last. An attempt number is not a retry by Struo and can mean something else in another run. `case` cannot be combined with `summary_only`, and `attempt` requires `case`.
+
+A case record keeps the status of the target, the case, and the attempt apart, with every field the test runner wrote. `results_digest` is the BLAKE3 digest of the results file. `target_artifacts` lists paths only: Struo does not check that the files exist (`artifact_availability` is `not_checked`) or read them. The suggested rerun command runs the whole target with the current configuration, so it may not reproduce the same result.
+
+With `case`, the results file can be at most 16777216 bytes and the record at most 1048576 bytes of compact JSON; the response itself can be larger. Errors have a `code`, `target`, `attribute`, and `repairs`. Matches `struo query test-results <target> --case <id> --attempt <position> --format json`.
 
 **Input schema**
 
@@ -1561,9 +1573,9 @@ Reads retained normalized results without graph evaluation, discovery updates, o
 
 ## `struo_query_test_manifest`
 
-List stable test units discovered in a target's normalized results.
+List the test cases found in a target's last results, with ids for running one.
 
-Returns an immutable `struo.test_manifest.v1` projection of the target's current normalized test results and its target-kind-declared listing and filtering support. When no results exist, the manifest reports `whole_target_fallback` with no units; run the whole target once to refresh discovery. Unit identifiers can be passed to `struo_run_tests` only when `case_filtering` is `runner_args`. The matching command-line operation is `struo query test-manifest <target> --format json`.
+Pass a unit's `id` to `struo_run_tests` as `test_unit`, but only when `case_filtering` is `runner_args`. When the target has no results yet, the manifest says `whole_target_fallback` and has no units; run the whole target once to fill it. Matches `struo query test-manifest <target> --format json`.
 
 **Input schema**
 
@@ -1600,9 +1612,9 @@ Returns an immutable `struo.test_manifest.v1` projection of the target's current
 
 ## `struo_query_test_attempts`
 
-List persisted test batch attempts and measured durations.
+List earlier runs of test batches, with how long each took.
 
-Returns actual schedule attempts recorded by `struo_run_tests` or `struo test --changed-path`. Each record connects a stable plan and batch to its local worker, status, cache state, timestamps, measured duration, and the estimate used for ordering. Use `target` to inspect one test target and `limit` to bound history. The matching command-line operation is `struo query test-attempts --target <target> --limit <count> --format json`.
+Returns what `struo_run_tests` and `struo test --changed-path` recorded. Each record has the plan, batch, worker, status, cache state, start and end times, duration, and the estimate that decided its place in the queue. `target` keeps one test target, and `limit` the newest records. Matches `struo query test-attempts --target <target> --limit <count> --format json`.
 
 **Input schema**
 
@@ -1646,9 +1658,9 @@ Returns actual schedule attempts recorded by `struo_run_tests` or `struo test --
 
 ## `struo_query_verification`
 
-Inspect a retained reproducibility check without executing commands.
+Return the saved report of a reproducibility check, without running it again.
 
-Returns the same struo.verification.v1 record as `struo query verification <id> --format json`. Start a check with verify_reproducible on struo_build_target or struo_exec_script. The record separates execution status, artifact equality, and log equality, retains trial results and decoded artifact paths, and includes bounded file-level differences and explicit scope limitations. No divergence observed is not proof of reproducibility. Reports and artifacts are local workspace runtime state and are never published automatically.
+Start a check with `verify_reproducible` on `struo_build_target` or `struo_exec_script`. The report says separately whether both runs succeeded, whether their artifacts match, and whether their logs match. It has the result of each run, the paths of the artifacts, a limited list of the files that differ, and what the check does not cover. Two matching runs do not prove that the work is reproducible. Reports and artifacts stay in this workspace and are never published automatically. Matches `struo query verification <id> --format json`.
 
 **Input schema**
 
@@ -1683,9 +1695,15 @@ Returns the same struo.verification.v1 record as `struo query verification <id> 
 
 ## `struo_query_evidence`
 
-List durable evidence records, optionally filtered by subject.
+List evidence: records of what Struo ran, and of review findings.
 
-Returns the same record shape as `struo query evidence --format json`: durable action evidence captured after `struo exec`, `struo run`, `struo build`, `struo lint`, or `struo test`. Declared graph actions include an input fingerprint manifest whose categorized components explain which hashed source, dependency, toolchain, command, environment, or module input changed without exposing raw command or environment values. Other action types omit the optional manifest. Pass `subject` to filter to one command action, target, or target verb, such as `cli` or `cli:test`. The tool returns the newest five matching records by default; set `limit` from 1 through 100 when more or fewer are useful. The matching command-line option is `struo query evidence --limit <count>`. Evidence is historical provenance, not proof that inputs remain unchanged; run the relevant verb when a current result is required. Set `type` to `findings` to read recorded review findings instead. Findings are claims: `recorded_by` says who supplied them and `concluded_by` says who the recorder says reached them; never record findings to satisfy a check. Set `at` to a revision to group findings by subject and reviewer and report whether each group's newest applicable review is `fresh`, `stale` (with the changed paths when the reviewed commit is present), or `unknown` (with a reason); `stale` keeps only stale and unknown groups at `HEAD`, and `all` lists every record with its freshness. Grouped results report `groups_total`, so a short list never means everything else is fresh. The matching command-line options are `--type`, `--status`, `--concluded-by`, `--at`, `--stale`, and `--all`.
+By default, returns the five newest action results. `struo exec`, `struo run`, `struo build`, `struo lint`, and `struo test` write one for each action. Pass `subject` to keep one command, target, or target and verb, such as `cli` or `cli:test`, and `limit` for 1 to 100 records.
+
+For actions of the graph, `input_fingerprint` lists a digest for each source, dependency, toolchain, command, environment, and module input. Compare two records to see which input changed; the values of commands and environment variables are not included. Evidence is history. It does not prove that the inputs are still the same, so run the verb when you need a current result.
+
+Set `type` to `findings` to read recorded review findings instead. Findings are claims: `recorded_by` says who supplied them, and `concluded_by` says who reached them according to the recorder. Never record findings to satisfy a check. Set `at` to a revision to group findings by subject and reviewer. Each group says whether its newest review that applies is `fresh`, `stale` (with the changed paths, when the reviewed commit is present), or `unknown` (with a reason). `stale` keeps only the stale and unknown groups, at `HEAD` unless you set `at`, and `all` lists every record with its freshness. `groups_total` counts every group, so a short list does not mean that the rest is fresh.
+
+Matches `struo query evidence --format json` with `--limit`, `--type`, `--status`, `--concluded-by`, `--at`, `--stale`, and `--all`.
 
 **Input schema**
 
@@ -1785,7 +1803,7 @@ Returns the same record shape as `struo query evidence --format json`: durable a
 
 List loop runs in this workspace, newest first.
 
-Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `target` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.
+Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `target` to keep one loop's runs. Reading runs never advances them. Matches `struo query loop-runs --loop <loop> --limit <count> --format json`.
 
 **Input schema**
 
@@ -1829,9 +1847,9 @@ Returns the runs of `loop` targets that `struo run <loop>` started here. Each ru
 
 ## `struo_query_loop_audit`
 
-Show what a loop run's steps accessed, attributed to step, attempt, and action.
+Show the secrets and outbound requests that a loop run's steps used.
 
-Returns the access records of one loop run: each secret a step read and each outbound request its proxy allowed or refused, attributed to the run, step, attempt, and action. Records never contain secret values or URL query strings, and a run keeps a bounded number of them; `dropped` counts records that did not fit. Pass `step` to keep one step's records. The matching command-line operation is `struo query loop-audit <run> --step <step> --format json`.
+Returns a record for each secret a step read and each outbound request its proxy allowed or refused, with the step, attempt, and action it belongs to. Records never contain secret values or URL query strings. A run keeps a limited number of them, and `dropped` counts the ones that did not fit. Pass `step` to keep one step's records. Matches `struo query loop-audit <run> --step <step> --format json`.
 
 **Input schema**
 
@@ -1869,9 +1887,9 @@ Returns the access records of one loop run: each secret a step read and each out
 
 ## `struo_query_graph_fingerprint`
 
-Compute a deterministic, content-addressed digest of the whole graph.
+Return one digest of the whole graph, to compare checkouts or computers.
 
-Returns the same record as `struo query graph-fingerprint --format json`: a single stable digest that folds in every target declaration, the resolved contents of every declared source file, the pinned Mise toolchain (`mise.toml` and `mise.lock` when present), and the root workspace manifest. The digest changes whenever any of those inputs change, so two identical checkouts on different machines produce the same digest. `components` lists the categorized `(category, label, digest)` triples behind the digest, mirroring per-action input fingerprints, so a caller can see which target, source, toolchain, or manifest input contributed. Categories default to all on; set `include_sources`, `include_toolchain`, or `include_manifest` to false to scope the digest, for example to compare only graph structure across checkouts. The matching command-line operation is `struo query graph-fingerprint [--no-sources --no-toolchain --no-manifest]`.
+The digest covers every target declaration, the contents of every declared source file, the root `struo.star`, and `mise.toml` and `mise.lock` if they exist. Identical checkouts on different computers have the same digest. When two digests differ, compare `components`, which gives the category, label, and digest of each target, source, toolchain file, and manifest. Set `include_sources`, `include_toolchain`, or `include_manifest` to false to leave a category out, for example to compare only the structure of the graph. Matches `struo query graph-fingerprint [--no-sources --no-toolchain --no-manifest] --format json`.
 
 **Input schema**
 
@@ -1917,9 +1935,13 @@ Returns the same record as `struo query graph-fingerprint --format json`: a sing
 
 ## `struo_export_graph_repro`
 
-Export a redacted reproduction of the workspace's native projects and draft an issue to report a graph problem.
+Export a copy of the workspace's native projects, without their code, and draft an issue about a graph problem.
 
-Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json`. Use it when a native project's graph fails to load or disagrees with what the native build system builds, instead of changing the project to work around Struo. Writes `.struo/graph-repro`, replacing only the files of an earlier export there, and shares nothing. `workspace/` mirrors every native project: files matching the native project's declared manifests, and committed toolchain facts with their sidecars, keep their contents, sources a resolver reads keep only the lines it reads, such as import declarations, and every other file becomes an empty placeholder at the same path, so globs and resolvers see the same tree without implementation code. `repro.json` records the Struo version, host platform, the loaded graph with absolute workspace and home paths replaced by `$WORKSPACE` and `$HOME`, diagnostics, and the loading error when there is one. Credentials in copied URLs and values of environment attributes are replaced with `<redacted>`. `ISSUE.md` drafts an issue from those facts alone, and `graph-repro.tar.gz` packs the export to attach to it. The result's `issue` gives the repository, title, body file, and a prefilled link. Ask the user to review the copied and reduced files and `repro.json` before opening the issue, and to attach the archive in the browser.
+Requires `struo mcp --allow-run`. Use it when a native project's graph fails to load or differs from what the native build system builds, instead of changing the project to work around Struo. Writes `.struo/graph-repro`, replacing only the files of an earlier export there, and sends nothing.
+
+`workspace/` has the same files as every native project. Native manifests and committed toolchain facts keep their contents. Sources that Struo reads to work out the graph keep only the lines it reads, such as imports. Every other file is empty. `repro.json` records the Struo version, the platform, the loaded graph, diagnostics, and the loading error if there is one. In it, the paths of the workspace and home directory become `$WORKSPACE` and `$HOME`. Credentials in copied URLs and values of environment attributes become `<redacted>`.
+
+`ISSUE.md` is a drafted issue based only on those facts, and `graph-repro.tar.gz` is the archive to attach to it. `issue` in the result gives the repository, title, body file, and a prefilled link. Ask the user to review the copied and reduced files and `repro.json` before opening the issue, and to attach the archive in the browser. Matches `struo query graph-repro --format json`.
 
 **Input schema**
 
@@ -1953,9 +1975,9 @@ Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json
 
 ## `struo_query_toolchain_facts`
 
-Report whether each toolchain instance's committed facts are valid.
+Report whether the committed facts of each toolchain are valid, without running a toolchain.
 
-Matches `struo query toolchain-facts [instance]`. Reads the root `toolchain(...)` instances and their committed facts files without running any toolchain. Each instance is `valid`, `missing`, `stale` or `unsupported`; invalid ones carry a diagnostic `code`, `message` and `repairs`, such as the refresh command to run on a machine with the toolchain. `ok` is false when any instance is not valid. The family's record schema is not checked here; only the target kind that reads a record knows which schemas it accepts.
+Facts are what Struo knows about the installation that a `toolchain(...)` entry in the root `struo.star`, called an instance, stands for. Each instance is `valid`, `missing`, `stale`, or `unsupported`. One that is not valid has a `code`, a `message`, and `repairs`, such as the refresh command to run on a computer with the toolchain. `ok` is false when any instance is not valid. Does not check the schema of a facts record, which only the target kind that reads it knows. To measure the installation itself, call `struo_check_toolchain_facts`. Matches `struo query toolchain-facts [instance]`.
 
 **Input schema**
 
@@ -1987,7 +2009,7 @@ Matches `struo query toolchain-facts [instance]`. Reads the root `toolchain(...)
 
 Measure installed toolchains again and compare them with their committed facts, writing nothing.
 
-Matches `struo query check-toolchain-facts [instance] [--executor NAME]...`. Measures each installation on two sources with different image identities, bypassing every cache, evaluates its family's producer on both, and writes nothing. `executors` names up to two infrastructures whose executors Struo supervises; the host Struo runs on is the other source when fewer are named. Each instance reports both sources' places, image identities and record digests under `sources`. It fails with `toolchain_facts_unverifiable` when no two eligible sources have different identities, `toolchain_facts_disagree` when their records differ, and `toolchain_facts_stale` when the record they agree on differs from the committed one.
+Measures each installation in two places with different system images, without using any cache. `executors` names up to two infrastructures to measure on, whose executors Struo must supervise; if you name fewer than two, this computer is the other place. `sources` reports each place, its image identity, and the digest of its record. An instance fails with `toolchain_facts_unverifiable` when no two suitable places have different images, `toolchain_facts_disagree` when their records differ, and `toolchain_facts_stale` when they agree on a record that differs from the committed one. Matches `struo query check-toolchain-facts [instance] [--executor NAME]...`.
 
 **Input schema**
 
@@ -2018,9 +2040,13 @@ Matches `struo query check-toolchain-facts [instance] [--executor NAME]...`. Mea
 
 ## `struo_refresh_toolchain_facts`
 
-Regenerate and commit the facts files of toolchain instances.
+Measure installed toolchains again and update their facts files.
 
-Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [instance...]`. Measures each installation, evaluates its family's producer, and commits each instance's record and sidecars atomically and independently, reporting `committed`, `unchanged` or `failed` per instance. Rerunning after a lost response is safe. A concurrent edit of the facts file or of the instance in `struo.star` fails with `toolchain_facts_conflict` and leaves the files untouched. `executors` names an infrastructure whose executor measures the installation on one of its workers, so a machine without the toolchain can refresh it; it defaults to the host Struo runs on. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`. `verify` measures and produces on two sources with different image identities, bypassing caches, and commits only when both records agree: the named executor and this host, or two named executors. It reports both sources under `sources`, and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree` without writing.
+Requires `struo mcp --allow-run`. Updates all of an instance's files together or none of them, and reports `committed`, `unchanged`, or `failed` for each instance. `committed` means the files were written; it does not make a Git commit. Calling it again after a lost response is safe. If the facts file or the instance in `struo.star` changes during the call, the instance fails with `toolchain_facts_conflict` and its files stay as they were.
+
+`executors` names an infrastructure on whose worker to measure, so a computer without the toolchain can refresh its facts. Without it, Struo measures on this computer. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`.
+
+`verify` measures in two places with different system images, without caches, and writes only when both records agree. The places are the named executor and this computer, or two named executors. `sources` reports both. Without agreement, it writes nothing and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree`. `force`, `add_set`, and `prune_sets` are accepted but have no effect in this version. Matches `struo edit refresh-toolchain-facts [instance...]`.
 
 **Input schema**
 
@@ -2066,9 +2092,9 @@ Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [i
 
 ## `struo_lock`
 
-Pin the dependencies and tools of every project in the workspace under struo.lock.
+Pin the versions of dependencies and tools in struo.lock/.
 
-Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[@VERSION]...]]`. Without arguments it keeps every pin the manifests still accept, adds missing ones and removes unused ones. `update` moves the packages or tools named in `packages`, or all of them when none is named, to the newest versions the manifests accept. `check` writes nothing and reports `ok: false` when a file is out of date. Call it when a build fails with `lock.stale`.
+Requires `struo mcp --allow-run`. Call it when a build fails with `lock.stale`. Without arguments, it keeps every pin the manifests still accept, adds missing ones, and removes unused ones. `update` moves the packages or tools in `packages`, or all of them when you name none, to the newest versions the manifests accept. `check` writes nothing and reports `ok: false` when a file is out of date. Matches `struo lock [--check] [--update [NAME[@VERSION]...]]`.
 
 **Input schema**
 
@@ -2107,9 +2133,9 @@ Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[
 
 ## `struo_edit_toolchain`
 
-Add, change or remove one toolchain instance in the root struo.star.
+Add, change, or remove a `toolchain(...)` entry, called an instance, in the root struo.star.
 
-Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fields left out keep their value; `select`, `platforms` and `components` replace the whole value. `clear_components` removes `components` so the family's defaults apply, and `remove` deletes the instance. The result is validated with the rules that load the manifest; on failure the file is untouched and `diagnostics` explain the repair.
+Requires `struo mcp --allow-run`. Fields you leave out keep their value. `select`, `platforms`, and `components` replace the whole value. `clear_components` removes `components`, so the family's defaults apply, and `remove` deletes the instance. Struo checks the result with the rules it uses to load `struo.star`. If the check fails, it does not write the file, and `diagnostics` says how to repair the call. Matches `struo edit toolchain <instance>`.
 
 **Input schema**
 
@@ -2166,9 +2192,9 @@ Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fie
 
 ## `struo_validate_script`
 
-Parse and validate an annotated script's cache contract.
+Check the `# struo` lines of a script, and return what they declare.
 
-Reads a workspace-relative script, validates its shebang and `struo` directives, and returns the parsed runtime, inputs, outputs, dependency scripts, fingerprints, environment names, working directory, remote policy, and output symlink policy. Put singular directives with quoted values directly after the shebang, for example `# struo input "input.txt"` and `# struo output "output.txt"`. Plural names, colon syntax, and unquoted paths are invalid. Invalid contracts return `{ valid: false, diagnostics: [...] }`, so callers can repair directive typos before execution. The matching command-line operation is `struo query script <path>`.
+Call it before `struo_exec_script`. Put the lines directly after the shebang, one value each, in quotes: `# struo input "input.txt"` and `# struo output "output.txt"`. Plural names, colons, and unquoted paths are invalid. Returns the script's runtime, inputs, outputs, the scripts it needs, fingerprints, names of environment variables, working directory, and its policies for remote execution and symbolic links in outputs. A script with mistakes returns `{ valid: false, diagnostics: [...] }`. Matches `struo query script <path>`.
 
 **Input schema**
 
@@ -2209,9 +2235,11 @@ Reads a workspace-relative script, validates its shebang and `struo` directives,
 
 ## `struo_exec_script`
 
-Execute a validated annotated script through Struo's action cache.
+Run a script with `# struo` lines, or reuse its cached result.
 
-Opt-in tool exposed only when the Model Context Protocol server starts with `struo mcp --allow-run`. Validates the script contract before running the same path as `struo exec --script`, materializes declared outputs, and returns captured streams, exit status, action digest, cache hit or miss state, and matching evidence. Invoke it twice with unchanged declared inputs to verify cache reuse. Set verify_reproducible to run `struo exec --verify-reproducible --script` instead: two private workspace trials rerun script dependencies and fingerprints with initially empty local Struo caches and return struo.verification.v1 directly. The check retains both trials, compares artifacts separately from logs, and does not replace workspace outputs. Host tool caches, absolute paths, network services, and external side effects are not isolated; authorize repeated execution before using it.
+Requires `struo mcp --allow-run`. Checks the script's `# struo` lines first, as `struo_validate_script` does. Returns standard output, standard error, the exit code, the action digest, whether the result came from the cache, and the matching evidence, and writes the declared outputs. To check that the cache works, call it twice without changing the inputs. Matches `struo exec --script <path>`.
+
+Set `verify_reproducible` to check whether the script gives the same result twice. It then runs the script and the scripts it needs in two private copies of the workspace, each with an empty Struo cache, and returns a `struo.verification.v1` report that compares artifacts and logs separately. It keeps both results and does not change the outputs in the workspace. The caches of other tools, absolute paths, network services, and other side effects are not isolated, so make sure the user agrees to running the script repeatedly. Matches `struo exec --verify-reproducible --script <path>`.
 
 **Input schema**
 
@@ -2264,9 +2292,11 @@ Opt-in tool exposed only when the Model Context Protocol server starts with `str
 
 ## `struo_build_target`
 
-Build a target by running its generic `build` verb.
+Build a target and everything it depends on.
 
-This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo build <target> --format json`, including dependency traversal, target actions, cache policy, and output groups. Because cache identity follows declared content rather than workspace history, a first build in a new workspace can reuse an equivalent action produced elsewhere. The result includes the exit status, command diagnostics under `stderr`, and bounded declared action logs under `captured_stdout` and `captured_stderr`. A captured field is null when the target did not declare that log. A failed build is returned as normal tool content with `success: false` so agents can inspect diagnostics. Set verify_reproducible to run `struo build --verify-reproducible <target>` instead and return struo.verification.v1 directly. It runs the dependency closure in each of two private workspace trials with initially empty local Struo caches, retains both results, compares artifacts separately from logs, and leaves workspace outputs untouched. Host tool caches, absolute paths, network services, and external side effects are not isolated.
+Requires `struo mcp --allow-run`. The cache depends on what the targets declare, so even the first build in a new workspace can reuse results made elsewhere. The result has the exit code, messages from Struo and its tools in `stderr`, and up to 64 KiB of each log the target declares in `captured_stdout` and `captured_stderr`, which are null when it declares none. A failed build comes back as a normal result with `success: false`, not as a tool error. Matches `struo build <target> --format json`.
+
+Set `verify_reproducible` to check whether the target builds the same way twice. It then builds the target and its dependencies in two private copies of the workspace, each with an empty Struo cache, and returns a `struo.verification.v1` report that compares artifacts and logs separately. It keeps both results and does not change the outputs in the workspace. The caches of other tools, absolute paths, network services, and other side effects are not isolated. Matches `struo build --verify-reproducible <target>`.
 
 **Input schema**
 
@@ -2312,9 +2342,9 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 
 ## `struo_lint_target`
 
-Run a target's lint verb and return normalized findings.
+Lint a target and return the findings.
 
-This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo lint <target> --format json`: analyzer output is cached in Static Analysis Results Interchange Format, then projected into the tool-neutral `struo.lint_results.v1` record. The command reports failure when warning or error findings exist, while still returning the complete finding list for repair. Native analyzer configuration remains authoritative.
+Requires `struo mcp --allow-run`. Runs the analyzer with the project's own configuration and returns its findings in one format for every analyzer, `struo.lint_results.v1`. Warnings and errors give `success: false`, and the result still lists every finding. Struo caches the analyzer's output in the Static Analysis Results Interchange Format (SARIF). Matches `struo lint <target> --format json`.
 
 **Input schema**
 
@@ -2356,9 +2386,13 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 
 ## `struo_validate_actions`
 
-Run scripted graph actions in a private validation sandbox.
+Run a target's actions in a private sandbox to find files they use without declaring them.
 
-Runs the same declared action analysis used by the graph, bypasses the action cache, inventories private and real-workspace filesystem changes, and returns structured input and output repairs. The matching command-line operation is `struo query validate-actions <target> --verb <name>`. This tool requires `struo mcp --allow-run` because it executes commands. On Linux (x86-64 and arm64) and macOS the probe also traces file reads: each undeclared workspace file the action tried to read becomes an `undeclared_read` diagnostic, and the probe stages it and reruns, so one call reports every undeclared read the action makes before it succeeds. Linux observes reads with ptrace; macOS stages the workspace's undeclared files into the private workspace, denies reads of them with Seatbelt, and collects the denials from the unified log. On Linux each action lists the files it read outside the workspace as `host_reads`. On macOS the trace's Seatbelt sandbox cannot nest, so a command that applies its own sandbox fails; the report then lists a limitation that says so. When the probe cannot trace reads, the action reports a `trace_unavailable` diagnostic and is not valid, because undeclared reads may be missing. Declared inputs that were never read are not reported, and reads that another process makes on the action's behalf, such as a daemon reached over a socket, are not observed; a socket connection is reported as a limitation.
+Requires `struo mcp --allow-run`, because it runs the target's commands. Does not use the action cache. Reports changes to files that the action does not declare, in the sandbox and in the real workspace, and says how to repair the inputs and outputs.
+
+On Linux (x86-64 and arm64) and macOS it also traces reads. Each workspace file that the action tried to read without declaring it becomes an `undeclared_read` diagnostic. Struo then adds the file and runs the action again, so one call reports every undeclared read up to the point where the action succeeds. On Linux, `host_reads` lists the files read outside the workspace. When reads cannot be traced, the action has a `trace_unavailable` diagnostic and is not valid, because undeclared reads may be missing.
+
+Some things are not found. Declared inputs that the action never reads are not reported. Reads by another process, such as a daemon reached over a socket, are not seen; the report lists a socket connection as a limitation. On macOS, a command that applies its own sandbox fails, because Struo traces with Seatbelt and its sandboxes cannot be nested; the report lists this as a limitation too. Linux traces with ptrace. Matches `struo query validate-actions <target> --verb <name>`.
 
 **Input schema**
 
@@ -2396,9 +2430,9 @@ Runs the same declared action analysis used by the graph, bypasses the action ca
 
 ## `struo_run_target`
 
-Run a target by executing its generic `run` verb.
+Run a target, such as an app or a command, and wait for it to finish.
 
-This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo run <target> --format json`, including prerequisite build outputs declared by the target's `run` verb. Argument interpretation is target-kind-specific, so inspect the target-kind schema before supplying `arguments`. Set `visible` to request a visible interface when the target kind supports one. Uncacheable actions run again instead of replaying an action-cache hit. The result includes command diagnostics under `stderr` and up to 64 kibibytes of each declared `stdout.log` or `stderr.log` output under `captured_stdout` and `captured_stderr`, so an agent can verify ordinary command output without a separate filesystem read. A captured field is null when the target did not declare that log.
+Requires `struo mcp --allow-run`. Builds what the target needs first. Each target kind decides what `arguments` means, so read its schema with `struo_query_schema` before you pass any. Set `visible` to ask for a visible interface, if the kind supports one. Actions that cannot be cached run every time. The result has messages from Struo and its tools in `stderr`, and up to 64 KiB of the target's `stdout.log` and `stderr.log` in `captured_stdout` and `captured_stderr`, which are null when the target does not declare that log. To start a process and follow it while it runs, use `struo_start_target`. Matches `struo run <target> --format json`.
 
 **Input schema**
 
@@ -2450,9 +2484,9 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 
 ## `struo_start_target`
 
-Start a target in a persisted runtime session and return its session id.
+Start a target in the background and return its session id.
 
-This tool is available only when the server starts with `struo mcp --allow-run`. It starts the target, saves its standard output and standard error under `.struo/runtime/<session_id>/`, and returns immediately with the session record. Use the status, logs, and stop tools to follow the process.
+Requires `struo mcp --allow-run`. Returns at once, while the process keeps running. Pass the `session_id` to `struo_runtime_status`, `struo_runtime_logs`, and `struo_stop_runtime`. Standard output and standard error are saved under `.struo/runtime/<session_id>/`.
 
 **Input schema**
 
@@ -2487,11 +2521,11 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 
 ## `struo_runtime_status`
 
-Return the latest persisted status for a runtime session.
+Return the status of a target that `struo_start_target` started.
 
 Requires `struo mcp --allow-run`.
 
-Reads `.struo/runtime/<session_id>/session.json` and returns the latest status. Status values include `starting`, `running`, `stopping`, `stopped`, `exited`, and `failed`.
+`status` can be `starting`, `running`, `stopping`, `stopped`, `exited`, or `failed`. Struo reads it from `.struo/runtime/<session_id>/session.json`.
 
 **Input schema**
 
@@ -2524,11 +2558,11 @@ Reads `.struo/runtime/<session_id>/session.json` and returns the latest status. 
 
 ## `struo_runtime_logs`
 
-Read standard output or standard error records for a runtime session.
+Read the output of a target that `struo_start_target` started.
 
 Requires `struo mcp --allow-run`.
 
-Reads persisted line-oriented standard output and standard error records from a runtime session. Pass `source` to restrict the result to `stdout` or `stderr`, and pass a previous `cursor` to read only newer records.
+Returns one record per line of standard output and standard error. Pass `source` to get only one of them, and the `cursor` of an earlier record to get only newer ones.
 
 **Input schema**
 
@@ -2577,11 +2611,11 @@ Reads persisted line-oriented standard output and standard error records from a 
 
 ## `struo_stop_runtime`
 
-Request that a runtime session stop.
+Ask a target that `struo_start_target` started to stop.
 
 Requires `struo mcp --allow-run`.
 
-Requests that the process stop and updates the session status as the request is handled.
+The process may still be running when the call returns. Call `struo_runtime_status` to see whether it has stopped.
 
 **Input schema**
 
@@ -2613,9 +2647,9 @@ Requests that the process stop and updates the session status as the request is 
 
 ## `struo_validate_workspace`
 
-Validate the complete workspace graph before execution.
+Check the whole graph for mistakes, without running anything.
 
-Loads every manifest and target kind schema, then checks target attributes, target-valued attribute references, duplicate target identifiers, missing dependencies, dependency visibility, dependency provider compatibility, source patterns, and dependency cycles. Returns stable diagnostics with target and attribute scope plus suggested repairs. Call this after materializing a starter or applying edits and before build, run, or test. The matching command-line operation is `struo query validate-workspace`.
+Call this after you write a starter or change `struo.star`, and before you build, run, or test. Checks the attributes of every target, duplicate ids, source patterns, and dependencies: missing ones, ones the target may not see, ones without the providers it needs, and cycles. Each diagnostic names the target and attribute, and suggests repairs. Matches `struo query validate-workspace`.
 
 **Input schema**
 
@@ -2647,9 +2681,9 @@ Loads every manifest and target kind schema, then checks target attributes, targ
 
 ## `struo_validate_target`
 
-Validate a proposed target against its target kind schema. Returns structured diagnostics instead of prose.
+Check one proposed target against the schema of its kind, before you write it.
 
-Schema-only validation: checks that the target declares a known target kind, every named dependency role is declared by that kind, every required attribute is present, every declared attribute is known and has the declared type, and the target name is well-formed. The check is local; it does not resolve dependency references or read other manifests. Returns `{ valid: true }` on success or `{ valid: false, diagnostics: [...] }` where each diagnostic carries a stable `code`, the offending `target` id, the offending `attribute` when applicable, and `repairs` an agent can apply.
+Checks the name, the kind, the named dependency roles, that required attributes are present, and that every attribute exists and has the right type. Does not check that dependencies exist; `struo_validate_workspace` does that once the target is declared. Returns `{ valid: true }`, or `{ valid: false, diagnostics: [...] }`, where each diagnostic has a `code`, the `target` id, the `attribute` when there is one, and `repairs` you can apply. Matches `struo query validate-target --file <path>`.
 
 **Input schema**
 
@@ -2687,11 +2721,11 @@ Schema-only validation: checks that the target declares a known target kind, eve
 
 ## `struo_apply_edit`
 
-Apply a batch of `create` / `update` / `delete` operations to the targets of one directory atomically.
+Create, update, or delete targets of one directory in the root struo.star.
 
-Requires `struo mcp --allow-run`.
+Requires `struo mcp --allow-run`. Applies all the operations or none. If `package` has no targets yet, Struo adds a function for it and the `directory(...)` call that names it. Only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in the rest stay. A target that a macro or loop declares is refused with `declared_indirectly`; edit the file directly instead.
 
-Edits what the root `struo.star` declares in `package` and applies the operations only if every operation succeeds. A directory without targets gets a function and the `directory(...)` call that names it. Only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in untouched arguments stay; a target declared by a macro or loop is refused with `declared_indirectly`, and the caller edits the file directly. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.
+Returns `{ applied: true, changed: <bool>, path: <manifest path> }`. `changed` is false when the targets already are as requested, and then nothing is written. An invalid edit returns `{ applied: false, diagnostics: [...] }`, with the same diagnostics as `struo_validate_target`. Matches `struo edit apply --file <path>`.
 
 **Input schema**
 

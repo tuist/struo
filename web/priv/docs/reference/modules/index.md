@@ -2651,7 +2651,7 @@ it. They are experimental.
 | `gradle_lockfile_encode(previous, updates)` | Lock text. `previous` is the existing text or `None`. `updates` maps a configuration to its coordinates, to `[]` when it is empty, or to `None` to remove it. Returns `None` when no configuration is left. Conflicting versions fail |
 | `gradle_verification_metadata_encode(previous, additions)` | Verification metadata with added SHA-256 values, by coordinate and file name. A different existing value fails |
 | `zig_update_manifest(source, edits)` | New `build.zig.zon` text. `edits` maps an alias to `url`, `hash`, `path` and `lazy`, or to `None` to remove it. A new `url` needs a `hash`. `path` replaces `url` and `hash`. Comments and unknown fields stay |
-| `mix_resolve`, `mix_version_matches`, `mix_encode_lock` | See [`mix_dependencies`](/reference/prelude/mix_dependencies#experimental-prelude-owned-hex-selection) |
+| `mix_resolve`, `mix_version_matches`, `mix_encode_lock` | See [`mix_dependencies`](/reference/prelude/mix_dependencies#resolution-functions) |
 
 ```starlark
 proposed = gradle_lockfile_encode(None, {"compileClasspath": ["org.example:library:1.2.0"]})

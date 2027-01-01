@@ -1,62 +1,10 @@
 # `rust_build_script`
 
-Cargo build script compiled from its build-dependencies and run before the
-crate it belongs to.
-
-## Description
-
-Compiles a package's `build_script` into a host executable and runs it. A
-Rust target that names it under `build_script_deps` compiles with the
-script's `OUT_DIR` and the `cargo:` directives it printed, instead of
-compiling and running the script itself.
-
-Cargo compiles a build script as soon as its build-dependencies are built,
-and runs it once the build scripts of the dependencies that declare `links`
-have run, without waiting for the package's other dependencies. Keeping the
-script in its own target gives Struo the same ordering, so a chain of
-packages with build scripts no longer runs those scripts one after another,
-and each crate starts compiling as soon as its dependencies' metadata is
-ready.
-
-Targets lowered from Cargo get one `rust_build_script` target per target that
-has a build script, named after it with a `-build-script` suffix. Its
-attributes match the consuming target's shared Rust attributes, so the script
-compiles and runs with the same features, edition, flags, and environment.
-
-## Attributes
-
-It takes the shared Rust attributes documented for
-[`rust_library`](/reference/prelude/rust_library), plus the Cargo package
-attributes of [`rust_crate`](/reference/prelude/rust_crate): `package_name`,
-`version`, `source`, and `checksum`. `build_script` names the script to
-compile and must match the consuming target's.
-
-## Dependency Edges
-
-| Edge | Accepts | Description |
-| --- | --- | --- |
-| `build_deps` | `rust_crate`, `rust_proc_macro`, `rust_dependency_set`, `c_provider` | Dependencies compiled for the build script |
-| `source_deps` | `cargo_source` | Content-pinned Cargo source producers retained as compile inputs |
-| `acquisition_deps` | `cargo_source_set` | Locked Cargo sources acquired while dependency selection is still being solved |
-| `links_deps` | `rust_build_script` | Build scripts of dependencies that declare `links`; each runs first, and its metadata reaches this script as `DEP_*` variables |
-
-## Providers
-
-The target emits `rust_build_script`.
-
-## Verbs
-
-| Verb | Output groups |
-| --- | --- |
-| `build` | `build_script` |
-
-## Outputs
-
-| Output | Location |
-| --- | --- |
-| Build script executable | `.struo/out/<target>/build-script` |
-| Build script `OUT_DIR` | `.struo/out/<target>/build` |
-| Build script standard output | `.struo/out/<target>/build-script.stdout` |
+A `rust_build_script` compiles a Cargo build script, usually `build.rs`, and runs it. The Rust
+target it belongs to names it under `build_script_deps` and compiles with the script's `OUT_DIR`
+and the `cargo:` lines it printed. Declare one when a script's own dependencies, or a chain of
+scripts, slow a build down. Otherwise set `build_script` on the Rust target, which then runs the
+script itself.
 
 ## Example
 
@@ -76,3 +24,55 @@ rust_build_script(
     build_script = "build.rs",
 )
 ```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example rust_build_script rust-build-script-minimal
+```
+
+## Attributes
+
+It takes the [attributes of `rust_crate`](/reference/prelude/rust_crate#attributes). Here
+`package_name` and `version` are optional. `build_script` names the script, and must be the same
+as in the target it belongs to. Give both targets the same features, edition, flags, and
+environment.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `build_deps` | `rust_crate`, `rust_proc_macro`, `rust_dependency_set`, `c_provider` | Dependencies compiled for the build script |
+| `source_deps` | `cargo_source` | Content-pinned Cargo source producers retained as compile inputs |
+| `acquisition_deps` | `cargo_source_set` | Locked Cargo sources acquired while dependency selection is still being solved |
+| `links_deps` | `rust_build_script` | Build scripts of dependencies that declare `links`; each runs first, and its metadata reaches this script as `DEP_*` variables |
+| `artifact_tools` | `artifact` | Directories of tools for the script, such as a [`system_dependency`](/reference/prelude/system_dependency) |
+
+Struo uses `source_deps` and `acquisition_deps` in a Cargo workspace. Don't write them.
+
+## Providers and verbs
+
+The target emits `rust_build_script`.
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | `build_script` |
+
+## Outputs
+
+| Output | Location |
+| --- | --- |
+| Build script executable | `.struo/out/<target>/build-script` |
+| Build script `OUT_DIR` | `.struo/out/<target>/build` |
+| Build script standard output | `.struo/out/<target>/build-script.stdout` |
+
+## Why a separate target
+
+Cargo compiles a build script as soon as the script's own dependencies are ready. It runs the
+script once the scripts of dependencies with `links` have run, and doesn't wait for the
+package's other dependencies. A target of its own gives Struo the same order, so the scripts of
+a chain of packages don't run one after another, and each crate starts to compile as soon as the
+metadata of its dependencies is ready.
+
+[`cargo_workspace`](/reference/prelude/cargo_workspace) creates one for every target with a
+build script, and adds `-build-script` to the name.

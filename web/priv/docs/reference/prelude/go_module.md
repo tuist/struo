@@ -1,39 +1,44 @@
 # `go_module`
 
-Represents one resolved Go module.
+A `go_module` is one external module of a Go project. Struo creates these targets for
+[`go_workspace`](/reference/prelude/go_workspace) and
+[`go_dependencies`](/reference/prelude/go_dependencies). You don't declare them yourself.
 
-`go_dependencies` and [`go_workspace`](/reference/prelude/go_workspace)
-generate these targets. A module comes from a vendor directory, from a local
-replacement directory, or from a cacheable native download verified against
-`go.sum` and, in workspace mode, `go.work.sum`. Workspace members are local
-source dependencies. Downloads use the replacement module's identity when a versioned
-`replace` directive applies. They remain visible through target,
-dependency, and schema queries, but should not be declared manually.
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example go_module go-comprehensive
+```
 
 ## Attributes
 
-| Attribute | Type | Required | Description |
-| --- | --- | --- | --- |
-| `go` | string | no | Override path to the Go command used for authenticated acquisition |
-| `module_path` | string | yes | Canonical Go module path |
-| `version` | string | no | Selected module version |
-| `checksum` | string | no | Source checksum from a declared Go checksum file |
-| `replacement_path` | string | no | Replacement module or local path |
-| `replacement_version` | string | no | Replacement module version |
-| `source_root` | string | yes | Package-relative vendored module directory |
-| `packages` | list&lt;string&gt; | no | Vendored import paths owned by this module |
-| `_go_locked` | bool | resolver-owned | Proves that `go_dependencies` generated the target |
-| `_go_cache_module` | string | resolver-owned | Escaped `path@version` cache directory fetched and authenticated by native Go, then copied into `source_root` |
-| `_go_sum_files` | list&lt;string&gt; | resolver-owned | Workspace-relative checksum files authenticating the fetch, including member sums and `go.work.sum` |
-| `_go_checksums` | list&lt;string&gt; | resolver-owned | Authenticated checksum records acquired by an update operation before native files are published |
-| `_go_source_files` | list&lt;string&gt; | resolver-owned | Workspace-relative files of a workspace member, vendored or locally replaced module found by native discovery |
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `go` | string | no |  | Go command that downloads the module |
+| `module_path` | string | yes |  | Path of the module |
+| `version` | string | no |  | Version that was chosen |
+| `checksum` | string | no |  | Checksum from `go.sum` |
+| `replacement_path` | string | no |  | Replacement module or local path |
+| `replacement_version` | string | no |  | Replacement module version |
+| `source_root` | string | yes |  | Package-relative vendored module directory |
+| `packages` | list&lt;string&gt; | no | `[]` | Vendored import paths owned by this module |
+| `_go_locked` | bool | set by Struo | `false` | Whether Struo created the target |
+| `_go_cache_module` | string | set by Struo |  | Directory of the version in the module cache, which Go checks before Struo copies it to `source_root` |
+| `_go_sum_files` | list&lt;string&gt; | set by Struo |  | Checksum files for the download, with those of members and `go.work.sum` |
+| `_go_checksums` | list&lt;string&gt; | set by Struo | `[]` | Checksums that an update found, before `go.sum` has them |
+| `_go_source_files` | list&lt;string&gt; | set by Struo | `[]` | Files of a module that is a member, vendored, or replaced by a local directory |
 
-## Providers and Verbs
+## Providers and verbs
 
-The target emits `go_module` and exposes `build` with no output group. Its
-provider includes the complete source tree as transitive build inputs. A
-downloaded module also exports its separately authenticated cached manifest
-as `manifest`, included in `transitive_sources`. Consumers use it for offline
-native lookup even when graph pruning did not load that module's requirements.
-The source archive's `go.mod` is not substituted for this authenticated
-metadata response.
+The target emits `go_module` and has one verb, `build`, without named output groups.
+
+## Where the source comes from
+
+The source comes from the `vendor` directory, from a local directory that a `replace` directive
+names, or from a download that Go checks against `go.sum` and, with a workspace, `go.work.sum`.
+When a `replace` directive names another module, Struo downloads that one. Members of a `go.work`
+workspace are local sources.
+
+Targets that use the module get its complete source tree. For a downloaded module they also get
+the `go.mod` that the module proxy served, in the provider's `manifest` field. Struo never uses the
+`go.mod` inside the source archive instead.

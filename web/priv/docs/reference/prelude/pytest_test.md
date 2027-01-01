@@ -1,66 +1,29 @@
 # `pytest_test`
 
-Python tests run with pytest.
+A `pytest_test` runs Python tests with pytest. Struo records each test by its pytest node ID, so
+you can run one test, split a suite into batches, or run only the affected tests. Declare one
+for each group of tests that share settings.
 
-## Start Here
+## Example
 
-The selected `python` interpreter must be able to import pytest. When the
-attribute is omitted, Struo first uses the workspace virtual environment. It
-then finds the installed pytest command and uses the interpreter named by that
-command or a neighboring Python interpreter. You can also set an absolute or
-workspace-relative interpreter path explicitly. A common direct installation
-is:
-
-```sh
-python3 -m pip install pytest
+```starlark
+pytest_test(
+    name = "tests",
+    srcs = ["tests/**/*.py"],
+    python = ".venv/bin/python",
+    labels = ["unit"],
+)
 ```
 
-Retrieve the runnable starter when you want a complete declaration and sample
-tests:
+The Python in `python` must be able to import pytest. Without the attribute, Struo looks in the
+workspace's virtual environment, then for an installed `pytest` command, and uses the Python
+that command names or one beside it.
+
+Print the complete starter, with its source files:
 
 ```sh
-struo query example pytest_test pytest-test-minimal --format json
+struo query example pytest_test pytest-test-minimal
 ```
-
-Copy the declaration below into `struo.star`, adjust `srcs` for the project,
-then establish discovery and run the file batches:
-
-```sh
-struo test tests --format json
-struo query test-manifest tests --format json
-struo test tests --jobs 4 --format json
-```
-
-The first command runs the complete target. Later runs can use the resulting
-manifest for automatic batching and exact selection. See
-[Testing and Scheduling](/guide/graph/testing) for affected plans, case-level
-batching, and exact unit commands.
-
-## Description
-
-`pytest_test` invokes pytest through the selected Python interpreter, records
-stable node identifiers, and writes normalized Struo results. A complete run
-discovers cases for exact interactive execution and automatic scheduling.
-
-Pytest collects from the declared source directories using its native ignore
-rules, including `collect_ignore`. Only files matched by `srcs` may be collected;
-exact case selection happens after native collection and cannot re-include an
-ignored module. Include nested `conftest.py` files and other collection inputs
-in `config` or `data` so changes invalidate discovery and cached results.
-
-Configuration discovery uses the declared source paths, so package-local
-pytest settings are preserved. Native ignore hooks run before Struo enforces
-the source boundary; returning `False` from a project hook cannot admit an
-undeclared test file.
-
-The target kind declares both Python and pytest as tool requirements. This
-lets schema discovery and toolchain setup explain the complete runtime
-requirement even when pytest is installed outside the workspace.
-
-Automatic batching uses one batch per test file by default. Set `batching` to
-`case` for one batch per discovered case, or `target` to keep one batch for the
-target. A missing or stale manifest runs the whole target once before Struo
-uses smaller batches.
 
 ## Attributes
 
@@ -78,42 +41,60 @@ uses smaller batches.
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through test discovery |
 | `timeout_ms` | int | no | empty | Optional timeout in milliseconds |
 
+List fixtures, configuration, nested `conftest.py` files, and other files the tests read in
+`srcs`, `config`, or `data`. Otherwise a change to them does not rerun the tests.
+
 ## Dependency Edges
 
 `deps` names targets whose changes should select this test target.
 
-## Providers and Verbs
+## Providers and verbs
 
-The target emits `struo_test_info` and exposes `test` with the `default`,
-`test_results`, and `logs` output groups.
+The target emits `struo_test_info`.
 
-It also exposes `test-discovery` with the `test_inventory` output group.
-This uncached action collects the current native node identifiers without
-executing test bodies or using retained test results. Native ignore rules,
-configuration and declared source boundaries still apply. A collection error
-does not publish an inventory.
+| Verb | Output groups |
+| --- | --- |
+| `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
 
-Set `coverage_per_test = true` and declare product paths in `coverage_sources`
-to collect attributed observations for opt-in approximate selection. The
-chosen interpreter must import both pytest and coverage.py. Collection,
-measurement and evidence assembly bypass the action cache. Every current
-case runs separately; selected runs and skipped or failed cases cannot
-establish complete replacement checkpoints. Starting a subprocess makes
-coverage incomplete because the parent measurement does not cover its work.
-Uninstrumented paths always retain graph-selected work. Test, data,
-configuration, interpreter, collector and environment identities bind the
-coverage history scope.
+`test-discovery` lists the tests without running them.
 
-## Example
+## Runs and batches
 
-```starlark
-pytest_test(
-    name = "tests",
-    srcs = ["tests/**/*.py"],
-    python = ".venv/bin/python",
-    labels = ["unit"],
-)
+The first `struo test` runs the whole target and records its tests. Later runs can use that list
+to split the work and to run single tests. To see the list and run up to four batches at once:
+
+```sh
+struo test tests
+struo query test-manifest tests
+struo test tests --jobs 4
 ```
 
-Declare fixtures, configuration, and runtime files through `srcs`, `config`,
-or `data` so they participate in caching and manifest freshness.
+One batch holds one test file by default. Set `batching` to `case` for one batch per test, or to
+`target` to keep everything together. When the list is missing or out of date, Struo runs the
+whole target once before it splits the work.
+
+[Testing and Scheduling](/guide/graph/testing) explains how to run one test or only the affected
+ones.
+
+## Which tests pytest finds
+
+pytest collects from the directories of `srcs` with its own ignore rules, including
+`collect_ignore`, and reads the settings closest to those files. Struo then rejects any test
+file that `srcs` does not match, also when a project hook allows it. Selecting a single test
+happens after collection, so it cannot bring back an ignored file.
+
+`test-discovery` always collects again, without cached results. A collection error gives no
+list.
+
+## Coverage
+
+With `coverage_per_test = True`, Struo measures which product files each test reaches, and can
+use that to select tests. List the product files in `coverage_sources`. The Python you chose
+must import both pytest and coverage.py.
+
+Every test runs in its own process, and nothing comes from the action cache. Coverage is
+incomplete when you run only some tests, when a test fails or is skipped, or when it starts a
+subprocess, because the measurement does not follow it. Files without measurements always select
+tests through the graph. A change to the tests, data, configuration, Python, collector, or
+environment starts a new coverage history.

@@ -206,6 +206,79 @@
     }
   }
 
+  /* Wrap cells instead of laying each one on a single line. */
+  & #docs-content .noora-table table {
+    min-width: 100%;
+
+    & td {
+      white-space: normal;
+    }
+
+    & td:last-child {
+      min-width: 240px;
+    }
+
+    /* Keep flag names whole. */
+    &:has(th:nth-child(4)) td:first-child code {
+      white-space: nowrap;
+    }
+  }
+
+  /* Attribute tables have five columns, too many to read side by side. The
+   * description takes its own line under the other four. */
+  & #docs-content .noora-table table:has(th:nth-child(5)) {
+    & tr {
+      display: grid;
+      grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(0, 0.9fr) minmax(0, 1.6fr);
+    }
+
+    & td {
+      overflow-wrap: anywhere;
+    }
+
+    & td:first-child code {
+      white-space: normal;
+    }
+
+    & td:last-child {
+      grid-column: 1 / -1;
+      box-shadow: none;
+      padding-top: 0;
+      min-width: 0;
+      color: var(--noora-surface-label-secondary);
+    }
+
+    & th:last-child {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+  }
+
+  /* On a phone, the attribute's name gets its own line too. */
+  @media (max-width: 640px) {
+    & #docs-content .noora-table table:has(th:nth-child(5)) {
+      & tr {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      &:has(td):after {
+        content: none;
+      }
+
+      & :is(th, td):first-child {
+        grid-column: 1 / -1;
+        padding-bottom: 0;
+      }
+
+      & td:not(:first-child) {
+        box-shadow: none;
+      }
+    }
+  }
+
   /* Responsive */
   @media (max-width: 1024px) {
     & #docs-layout {

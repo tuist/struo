@@ -17,12 +17,12 @@ pub enum QueryCmd {
         page: Option<String>,
     },
 
-    /// Describe the configured workspace and graph loading state.
+    /// Show which workspace Struo uses and whether its graph loads.
     ///
-    /// Reports the exact workspace root, root manifest state, normalized
-    /// target operating system and architecture, ordered selection tokens,
-    /// loaded packages, target count, graph loading errors, and suggested
-    /// discovery or validation calls.
+    /// Prints the workspace root, whether it has a `struo.star`, the target
+    /// operating system and architecture, the tokens that `select()` matches
+    /// in order, the number of targets, and any loading error. `--format json`
+    /// adds the packages and the calls to make next.
     Workspace,
 
     /// List the workflows this repository offers: its triggers and loops.
@@ -43,256 +43,300 @@ pub enum QueryCmd {
         event: Option<PathBuf>,
     },
 
-    /// List data-only root trigger declarations and their activated snapshot.
+    /// List the triggers in the root `struo.star` and the ones in effect.
+    ///
+    /// A trigger takes effect when `struo edit activate-triggers` activates it,
+    /// so the two lists can differ. Does not load the graph.
     Triggers,
 
-    /// Validate a proposed trigger without evaluating project modules.
+    /// Check a proposed trigger without loading the graph.
     ValidateTrigger {
-        /// JSON document containing a trigger. Reads stdin when omitted.
+        /// JSON file with the trigger. Without it, reads standard input.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
 
-    /// Simulate an event against an activated trigger without executing work.
+    /// Show what an activated trigger would run for an event, without running it.
     TriggerPlan {
-        /// Activated trigger id.
+        /// Id of an activated trigger.
         id: String,
-        /// JSON event with event, ref, and full revision fields, plus an optional full base revision.
+        /// JSON file with the event: `event`, `ref`, and `revision`, a full commit
+        /// hash. `base`, the full hash the change starts from, is optional.
         #[usage(long, value_name = "PATH")]
         file: PathBuf,
     },
 
-    /// List declared graph targets.
+    /// List the targets in the graph.
     ///
-    /// Resolver failures return a non-zero exit status and a structured
-    /// diagnostic instead of listing an incomplete graph. A target whose
-    /// resolver needs a tool this host lacks is the exception: it stays
-    /// listed with its diagnostics, as targetless builds skip it. Use query
-    /// validate-workspace to inspect all graph diagnostics.
+    /// If part of the graph cannot be resolved, the command fails and explains
+    /// why, instead of printing an incomplete list. The exception is a target
+    /// that needs a tool this computer does not have: it stays in the list with
+    /// its diagnostics, and `struo build` without a target skips it. To see every
+    /// problem in the graph, run `struo query validate-workspace`.
     Targets {
-        /// Show only this target and what it depends on. The path of a script
-        /// works too, also when no `struo.star` names it.
+        /// Show only this target and what it depends on. Also takes the path of a
+        /// script, even one that `struo.star` does not name.
         target: Option<String>,
 
-        /// Only include targets with this target kind.
+        /// Show only targets of this kind.
         #[usage(long)]
         kind: Option<String>,
     },
 
-    /// List verbs and output groups for a target.
+    /// List a target's verbs, such as `build` and `test`, and their output groups.
     #[usage(alias_hidden = "capabilities")]
     Verbs {
         /// Target id, such as `apps/service/Service`.
         target: String,
     },
 
-    /// Inspect a target's artifact verb and portable export contract without building.
-    Artifacts { target: String },
+    /// Show whether a target can export artifacts, and how, without building it.
+    Artifacts {
+        /// Target id, such as `apps/service/Service`.
+        target: String,
+    },
 
-    /// Inspect a target kind schema.
+    /// Show a target kind's attributes, dependencies, providers, verbs, and examples.
     Schema {
-        /// Target kind to inspect. Discover names with `struo query target-kinds`.
+        /// Target kind. `struo query target-kinds` lists them.
         kind: String,
     },
 
-    /// Return the files in a target kind starter example.
+    /// Print the files of a target kind's starter example.
     ///
-    /// The source files, target names, and paths are samples. In a project
-    /// that has its own, take the settings and write the target for its
-    /// layout. `--format json` includes binary files as `contents_base64`.
+    /// The source files, target names, and paths are samples. In an existing
+    /// project, take the settings and write the target for its layout.
+    /// `--format json` includes binary files as `contents_base64`.
     Example {
-        /// Target kind that owns the example.
+        /// Target kind the example belongs to.
         kind: String,
-        /// Example slug from `struo query schema`.
+        /// Short name of the example, as `struo query schema` lists it.
         slug: String,
     },
 
-    /// List target kinds with their one-line docs and example slugs.
+    /// List target kinds with a one-line description and their examples.
     #[usage(alias = "rules")]
     TargetKinds {
-        /// Match an ecosystem, target-kind family, or intent against the catalog.
+        /// Show only kinds that match an ecosystem, a family of kinds, or a task.
         ///
-        /// A family term takes priority over generic intent words. When no family
-        /// or kind segment matches, Struo searches docs, examples, and source references.
+        /// The name of a family counts more than general words. If no family or
+        /// kind matches, Struo searches descriptions, examples, and source references.
         #[usage(long, value_name = "TEXT")]
         query: Option<String>,
     },
 
-    /// Return the project-module authoring contract, starters, and result examples.
+    /// Print what a project module can use to define a target kind, with starters.
+    ///
+    /// Lists the declaration helpers, context fields, and action functions, and
+    /// includes starter modules and example lint and test results.
     ModuleContract,
 
-    /// Fetch public external rule, plugin, or build-system source text.
+    /// Print a public source file or document, such as a rule to port to Struo.
+    ///
+    /// Takes only public HTTPS addresses and text in UTF-8, and does not follow
+    /// redirects.
     ExternalSource {
-        /// Public HTTPS address for source code, metadata, or documentation.
+        /// Address of the file.
         url: String,
-        /// Maximum response bytes to return.
+        /// Maximum number of bytes to return, up to 1048576.
         #[usage(long, default = "262144", value_name = "COUNT")]
         max_bytes: usize,
     },
 
-    /// Resolve one target's kind, sources, dependency roles, attributes, and verbs.
+    /// Show a target's kind, sources, dependencies, attributes, and verbs.
     Target {
         /// Target id, such as `packages/core/Core`.
         target: String,
     },
 
-    /// Compute a deterministic, content-addressed digest of the whole graph.
+    /// Print one digest of the whole graph, to compare checkouts or computers.
     ///
-    /// Folds every target declaration, resolved source contents, the pinned
-    /// Mise toolchain (`mise.toml` and `mise.lock`), and the root workspace
-    /// manifest into one stable digest with categorized components.
+    /// Covers every target declaration, the contents of the source files, the
+    /// root `struo.star`, and `mise.toml` and `mise.lock` if they exist. Also
+    /// prints the digest of each part, to show what differs.
     GraphFingerprint {
-        /// Exclude resolved source file contents from the digest.
+        /// Leave out the contents of source files.
         #[usage(long)]
         no_sources: bool,
-        /// Exclude the Mise toolchain declarations from the digest.
+        /// Leave out `mise.toml` and `mise.lock`.
         #[usage(long)]
         no_toolchain: bool,
-        /// Exclude the root workspace manifest from the digest.
+        /// Leave out the root `struo.star`.
         #[usage(long)]
         no_manifest: bool,
     },
 
-    /// Export a redacted copy of the workspace's native projects for reproducing graph problems.
+    /// Export a copy of the workspace's native projects to report a graph problem.
     ///
-    /// Copies native manifests, lockfiles and committed toolchain facts, reduces
-    /// sources a resolver reads to those lines, writes every other project
-    /// file as an empty placeholder at the same path,
-    /// records the loaded graph or its loading error, and drafts an issue for
-    /// the Struo repository with an archive to attach. Nothing is shared.
-    /// Review the copied files before opening the issue.
+    /// Use it when Struo cannot load a native project's graph, or loads one that
+    /// differs from what the project's own build system builds.
+    ///
+    /// The copy keeps native manifests, lockfiles, and committed toolchain facts.
+    /// Of the source files Struo reads to work out the graph, it keeps only the
+    /// lines it reads, such as imports. Every other project file becomes an empty
+    /// file at the same path. The export also holds the loaded graph or the
+    /// loading error, a drafted issue for the Struo repository, and an archive to
+    /// attach to it.
+    ///
+    /// Nothing is sent. Review the copied files before you open the issue.
     GraphRepro {
-        /// Directory to write. Defaults to `.struo/graph-repro`. An earlier export there is replaced.
+        /// Directory to write. Defaults to `.struo/graph-repro`. Replaces an
+        /// earlier export there.
         #[usage(long, value_name = "PATH")]
         output: Option<PathBuf>,
     },
 
-    /// Report whether each `toolchain(...)` instance's committed facts are valid.
+    /// Report whether the committed facts of each toolchain are valid.
     ///
-    /// Reads files only and never runs a toolchain. Reports each instance as
-    /// valid, missing, stale or unsupported, with the command that repairs it.
+    /// Facts are what Struo knows about the installation that a
+    /// `toolchain(...)` entry, called an instance, stands for. Each instance is
+    /// valid, missing, stale, or unsupported, and comes with the command that
+    /// repairs it. Reads files only and never runs a toolchain.
     ToolchainFacts {
-        /// Instance to report. Reports every instance when omitted.
+        /// Instance to report. Without it, reports every instance.
         instance: Option<String>,
     },
 
-    /// Measure installed toolchains on two sources and compare them with their committed facts.
+    /// Measure installed toolchains in two places and compare with the committed facts.
     ///
-    /// Bypasses caches, writes nothing, and fails when the two sources
-    /// disagree or their record differs from the committed one.
+    /// The two places must have different system images. Does not use caches or
+    /// write anything. Fails when the two places disagree, or when they agree on
+    /// something other than the committed facts.
     CheckToolchainFacts {
-        /// Instance to check. Checks every instance when omitted.
+        /// Instance to check. Without it, checks every instance.
         instance: Option<String>,
-        /// Infrastructure whose executor is one of the two sources. Repeat
-        /// for a second; the local host is the other source otherwise.
+        /// Infrastructure on whose worker to measure. Repeat it to name a second
+        /// one. With only one, the other place is this computer.
         #[usage(long = "executor", value_name = "NAME")]
         executors: Vec<String>,
     },
 
-    /// List targets that expose the generic test verb.
+    /// List the targets that have a `test` verb.
     Tests,
 
-    /// List test targets likely affected by changed workspace paths.
+    /// List the test targets that changed files can affect.
     ///
-    /// Uses declared target inputs, package ownership, and reverse dependency
-    /// traversal. An otherwise unowned path belongs to its nearest package.
-    /// The root manifest, configured graph modules, and paths outside every
-    /// known package conservatively select every test.
+    /// A test is affected when a changed file is an input of the test or of
+    /// something it depends on. A file that is no target's input counts as part
+    /// of the nearest package. A change to the root `struo.star`, to a module the
+    /// graph uses, or to a file outside every package selects every test.
     AffectedTests {
-        /// Changed workspace-relative path. Repeat for multiple paths.
+        /// Changed file, relative to the workspace. Repeat for several. Without
+        /// it, lists every test target.
         #[usage(long = "changed-path", value_name = "PATH")]
         changed_paths: Vec<String>,
     },
 
-    /// Export a replayable test plan with complete discovery and input bindings.
+    /// Print a test plan that `struo test --plan` can run on another computer.
+    ///
+    /// Save the output of `--format json` as the plan file. The default output
+    /// shows only the plan's id and targets.
+    ///
+    /// The plan divides the selected tests into batches and records the inputs
+    /// it was made for. A target is one batch until Struo has found its test
+    /// cases, which a complete run of the target does.
     TestPlan {
-        /// Changed workspace-relative path. Repeat for multiple paths.
+        /// Changed file, relative to the workspace. Repeat for several. Without
+        /// it or `--target`, the plan covers every test target.
         #[usage(long = "changed-path", value_name = "PATH", conflicts = "target")]
         changed_paths: Vec<String>,
-        /// Create an explicit plan for this target instead of selecting by changed path.
+        /// Plan this target instead of selecting tests by changed file.
         #[usage(long, conflicts = "changed_paths")]
         target: Option<String>,
-        /// Opt in to approximate whole-target exclusion using coverage history from the infrastructure provider.
+        /// Also leave out targets that, by the coverage history of the
+        /// infrastructure provider, do not run the changed code. This is an
+        /// approximation and can leave out a test that matters. Starts the test
+        /// runners to list their tests.
         #[usage(long, conflicts = "target")]
         coverage_selection: bool,
-        /// Upload the plan to the configured host and emit a CI shard matrix.
+        /// Upload the plan to the infrastructure provider and print a matrix that
+        /// divides it over this many CI jobs.
         #[usage(long, value_name = "COUNT")]
         shards: Option<u32>,
-        /// Hosted execution reference. Defaults to `TUIST_SHARD_REFERENCE` or the CI run.
+        /// Name that the CI jobs of one run share. Defaults to
+        /// `TUIST_SHARD_REFERENCE`, or to the CI run.
         #[usage(long, requires = "shards")]
         reference: Option<String>,
     },
 
-    /// Read normalized `struo.test_results.v1` results for a target.
+    /// Print the results of a target's last test run.
+    ///
+    /// Reads the saved results, in the `struo.test_results.v1` format, without
+    /// loading the graph or running anything.
     TestResults {
         /// Target id, such as `tests/unit`.
         target: String,
-        /// Return the normalized status and totals without case-level records.
+        /// Print the status and totals without the test cases.
         #[usage(long)]
         summary_only: bool,
-        /// Inspect an exact retained case id; conflicts with --summary-only.
+        /// Print only the test case with this exact id. Cannot be combined with
+        /// `--summary-only`.
         #[usage(long)]
         case: Option<String>,
-        /// One-based producer attempt position, requires --case; defaults to the last array element.
+        /// Attempt of the test case to print, counted from 1 in the order the
+        /// test runner listed them. Defaults to the last. Requires `--case`.
         #[usage(long, allow_negative_numbers)]
         attempt: Option<String>,
     },
 
-    /// List stable test units discovered in a target's normalized results.
+    /// List the test cases found in a target's last results.
+    ///
+    /// When the target can run one case, pass an id from this list to
+    /// `struo test --test-unit`. Without results, the list is empty. Run the
+    /// whole target once to fill it.
     TestManifest {
-        /// Target identifier, such as `tests/unit`.
+        /// Target id, such as `tests/unit`.
         target: String,
     },
 
-    /// List persisted test batch attempts and measured durations.
+    /// List earlier runs of test batches, with how long each took.
     TestAttempts {
-        /// Only include attempts for this canonical target id.
+        /// Show only the runs of this target id.
         #[usage(long)]
         target: Option<String>,
-        /// Return only the newest matching attempts.
+        /// Show only this many of the newest runs.
         #[usage(long, value_name = "COUNT")]
         limit: Option<usize>,
     },
 
-    /// List durable evidence records, optionally filtered by subject.
+    /// List evidence: records of what Struo ran, and of review findings.
     ///
-    /// Without `--type`, `--at`, or `--stale`, this lists action results.
-    /// `--type findings` lists recorded review findings. `--at <REV>` groups
-    /// findings by subject and reviewer and reports whether each group's
-    /// newest applicable review is fresh, stale, or unknown at that commit;
-    /// `--stale` keeps the stale and unknown groups at `HEAD`, and `--all`
-    /// lists every record with its freshness instead of grouping.
+    /// By default, lists action results. `struo exec`, `run`, `build`, `lint`,
+    /// and `test` write one for each action. It holds the subject, status,
+    /// action digest, cache state, and exit code, and the digests of the inputs
+    /// and captured output when they are available. For actions of the graph it
+    /// also lists each input with its category, label, and digest, without the
+    /// values of commands or environment variables. These records are history:
+    /// they do not decide what Struo reuses from the cache.
     ///
-    /// Evidence records are provenance for action outcomes. They record
-    /// what happened after `struo exec`, `struo run`, `struo build`, `struo lint`,
-    /// or `struo test`: the subject, status, action digest, input digest when
-    /// available, an input fingerprint manifest for declared graph actions,
-    /// cache state, exit code, and captured output digests when available.
-    /// Fingerprint components expose only their category, label, and digest,
-    /// not raw command or environment values. Evidence is queryable history;
-    /// it does not change action-cache reuse rules.
+    /// `--type findings` lists the findings that `struo evidence record` saved.
+    /// `--at <REV>` groups them by subject and reviewer, and reports whether the
+    /// newest review that applies is fresh, stale, or unknown at that commit.
     Evidence {
-        /// Subject id, e.g. `cli` or `cli:test`.
+        /// What the records are about: a target id, such as `cli`, a target id and
+        /// verb, such as `cli:test`, or the action digest of a command that
+        /// `struo exec` ran.
         subject: Option<String>,
-        /// Return only the newest matching records, or for grouped findings
-        /// the first groups. Findings queries default to 100.
+        /// Show only this many of the newest records, or of the groups when
+        /// findings are grouped. Defaults to 100 for findings.
         #[usage(long, value_name = "COUNT")]
         limit: Option<usize>,
-        /// Record type: `action_result` or `findings`.
+        /// Type of record: `action_result` or `findings`.
         #[usage(long = "type", value_name = "TYPE")]
         record_type: Option<String>,
-        /// Status of the chosen type: `passed` or `failed` for action results,
-        /// `open` or `clear` for findings.
+        /// Show only records with this status: `passed` or `failed` for action
+        /// results, `open` or `clear` for findings.
         #[usage(long, value_name = "STATUS")]
         status: Option<String>,
-        /// Findings by this reviewer, as `kind:identity` or a bare identity.
+        /// Show only findings by this reviewer, as `kind:identity` or only the
+        /// identity.
         #[usage(long, value_name = "KIND:IDENTITY")]
         concluded_by: Option<String>,
-        /// Report findings freshness at this commit.
+        /// Report whether findings are still fresh at this commit.
         #[usage(long, value_name = "REV")]
         at: Option<String>,
-        /// Report only reviews that no longer cover the code, or whose
-        /// freshness is unknown. Implies `--at HEAD`.
+        /// Show only reviews that are stale or whose freshness is unknown.
+        /// Uses `HEAD` unless `--at` names another commit.
         #[usage(long)]
         stale: bool,
         /// List every findings record with its freshness instead of grouping.
@@ -302,70 +346,75 @@ pub enum QueryCmd {
 
     /// List loop runs in this workspace, newest first.
     ///
-    /// Each run reports its loop, key, status, the reason it stopped, its
-    /// latest commit, and each step's result.
+    /// Shows each run's loop, key, status, the reason for that status, latest
+    /// commit, and the result of each step.
     LoopRuns {
-        /// Only runs of this loop target.
+        /// Show only runs of this loop.
         #[usage(long = "loop", value_name = "LOOP")]
         loop_target: Option<String>,
-        /// Return at most this many runs. Defaults to 20.
+        /// Show at most this many runs. Defaults to 20.
         #[usage(long, value_name = "COUNT")]
         limit: Option<usize>,
     },
 
-    /// Show what a loop run's steps accessed: secrets and outbound requests,
-    /// each attributed to its step, attempt, and action.
+    /// Show the secrets and outbound requests that a loop run's steps used.
     ///
-    /// Records never include secret values or URL query strings.
+    /// Each record names its step, attempt, and action. Records never include
+    /// secret values or URL query strings.
     LoopAudit {
-        /// Run id, as `query loop-runs` reports it.
+        /// Run id, as `struo query loop-runs` prints it.
         #[usage(value_name = "RUN")]
         run: String,
-        /// Only records from this step.
+        /// Show only records of this step.
         #[usage(long, value_name = "STEP")]
         step: Option<String>,
     },
 
-    /// Inspect a retained reproducibility check without executing it again.
+    /// Show the saved report of a `--verify-reproducible` check.
+    ///
+    /// Does not run the check again.
     Verification {
-        /// Verification UUID printed by a build or script check.
+        /// UUID that the check printed.
         id: String,
     },
 
-    /// Validate a proposed target against its target kind schema.
+    /// Check a proposed target against the schema of its kind.
     ///
-    /// Reads `{ "target": { ... } }` from `--file` or, if omitted,
-    /// from stdin.
+    /// Reads `{ "target": { ... } }`. Does not check that its dependencies exist.
+    /// `struo query validate-workspace` does that once the target is declared.
     ValidateTarget {
-        /// Path to a JSON file. When omitted, the JSON document is read from stdin.
+        /// JSON file with the target. Without it, reads standard input.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
 
-    /// Validate and inspect an annotated script contract.
+    /// Check the `# struo` lines of a script, and show what they declare.
     Script {
-        /// Workspace-relative script path.
+        /// Script, relative to the workspace.
         path: String,
     },
 
-    /// Validate target schemas, dependency edges, providers, sources, and cycles across the workspace.
+    /// Check the whole graph: attributes, dependencies, sources, and cycles.
     ValidateWorkspace,
 
-    /// Run scripted actions in a private validation sandbox and report filesystem contract repairs.
+    /// Run a target's actions in a private sandbox to find undeclared files.
+    ///
+    /// Does not use the action cache. Reports the files an action reads or writes
+    /// without declaring them, and how to declare them.
     ValidateActions {
-        /// Target id whose scripted verb should be probed.
+        /// Target id, such as `apps/service/Service`.
         target: String,
-        /// Verb to validate.
+        /// Verb whose actions to run.
         #[usage(long, alias = "capability", default = "build")]
         verb: String,
-        /// Validate only one zero-based action index.
+        /// Run only the action at this position, counted from 0.
         #[usage(long)]
         action: Option<usize>,
     },
 
-    /// Validate one project-local Starlark module without registering it.
+    /// Check a project's Starlark module before `struo.star` registers it.
     ValidateModule {
-        /// Workspace-relative module path.
+        /// Module file, relative to the workspace.
         path: String,
     },
 }

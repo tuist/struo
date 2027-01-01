@@ -1,22 +1,41 @@
 # `javascript_lockfile`
 
-Emit proposed native JavaScript lock bytes as a build output without
-changing the workspace's source lockfile.
+A `javascript_lockfile` holds a lockfile that Struo proposes.
+[`javascript_dependencies`](/reference/prelude/javascript_dependencies) creates these targets when you
+set `resolution = "update"`: one for each package of the workspace, and `js.lockfile` for all of them.
+You don't declare them yourself.
 
-Experimental pnpm update mode emits one selected lock per member and a
-merged `js.lockfile` target. The member layout depends on its selected lock,
-not on the merged workspace lock, so unrelated metadata acquisition does not
-delay a ready member. Metadata producers remain explicit dependencies.
+To see a project that leads to one, print its starter:
 
-The merged lock rejects conflicting shared entries and retains the original
-bytes when its meaning is unchanged. It also emits `source-proposal.json`,
-recording the observed source SHA256 or explicit absence and the proposed
-output's BLAKE3 digest. Applying this proposal requires a separate authorized
-source transaction; a build or cache restoration does not perform that update.
+```sh
+struo query example javascript_lockfile javascript-resolution-pnpm
+```
 
-When declaring this target directly, `source` is the package-relative native
-lock destination. `source_digest` is its observed raw-byte SHA256, or an empty
-string for an absent source. Nonempty digests must contain 64 hexadecimal
-digits; destinations must be contained, normalized relative paths. Without
-`source`, no proposal is emitted. See the
-[JavaScript resolution contract](/reference/modules/#javascript-resolution-callbacks).
+## Attributes
+
+Struo sets every attribute.
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `content` | string | yes |  | Text of the lockfile |
+| `filename` | string | no | `pnpm-lock.yaml` | File name of the lockfile |
+| `source` | string | no | empty | Path of your lockfile, relative to the package. Without it, the target proposes no change to your sources |
+| `source_digest` | string | no | empty | SHA-256 checksum of your current lockfile, as 64 hexadecimal digits. Empty when there is none |
+| `source_guards` | string | no | `{}` | What the manifests and directories have to contain for the change to apply, as JSON |
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `javascript_resolution` | The registry answers, or the lockfiles of single packages, that this one was made from |
+
+## Providers, verbs, and outputs
+
+The target emits `javascript_resolution`. Its verb is `build`, with the `default` output group. With
+`source`, it also writes `source-proposal.json`. Building never changes your lockfile. Apply the
+proposal with [`struo edit sources`](/reference/cli/edit/sources). It applies only while your lockfile
+is the one it was made from.
+
+Each package waits only for its own lockfile, so it can build before the rest of the workspace is
+resolved. Entries of `js.lockfile` that contradict each other fail. When nothing changes, it keeps the
+original text.

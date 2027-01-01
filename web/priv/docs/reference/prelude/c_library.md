@@ -1,29 +1,27 @@
 # `c_library`
 
-C and C++ static library provider.
+A `c_library` compiles C and C++ sources into a static library and gives its headers and link
+settings to the targets that depend on it. Declare one for each library. A target without
+sources works too, for a library that is only headers.
 
-## Description
+## Example
 
-Compiles C and C++ sources into object files, archives them into a static
-library when sources are present, and exposes headers plus link inputs through
-the `c_provider` record. Header-only targets are valid and still propagate
-include directories, definitions, and data.
+```starlark
+c_library(
+    name = "native_math",
+    srcs = ["src/*.c"],
+    hdrs = ["include/native_math.h"],
+    includes = ["include"],
+)
+```
 
-Rust and Zig target kinds consume this provider directly. Other native target
-kinds can also read the same record fields by convention.
+Print a complete starter, with its source files:
 
-Object outputs preserve the workspace-relative source path under `objects/`, so
-sources with similar names such as `foo-bar.c` and `foo_bar.c` do not collide.
-Archives are recreated from the current object set on each uncached build, so
-removing a source also removes its object from the archive.
-Only compilers for languages present in the target are probed. Set
-`deterministic_archive = true` to reuse the archive when recompilation
-produces identical objects. Enable this only if the selected archiver
-depends on the declared objects, options, and environment, not on source
-files, timestamps, ownership, or other undeclared inputs. The default
-preserves compile-action invalidation, including for custom wrappers on
-PATH. Set `archiver_identity` when the selected archiver path is mutable
-and the action cache should distinguish different archiver builds.
+```sh
+struo query example c_library c-library-minimal
+struo query example c_library c-library-generated-header
+struo query example c_library c-library-include-prefix
+```
 
 ## Attributes
 
@@ -32,8 +30,8 @@ and the action cache should distinguish different archiver builds.
 | `compiler` | string | no | `cc` on PATH | C compiler path |
 | `cxx_compiler` | string | no | `c++` on PATH | C++ compiler path |
 | `archiver` | string | no | `ar` on PATH | Static library archiver path |
-| `archiver_identity` | string | no | empty | Stable archiver identity, such as a version or content digest, folded into action cache keys |
-| `deterministic_archive` | bool | no | `false` | Allow a deterministic, object-only archiver to reuse results across recompilation |
+| `archiver_identity` | string | no | empty | Identity of the archiver, such as its version. A new value builds the archive again |
+| `deterministic_archive` | bool | no | `false` | Reuse the archive when compiling again gives the same objects. See [reuse the archive](#reuse-the-archive) |
 | `hdrs` | list&lt;string&gt; | no | `[]` | Public header files exposed to dependents |
 | `header_globs` | list&lt;string&gt; | no | `[]` | Public header glob patterns exposed to dependents |
 | `textual_hdrs` | list&lt;string&gt; | no | `[]` | Public headers that sources include textually, such as `.inc` fragments; treated like `hdrs` |
@@ -70,6 +68,19 @@ Headers that `srcs` names, directly or through a target, are private: this
 target's compile actions read them and search their directories, and
 dependents do not see them.
 
+## Providers
+
+The target emits `c_provider`, `native_linkable`, `apple_linkable`, and
+`android_native_library`. It also emits `llvm_ir_provider` when it or one of its `deps` has LLVM
+bitcode for [`llvm_binary`](/reference/prelude/llvm_binary).
+Other C, Rust, Zig, Go, Apple, and Android targets accept it in `deps`.
+
+## Verbs
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | `library` |
+
 ## Header paths
 
 This target and its dependents can include a public header by its workspace
@@ -104,10 +115,16 @@ workspace path under `include_prefix`. Every public header must lie under
 `strip_include_prefix`, and neither attribute may contain `..`; analysis
 fails otherwise with a diagnostic that names the attribute and a repair.
 
-## Providers
+## Reuse the archive
 
-The target emits `c_provider`, `native_linkable`, `apple_linkable`, and
-`android_native_library`.
+Struo writes the archive again whenever a source is compiled again. With
+`deterministic_archive = True`, it keeps the archive when the objects come out the same. Set it
+only if the archiver's output depends on the objects, options, and environment you declared, and
+not on timestamps, file owners, or other files. A custom `ar` on your `PATH` may not behave
+that way. When the program at the archiver's path can change, set `archiver_identity` too.
+
+Object files keep the path of their source under `objects/`, so `foo-bar.c` and `foo_bar.c`
+don't collide. Struo looks only for the compilers of the languages in the target.
 
 ## Provider Record
 
@@ -141,20 +158,3 @@ The target emits `c_provider`, `native_linkable`, `apple_linkable`, and
 | `transitive_android_native_libraries` | list&lt;record&gt; | Direct and dependency Android native-library records |
 | `affected_inputs` | list&lt;string&gt; | Source, header, and runtime inputs associated with this provider |
 | `default_output` | string | Static library output when sources are present |
-
-## Verbs
-
-| Verb | Output groups |
-| --- | --- |
-| `build` | `library` |
-
-## Example
-
-```starlark
-c_library(
-    name = "native_math",
-    srcs = ["src/*.c"],
-    hdrs = ["include/native_math.h"],
-    includes = ["include"],
-)
-```

@@ -1,13 +1,25 @@
 # `android_resource`
 
-Android resource target.
+An `android_resource` compiles Android resources and carries assets to the apps and libraries
+that depend on it. Declare one for a `res/` or `assets/` directory that several targets share.
 
-## Description
+## Example
 
-Compiles Android resources into a static resource package with `aapt2`
-and propagates assets to Android package targets. This is the preferred
-place to declare shared `res/` and `assets/` trees. Android libraries
-and binaries can depend on it through `deps`.
+```starlark
+android_resource(
+    name = "SharedResources",
+    package = "dev.struo.shared",
+    manifest = "AndroidManifest.xml",
+    resource_files = ["res/**"],
+    min_sdk_version = 23,
+)
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example android_resource android-resource-minimal
+```
 
 ## Attributes
 
@@ -18,10 +30,10 @@ and binaries can depend on it through `deps`.
 | `resource_dirs` | list&lt;string&gt; | no | `["res"]` | Resource roots passed to `aapt2 compile` |
 | `assets` | list&lt;string&gt; | no | `[]` | Android asset file glob patterns |
 | `asset_dirs` | list&lt;string&gt; | no | `["assets"]` | Asset roots propagated to Android package targets |
-| `assets_dir` | string | no |  | Single package-relative asset root alias |
-| `package` | string | no |  | Generated R package fallback |
+| `assets_dir` | string | no |  | One asset root, as another way to write `asset_dirs` |
+| `package` | string | no |  | Java package for generated R classes when `namespace` and `custom_package` are unset |
 | `namespace` | string | no |  | Java package for generated R classes |
-| `custom_package` | string | no |  | Alias for generated R package |
+| `custom_package` | string | no |  | Java package for generated R classes, as in Bazel. Used instead of `namespace` when both are set |
 | `compile_sdk` | int | no | highest installed | Android SDK API level used for android.jar |
 | `min_sdk_version` | int | no | `23` | Minimum Android API level |
 | `target_sdk_version` | int | no | `compile_sdk` | Target Android API level |
@@ -48,17 +60,6 @@ The target emits `android_resource`.
 | --- | --- |
 | `build` | `default`, `resources` |
 
-## Source References
-
-Target kind discovery returns these external concepts for partial graph
-adoption:
-
-- [`resource_files` on Bazel rules_android's `android_library`](https://bazelbuild.github.io/rules_android/#android_library)
-- [`android_resource` from Buck2](https://buck2.build/docs/prelude/rules/android/android_resource/)
-- [Android source sets from the Android Gradle plugin](https://developer.android.com/build/build-variants#sourcesets)
-
-Use them when only a resource or asset node needs to move into the Struo graph.
-
 ## Outputs
 
 | Output | Location |
@@ -67,14 +68,8 @@ Use them when only a resource or asset node needs to move into the Struo graph.
 | R source directory | `.struo/out/<target>/generated/r` |
 | R text symbols | `.struo/out/<target>/R.txt` |
 
-## Example
+## The same target in other tools
 
-```starlark
-android_resource(
-    name = "SharedResources",
-    package = "dev.struo.shared",
-    manifest = "AndroidManifest.xml",
-    resource_files = ["res/**"],
-    min_sdk_version = 23,
-)
-```
+- [`resource_files` of `android_library` in Bazel's rules_android](https://bazelbuild.github.io/rules_android/#android_library)
+- [`android_resource` in Buck2](https://buck2.build/docs/prelude/rules/android/android_resource/)
+- [Source sets in the Android Gradle plugin](https://developer.android.com/build/build-variants#sourcesets)

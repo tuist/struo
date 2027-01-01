@@ -1,9 +1,10 @@
 # `cmake_test`
 
-Build and test an existing CMake project through CTest or explicit native test
-targets. This is separate from
-[`cmake_project`](/reference/prelude/cmake_project), which stages declared
-products and exposes a native link provider rather than running tests.
+A `cmake_test` builds a CMake project and runs its tests with CTest, or with test targets that
+you name. Declare one when the project's tests are all you need from it. To link its libraries
+into other targets, use [`cmake_project`](/reference/prelude/cmake_project).
+
+## Example
 
 ```starlark
 cmake_test(
@@ -14,118 +15,105 @@ cmake_test(
 )
 ```
 
-Run `struo build Tests` to configure and build, then `struo test Tests` to run
-CTest. Native test failures and empty suites fail the command. Test results
-are retained even when CTest fails. Use `struo query tests`,
-`struo query test-manifest Tests`, and `struo query test-results Tests` to
-inspect the runner contract and normalized outcome.
+Print the complete starter, with its source files:
 
-For projects that expose custom test targets instead of registering CTest
-entries, set `test_targets = ["check"]` to the upstream target names. Struo runs
-`cmake --build <build-dir> --config <build-type> --parallel <jobs> --target check`
-in the test phase, after configure and build. `build_targets` only selects the
-preparatory build; it does not replace the test runner. Use `env` for upstream
-runner options. Explicit test targets own test discovery, empty-selection
-handling, and exit status. Struo reports their nonzero exits and timeouts as
-failures, but cannot infer case counts from arbitrary native output. It does
-not fall back automatically when CTest finds no tests.
+```sh
+struo query example cmake_test cmake-test-minimal
+```
 
-## Coverage-assisted selection
-
-Set `coverage_per_test = true` to discover registered CTest invocations and
-measure each in a fresh process. A registered invocation is an atomic execution
-unit. Its profile is never attributed to individual framework cases inside
-the executable. CTest remains responsible for environment, working directory,
-timeouts and native execution semantics.
-
-Compile and link the test executables with Clang's
-`-fprofile-instr-generate` and compile with `-fcoverage-mapping`. Declare
-instrumented product sources in `coverage_sources`, and set `llvm_cov` and
-`llvm_profdata` to tools matching that compiler. Declare test sources and
-configuration in `srcs` or `data`, outside `coverage_sources`, so changes to
-them invalidate coverage history. Linux, Python 3 and `strace` are currently
-required. Explicit `test_targets` cannot use this mode.
-
-Discovery uses CTest's JSON inventory without running test bodies. Exact
-selection uses the complete registered name. Extra subprocesses, fixture
-invocations, missing instrumentation, skipped invocations and failures cannot
-produce complete exclusion evidence. Native shared libraries not represented
-in the exported executable's coverage also prevent complete observations.
+`struo test Tests` configures and builds the project and runs CTest. A failing test fails the command, and
+so does a project without tests. `struo query test-results Tests` prints the result.
 
 ## Attributes
 
-| Attribute | Type | Default | Description |
-| --- | --- | --- | --- |
-| `cmake` | string | `cmake` | CMake executable name or path |
-| `ctest` | string | `ctest` | CTest executable name or path, version 3.21 or newer |
-| `source_dir` | string | `.` | Package-relative CMake source directory |
-| `generator` | string | `Ninja` | Generated-build backend |
-| `build_program` | string | `ninja` for Ninja | Generated-build executable name or path |
-| `build_type` | string | `Debug` | Native build configuration; debug information is preserved |
-| `configure_args` | list&lt;string&gt; | `[]` | Configure arguments, each passed as one argument, including upstream test-enabling options |
-| `build_targets` | list&lt;string&gt; | `[]` | Native build targets; defaults to all, including tests |
-| `tests` | list&lt;string&gt; | `[]` | CTest test names to run, matched exactly; empty runs every test |
-| `test_targets` | list&lt;string&gt; | `[]` | Native targets run as the test suite; empty uses CTest with empty suites treated as errors |
-| `jobs` | int | `1` | Positive native build and test concurrency |
-| `data` | list&lt;string&gt; | `[]` | Additional runtime and configuration input globs |
-| `env` | map&lt;string, string&gt; | `{}` | Declared build and test environment |
-| `coverage_per_test` | bool | `false` | Isolated registered CTest invocation coverage |
-| `coverage_sources` | list&lt;string&gt; | `[]` | Instrumented product sources, excluding test/configuration inputs |
-| `llvm_cov` | string | `llvm-cov` | Compiler-matching LLVM coverage exporter |
-| `llvm_profdata` | string | `llvm-profdata` | Compiler-matching LLVM profile merger |
-| `labels` | list&lt;string&gt; | `[]` | Test discovery labels |
-| `timeout_ms` | int | none | Positive suite timeout in milliseconds, excluding configure and build |
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `cmake` | string | no | `cmake` | CMake executable name or path |
+| `ctest` | string | no | `ctest` | CTest executable name or path, version 3.21 or newer |
+| `source_dir` | string | no | `.` | Package-relative CMake source directory |
+| `generator` | string | no | `Ninja` | CMake generator |
+| `build_program` | string | no | `ninja` for Ninja | Name or path of the program the generator uses |
+| `build_type` | string | no | `Debug` | CMake build type |
+| `configure_args` | list&lt;string&gt; | no | `[]` | Arguments for configuring, such as the option that turns on the tests |
+| `build_targets` | list&lt;string&gt; | no | `[]` | CMake targets to build. Empty builds all, including the tests |
+| `tests` | list&lt;string&gt; | no | `[]` | CTest tests to run, by exact name. Empty runs all |
+| `test_targets` | list&lt;string&gt; | no | `[]` | CMake targets to run instead of CTest. See [test targets without CTest](#test-targets-without-ctest) |
+| `jobs` | int | no | `1` | How many build jobs and tests run at once |
+| `data` | list&lt;string&gt; | no | `[]` | More files that the build or the tests read |
+| `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the build and the tests |
+| `coverage_per_test` | bool | no | `false` | Measure which code each CTest test runs. See [coverage](#coverage-assisted-selection) |
+| `coverage_sources` | list&lt;string&gt; | no | `[]` | Source files to measure, without tests and configuration |
+| `llvm_cov` | string | no | `llvm-cov` | `llvm-cov` of the same version as the compiler |
+| `llvm_profdata` | string | no | `llvm-profdata` | `llvm-profdata` of the same version as the compiler |
+| `labels` | list&lt;string&gt; | no | `[]` | Labels for choosing tests |
+| `timeout_ms` | int | no | none | Timeout for the tests in milliseconds, without configuring and building |
 
-List all configuration, source, header, fixture, and runtime inputs in `srcs`
-or `data`. No native source discovery is performed. Configure upstream tests
-using their native options and include every required native test executable
-when narrowing `build_targets`. `jobs` reserves CPU slots and 1 GiB per job
-for build and test execution within Struo's budget, since native CTest suites
-can themselves compile integration fixtures. It also defaults
-`CMAKE_BUILD_PARALLEL_LEVEL` for nested CMake builds. Explicit environment
-overrides remain the caller's responsibility.
+List every file the project reads in `srcs` or `data`. Struo doesn't look for them. When you set
+`build_targets`, include the programs the tests run.
+
+Each job reserves a CPU slot and 1 GiB of memory. `jobs` also sets `CMAKE_BUILD_PARALLEL_LEVEL`, for
+tests that run CMake themselves, unless you set it in `env`.
 
 ## Dependency Edges
 
 | Edge | Accepts | Description |
 | --- | --- | --- |
-| `deps` | `cmake_project` | A `cmake_project` with `export_build_tree = true`. CTest runs in its build tree instead of a tree configured and built for this target. Cannot be combined with `test_targets` or `coverage_per_test` |
+| `deps` | `cmake_project` | A `cmake_project` with `export_build_tree = True`. CTest runs in its build tree instead of a tree configured and built for this target. Cannot be combined with `test_targets` or `coverage_per_test` |
 
-## Cache and execution boundary
+## Providers and verbs
 
-The complete native build tree is a declared output, but configure and build
-always bypass the cache. CMake can select compilers, toolchain files, SDKs,
-and other external configuration that Struo cannot safely identify from the
-declared inputs. Reusing an older executable after those selections change
-would be incorrect. Each invocation cleans, configures, and rebuilds the
-native tree, including after output deletion; there is no native build-tree
-cache restoration or incremental reuse.
+The target emits `struo_test_info`.
 
-The tree contains absolute source and build paths. Its action identity still
-includes a hash of the absolute workspace root, but that identity is not a
-complete compiler fingerprint or a cross-workspace cache contract.
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default` |
+| `test` | `default` |
+| `test-discovery` | `test_inventory` |
 
-The driver verifies that the actual execution root equals the original
-workspace root. Relocated sandboxes and remote workers are unsupported and
-fail explicitly before configure or test execution. Run locally with the
-default sandbox policy. No compiler stripping or debug-information removal
-is performed. Native build-tree metadata is not claimed byte-reproducible.
+## Test targets without CTest
 
-CTest and custom test target execution are also always uncached, so tests with
-undeclared external state cannot be silently replaced by an older passing result.
+When a project doesn't register its tests with CTest and has a target that runs them, name that target:
+`test_targets = ["check"]`. After building, Struo runs
+`cmake --build <build-dir> --config <build-type> --parallel <jobs> --target check`. Use `env` for options
+of the project's test runner.
 
-## Results and inventory
+The target decides what it runs and whether that passed. Struo reports a failure when it exits with an
+error or takes too long, and can't count the tests. It never switches to this by itself when CTest finds
+no tests.
 
-The target exposes `build`, `test`, and `struo_test_info`. Normalized results
-contain exactly one suite case, not one case per native CTest entry. The log
-and native JUnit report retain native case names, counts, failures, and output.
-When CTest succeeds but every selected test is skipped or disabled, the suite
-case is reported as skipped and the command still succeeds.
-Custom test targets retain `cmake-test.log` instead of `ctest.log` and expose no
-native JUnit artifact; their `native_results` list is empty.
-When `timeout_ms` expires, Struo retains a normalized failed suite and a timeout
-reason in the log; CTest may not finish writing its native JUnit report.
-Without `coverage_per_test`, exact native case filtering, case listing,
-sharding, retries, and coverage are unsupported. An exact test-unit request is rejected rather than silently
-running a different selection. Use separate targets for independently
-configurable upstream suites.
+## Results
+
+Struo reports the whole suite as one test. The names, outcomes, and output of the single tests are in the
+log and in CTest's JUnit report. When every test is skipped or disabled, the suite is reported as
+skipped and the command succeeds.
+
+With `test_targets`, the log is `cmake-test.log` instead of `ctest.log`, and there is no JUnit report.
+When `timeout_ms` runs out, the suite fails and the log says why, but the JUnit report can be missing.
+
+You can't list, run, or split single tests unless you set `coverage_per_test`. Declare a target for each
+group you want to run on its own.
+
+## What is cached, and where it runs
+
+Struo configures and builds from the start each time and doesn't use the cache. CMake can pick compilers,
+SDKs, and settings that Struo can't see, so an older result could be wrong. The tests run every time for
+the same reason.
+
+Everything has to run in the original directory on your computer, because the build directory contains
+absolute paths. Remote workers, and sandboxes in another directory, fail before configuring.
+
+## Coverage-assisted selection
+
+With `coverage_per_test = True`, Struo runs each CTest test in its own process and records the code it
+reaches, so that [test selection](/guide/graph/test-selection#coverage-assisted-selection) can leave out
+tests that a change doesn't affect. A program that CTest runs once counts as one test, whatever it
+contains. This needs Linux, Python 3, and `strace`, and doesn't work with `test_targets`.
+
+Compile with Clang's `-fprofile-instr-generate -fcoverage-mapping`, and link with
+`-fprofile-instr-generate`. Set `llvm_cov` and `llvm_profdata` to the tools that belong to that compiler.
+List the code to measure in `coverage_sources`, and tests and configuration only in `srcs` or `data`, so
+that changing them measures again.
+
+Coverage is incomplete for a test that fails, is skipped, starts other processes, or uses fixtures, and
+when code is in a shared library or wasn't compiled with these flags. Struo keeps selecting such a test
+by its dependencies.

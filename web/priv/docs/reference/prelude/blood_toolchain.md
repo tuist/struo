@@ -1,17 +1,15 @@
 # `blood_toolchain`
 
-Blood compiler of a workspace.
-
-## Description
-
-Downloads the Blood release that `toolchain` names in `workspace.blood` or
-`package.blood`, for the computer that runs the build. [`blood_workspace`](/reference/prelude/blood_workspace) creates it, so you don't declare it
+A `blood_toolchain` downloads the Blood compiler that `toolchain` names in `workspace.blood` or
+`package.blood`, for the computer that runs the build.
+[`blood_workspace`](/reference/prelude/blood_workspace) creates it. You don't declare it
 yourself.
 
-Struo has the checksums of Blood 0.0.22 for `linux-arm64`, `linux-x86_64` and
-`macos-arm64`. Releases are not compatible with each other, and Struo stops when a project
-names another one. To try one anyway, set `checksums` on the workspace. The build
-also stops if that release writes its intermediate code in a format Struo doesn't know.
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example blood_toolchain blood-workspace-native-project
+```
 
 ## Attributes
 
@@ -29,3 +27,10 @@ The target emits `blood_toolchain`.
 | Verb | Output groups |
 | --- | --- |
 | `build` | `default` |
+
+## Supported releases
+
+Struo has the checksums of Blood 0.0.22 for `linux-arm64`, `linux-x86_64` and
+`macos-arm64`. Releases are not compatible with each other, and Struo stops when a project
+names another one. To try one anyway, set `checksums` on the workspace. The build
+also stops if that release writes its intermediate code in a format Struo doesn't know.

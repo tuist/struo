@@ -1,81 +1,47 @@
 # `android_local_test`
 
-Android local test target.
+An `android_local_test` compiles Java and Kotlin tests for Android code and runs them on your
+computer's Java virtual machine, without a device. Declare one for unit tests. Tests that
+need Android itself run with Robolectric, as [described below](#test-frameworks), or on a
+device with [`android_instrumentation_test`](/reference/prelude/android_instrumentation_test).
 
-## Description
+## Example
 
-Compiles Android Java and Kotlin test sources, then runs them on the host
-[Java virtual machine](https://docs.oracle.com/javase/specs/jvms/se21/html/index.html)
-through Struo's generic test verb. It does not install an application or start
-a device. For tests that need Android framework behavior, run them with
-Robolectric as described below, or on a device with
-[`android_instrumentation_test`](/reference/prelude/android_instrumentation_test).
+```starlark
+android_library(
+    name = "Greeting",
+    srcs = ["src/main/**/*.kt"],
+    namespace = "dev.struo.greeting",
+    manifest = "AndroidManifest.xml",
+    resource_files = [],
+)
 
-The runner scans compiled test classes and invokes zero-argument methods whose
-name starts with `test`, or methods annotated with `org.junit.Test` or
-`kotlin.test.Test`. Assertion libraries such as
-[JUnit](https://junit.org/) can be added through `classpath` and
-`runtime_classpath`.
+android_local_test(
+    name = "GreetingTests",
+    srcs = ["src/test/**/*.kt"],
+    deps = ["./Greeting"],
+    labels = ["unit"],
+)
+```
 
-Static nested test classes are discovered as well as top-level classes.
-Public inherited test methods run on the concrete suite, with overridden
-methods selected once.
-Anonymous classes, local classes, abstract classes, and non-static inner
-classes are not independent test suites. Methods or suites annotated with
-`org.junit.Ignore` or `kotlin.test.Ignore` are reported as skipped without
-invoking them or initializing ignored suites. The reflection runner does not
-implement framework lifecycle hooks or custom runners such as Robolectric.
+Print the complete starter, with its source files:
 
-Set `test_framework = "junit4"` to delegate execution to native JUnit 4,
-including `@Before`/`@After`, rules, expected exceptions, assumptions, and
-`@RunWith` runners such as Robolectric. Supply JUnit, the custom runner and all
-its runtime dependencies through declared classpaths or dependency providers.
-Framework configuration and SDK jars must be declared inputs too; Struo does
-not infer Gradle configuration or fingerprint files downloaded during a test.
-For Robolectric, prepare its SDK jars before testing, declare them through
-`runtime_classpath`, and use offline resolution through `jvm_flags` rather than
-letting the runner download undeclared dependencies. This mode reports native
-initialization failures instead of silently skipping malformed annotated tests.
-Android resource tests also need the linked test resource package, its matching
-runtime R classes, and the runner configuration as declared inputs. A static
-library's unassigned resource IDs are not a substitute for linked runtime IDs.
-
-Set `test_framework = "junit5"` to run tests on the JUnit Platform, as
-Gradle's `useJUnitPlatform()` does. Declare the engines, such as Jupiter, the
-JUnit Platform launcher, and their dependencies through `classpath` or
-dependency providers. Cases, filters and per-test coverage units are named as
-described for
-[`kotlin_jvm_test`](/reference/prelude/kotlin_jvm_test#description).
-
-## Coverage-assisted Selection
-
-Host-side tests support the same isolated JaCoCo collector as
-[`kotlin_jvm_test`](/reference/prelude/kotlin_jvm_test#coverage-assisted-selection).
-Set `coverage_per_test = true`, declare product `coverage_sources`, and provide
-matching package-relative `jacoco_agent` and `jacoco_cli` JARs. The initial
-collector requires Linux, Python 3 and strace. Struo discovers current units,
-measures each exact invocation, and preserves zero-hit class-file sources.
-Subprocesses, extra reported cases, missing instrumentation and unsuccessful
-observations cannot establish complete checkpoints. Coverage measurements
-bypass execution caching. This host collector does not collect device
-instrumentation coverage.
-
-Coverage measures classes compiled by targets in the graph. Classes from
-`java_import`, `classpath` and `runtime_classpath` jars are not measured, so
-each `coverage_sources` file must be compiled by a target.
+```sh
+struo query example android_local_test android-local-test-minimal
+```
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `test_framework` | string | no | `reflection` | `reflection` for convention-based methods, `junit4` for native lifecycle and runner dispatch, or `junit5` for the JUnit Platform |
-| `coverage_per_test` | bool | no | `false` | Measure each exact host execution unit with JaCoCo |
-| `coverage_sources` | list&lt;string&gt; | no | `[]` | Product Java or Kotlin source globs required in the class-file universe |
+| `test_framework` | string | no | `reflection` | `reflection`, `junit4`, or `junit5`. See [test frameworks](#test-frameworks) |
+| `coverage_per_test` | bool | no | `false` | Measure which code each test runs. See [coverage](#coverage-assisted-selection) |
+| `coverage_sources` | list&lt;string&gt; | no | `[]` | Java and Kotlin source files to measure |
 | `jacoco_agent` | string | no | empty | Package-relative JaCoCo runtime agent JAR |
 | `jacoco_cli` | string | no | empty | Package-relative matching JaCoCo command-line JAR |
-| `compile_sdk` | int | no | highest installed | Android Software Development Kit platform level used for `android.jar` |
-| `build_tools_version` | string | no | highest installed | Android Software Development Kit build-tools version |
-| `android_sdk` | string | no | env | Android Software Development Kit root, otherwise `ANDROID_HOME` or `ANDROID_SDK_ROOT` |
+| `compile_sdk` | int | no | highest installed | Android SDK platform level used for `android.jar` |
+| `build_tools_version` | string | no | highest installed | Android SDK build-tools version |
+| `android_sdk` | string | no | env | Android SDK root, otherwise `ANDROID_HOME` or `ANDROID_SDK_ROOT` |
 | `java_language_level` | string | no | `17` | Java source and target level passed to `javac` |
 | `javac_opts` | list&lt;string&gt; | no | `[]` | Additional `javac` flags |
 | `javacopts` | list&lt;string&gt; | no | `[]` | Bazel-compatible alias for additional `javac` flags |
@@ -97,12 +63,13 @@ Accepted but unsupported attributes:
 `custom_package`, `densities`, `enable_data_binding`, `manifest`,
 `manifest_values`, `nocompress_extensions`, `plugins`,
 `resource_configuration_filters`, `resource_jars`, `resource_strip_prefix`,
-`runtime_deps`, and `stamp`. Passing a non-empty value fails
-validation. Use the `runtime_deps` role in
-`dependencies` for runtime-only libraries.
+`runtime_deps`, and `stamp`. A non-empty value fails
+validation. For libraries that only the running tests need, use the `runtime_deps` role:
+`dependencies = {"runtime_deps": ["./TestRuntime"]}`.
 
-Tool override attrs are also available for `javac`, `java`, `java_home`,
-`kotlinc`, `kotlin_home`, `kotlin_stdlib`, and `aapt2`.
+To use another copy of a tool than the one Struo finds, set its path in `javac`, `java`,
+`java_home`, `kotlinc`, `kotlin_home`, `kotlin_stdlib`, or `aapt2`. All are strings and
+optional.
 
 ## Dependency Edges
 
@@ -121,6 +88,7 @@ The target emits `android_local_test` and `struo_test_info`.
 | --- | --- |
 | `build` | `classes` |
 | `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
 
 ## Outputs
 
@@ -130,22 +98,41 @@ The target emits `android_local_test` and `struo_test_info`.
 | Test log | `.struo/out/<target>/test/android-local-test.log` |
 | Native runner output | `.struo/out/<target>/test/native_results.txt` |
 
-## Example
+## Test frameworks
 
-```starlark
-android_library(
-    name = "Greeting",
-    srcs = ["src/main/**/*.kt"],
-    namespace = "dev.struo.greeting",
-    manifest = "AndroidManifest.xml",
-    resource_files = [],
-)
+`reflection`, the default, runs tests without a framework. It calls methods without arguments whose name
+starts with `test` or that have the `org.junit.Test` or `kotlin.test.Test` annotation. Add assertion
+libraries such as [JUnit](https://junit.org/) through `classpath` and `runtime_classpath`.
 
-android_local_test(
-    name = "GreetingTests",
-    srcs = ["src/test/**/*.kt"],
-    deps = ["./Greeting"],
-    dependencies = {"runtime_deps": ["./TestRuntime"]},
-    labels = ["unit"],
-)
-```
+It finds top-level classes and static nested ones, and runs inherited public methods once. Anonymous,
+local, abstract, and inner classes aren't run. Methods and classes with `org.junit.Ignore` or
+`kotlin.test.Ignore` are reported as skipped. It doesn't call setup methods and doesn't support runners
+such as Robolectric.
+
+`junit4` runs tests with JUnit 4, including `@Before`, `@After`, rules, expected exceptions, assumptions,
+and `@RunWith` runners such as Robolectric. Add JUnit, the runner, and everything they need at run time
+through the classpath attributes or `deps`. Struo doesn't read them from Gradle. A test that JUnit can't
+start is reported as a failure.
+
+For Robolectric, download its SDK JARs beforehand, list them in `runtime_classpath`, and turn on its
+offline mode with `jvm_flags`. Struo doesn't see files that a test downloads. Tests that use Android
+resources also need the linked resource package, its `R` classes, and the configuration of the runner. The
+resource IDs of a library alone aren't final and don't work.
+
+`junit5` runs tests on the JUnit Platform, like Gradle's `useJUnitPlatform()`. Add the JUnit Platform
+launcher, the engines, such as Jupiter, and their dependencies through `classpath` or `deps`. Tests are
+named and filtered as in [`kotlin_jvm_test`](/reference/prelude/kotlin_jvm_test#junit5).
+
+## Coverage-assisted Selection
+
+With `coverage_per_test = True`, Struo runs each test on its own and records the code it reaches, as for
+[`kotlin_jvm_test`](/reference/prelude/kotlin_jvm_test#coverage-assisted-selection). List the files to
+measure in `coverage_sources` and set `jacoco_agent` and `jacoco_cli` to JaCoCo JARs of the same version.
+This needs Linux, Python 3, and strace.
+
+Coverage is incomplete for a test that fails, starts another process, or reports more tests than the one
+asked for, and when classes aren't measured. Struo keeps selecting such a test by its dependencies. These
+measurements aren't cached, and tests on a device aren't measured.
+
+Each file in `coverage_sources` has to be compiled by a target. Classes from `java_import`, `classpath`,
+and `runtime_classpath` aren't measured.

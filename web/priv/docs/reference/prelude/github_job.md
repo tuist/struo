@@ -1,20 +1,27 @@
 # `github_job`
 
-One job of a [GitHub Actions](https://docs.github.com/actions) workflow.
+A `github_job` is one job of a [GitHub Actions](https://docs.github.com/actions) workflow.
+[`github_workflows`](/reference/prelude/github_workflows) adds one for each job. You don't declare
+it yourself.
 
-## Description
-
-[`github_workflows`](/reference/prelude/github_workflows) adds this target for each
-job. Its name is the workflow's file name and the job's identifier: the job `test` in
+Its name is the workflow's file name and the job's identifier: the job `test` in
 `.github/workflows/ci.yml` is `ci.yml.test`. It depends on the jobs in its `needs`.
 
-`struo run ci.yml.test --event event.json` [runs the
-job](/reference/prelude/github_workflows#run-workflows-for-an-event) after the jobs
+## Example
+
+```sh
+struo run ci.yml.test --event event.json
+```
+
+This [runs the job](/reference/prelude/github_workflows#run-workflows-for-an-event) after the jobs
 it needs. When one of those fails and this job is skipped for it, the command fails too and
 shows what went wrong there.
 
-A job with a matrix is one target. Expressions such as `${{ matrix.os }}` depend on the
-run, so attributes show them as written.
+Print a repository with a job:
+
+```sh
+struo query example github_job github-job
+```
 
 ## Attributes
 
@@ -26,21 +33,19 @@ run, so attributes show them as written.
 | `not_started` | string | no | | Why the event given to `struo run` does not start the job's workflow |
 | `result` | string | no | | How the job ended, as JSON |
 
-## Dependency edges
+A job with a matrix is one target. Expressions such as `${{ matrix.os }}` depend on the
+run, so attributes show them as written.
 
-| Edge | Expected providers | Description |
+## Dependency Edges
+
+| Edge | Accepts | Description |
 | --- | --- | --- |
-| `deps` | any | The jobs that must finish first. After a run, what the job did |
+| `deps` | any target | The jobs that must finish first. After a run, what the job did |
 
-## Providers
+## Providers and verbs
 
-The target emits `result`, `job` and `artifacts`.
-
-## Example
-
-```sh
-struo query example github_job github-job
-```
+The target emits `result`, `job` and `artifacts`. Its verb is `run`, with the `default` output
+group.
 
 ## Sources
 

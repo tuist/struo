@@ -1,45 +1,79 @@
 # `go_workspace`
 
-Struo discovers the packages and tests in a Go module during the first build.
-At the module root, run `struo build` before `struo query targets` or
-`struo query tests`. A query alone won't start discovery.
+A `go_workspace` turns an existing Go module or `go.work` workspace into targets, one for each
+package, program, test, and external module. Struo finds a `go.mod` at the root of your workspace on
+its own, so declare this target only to change one of the settings below. The
+[Go page](/guide/graph/go) shows how to use it.
 
-## Description
+## Example
 
-`go_workspace` finds the packages a module contains and emits ordinary Go targets
-for them. A `go.mod` at the workspace root gets a seed
-without configuration, and so does one in every directory that
-[`workspace(projects = [...])`](/reference/manifest#native-projects) names. Go stays authoritative
-for build constraints, file selection, and imports. Struo reads native module
-requirements and runs Go's minimal version selection in its graph. Cacheable
-actions acquire and authenticate individual module manifests as selection
-converges. `go.sum` authenticates those bytes; it is not a selected-version
-lockfile.
+```starlark
+go_workspace(
+    name = "go",
+    srcs = ["go.mod"],
+    resolver_inputs = [
+        "go.mod",
+        "go.sum",
+        "go.work",
+        "go.work.sum",
+        "vendor/modules.txt",
+    ],
+)
+```
 
-Once versions settle, offline actions discover each consumer's package closure
-with the seed's `goos`, `goarch`, `tags`, and `cgo` settings.
-They acquire sources only for modules that could provide that consumer's
-imports. A reported module version that disagrees with the settled graph
-fails discovery. Struo checks that a vendored workspace matches its manifests.
+This is the target that Struo creates for you. Struo learns what a module contains while it builds,
+so build it before you list its targets:
 
-The seed publishes only its ready target and generated-name selectors before
-selection. Actual package and test names are established by the authenticated
-post-selection package probe, never by a modular native catalog before MVS.
+```sh
+struo build go
+struo query targets
+struo test
+```
 
-When native Go selects a `go.work`, all its `use` modules participate in one
-version selection. Workspace replacements take precedence over member
-replacements. Imported member sources, every member manifest, and local
-replacement manifests that affect the module graph become declared inputs,
-even when no package from a replacement is imported. Fetches authenticate
-against member `go.sum` files together with `go.work.sum`. Set `GOWORK=off`
-to build modules independently. If you set `GOWORK` to a path, use an absolute
-path without `..` segments.
+Print the complete starter, with its source files:
 
-Workspace files and local modules must be inside the Struo workspace, also after
-following symlinks. If a module depends on a sibling directory, run Struo from a
-parent directory that contains both. An absolute path in a `replace` or `use`
-directive works only in the checkout it names, so use relative paths to share
-results with other checkouts or run on remote workers.
+```sh
+struo query example go_workspace go-module-native-project
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `go` | string | no | `go` on the search path | Go command used for discovery |
+| `goos` | string | no | Go setting | Target operating system |
+| `goarch` | string | no | Go setting | Target architecture |
+| `tags` | list&lt;string&gt; | no | `[]` | Build tags used to select packages and compile them |
+| `cgo` | bool | no | Go setting | Whether to select and compile cgo sources |
+| `metadata_refresh` | string | no | `declared-pins-v1` | Change this value to look up module metadata again instead of reusing saved answers |
+| `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Files that Struo reads to find the targets |
+
+Files behind build tags are part of the graph only when you list the tags in
+`tags`. `struo test` needs the `goos` and `goarch` of your computer; for another
+platform, use `struo build`.
+
+Loading fails when it finds a setting it cannot follow: `GOFLAGS` other than
+`-mod=readonly`, `GOEXPERIMENT`, `GODEBUG`, a non-default architecture level such
+as `GOAMD64=v3`, or a `godebug` or `ignore` directive. Unset it, or declare the Go
+targets yourself.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `go_package`, `go_resolution` | Set by Struo to the targets it created |
+
+## Providers
+
+The target emits `go_workspace`.
+
+## Verbs
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | none |
+
+## Targets it creates
 
 Each first-party package becomes a `go_library`, or a `go_binary` when it is a
 `main` package. Each package with tests also becomes a `go_test` that compiles
@@ -47,37 +81,63 @@ its internal and external test files together, as `go test` does, and runs
 from the package directory so tests find `testdata` and other relative paths.
 Every external module that provides a package becomes a `go_module`:
 
-- A vendored module is read from `vendor` when native automatic vendoring
-  applies: the controlling Go version is at least 1.14 and the first-line
-  workspace annotation matches the current mode. The directory is beside
-  `go.work` in workspace mode or `go.mod` otherwise. Struo checks its
-  consistency with the manifests. Older modules can also use vendor packages
-  without module attribution; their files remain declared build inputs.
-- A module replaced by a local directory, such as `replace example.com/m => ../`,
-  is read from that directory, wherever it lies in the workspace.
-- Any other module has its own cacheable fetch action. Native `go mod download`
-  verifies its source and manifest against the selected `h1:` entries in
-  `go.sum`, using an isolated module cache rather than trusting the host's
-  extracted sources. Missing supported checksums fail with a native repair.
-  Package compilation depends only on the modules it imports, directly or
-  transitively, rather than every external module in the repository.
+- With a `vendor` directory, modules come from there when Go itself would use it: with Go 1.14 or later, and
+  when `vendor/modules.txt` was made for the same mode, a workspace or a single module. The directory is
+  beside `go.work` or `go.mod`. Struo compares it with the manifests.
+- A module replaced by a local directory, such as `replace example.com/m => ../`, is read from there.
+- Every other module is downloaded and cached on its own. Go checks it against `go.sum` and doesn't use the
+  module cache of your computer. A missing checksum fails with the command that adds it. A package waits
+  only for the modules it imports, directly or through others.
 
-Compilation reads a consumer-scoped native-layout cache assembled from verified
-module trees and the settled module metadata, with `GOPROXY=off`. Neither
-metadata acquisition nor source acquisition trusts the host module cache.
-See [Module downloads](#module-downloads) for proxy settings and private modules.
+Struo also looks for a `go.mod` in every directory that
+[`workspace(projects = [...])`](/reference/manifest#native-projects) names.
 
-On a fresh clone, metadata actions can access the network, including for
-requirements that no package imports. All relevant
-requirements must settle before compilation because a late requirement can
-upgrade an earlier choice. After that convergence, a package can compile
-while an unrelated package's sources are still downloading. Builds do not
-update `go.mod`, `go.sum`, `go.work`, or `go.work.sum`. Missing supported
-checksums or requirements that need native root updates fail with a repair
-command rather than silently choosing a different graph. Run that command, or
-preview the change with
-[`go_module_resolution`](/reference/prelude/go_module_resolution) and apply it
-with `struo edit sources`.
+## How versions are chosen
+
+Struo applies Go's rule, where the highest version that anything requires wins, and never changes
+`go.mod`, `go.sum`, `go.work`, or `go.work.sum`. Go checks each download against `go.sum`. When a
+checksum is missing or the requirements need an update, the build fails and prints the command that
+repairs them. Run it, or preview the change with
+[`go_module_resolution`](/reference/prelude/go_module_resolution).
+
+Package names and their targets are known only after the versions are final, because a late
+requirement can still raise an earlier choice. After that, Struo reads packages without the network,
+with the `goos`, `goarch`, `tags`, and `cgo` settings of this target. It downloads only the modules
+that a package imports, so one package can compile while another's modules still download. The first
+build of a fresh clone needs the network, also for requirements that no package imports.
+
+Neither step uses the module cache of your computer. Struo compares a `vendor` directory with the
+manifests.
+
+## Workspaces with several modules
+
+When Go uses a `go.work`, Struo chooses one set of versions for all its modules. A `replace` in `go.work`
+wins over one in a member. The manifests of all members and local replacements count as inputs, and
+downloads are checked against every `go.sum` and `go.work.sum`. Set `GOWORK=off` to build each module on
+its own. A path in `GOWORK` has to be absolute and can't contain `..`.
+
+Workspace files and local modules must be inside the Struo workspace, also after
+following symlinks. If a module depends on a sibling directory, run Struo from a
+parent directory that contains both. An absolute path in a `replace` or `use`
+directive works only in the checkout it names, so use relative paths to share
+results with other checkouts or run on remote workers.
+
+## Module downloads
+
+Struo honors your Go proxy and checksum-database settings, including values saved
+by `go env -w`, and your HTTP proxy settings. It downloads module metadata only
+from module proxies. A module that `GOPRIVATE`, `GONOPROXY`, or a `direct` entry in
+`GOPROXY` sends to its version control server fails with
+`go_metadata_transport_unsupported`, and so does a module that matches
+`GOINSECURE`. A proxy URL that contains a username or password also fails. Use a
+proxy that needs no login, or
+[vendor private modules](/guide/graph/go#use-private-modules).
+
+Changing the proxy can download modules again, because the settings are part of
+each download's cache key. If you set `SSL_CERT_FILE` or `SSL_CERT_DIR`, the same
+path must exist on every remote worker that downloads modules.
+
+## Compiling and testing
 
 Struo uses the Go toolchain that is installed and never downloads another one.
 Install the version your `go.mod` or `go.work` requires.
@@ -103,21 +163,6 @@ Tests run offline. A test that runs `go mod download` or reaches the network
 fails. Run a test that needs a live service from a
 [script that always runs](/guide/scripted/caching#run-a-script-every-time).
 
-## Module downloads
-
-Struo honors your Go proxy and checksum-database settings, including values saved
-by `go env -w`, and your HTTP proxy settings. It downloads module metadata only
-from module proxies. A module that `GOPRIVATE`, `GONOPROXY`, or a `direct` entry in
-`GOPROXY` sends to its version control server fails with
-`go_metadata_transport_unsupported`, and so does a module that matches
-`GOINSECURE`. A proxy URL that contains a username or password also fails. Use a
-proxy that needs no login, or
-[vendor private modules](/guide/graph/go#use-private-modules).
-
-Changing the proxy can download modules again, because the settings are part of
-each download's cache key. If you set `SSL_CERT_FILE` or `SSL_CERT_DIR`, the same
-path must exist on every remote worker that downloads modules.
-
 ## Test selection
 
 A changed Go file, embedded file, or cgo header selects the tests of its
@@ -140,65 +185,6 @@ symlinks, a `go` command that is the installed binary and not a wrapper, and
 needs a C compiler on your `PATH` or in `CC`. When it cannot use the saved graph, it stops
 with an error instead of returning part of the tests. Run `struo test` in that
 case.
-
-## Attributes
-
-| Attribute | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `go` | string | no | `go` on the search path | Go command used for discovery |
-| `goos` | string | no | Go setting | Target operating system |
-| `goarch` | string | no | Go setting | Target architecture |
-| `tags` | list&lt;string&gt; | no | `[]` | Build tags used to select packages and compile them |
-| `cgo` | bool | no | Go setting | Whether to select and compile cgo sources |
-| `metadata_refresh` | string | no | `declared-pins-v1` | Change this value to look up module metadata again instead of reusing saved answers |
-| `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Text inputs available while deriving the graph |
-
-Files behind build tags are part of the graph only when you list the tags in
-`tags`. `struo test` needs the `goos` and `goarch` of your computer; for another
-platform, use `struo build`.
-
-Loading fails when it finds a setting it cannot follow: `GOFLAGS` other than
-`-mod=readonly`, `GOEXPERIMENT`, `GODEBUG`, a non-default architecture level such
-as `GOAMD64=v3`, or a `godebug` or `ignore` directive. Unset it, or declare the Go
-targets yourself.
-
-## Providers
-
-The target emits `go_workspace`.
-
-## Verbs
-
-| Verb | Output groups |
-| --- | --- |
-| `build` | none |
-
-## Direct Use
-
-Build the module first, because Struo learns its targets during the first build.
-Then list and test them:
-
-```sh
-struo build go
-struo query targets
-struo test
-```
-
-No `struo.star` is required. To configure the resolver explicitly, author a
-target equivalent to:
-
-```starlark
-go_workspace(
-    name = "go",
-    srcs = ["go.mod"],
-    resolver_inputs = [
-        "go.mod",
-        "go.sum",
-        "go.work",
-        "go.work.sum",
-        "vendor/modules.txt",
-    ],
-)
-```
 
 ## Sources
 

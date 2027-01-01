@@ -1,18 +1,63 @@
 # `pnpm_workspace`
 
-Discovers the nonempty `build` and `test` scripts of a plain pnpm workspace
-from `pnpm-workspace.yaml` and its package manifests. Querying those scripts
-does not require an install. Running them requires a supported pnpm lockfile.
+A `pnpm_workspace` turns the `build` and `test` scripts of a pnpm workspace into targets. Struo
+creates it when it finds a `pnpm-workspace.yaml`. Declare one yourself when a build makes files
+that should be cached, or when one script needs another.
 
-| Attribute | Type | Purpose |
+## Example
+
+```starlark
+pnpm_workspace(
+    name = "pnpm",
+    build_outputs = {
+        "consumer": ["packages/consumer/out.txt"],
+        "provider": ["packages/provider/out.txt", "packages/provider/cli.cjs"],
+    },
+    test_builds = {"consumer": ["provider__build"]},
+)
+```
+
+Here the tests of `consumer` need the files that `provider` builds. Running scripts needs a
+supported pnpm lockfile, but no `pnpm install`.
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example pnpm_workspace pnpm-workspace
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `build_outputs` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | Files each package's build makes, by package name, relative to the workspace root |
+| `build_deps` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | More targets each package's build needs, by package name |
+| `test_builds` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | Builds each package's tests need, by package name |
+| `data` | list&lt;string&gt; | no | `[]` | Patterns of more input files, relative to the workspace root |
+| `resolver_inputs` | list&lt;string&gt; | no | `["package.json","pnpm-workspace.yaml","pnpm-lock.yaml"]` | Files Struo reads to find the packages and their dependencies |
+
+Struo sets the attributes whose names start with `_`. Don't write them.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
 | --- | --- | --- |
-| `build_outputs` | map of package names to path lists | Workspace-relative products owned by each package build. |
-| `build_deps` | map of package names to target ID lists | Additional build prerequisites. |
-| `test_builds` | map of package names to target ID lists | Builds whose products a package test consumes. |
-| `data` | list of strings | Additional workspace-relative input globs. |
+| `deps` | `javascript_build` | The build scripts Struo finds. Struo fills this in |
 
-The seed's `build` verb selects the generated
-[`pnpm_build`](/docs/reference/prelude/pnpm_build) targets. Targetless `struo test`
-selects the generated [`pnpm_test`](/docs/reference/prelude/pnpm_test) targets.
-See [JavaScript workspace builds](/docs/reference/modules#javascript-workspace-builds)
-for an example configuration.
+## Providers and verbs
+
+The target emits no providers.
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | none |
+
+## Which scripts run
+
+Struo reads `pnpm-workspace.yaml` and the packages' `package.json` files, and skips empty
+scripts. You can list the targets without installing anything. Building this target runs every
+[`pnpm_build`](/reference/prelude/pnpm_build). `struo test` without a target name runs every
+[`pnpm_test`](/reference/prelude/pnpm_test).
+
+See [JavaScript workspace builds](/reference/modules#javascript-workspace-builds) for a larger
+example.

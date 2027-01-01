@@ -52,63 +52,62 @@ impl FromStr for OutputDigest {
 
 #[derive(Subcommands)]
 pub enum CacheCmd {
-    /// Serve an authenticated HTTP cache with bounded disk and memory usage.
+    /// Serve a cache to other machines over HTTP, protected by a token.
     Serve {
-        /// Address to bind. Use a TLS reverse proxy for public access.
+        /// Address to listen on. Put a reverse proxy with TLS in front of it for
+        /// public access.
         #[usage(long, default = "127.0.0.1:8080")]
         listen: std::net::SocketAddr,
 
-        /// Directory exclusively owned by this server.
+        /// Directory for the cached data. Nothing else may use it.
         #[usage(long)]
         data_dir: PathBuf,
 
-        /// JSON credential file containing a nonempty `token` string.
+        /// JSON file with the token that clients must send, as a `token` string.
         #[usage(long)]
         token_file: PathBuf,
 
-        /// Maximum object and staged-upload storage, such as `20GiB`.
+        /// Maximum disk space for cached data and uploads in progress, such as
+        /// `20GiB`.
         #[usage(long, default = "20GiB")]
         max_size: CacheSize,
     },
 
-    /// Print blob and action counts plus on-disk size.
+    /// Print how many blobs and action results the cache has, and their size.
     Stats,
 
-    /// Reclaim local cache space down to a size budget.
+    /// Delete the least recently used entries of the local cache.
     ///
-    /// Removes the least recently used blobs and action results until
-    /// the local store fits within `--max-size`, defaulting to
-    /// `STRUO_CACHE_MAX_SIZE`, then `local_cache(max_size = ...)` in the root
-    /// `struo.star`, then 20 GB when the flag is omitted or that cap is 0.
-    /// Build,
-    /// test, run, lint, and exec already collect over that cap in the
-    /// background at most once an hour, sparing anything used in the last
-    /// hour; this command reclaims on demand and spares only entries used
-    /// while it runs. An action whose outputs get evicted re-executes on
-    /// its next build. Only the local tier is collected; a remote cache is
-    /// never touched.
+    /// Deletes blobs and action results until the local cache fits in
+    /// `--max-size`, except those in use while it runs. A command whose outputs
+    /// were deleted runs again when they are needed. A remote cache is never
+    /// touched.
+    ///
+    /// You rarely need this command: build, test, run, lint, and exec already
+    /// do the same in the background, at most once an hour, and keep
+    /// everything used in the last hour.
     Gc {
-        /// Maximum local cache size to keep. Plain bytes or a human
-        /// suffix: `500MB`, `2GiB`, `750k`. Decimal suffixes (KB/MB/GB/
-        /// TB) are powers of 1000; binary suffixes (KiB/MiB/GiB/TiB) are
-        /// powers of 1024. Defaults to `STRUO_CACHE_MAX_SIZE`, then
-        /// `local_cache(max_size = ...)` in `struo.star`, then 20 GB; a cap of 0
-        /// also means 20 GB here.
+        /// Size to shrink the local cache to, in bytes or with a suffix, such as
+        /// `500MB` or `2GiB`. `KB`, `MB`, `GB`, and `TB` are powers of 1000.
+        /// `KiB`, `MiB`, `GiB`, and `TiB` are powers of 1024. `0` empties the
+        /// cache. Defaults to `STRUO_CACHE_MAX_SIZE`, then to
+        /// `local_cache(max_size = ...)` in `struo.star`, and to 20 GB if
+        /// neither is set or that setting is 0.
         #[usage(long = "max-size", value_name = "SIZE")]
         max_size: Option<CacheSize>,
 
-        /// Report what would be reclaimed without deleting anything.
+        /// Report what would be deleted without deleting anything.
         #[usage(long)]
         dry_run: bool,
     },
 
-    /// Read and write content-addressed blobs.
+    /// Store, fetch, or look for blobs.
     Blob {
         #[usage(subcommand)]
         cmd: Option<CacheBlobCmd>,
     },
 
-    /// Read and write cached action results.
+    /// Store, fetch, or delete action results.
     Action {
         #[usage(subcommand)]
         cmd: Option<CacheActionCmd>,
@@ -117,27 +116,28 @@ pub enum CacheCmd {
 
 #[derive(Subcommands)]
 pub enum CacheBlobCmd {
-    /// Store bytes from a file or stdin and print their BLAKE3 digest.
+    /// Store a file or standard input and print its BLAKE3 digest.
     Put {
-        /// File to store. Use `-` or omit the path to read stdin.
+        /// File to store. Without it, or with `-`, reads standard input.
         path: Option<PathBuf>,
     },
 
-    /// Fetch blob bytes by content digest.
+    /// Fetch the blob with a digest.
     Get {
-        /// Blob digest to fetch.
+        /// Digest of the blob.
         digest: Digest,
 
-        /// File to write. Defaults to stdout; use `-` for stdout.
+        /// File to write. Without it, or with `-`, writes to standard output.
         #[usage(short, long)]
         output: Option<PathBuf>,
     },
 
-    /// Check whether a blob exists. Exits 0 on hit, 1 on miss; with
-    /// `--format json|toon`, always exits 0 and reports `present` in
-    /// the structured output.
+    /// Check whether the cache has a blob.
+    ///
+    /// Exits with 0 if it does and 1 if it does not. With `--format json` or
+    /// `--format toon`, always exits with 0 and reports the answer as `present`.
     Exists {
-        /// Blob digest to probe.
+        /// Digest of the blob.
         digest: Digest,
     },
 }
@@ -146,59 +146,59 @@ pub enum CacheBlobCmd {
 pub enum CacheActionCmd {
     /// Fetch an action result.
     ///
-    /// Identify the action either by passing its digest directly, or
-    /// by declaring its inputs with `--input`; the same declaration
-    /// must be used on `put` to write under the same key.
+    /// Name the action by its digest, or repeat the `--input` options it was
+    /// stored with, in the same order. A miss also exits with 0 unless you pass
+    /// `--if-success`.
     Get {
-        /// Pre-computed action digest.
+        /// Digest of the action.
         #[usage(conflicts = "inputs")]
         action: Option<Digest>,
 
-        /// Repeat in order: a path, `path:FILE`, `value:TEXT`, `env:NAME`, or `-` for stdin.
+        /// Input of the action: a path, `path:FILE`, `value:TEXT`, `env:NAME`, or
+        /// `-` for standard input. Repeat for several. Their order matters.
         #[usage(long = "input", value_name = "SPEC", conflicts = "action")]
         inputs: Vec<String>,
 
-        /// Exit 0 only when there is a hit AND the recorded exit code
-        /// is 0. On miss or on a cached failure, exit non-zero.
+        /// Exit with 0 only if the cache has the result and its recorded exit
+        /// code is 0. Otherwise exit with a non-zero code.
         #[usage(long)]
         if_success: bool,
     },
 
     /// Store an action result.
     ///
-    /// Identify the action either by passing its digest directly, or
-    /// by declaring its inputs with `--input`; the same declaration
-    /// can be used on `get` to read back the result.
+    /// Name the action by its digest, or describe its inputs with `--input`.
+    /// The same options on `get` read the result back.
     Put {
-        /// Pre-computed action digest.
+        /// Digest of the action.
         #[usage(conflicts = "inputs")]
         action: Option<Digest>,
 
-        /// Repeat in order: a path, `path:FILE`, `value:TEXT`, `env:NAME`, or `-` for stdin.
+        /// Input of the action: a path, `path:FILE`, `value:TEXT`, `env:NAME`, or
+        /// `-` for standard input. Repeat for several. Their order matters.
         #[usage(long = "input", value_name = "SPEC", conflicts = "action")]
         inputs: Vec<String>,
 
-        /// Process exit code captured for the action. Defaults to 0
-        /// since the common case is recording a success.
+        /// Exit code to record.
         #[usage(long, default = "0")]
         exit_code: i32,
 
-        /// Optional blob digest containing captured stdout.
+        /// Digest of the blob that holds the standard output.
         #[usage(long)]
         stdout: Option<Digest>,
 
-        /// Optional blob digest containing captured stderr.
+        /// Digest of the blob that holds the standard error.
         #[usage(long)]
         stderr: Option<Digest>,
 
-        /// Declared output as `workspace/path=blob_digest`. Repeatable.
+        /// Output file as `workspace/path=blob_digest`. Repeat for several.
         #[usage(long = "output")]
         outputs: Vec<OutputDigest>,
     },
 
-    /// Delete one cached action result.
+    /// Delete one action result.
     Forget {
-        /// Action digest to remove.
+        /// Digest of the action.
         action: Digest,
     },
 }

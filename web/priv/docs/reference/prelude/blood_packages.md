@@ -1,18 +1,20 @@
 # `blood_packages`
 
-Packages a Blood workspace takes from outside the project.
-
-## Description
-
-Downloads the packages in `package.lock` with `blood pkg fetch`, once for the whole
-workspace. [`blood_workspace`](/reference/prelude/blood_workspace) creates it, so you don't declare it
-yourself. It exists only when a package in the workspace has a
-dependency from Blood's own repository or from Git.
+A `blood_packages` target downloads the packages in `package.lock` with `blood pkg fetch`, once
+for the whole workspace. [`blood_workspace`](/reference/prelude/blood_workspace) creates it
+when a package has a dependency from Blood's own repository or from Git. You don't declare it
+yourself.
 
 Blood compares every package with the hash in `package.lock`, when it downloads it and
 again when it compiles with it. The download uses `git` and doesn't have your
 credentials, so packages have to be public. Struo never changes `package.lock`. Run
 `blood pkg lock` when it is out of date.
+
+To see a project that leads to one, print its starter:
+
+```sh
+struo query example blood_packages blood-package-with-dependency
+```
 
 ## Dependency Edges
 

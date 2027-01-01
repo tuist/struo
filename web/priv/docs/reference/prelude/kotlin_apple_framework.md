@@ -1,14 +1,30 @@
 # `kotlin_apple_framework`
 
-Kotlin/Native framework for Apple platforms.
+A `kotlin_apple_framework` compiles Kotlin sources into a framework that Apple apps, frameworks,
+and test bundles can link and embed. Declare one for the Kotlin code your Apple targets share,
+and list it in their `deps`. It needs the Kotlin/Native compiler, `kotlinc-native`.
 
-## Description
+## Example
 
-Compiles Kotlin sources with `kotlinc-native -produce framework` and emits an
-Apple framework provider. Apple application, framework, and test bundle
-targets consume the framework through their normal `deps` edge, add it to the
-link line with `-framework`, and embed it where the bundle target supports
-framework embedding.
+```starlark
+kotlin_apple_framework(
+    name = "SharedKotlin",
+    srcs = ["Sources/**/*.kt"],
+    platform = "ios",
+    sdk_variant = "simulator",
+    arch = "arm64",
+    module_name = "SharedKotlin",
+)
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example kotlin_apple_framework kotlin-apple-framework-minimal
+```
+
+`native-mobile-shared-code-e2e` is a second starter, with an iOS and an Android app that share
+Rust, Swift, and Kotlin code.
 
 ## Attributes
 
@@ -28,14 +44,12 @@ framework embedding.
 
 ## Dependency Edges
 
-This target kind currently declares no dep edges.
+This target kind accepts no dependencies.
 
-## Providers
+## Providers and verbs
 
-The target emits `kotlin_native_framework`, `apple_framework`,
-`apple_bundle`, and `native_linkable`.
-
-## Verbs
+The target emits `kotlin_native_framework`, `apple_framework`, `apple_bundle`, and
+`native_linkable`.
 
 | Verb | Output groups |
 | --- | --- |
@@ -63,15 +77,5 @@ The target emits `kotlin_native_framework`, `apple_framework`,
 | --- | --- |
 | Framework bundle | `.struo/out/<target>/<product_name>.framework` |
 
-## Example
-
-```starlark
-kotlin_apple_framework(
-    name = "SharedKotlin",
-    srcs = ["Sources/**/*.kt"],
-    platform = "ios",
-    sdk_variant = "simulator",
-    arch = "arm64",
-    module_name = "SharedKotlin",
-)
-```
+An Apple target that depends on this one passes `-framework` to the linker, and embeds the
+framework when its bundle can hold frameworks.

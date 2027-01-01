@@ -1,13 +1,31 @@
 # `rust_binary`
 
-Rust executable compiled with `rustc`.
+A `rust_binary` compiles a Rust program with `rustc`, and `struo run` starts it. Declare one for
+each program when you write Rust targets yourself. In a plain Cargo project you don't need one:
+[`cargo_workspace`](/reference/prelude/cargo_workspace) creates these targets from `Cargo.toml`.
 
-## Description
+## Example
 
-Compiles a Rust binary from a main crate. Direct Rust deps are passed
-through `--extern`; transitive rlibs are exposed as dependency search
-paths. The action key includes the resolved Rust compiler and linker
-identity.
+```starlark
+rust_binary(
+    name = "Hello",
+    srcs = ["src/**/*.rs"],
+    crate_name = "hello",
+    edition = "2021",
+)
+```
+
+```sh
+struo run Hello
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example rust_binary rust-binary-minimal
+```
+
+`rust-binary-with-crate` is a second starter, a Cargo workspace with a crate from crates.io.
 
 ## Attributes
 
@@ -16,7 +34,7 @@ identity.
 | `crate_name` | string | no | target name | Rust crate name passed to `rustc`; `-` and `.` are rewritten as `_` when omitted |
 | `crate_root` | string | no | `src/main.rs` | Package-relative binary root |
 | `edition` | string | no | `2021` | Rust edition passed to `rustc` |
-| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names lowered to `--cfg=feature=...` flags |
+| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names passed as `--cfg=feature=...` flags |
 | `crate_features` | list&lt;string&gt; | no | `[]` | Bazel-compatible alias for `features` |
 | `target` | string | no | host target | Rust target triple passed to `rustc --target` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for rustc, matching Buck2's `env` attribute |
@@ -29,7 +47,7 @@ identity.
 | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
 | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` |
 | `linker` | string | no | empty | Optional linker path passed as `-C linker=...`; defaults to `cc` for host Unix binary-like targets and to the Android NDK clang wrapper for Android targets when available |
-| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags lowered to `-C link-arg=...` |
+| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags passed as `-C link-arg=...` |
 | `native_linkopts` | list&lt;string&gt; | no | `[]` | Shared Rust compatibility attribute for native-producing Rust target kinds |
 | `exported_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible alias for native linker flags propagated to downstream native consumers |
 | `exported_post_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible propagated linker flags appended after normal exported linker flags |
@@ -53,12 +71,11 @@ identity.
 | `build_script_tools` | list&lt;string&gt; | no | `[]` | Host tool names the build script invokes; each is resolved on the search path during graph loading |
 | `cargo_config_env` | map&lt;string, string&gt; | no | `{}` | Environment declared by Cargo configuration, applied below `env`, `rustc_env`, and `run_env` |
 
-Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
-`doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
-`mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Passing a non-empty value fails validation.
-Use `link_deps` and `proc_macro_deps` as keys in `dependencies`, not as
-top-level attributes.
+Struo also declares `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`, `doc_linker_flags`,
+`doc_named_deps`, `link_style`, `mapped_srcs`, `rpath`, `runtime_dependency_handling`, and
+`rustdoc_flags`, which other tools have, but does not support them: a non-empty value stops the
+build. `link_deps` and `proc_macro_deps` are dependency roles. Write them as keys of
+`dependencies`, not as attributes.
 
 ## Dependency Edges
 
@@ -69,17 +86,19 @@ top-level attributes.
 | `link_deps` | `c_provider` | Native libraries and linker options consumed by the executable |
 | `build_script_deps` | `rust_build_script` | At most one target that compiles and runs this target's `build_script` without waiting for its normal dependencies; this target compiles with the script's output |
 | `srcs` | `files` | Targets named in `srcs`, such as a `genrule`, whose files are compiled with the crate at their source tree paths. `crate_root` may name one of them |
+| `build_deps` | `rust_crate`, `rust_proc_macro`, `rust_dependency_set`, `c_provider` | Dependencies compiled for this target's `build_script` |
 
-## Providers
+In a Cargo workspace, Struo also uses the roles `source_deps`, `resolution_deps`,
+`readiness_deps`, and `acquisition_deps` to order downloads and compilation. Don't write them.
 
-The target emits `rust_binary`.
+## Providers and verbs
 
-## Verbs
+The target emits `rust_binary` and `struo_executable`.
 
-| Verb | Output groups |
-| --- | --- |
-| `build` | `binary` |
-| `run` | `default` |
+| Verb | Output groups | Needs |
+| --- | --- | --- |
+| `build` | `binary` |  |
+| `run` | `default` | `binary` |
 
 ## Outputs
 
@@ -88,17 +107,3 @@ The target emits `rust_binary`.
 | Executable | `.struo/out/<target>/<crate_name>` or `.exe` for Windows targets |
 | Run result | `.struo/out/<target>/run/run.json` |
 | Run log | `.struo/out/<target>/run/stdout.log` |
-
-## Example
-
-```starlark
-rust_binary(
-    name = "Hello",
-    srcs = ["src/**/*.rs"],
-    crate_name = "hello",
-    edition = "2021",
-)
-```
-
-Discover the complete `rust-binary-minimal` starter through `struo query schema
-rust_binary`.

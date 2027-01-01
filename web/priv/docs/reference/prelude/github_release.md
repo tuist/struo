@@ -1,9 +1,11 @@
 # `github_release`
 
-A program that a project publishes as files of a GitHub release. `struo lock`
-picks the file for each platform and records its checksum. Builds download exactly
-that file, and nothing is installed on your computer. For a program on another site, use
-[`http_release`](/reference/prelude/http_release).
+A `github_release` is a program that a project publishes as files of a GitHub release. You declare it
+with the name of the repository. `struo lock` picks the file for each platform and records its
+checksum, and builds download exactly that file. Nothing is installed on your computer. For a program
+on another site, use [`http_release`](/reference/prelude/http_release).
+
+## Example
 
 ```starlark
 github_release(name = "jq", repository = "jqlang/jq")
@@ -22,6 +24,12 @@ Run `struo lock` after you add one, and commit the `struo.lock` directory. The
 shows how to use the program in a command and a script, and the
 [Linting page](/guide/graph/linting) in a rule of your own.
 
+Print the complete starter, with its source files:
+
+```sh
+struo query example github_release github-release-minimal
+```
+
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
@@ -34,7 +42,7 @@ shows how to use the program in a command and a script, and the
 | `token_env` | string | no |  | Environment variable that holds a GitHub token, for a [private repository](#private-repositories) |
 | `api_url` | string | no | `https://api.github.com` | API address of a GitHub Enterprise server, such as `https://github.example.com/api/v3` |
 
-None of these attributes are configurable by platform select.
+None of these attributes accepts `select()`.
 
 Struo names the projects it finds after their build system, such as `go` for a
 `go.mod`. A tool in the same directory needs another name, so set `executables` too:
@@ -44,6 +52,43 @@ github_release(
     name = "go-sdk",
     repository = "actions/go-versions",
     executables = ["go"],
+)
+```
+
+## Providers and verbs
+
+The target emits `artifact` and `struo_executable`. Its verb is `build`, with the `default` and
+`artifact` output groups.
+
+A target uses the program by naming this one in `tools`, as [`genrule`](/reference/prelude/genrule),
+[`oci_pull`](/reference/prelude/oci_pull) and [`oci_push`](/reference/prelude/oci_push) do. A script
+names it with `# struo tool`.
+
+## Choose the file
+
+Struo reads the operating system and architecture from the file names, and prefers
+a build for exactly that architecture. On Linux it prefers glibc over musl, and on
+Windows MSVC over MinGW. It accepts plain programs and `.tar.gz`, `.tar.xz`,
+`.tar.zst`, `.tar` and `.zip` archives. A release whose files name no system, such as a
+Java program, uses the same file everywhere.
+
+Set `assets` when Struo finds no file or several that fit. The key is a platform,
+or `*` to narrow the choice for all of them, and `*` in a file name matches anything:
+
+```starlark
+github_release(
+    name = "swiftlint",
+    repository = "realm/SwiftLint",
+    assets = {
+        "macos-arm64": "portable_swiftlint.zip",
+        "macos-x86_64": "portable_swiftlint.zip",
+    },
+)
+
+github_release(
+    name = "python",
+    repository = "astral-sh/python-build-standalone",
+    assets = {"*": "cpython-3.14.*-install_only_stripped.tar.gz"},
 )
 ```
 
@@ -77,34 +122,6 @@ The checksum is the one GitHub publishes. For a file without one, `struo lock`
 downloads the file and computes it. If someone replaced a file that
 you pinned, updating fails with `lock.checksum`.
 
-## Choose the file
-
-Struo reads the operating system and architecture from the file names, and prefers
-a build for exactly that architecture. On Linux it prefers glibc over musl, and on
-Windows MSVC over MinGW. It accepts plain programs and `.tar.gz`, `.tar.xz`,
-`.tar.zst`, `.tar` and `.zip` archives. A release whose files name no system, such as a
-Java program, uses the same file everywhere.
-
-Set `assets` when Struo finds no file or several that fit. The key is a platform,
-or `*` to narrow the choice for all of them, and `*` in a file name matches anything:
-
-```starlark
-github_release(
-    name = "swiftlint",
-    repository = "realm/SwiftLint",
-    assets = {
-        "macos-arm64": "portable_swiftlint.zip",
-        "macos-x86_64": "portable_swiftlint.zip",
-    },
-)
-
-github_release(
-    name = "python",
-    repository = "astral-sh/python-build-standalone",
-    assets = {"*": "cpython-3.14.*-install_only_stripped.tar.gz"},
-)
-```
-
 ## Private repositories
 
 Name the variable that holds a token with read access to the repository:
@@ -133,20 +150,4 @@ use_infrastructure(
         "properties": {"platform": {"OSFamily": "linux", "Arch": "x86_64"}},
     },
 )
-```
-
-## Providers and verbs
-
-Providers: `artifact`, `struo_executable`.
-
-- `build`: `default`, `artifact`.
-
-A target uses the program by naming this one in `tools`, as
-[`genrule`](/reference/prelude/genrule),
-[`oci_pull`](/reference/prelude/oci_pull) and [`oci_push`](/reference/prelude/oci_push)
-do. A script names it with `# struo tool`.
-
-```sh
-struo query schema github_release
-struo query example github_release github-release-minimal
 ```

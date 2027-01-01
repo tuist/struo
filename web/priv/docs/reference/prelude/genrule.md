@@ -1,19 +1,24 @@
 # `genrule`
 
-Generate files with a shell command.
+A `genrule` runs a shell command that generates files. Declare one when a file that another target
+compiles or reads comes from a command.
 
-## Description
+## Example
 
-Set `cmd` or `cmd_bash` to a command to run from the workspace root. The command reads the files in
-`srcs` and must write every file in `outs`. Targets that accept targets in
-`srcs`, such as `c_library` and `filegroup`, receive the `outs` when they name
-the genrule there.
+```starlark
+genrule(
+    name = "config_header",
+    srcs = ["config.h.in"],
+    outs = ["config.h"],
+    cmd = "sed 's/@ANSWER@/42/' $< > $@",
+)
+```
 
-`cmd_bash` takes precedence over `cmd` and always uses Bash. For `cmd`, Struo
-uses `shell` if set, otherwise `bash` on PATH, then `sh`. PATH for
-the command holds the shell's directory and the system directories; add more
-with `env`. Changing `cmd`, a source, or a tool rebuilds the outputs and the
-targets that use them.
+Print the complete starter, with its source files:
+
+```sh
+struo query example genrule genrule-minimal
+```
 
 ## Attributes
 
@@ -27,8 +32,7 @@ targets that use them.
 | `shell` | string | no | `bash`, then `sh`, on PATH | Shell that runs `cmd` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the command |
 
-`outs`, `tools`, `executable`, and `shell` are not configurable; `cmd`, `cmd_bash`, and `env` accept
-`select()`.
+`cmd`, `cmd_bash`, and `env` accept `select()`. The others don't.
 
 ## Substitutions
 
@@ -66,27 +70,16 @@ The target emits `files`, the paths of its `outs` in order, and exposes
 `build` with the `default` output group. With `executable = True`, it also
 emits `struo_executable` and exposes `run`. List exactly one file in `outs`.
 
-## Example
+## How the command runs
 
-```starlark
-genrule(
-    name = "config_header",
-    srcs = ["config.h.in"],
-    outs = ["config.h"],
-    cmd = "sed 's/@ANSWER@/42/' $< > $@",
-)
-```
+The command runs in the root of the workspace and has to write every file in `outs`. A change to
+the command, a source, or a tool runs it again. Targets that accept targets in `srcs`, such as
+[`c_library`](/reference/prelude/c_library) and [`filegroup`](/reference/prelude/filegroup),
+receive the files in `outs` when they name the genrule there.
 
-The same target in `struo.star`:
-
-```starlark
-genrule(
-    name = "config_header",
-    srcs = ["config.h.in"],
-    outs = ["config.h"],
-    cmd = "sed 's/@ANSWER@/42/' $< > $@",
-)
-```
+`cmd_bash` always uses Bash and wins over `cmd`. For `cmd`, Struo uses `shell` if it is set,
+otherwise `bash` from your `PATH`, then `sh`. The command's own `PATH` holds the directory of the
+shell and the system directories. Add more with `env`.
 
 ## Generate a tool
 

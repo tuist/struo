@@ -1,45 +1,80 @@
 # `react_native_android_application`
 
-React Native application for Android.
+A `react_native_android_application` builds the Android app of a React Native project with the
+project's own Gradle wrapper, and starts it on a device or emulator. Declare one for each
+Android app. It needs Java, the Android SDK, and the NDK.
 
-## Description
+## Example
 
-Stages a checked-in Android project and invokes its pinned
-[Gradle](https://gradle.org/) wrapper through Java. This preserves React
-Native's New Architecture integration for Codegen, autolinking, CMake, Prefab,
-and Hermes. The run verb installs the application through the
-[Android Debug Bridge](https://developer.android.com/tools/adb), forwards
-Metro's port, and launches the application.
+```starlark
+react_native_android_application(
+    name = "AppAndroid",
+    srcs = ["package.json", "package-lock.json", "app.json", "android/**/*"],
+    deps = ["./Dependencies", "./Autolinking", "./CodegenAndroid", "./AndroidBundle"],
+    allow_network = True,
+    application_id = "com.example.app",
+    architectures = ["arm64-v8a"],
+)
+```
 
-## Required attributes
+`struo build AppAndroid` builds the APK, and `struo run AppAndroid` installs and starts it. The
+[React Native guide](/guide/graph/react-native) shows the whole project.
 
-`application_id` identifies the Android application. Common optional
-attributes are `native_root`, `module`, `configuration`, `architectures`,
-`launch_activity`, `metro_port`, `node`, `java`, `adb`, `adb_serial`,
-`android_sdk`, `android_ndk`, `allow_network`, `gradle_args`, `apk_path`, and
-`exclude_srcs`.
+Print the complete starter, with its source files:
 
-Set `adb_serial` when more than one device is connected. The run verb
-waits for the selected device, installs the application, forwards Metro's port,
-and then launches the configured activity or the resolved launcher activity.
+```sh
+struo query example react_native_android_application react-native-application-minimal
+```
 
-The default Gradle output is
-`android/app/build/outputs/apk/<configuration>/app-<configuration>.apk`.
-Set `apk_path` for product flavors, a differently named module, or an unsigned
-release package. Generated Gradle build directories are excluded while staging;
-`exclude_srcs` adds project-specific exclusions.
+## Attributes
 
-The `deps` edge accepts a React Native dependency set plus optional code
-generation, autolinking, and release-bundle providers. Non-debug variants stage
-the JavaScript sources from the matching Android bundle provider before the
-checked-in Gradle bundling task runs.
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `application_id` | string | yes |  | Android application ID |
+| `native_root` | string | no | `android` | Package-relative directory of the Android project |
+| `module` | string | no | `app` | Gradle module of the app |
+| `configuration` | string | no | `debug` | Gradle build configuration, such as `debug` or `release` |
+| `apk_path` | string | no | see below | Package-relative path of the APK that Gradle makes |
+| `architectures` | list&lt;string&gt; | no | `[]` | Android architectures to build, such as `arm64-v8a` |
+| `exclude_srcs` | list&lt;string&gt; | no | `[]` | More patterns to leave out when Struo copies the project |
+| `launch_activity` | string | no | the launcher activity | Full name of the activity that `struo run` starts |
+| `metro_port` | int | no | `8081` | Port of the Metro server that the device can reach |
+| `node` | string | no | `node` | Node.js command |
+| `java` | string | no | `java` | Java command that starts the Gradle wrapper |
+| `adb` | string | no | `adb` | Android Debug Bridge command |
+| `adb_serial` | string | no |  | Device to use. Set it when more than one is connected |
+| `android_sdk` | string | no | `ANDROID_HOME` | Android SDK directory |
+| `android_ndk` | string | no | `ANDROID_NDK_HOME` | Android NDK directory |
+| `allow_network` | bool | no | `false` | Let Gradle download missing locked dependencies |
+| `gradle_args` | list&lt;string&gt; | no | `[]` | More arguments for Gradle |
 
-## Verbs
+Struo expects the APK at
+`android/app/build/outputs/apk/<configuration>/app-<configuration>.apk`. Set `apk_path` for
+product flavors, another module, or an unsigned release. Gradle's own build directories are
+never copied.
 
-| Verb | Output groups | Requires |
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `react_native_dependency_set`, `react_native_codegen`, `react_native_autolinking`, `react_native_bundle` | React Native packages, generated sources, module discovery, and optional release bundles |
+
+## Providers and verbs
+
+The target emits `react_native_android_application`.
+
+| Verb | Output groups | Needs |
 | --- | --- | --- |
 | `build` | `default`, `apk`, `logs` |  |
 | `run` | `default` | `apk` |
 
-Application installation, port forwarding, and launch are non-cacheable
-runtime effects.
+## Build and run
+
+Gradle does what it does without Struo, so Codegen, autolinking, CMake, Prefab, and Hermes work
+as in the New Architecture. For a configuration other than debug, Struo copies the JavaScript
+sources of the matching Android [`react_native_bundle`](/reference/prelude/react_native_bundle)
+before the project's own Gradle bundling task runs.
+
+`struo run` waits for the device, installs the app with the
+[Android Debug Bridge](https://developer.android.com/tools/adb), forwards Metro's port, and
+starts the app. It does this every time and caches none of it.

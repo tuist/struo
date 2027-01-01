@@ -197,64 +197,59 @@ impl FromStr for EnvironmentAssignment {
 #[usage(
     bin = "struo",
     version = CLI_VERSION,
-    about = "Graph-aware, cacheable, remotely-executable repository automation",
+    about = "Run a project's builds, tests, and scripts, and reuse the results that still hold",
     arg_required_else_help = true,
     unknown_flags = "error",
     args_override_self = false
 )]
 pub struct Cli {
-    /// Project root. Defaults to the current directory; the cache
-    /// lives under `<project>/.struo/`. Mirrors `make -C`.
+    /// Project root. Defaults to the current directory. Struo keeps a project's
+    /// outputs and records in `<project>/.struo/`.
     #[usage(short = 'C', long = "directory", global = true, value_name = "DIR")]
     pub directory: Option<PathBuf>,
 
-    /// Output format for Struo's structured data (`cache
-    /// stats`, `run`/`exec` trailers). Defaults to a human-readable
-    /// rendering; pass `json` or `toon` to get machine-parseable
-    /// output for scripting and for agent consumers.
+    /// Output format for what Struo itself prints, such as results and the
+    /// answers of `struo query`. `json` and `toon` are for scripts and agents.
     #[usage(long, global = true, value_enum, default = "human")]
     pub format: Format,
 
-    /// Increase log verbosity. Repeat for more (-v: info, -vv: debug,
-    /// -vvv: trace). Overridden by `RUST_LOG`.
+    /// Print more. `-v` lists finished actions with the end of their output,
+    /// and `-vv` streams all output. Also raises the log level to info, debug,
+    /// then trace with `-vvv`, unless `RUST_LOG` sets it.
     #[usage(short, long, count, global = true)]
     pub verbose: u8,
 
-    /// Suppress human-mode success and progress trailers. Errors and the structured
-    /// envelope of `--format json`/`toon` still print. Mirrors the
-    /// `-q` flag of common build tools.
+    /// Hide progress and success messages. Errors and `json` or `toon` results
+    /// still print.
     #[usage(short = 'q', long, global = true)]
     pub quiet: bool,
 
-    /// When to emit ANSI color in human-mode output. Defaults to
-    /// `auto`, which honors TTY detection, `NO_COLOR`, `CLICOLOR_FORCE`,
-    /// and `TERM=dumb`.
+    /// When to color human output. `auto` colors it in a terminal and honors
+    /// `NO_COLOR`, `CLICOLOR_FORCE`, and `TERM=dumb`.
     #[usage(long, global = true, value_enum, default = "auto")]
     pub color: ColorChoice,
 
-    /// Terminal status, clickable links, and synchronized redraws. Auto enables
-    /// them on interactive human-output terminals, excluding CI and TERM=dumb.
-    /// Never disables these controls without disabling ANSI color.
+    /// Live status, clickable links, and redraws. `auto` turns them on in an
+    /// interactive terminal with human output, except in CI or with
+    /// `TERM=dumb`. `never` turns them off and leaves color alone.
     #[usage(long, global = true, value_enum, default = "auto")]
     pub terminal_controls: TerminalControls,
 
-    /// Play soft procedural pad tones at meaningful moments in a command's
-    /// lifecycle: a note when work starts, a note per action as it completes,
-    /// and a resolving chord when the command finishes. Off by default; when
-    /// the default audio device is unavailable the flag has no effect.
+    /// Play a soft note when work starts and as each action completes, and a
+    /// chord when the command finishes. Has no effect without an audio device.
     #[usage(long, global = true)]
     pub sound: bool,
 
-    /// Print the command surface at the current command depth.
+    /// Print this command's subcommands, options, and arguments as a tree.
     #[usage(long, global = true)]
     pub list: bool,
 
-    /// Maximum memory scheduling budget for local actions.
+    /// Memory that local actions may reserve together, such as `8GiB`.
     /// Defaults to two thirds of the memory visible to the host or container.
     #[usage(long, global = true, value_name = "SIZE")]
     pub memory_limit: Option<MemoryLimit>,
 
-    /// Maximum CPU scheduling slots for local actions, including nested test batches.
+    /// CPU slots that local actions may use together, including nested test batches.
     /// Defaults to the CPU capacity visible to the host or container.
     #[usage(long, global = true, value_name = "COUNT")]
     pub cpu_limit: Option<std::num::NonZeroUsize>,
@@ -265,70 +260,66 @@ pub struct Cli {
 
 #[derive(usage_rs::Subcommands)]
 pub enum Cmd {
-    /// Build a declared target.
+    /// Build a target.
     ///
-    /// Resolves the target id against the workspace graph, ensures
-    /// every transitive dep is built first, and executes the target's
-    /// `build` verb through the action cache. Targets that
-    /// match a cached action key reuse the prior outputs; everything
-    /// else runs and lands its declared outputs in
-    /// `<workspace>/.struo/out/<target>/`. Use `struo query targets` to
-    /// list available ids. With no target and no `--all`, Struo builds
-    /// the targets it found in your own projects, in id order, and fails
-    /// fast when one build fails. A target that only
-    /// `struo.star` declares can be left out: name it, or pass `--all` to
-    /// build every target that exposes `build`, including those of
-    /// vendored dependencies.
+    /// Builds the target's dependencies first, then the target. Work whose
+    /// inputs have not changed reuses its earlier outputs. Most targets write
+    /// to `<workspace>/.struo/out/<target>/`. `struo query targets` lists the
+    /// ids you can pass.
+    ///
+    /// Without a target, Struo builds the targets it found in your own
+    /// projects, in id order, and stops at the first failure. That can leave
+    /// out a target that only `struo.star` declares: name it, or pass `--all`.
     Build {
-        /// Local filesystem sandbox policy for command actions.
+        /// How local commands are kept apart from the workspace: `off`, `inputs`
+        /// (they see only their declared inputs), `copied-inputs` (the same,
+        /// with copies instead of links), or `read-only-workspace` (they can
+        /// write only to a private directory).
         #[usage(long, default = "off")]
         sandbox: SandboxMode,
 
-        /// Execute graph commands in the configured provider environment.
-        /// Analysis must use tools compatible with that environment.
+        /// Run the build's commands on a compute provider. The tools Struo finds
+        /// while it reads the graph must match the provider's environment.
         #[usage(long, conflicts = "verify_reproducible")]
         remote: bool,
 
-        /// Compute provider used with --remote.
+        /// Compute provider for `--remote`. Defaults to the configured execution provider.
         #[usage(long, value_name = "PROVIDER", requires = "remote")]
         compute: Option<String>,
 
-        /// With --remote, plan the build on this computer even when `struo.star`
-        /// names an orchestrator.
+        /// With `--remote`, plan the work on this computer even when `struo.star`
+        /// names an orchestrator, a small machine next to the remote workers.
         #[usage(long, requires = "remote")]
         no_orchestrator: bool,
 
-        /// Run two private workspace trials with fresh local Struo caches,
-        /// compare artifacts and logs, and retain an inspectable report.
-        /// Host services and external side effects are not isolated.
+        /// Build twice, each time in a private copy of the workspace with an
+        /// empty local Struo cache, then compare outputs and logs and keep a
+        /// report. Host services and external side effects are not isolated.
         #[usage(long)]
         verify_reproducible: bool,
 
-        /// Override the workspace build configuration. Recognized keys are
-        /// `os`, `arch`, `token` (repeatable), `platform`, and each flag the
-        /// root manifest declares, supplied as `KEY=VALUE`.
-        /// Targets configured with `select` resolve against the merged
-        /// configuration, and their outputs are scoped so different values
-        /// never collide.
+        /// Change the configuration. Keys are `os`, `arch`, `token` (repeatable),
+        /// `platform`, and the flags that the root `struo.star` declares.
+        /// Targets that use `select` follow the new values, and outputs for
+        /// different values are kept apart.
         #[usage(long, value_name = "KEY=VALUE")]
         config: Vec<String>,
 
-        /// Build every build-capable target in the loaded graph, including
-        /// targets reached through vendored dependencies. Without it the
-        /// targetless default builds only workspace-owned targets.
+        /// Build every target that exposes `build`, including those that only
+        /// `struo.star` declares and those of vendored dependencies.
         #[usage(long, conflicts = "target")]
         all: bool,
 
-        /// Include the complete, concrete graph from this build invocation
-        /// in its JSON result. Fails if any definitions remain deferred.
+        /// Add the complete graph of this build to the result. Requires a target
+        /// and `--format json`. Fails if part of the graph is still unresolved.
         #[usage(long, requires = "target", conflicts = "verify_reproducible")]
         graph_inventory: bool,
 
-        /// Include source paths in the graph inventory.
+        /// Add source paths to the graph inventory.
         #[usage(long, requires = "graph_inventory")]
         graph_inventory_srcs: bool,
 
-        /// Include a named attribute in the graph inventory. Repeat to select more.
+        /// Add this attribute to the graph inventory. Repeat for several.
         #[usage(
             long = "graph-inventory-attr",
             value_name = "KEY",
@@ -336,36 +327,40 @@ pub enum Cmd {
         )]
         graph_inventory_attrs: Vec<String>,
 
-        /// Target id, such as `services/api/Api` or `./Api`. Omit it to
-        /// build the targets Struo found in your own projects.
+        /// Target id, such as `services/api/Api` or `./Api`.
         target: Option<String>,
     },
 
-    /// Export and publish immutable build artifacts.
+    /// Export or publish a target's artifacts as immutable packages.
     Artifact {
         #[usage(subcommand)]
         cmd: Option<ArtifactCmd>,
     },
 
-    /// Run static analysis for a declared target.
+    /// Run a target's static analysis.
     ///
-    /// Executes the target's `lint` verb, normalizes its report,
-    /// and returns a failing status when a finding meets `--fail-on`.
-    /// With no target and no `--all`, Struo lints the targets it found in
-    /// your own projects. A target that only `struo.star` declares can be
-    /// left out, so name it or pass `--all`, which lints every target that
-    /// exposes `lint`, including those of your dependencies. Struo runs each
-    /// target to completion.
+    /// Runs the target's `lint` verb and reports its findings in the same
+    /// format whichever analyzer produced them. Fails when a finding is at
+    /// least as severe as `--fail-on`.
+    ///
+    /// Without a target, Struo lints the targets it found in your own
+    /// projects, and goes on to the next target after one with findings. That
+    /// can leave out a target that only `struo.star` declares: name it, or
+    /// pass `--all`.
     Lint {
-        /// Local filesystem sandbox policy for command actions.
+        /// How local commands are kept apart from the workspace: `off`, `inputs`
+        /// (they see only their declared inputs), `copied-inputs` (the same,
+        /// with copies instead of links), or `read-only-workspace` (they can
+        /// write only to a private directory).
         #[usage(long, default = "off")]
         sandbox: SandboxMode,
 
-        /// Override the workspace build configuration. See `struo build --config`.
+        /// Change the configuration. Takes the same keys as `struo build --config`.
         #[usage(long, value_name = "KEY=VALUE")]
         config: Vec<String>,
 
-        /// Lowest finding severity that makes this command fail.
+        /// Lowest severity that makes this command fail: `none` (any finding),
+        /// `note`, `warning`, or `error`.
         #[usage(long, default = "warning")]
         fail_on: LintSeverity,
 
@@ -374,18 +369,19 @@ pub enum Cmd {
         #[usage(long, conflicts = "target")]
         all: bool,
 
-        /// Target id, such as `quality/python` or `./python`. Omit it to
-        /// lint the targets Struo found in your own projects.
+        /// Target id, such as `quality/python` or `./python`.
         target: Option<String>,
     },
 
-    /// Run a declared target or an activated trigger on an existing CI worker.
+    /// Run a target, a loop, or an activated trigger.
     ///
-    /// Resolves the target id against the workspace graph and executes
-    /// its `run` verb through the action cache. Use `--remote`
-    /// to ask a compute provider to execute the command.
+    /// Runs the target's `run` verb. If the target is a `loop`, starts or
+    /// continues a run of it: pass its inputs with `--input`, because the
+    /// other options do not apply. With `--trigger` and `--event`, does the
+    /// work of an activated trigger on this machine, such as a CI worker.
     Run {
-        /// Execute an activated trigger using the supplied local event document.
+        /// Id of the activated trigger to run for `--event`. Cannot be combined
+        /// with a target.
         #[usage(
             long,
             value_name = "ID",
@@ -404,7 +400,9 @@ pub enum Cmd {
         )]
         trigger: Option<String>,
 
-        /// JSON file with the event to run a trigger or a target for: `event`, `ref`, and the full `revision`, plus an optional full `base` revision. Does not authenticate origin.
+        /// JSON file with the event to run a trigger or a target for: `event`,
+        /// `ref`, the full `revision`, and an optional full `base` revision.
+        /// Struo does not check where the event came from.
         #[usage(long, value_name = "PATH")]
         event: Option<PathBuf>,
 
@@ -418,23 +416,28 @@ pub enum Cmd {
         )]
         input: Vec<String>,
 
-        /// Local filesystem sandbox policy for command actions. Defaults to off.
+        /// How local commands are kept apart from the workspace: `off` (the
+        /// default), `inputs` (they see only their declared inputs),
+        /// `copied-inputs` (the same, with copies instead of links), or
+        /// `read-only-workspace` (they can write only to a private directory).
         #[usage(long)]
         sandbox: Option<SandboxMode>,
 
-        /// Override the workspace build configuration. See `struo build --config`.
+        /// Change the configuration. Takes the same keys as `struo build --config`.
         #[usage(long, value_name = "KEY=VALUE")]
         config: Vec<String>,
 
-        /// Ask graph target kinds to open a visible runtime interface when supported.
+        /// Open a visible interface, such as a window, if the target kind
+        /// supports one.
         #[usage(long)]
         visible: bool,
 
-        /// Serve a local JSON-RPC runtime control socket for this run.
+        /// Open a local JSON-RPC socket that other programs can use to control
+        /// this run.
         #[usage(long)]
         runtime_rpc: bool,
 
-        /// Runtime RPC socket path. Defaults to
+        /// Path of the `--runtime-rpc` socket. Defaults to
         /// `.struo/runtime/<session>/control.sock`.
         #[usage(long)]
         runtime_rpc_socket: Option<PathBuf>,
@@ -443,66 +446,74 @@ pub enum Cmd {
         #[usage(long)]
         remote: bool,
 
-        /// Compute provider used with --remote. Defaults to the configured execution provider.
+        /// Compute provider for `--remote`. Defaults to the configured execution provider.
         #[usage(long, value_name = "PROVIDER")]
         compute: Option<String>,
 
-        /// Target id, e.g. `examples/hello/hello` or `./hello`.
+        /// Target id, such as `examples/hello/hello` or `./hello`.
         target: Option<String>,
 
-        /// Target-kind-specific arguments supplied to the generic run verb.
+        /// Arguments for the target. Their meaning depends on its target kind.
         #[usage(double_dash = "required", value_name = "ARG")]
         arguments: Vec<String>,
     },
 
-    /// Test a declared target.
+    /// Test one target, all of them, or those a change can affect.
     ///
-    /// Builds the target as needed, then runs its tests. Whether an
-    /// unchanged test is replayed from the cache or runs again depends
-    /// on its target kind.
-    /// With `--changed-path` or `--all`, stable target batches are pulled
-    /// from a duration-informed dynamic queue. `--jobs` caps local workers
-    /// without changing the plan or batch identities. With no target or
-    /// selection flags, Struo runs the first-party tests reported by each
-    /// discovered workspace root.
+    /// Builds what the tests need, then runs them. Whether an unchanged test
+    /// runs again or reuses its earlier result depends on its target kind.
+    /// Without a target or a selection option, Struo runs the tests it found
+    /// in your own projects.
+    ///
+    /// `--all` and `--changed-path` divide the selected tests into batches and
+    /// start the ones that took longest in earlier runs first. `--jobs` limits
+    /// how many batches run at once. It does not change what a batch contains
+    /// or its ID.
     Test {
-        /// Local filesystem sandbox policy for command actions.
+        /// How local commands are kept apart from the workspace: `off`, `inputs`
+        /// (they see only their declared inputs), `copied-inputs` (the same,
+        /// with copies instead of links), or `read-only-workspace` (they can
+        /// write only to a private directory).
         #[usage(long, default = "off")]
         sandbox: SandboxMode,
 
-        /// Execute test and build actions in the configured provider environment.
+        /// Run the tests, and the builds they need, on a compute provider.
         #[usage(long)]
         remote: bool,
 
-        /// Compute provider used with --remote.
+        /// Compute provider for `--remote`. Defaults to the configured execution provider.
         #[usage(long, value_name = "PROVIDER", requires = "remote")]
         compute: Option<String>,
 
-        /// With --remote, plan the build on this computer even when `struo.star`
-        /// names an orchestrator.
+        /// With `--remote`, plan the work on this computer even when `struo.star`
+        /// names an orchestrator, a small machine next to the remote workers.
         #[usage(long, requires = "remote")]
         no_orchestrator: bool,
 
         #[usage(long, hide = true, conflicts("remote", "compute", "config"))]
         internal_test_configuration: Option<PathBuf>,
 
-        /// Override the workspace build configuration. See `struo build --config`.
+        /// Change the configuration. Takes the same keys as `struo build --config`.
         #[usage(long, value_name = "KEY=VALUE")]
         config: Vec<String>,
 
-        /// Maximum number of test batches to execute concurrently.
-        /// Defaults to the host's available parallelism for an affected plan.
+        /// Maximum number of test batches to run at once. Defaults to the
+        /// number of CPUs, or fewer when the memory budget is too small for
+        /// that many, and cannot go above that default.
         #[usage(short = 'j', long, value_name = "COUNT")]
         jobs: Option<usize>,
 
-        /// Publish complete attributed observations to the configured infrastructure provider.
+        /// Record what each test covers and send that to the configured
+        /// infrastructure provider, for `--coverage-selection` to use later.
         #[usage(
             long,
             conflicts("plan", "shard_plan", "test_unit", "test_batch", "batch_test_units")
         )]
         coverage_report: bool,
 
-        /// Download, execute, and report an exact hosted shard plan UUID.
+        /// Run one shard of the plan with this UUID, which
+        /// `struo query test-plan --shards` uploaded, and report its results.
+        /// Defaults to `TUIST_SHARD_PLAN_ID`.
         #[usage(
             long,
             value_name = "UUID",
@@ -521,19 +532,22 @@ pub enum Cmd {
         )]
         shard_plan: Option<String>,
 
-        /// Zero-based hosted shard index. Defaults to `TUIST_SHARD_INDEX`.
+        /// Which shard to run, counting from zero. Defaults to
+        /// `TUIST_SHARD_INDEX`.
         #[usage(long, requires = "shard_plan")]
         shard_index: Option<u32>,
 
-        /// Positive execution attempt. Defaults to `TUIST_SHARD_ATTEMPT` or the CI attempt.
+        /// Attempt number, counting from one. Raise it each time you repeat a
+        /// shard. Defaults to `TUIST_SHARD_ATTEMPT` or the CI attempt.
         #[usage(long, requires = "shard_plan")]
         shard_attempt: Option<u32>,
 
-        /// Immutable report revision within this attempt. Defaults to zero.
+        /// Revision of the report within this attempt. Raise it to replace a
+        /// report that was already sent.
         #[usage(long, requires = "shard_plan", default = "0")]
         shard_report_revision: u32,
 
-        /// Execute an exported `struo.portable_test_plan.v1` document.
+        /// Run a plan saved from `struo query test-plan --format json`.
         #[usage(
             long,
             value_name = "FILE",
@@ -550,39 +564,43 @@ pub enum Cmd {
         )]
         plan: Option<PathBuf>,
 
-        /// Select an opaque batch ID from --plan. Repeat to select multiple batches.
+        /// ID of a batch of `--plan` to run. Repeat for several.
         #[usage(long = "batch", value_name = "ID", requires = "plan")]
         batches: Vec<String>,
 
-        /// Attribute native diagnostics to an external test-report group UUID.
+        /// UUID of the external test report group that this run's diagnostics
+        /// belong to. Requires `--plan` and `--partition-index`.
         #[usage(long, value_name = "UUID", requires("plan", "partition_index"))]
         external_group: Option<String>,
 
-        /// Nonnegative external CI partition index. The coordinator owns its report.
+        /// Index, counting from zero, of this part of the work that an external
+        /// CI coordinator divided. The coordinator owns the report.
         #[usage(long, requires = "external_group")]
         partition_index: Option<u32>,
 
         #[usage(long, hide = true, requires = "plan")]
         internal_test_batch: bool,
 
-        /// Run every discovered test target through the dynamic scheduler.
+        /// Run every test target Struo finds.
         #[usage(long, conflicts("target", "changed_paths", "test_unit"))]
         all: bool,
 
-        /// Select tests affected by a workspace-relative changed path.
-        /// Repeat for multiple paths. Cannot be combined with a target id.
+        /// Run the tests that a change to this path can affect. The path is
+        /// relative to the workspace. Repeat for several. Cannot be combined
+        /// with a target.
         #[usage(long = "changed-path", value_name = "PATH", conflicts = "target")]
         changed_paths: Vec<String>,
 
-        /// Skip the selected tests that the infrastructure provider's coverage
-        /// history shows the baseline diff cannot affect. With `--all`, the diff is the whole
-        /// change since the nearest baseline. Approximate and opt-in.
+        /// Skip selected tests when the coverage that the infrastructure provider
+        /// keeps shows that the change cannot affect them. With `--all`, the
+        /// change is everything since the nearest baseline. The selection is
+        /// approximate.
         #[usage(long, conflicts("target", "coverage_report", "plan", "shard_plan"))]
         coverage_selection: bool,
 
-        /// Run one current, filterable unit from `struo query test-manifest`.
-        /// The request is rejected before scheduling when the target does not
-        /// support exact filtering or the unit is absent from the manifest.
+        /// Run one unit of the target, by its ID from
+        /// `struo query test-manifest`. Fails before running anything when the
+        /// manifest lacks the unit or the target cannot run single units.
         #[usage(
             long = "test-unit",
             value_name = "UNIT",
@@ -591,8 +609,8 @@ pub enum Cmd {
         )]
         test_unit: Option<String>,
 
-        /// Run one batch ID from the current plan for this target.
-        /// Inspect it with `struo query test-plan --target <target>`.
+        /// Run one batch of the target's current plan, by its ID from
+        /// `struo query test-plan --target <target> --format json`.
         #[usage(
             long = "test-batch",
             value_name = "ID",
@@ -612,58 +630,60 @@ pub enum Cmd {
         #[usage(long, hide = true, requires = "batch_test_units")]
         test_batch_id: Option<String>,
 
-        /// Target id, such as `tests/unit` or `./unit`. Omit it to test the
-        /// discovered workspace's first-party tests.
+        /// Target id, such as `tests/unit` or `./unit`.
         target: Option<String>,
     },
 
-    /// Execute a literal action through the cache.
+    /// Run a command, or reuse its saved result.
     ///
-    /// Low-level action surface for direct commands and script
-    /// adapters. The cache key is the full argv, declared environment
-    /// variables, optional working directory, and optional timeout. A
-    /// second invocation with the same key reuses the captured stdout,
-    /// stderr, and exit code. With `--script`, or when argv looks like
-    /// `<runtime> <script> [args...]` and the file has `struo`
-    /// headers, Struo applies script-aware parsing instead.
+    /// The saved output and exit code are reused when the command line, the
+    /// variables passed with `-e`, the working directory, the timeout, and the
+    /// sandbox and network settings are all the same. Struo does not notice
+    /// changes in the files that a plain command reads.
+    ///
+    /// To declare those files, run a script with `# struo` lines. Struo follows
+    /// those lines when you pass `--script`, or when the command has the form
+    /// `<runtime> <script> [args...]` and the script contains them.
     Exec {
-        /// Local filesystem sandbox policy for the command action.
+        /// How the command is kept apart from the workspace: `off`, `inputs`
+        /// (it sees only its declared inputs), `copied-inputs` (the same, with
+        /// copies instead of links), or `read-only-workspace` (it can write
+        /// only to a private directory).
         #[usage(long, default = "off")]
         sandbox: SandboxMode,
 
-        /// Interpret argv as `<runtime> <script> [args...]` and apply
-        /// `struo` headers from the script file. Useful as the
-        /// explicit form, for example `struo exec --script bash
-        /// scripts/build.sh`, and for directly executable scripts via
-        /// a shebang such as `#!/usr/bin/env -S struo exec -- bash`.
+        /// Read the command as `<runtime> <script> [args...]` and follow the
+        /// script's `# struo` lines, as in
+        /// `struo exec --script -- bash scripts/build.sh`. A script can also
+        /// start itself this way with the first line
+        /// `#!/usr/bin/env -S struo exec -- bash`.
         #[usage(long)]
         script: bool,
 
-        /// Pass an environment variable to the command. Repeatable. Not
-        /// for secrets: a value the command prints is saved in the cache.
+        /// Environment variable for the command, as `KEY=VALUE`. Repeat for
+        /// several. Not for secrets: a value the command prints is saved in
+        /// the cache.
         #[usage(short = 'e')]
         env: Vec<EnvironmentAssignment>,
 
-        /// Working directory, relative to the project root. Must not
-        /// be absolute or escape the project.
+        /// Working directory inside the project, relative to its root.
         #[usage(long)]
         cwd: Option<WorkspacePath>,
 
-        /// Per-action timeout in milliseconds. The child is killed if
-        /// it exceeds the deadline.
+        /// Time limit in milliseconds. Struo kills a command that exceeds it.
         #[usage(long, value_name = "MS")]
         timeout_ms: Option<u64>,
 
-        /// Cache non-zero exits the same way zero exits are cached.
-        /// Off by default; transient failures shouldn't poison the
-        /// cache.
+        /// Also save and reuse results with a non-zero exit code. Without this,
+        /// a command that failed runs again.
         #[usage(long)]
         cache_failures: bool,
 
-        /// Run two private workspace trials with fresh local Struo caches,
-        /// including script dependencies and fingerprints. Retain both results
-        /// and compare declared artifacts separately from logs. Host services
-        /// and external side effects are not isolated.
+        /// Run twice, each time in a private copy of the workspace with an empty
+        /// local Struo cache, including the script's dependencies and
+        /// fingerprints. Keeps both results and compares declared outputs
+        /// separately from logs. Host services and external side effects are
+        /// not isolated.
         #[usage(long)]
         verify_reproducible: bool,
 
@@ -671,101 +691,92 @@ pub enum Cmd {
         #[usage(long)]
         remote: bool,
 
-        /// Whether the command may reach the network. Defaults to
-        /// `unrestricted` (the host network is available, matching existing
-        /// behavior). `deny` blocks Internet sockets, including loopback,
-        /// on supported hosts and refuses execution when enforcement is
-        /// unavailable. Local Unix-domain IPC remains available.
+        /// Whether the command may reach the network: `unrestricted` or `deny`.
+        /// `deny` blocks network sockets, including loopback, but not local
+        /// Unix sockets. A computer that cannot block them refuses to run the
+        /// command.
         #[usage(long, default = "unrestricted")]
         network: NetworkPolicy,
 
-        /// Compute provider used with --remote. Defaults to the configured execution provider.
+        /// Compute provider for `--remote`. Defaults to the configured execution provider.
         #[usage(long, value_name = "PROVIDER")]
         compute: Option<String>,
 
         /// Run the command on the orchestrator, a small machine next to the
-        /// remote workers, against a mirror of this Git worktree. Uncommitted
-        /// and untracked files are sent, ignored files are not. The machine is
+        /// remote workers, in a copy of this Git worktree. Uncommitted and
+        /// untracked files are sent, ignored files are not. The machine is
         /// kept for the next run, which sends only what changed.
         #[usage(long, conflicts("remote", "script", "verify_reproducible"))]
         orchestrator: bool,
 
-        /// With --orchestrator, bring a file or directory back after the command,
-        /// relative to the project root. Repeatable.
+        /// With `--orchestrator`, file or directory to bring back after the
+        /// command, relative to the project root. Repeat for several.
         #[usage(long, value_name = "PATH", requires = "orchestrator")]
         copy_back: Vec<String>,
 
-        /// With --orchestrator, send an untracked file that looks like a credential.
-        /// Repeatable.
+        /// With `--orchestrator`, untracked file to send although it looks like a
+        /// credential. Repeat for several.
         #[usage(long, value_name = "PATH", requires = "orchestrator")]
         send: Vec<String>,
 
-        /// With --orchestrator, delete the machine when the command ends.
+        /// With `--orchestrator`, delete the machine when the command ends.
         #[usage(long, requires = "orchestrator")]
         delete_orchestrator: bool,
 
-        /// Command and arguments. Use `--` to separate from struo flags.
+        /// Command and its arguments. Put `--` before it, so that Struo does not
+        /// read its options as its own.
         #[usage(trailing_var_arg = true)]
         argv: Vec<String>,
     },
 
-    /// Cache management.
+    /// Inspect, clean, or serve the cache, and read or write its entries.
     ///
-    /// Inspect, read, and write the content-addressed cache that
-    /// every Struo action runs through. `cache stats` reports counts
-    /// and on-disk size; `cache blob` and `cache action` expose the
-    /// CAS and action-result tables as primitives for debugging,
-    /// reproducibility checks, and external tooling. Useful for
-    /// answering "did this run hit the cache?" without scraping
-    /// command output.
+    /// The cache holds two kinds of entries. A blob is a sequence of bytes,
+    /// stored under the digest of its content. An action result records the
+    /// exit code, output streams, and output files of a command, stored under
+    /// the digest of its inputs. `cache blob` and `cache action` give other
+    /// tools and scripts direct access to both.
     Cache {
         #[usage(subcommand)]
         cmd: Option<CacheCmd>,
     },
 
-    /// Authenticate with a configured provider.
+    /// Sign in to or out of an infrastructure provider.
     ///
-    /// `auth login` signs you in to a provider, such as Tuist, and keeps
-    /// the session on this computer. `auth logout` removes it. The provider
-    /// itself is configured in the root `struo.star`.
+    /// The session stays on this computer until you sign out. `tuist` needs no
+    /// configuration. Other providers need an `infrastructure(...)` entry in
+    /// the root `struo.star` or in your user configuration.
     Auth {
         #[usage(subcommand)]
         cmd: Option<AuthCmd>,
     },
 
-    /// Record and share review findings that know what they are about.
+    /// Record review findings and move them between checkouts.
     ///
-    /// `evidence record` stores a review's findings with the code it
-    /// covered, `evidence export` and `evidence import` move records between
-    /// checkouts, and `query evidence --stale` reports reviews whose covered
-    /// files have changed since.
+    /// Each record keeps the findings of a review together with the code it
+    /// covered. `struo query evidence --stale` uses that to report the reviews
+    /// whose files have changed since.
     Evidence {
         #[usage(subcommand)]
         cmd: Option<EvidenceCmd>,
     },
 
-    /// Answer and rebase loop runs.
+    /// Answer, approve, and rebase loop runs, or run loops on a server.
     ///
-    /// `struo run <loop>` starts or continues a run of a `loop` target.
-    /// `loop answer` records a person's answer to an `ask_person` step, and
-    /// `loop rebase` moves a run's base after its commits took in the base
-    /// branch.
-    /// `query loop-runs` and `query loop-audit` inspect runs.
+    /// `struo run <loop>` starts or continues a run on this computer.
+    /// `struo query loop-runs` and `struo query loop-audit` inspect runs.
     Loop {
         #[usage(subcommand)]
         cmd: Option<LoopCmd>,
     },
 
-    /// Provision a remote project and bind this workspace to it.
+    /// Connect this workspace to a project at an infrastructure provider.
     ///
-    /// Resolves an infrastructure provider by name, asks it to create or
-    /// select a project, and records the provider binding in the root
-    /// `struo.star` with `infrastructure(...)` and
-    /// `use_infrastructure(cache = ...)`. Provider protocol details stay behind the
-    /// provider, so a project is provisioned without coupling Struo to any
-    /// one host.
+    /// Selects the project, or creates it with `--create`, and writes the
+    /// connection to the root `struo.star` with `infrastructure(...)` and
+    /// `use_infrastructure(cache = ...)`.
     Connect {
-        /// Provider reference, resolved like `struo auth login --provider`.
+        /// Provider reference, the same as for `struo auth login`.
         #[usage(long)]
         provider: String,
 
@@ -778,50 +789,37 @@ pub enum Cmd {
         #[usage(long)]
         project: Option<String>,
 
-        /// Create the project when it does not exist, instead of only
-        /// binding an existing one.
+        /// Create the project if it does not exist.
         #[usage(long)]
         create: bool,
 
-        /// Print the binding without writing `struo.star`.
+        /// Print the connection without writing `struo.star`.
         #[usage(long)]
         dry_run: bool,
     },
 
-    /// Inspect the project toolchain contract.
+    /// Inspect the tools that the project's `mise.toml` pins.
     ///
-    /// Reports the toolchains a project pins (Rust, Swift, mise) and
-    /// the resolved versions Struo will use when running actions from
-    /// script adapters or graph target kinds. Pair with `struo query schema`
-    /// when debugging "why did the cache miss?" questions where the
-    /// toolchain identity is suspect.
+    /// The fingerprint it prints changes when a tool, its version, the
+    /// platform, or the `[env]` table changes. Compare it between two machines
+    /// to rule out a tool difference as the cause of a cache miss.
     Toolchain {
         #[usage(subcommand)]
         cmd: Option<ToolchainCmd>,
     },
 
-    /// Query the typed build graph
+    /// Ask about targets, target kinds, tests, and past runs.
     ///
-    /// Inspectable-first surface for humans and agents. `query
-    /// targets` lists every declared target id with its target kind
-    /// and verbs; `query verbs` shows what a specific
-    /// target exposes (`build`, `lint`, `run`, `test`); `query schema`
-    /// returns the typed attribute and provider shape for a target kind;
-    /// `query example` returns the files in a chosen starter; `query script` validates
-    /// an annotated script contract; `query validate-workspace` checks the
-    /// complete loaded graph; and `query evidence` lists durable action evidence
-    /// captured from prior executions. A quoted
-    /// `MATCH ... RETURN ...` expression can explore the graph through
-    /// a read-only Cypher-like pattern. All query surfaces respect
-    /// `--format json` and `--format toon` so consumers can plan
-    /// against the graph without scraping prose.
+    /// Each subcommand answers one question. To ask one of your own about the
+    /// graph, pass a `MATCH ... RETURN ...` expression instead. Add
+    /// `--format json` or `--format toon` to get any answer as data.
     ///
     /// ## Query Expressions
     ///
-    /// `struo query '<QUERY>'` accepts a read-only subset of Cypher backed
-    /// by the Cypher tree-sitter grammar. It accepts one `MATCH` pattern,
-    /// optional `WHERE` predicates joined with `AND` and `OR`, and explicit
-    /// `RETURN` projections.
+    /// An expression is written in a read-only subset of the Cypher query
+    /// language. It has one `MATCH` pattern, optional `WHERE` predicates joined
+    /// with `AND` and `OR`, and a `RETURN` list of the properties to print.
+    /// Quote it so that the shell passes it on unchanged.
     ///
     /// ```sh
     /// struo query 'MATCH (app:Target {id: "services/api/Api"})-[:DEPENDS_ON*]->(dep:Target) RETURN dep.id, dep.kind'
@@ -829,52 +827,47 @@ pub enum Cmd {
     /// struo query 'MATCH (t:Target) WHERE t.visibility CONTAINS "public" OR t.attrs.tier IN ["core", "shared"] RETURN t.id, t.attrs.tier'
     /// ```
     ///
-    /// Supported labels are `Target`, `Verb`, and `Provider`. Labels
-    /// use the `:Label` form, for example `(t:Target)`. Bare node names
-    /// without a colon are aliases, so `(Target)` binds a variable named
-    /// `Target` instead of filtering by the `Target` label. Supported
-    /// relationships are `DEPENDS_ON`, `EXPOSES`, and `EMITS`. The `*`
-    /// suffix on a relationship performs transitive traversal, for example
+    /// The labels are `Target`, `Verb`, and `Provider`, written after a colon
+    /// as in `(t:Target)`. Without the colon, `(Target)` matches any node and
+    /// names it `Target`. The relationships are `DEPENDS_ON`, `EXPOSES`, and
+    /// `EMITS`. Add `*` to follow one through any number of steps, as in
     /// `[:DEPENDS_ON*]`.
     ///
-    /// Predicates support `=`, `<>`, `CONTAINS`, `IN`, `STARTS WITH`, and
-    /// `ENDS WITH`. `CONTAINS` checks a string substring or array membership.
-    /// `IN` checks whether a scalar is present in an array literal. Property
-    /// paths can inspect nested maps, for example `t.attrs.bundle_id`.
+    /// Predicates can use `=`, `<>`, `CONTAINS`, `IN`, `STARTS WITH`, and
+    /// `ENDS WITH`. `CONTAINS` looks for a substring in a string or a member in
+    /// an array. `IN` checks whether an array literal has the value. A property
+    /// path can reach into nested maps, as in `t.attrs.bundle_id`.
     ///
-    /// String literals can be quoted with single or double quotes and
-    /// support `\n`, `\r`, `\t`, `\\`, `\"`, and `\'` escapes. Other
-    /// escape forms, including Unicode escapes, are rejected.
+    /// Strings take single or double quotes and the escapes `\n`, `\r`, `\t`,
+    /// `\\`, `\"`, and `\'`. Other escapes, including Unicode ones, are errors.
     #[usage(verbatim_doc_comment)]
     Query {
-        /// Read-only Cypher-like graph query expression.
+        /// Query expression, in quotes.
         #[usage(value_name = "QUERY")]
         expression: Option<String>,
         #[usage(subcommand)]
         cmd: Option<QueryCmd>,
     },
 
-    /// Runtime session inspection and control.
+    /// Run a target in the background, then follow or stop it.
     ///
-    /// Starts long-lived target runs under a small supervisor and
-    /// persists their stdout, stderr, and status under
-    /// `<workspace>/.struo/runtime/<session>/`. `runtime status`,
-    /// `runtime logs`, and `runtime stop` let agents and humans
-    /// observe or stop a run after the original command has returned.
-    /// `runtime rpc` serves a JSON-RPC control socket for a session
-    /// that already has runtime metadata.
+    /// `runtime start` returns at once and prints a session id for the other
+    /// subcommands. Struo keeps the output and status of each session in
+    /// `<workspace>/.struo/runtime/<session>/`.
     Runtime {
         #[usage(subcommand)]
         cmd: Option<RuntimeCmd>,
     },
 
-    /// Pin the dependencies and tools of every project in the workspace.
+    /// Pin the versions of dependencies and tools in `struo.lock/`.
     ///
-    /// Writes one small file per package or tool under `struo.lock/`. Builds then use
-    /// only those versions, and stop when the manifests ask for something else.
+    /// Covers the crates of Cargo workspaces and the tools that `struo.star`
+    /// declares, with one small file for each. Builds then use only those
+    /// versions, and stop when the manifests ask for something else.
+    ///
     /// Without options, `struo lock` keeps every pin the manifests still
     /// accept, adds what is missing, removes what is unused, and prints each
-    /// change. The first run imports the versions of an existing native
+    /// change. The first run takes its versions from an existing native
     /// lockfile.
     Lock {
         /// Move pins to the newest versions the manifests accept: the named
@@ -886,85 +879,82 @@ pub enum Cmd {
         #[usage(long)]
         check: bool,
 
-        /// Packages or tools to update, such as `serde` or `serde@1.0.228`.
+        /// Package or tool to update, such as `serde` or `serde@1.0.228`.
+        /// Requires `--update`.
         #[usage(value_name = "NAME[@VERSION]", requires = "update")]
         packages: Vec<String>,
     },
 
-    /// Mutate workspace manifests.
+    /// Change targets, triggers, toolchains, and source files from a program.
     ///
-    /// `edit apply` runs a batch of `create` / `update` / `delete`
-    /// operations against the root `struo.star` atomically. The CLI
-    /// reads its input JSON from `--file` or stdin and emits
-    /// structured diagnostics for failed edits. Target attributes go
-    /// under `attrs`, and an update's `attrs` replaces every attribute.
+    /// These commands take structured input and check it before they write. An
+    /// edit of `struo.star` that fails leaves the file as it was.
     Edit {
         #[usage(subcommand)]
         cmd: Option<EditCmd>,
     },
 
-    /// Accept an Xcode build invocation and use the Struo graph when its
-    /// semantics are supported. Other invocations pass through to the system
-    /// Xcode build tool unchanged. Configure this as a mise command wrapper
-    /// to make ordinary `xcodebuild` commands use this compatibility surface.
+    /// Run an `xcodebuild` command, through Struo when it can.
+    ///
+    /// Struo does the work of the builds it supports. Every other command runs
+    /// the installed `xcodebuild` with the same arguments.
+    /// `STRUO_XCODEBUILD_PATH` chooses which one.
     #[usage(name = "xcodebuild")]
     Compatibility {
-        /// Arguments supplied by the Xcode build invocation.
+        /// Arguments of the `xcodebuild` command. Put `--` before them.
         #[usage(trailing_var_arg = true, value_name = "ARG")]
         argv: Vec<String>,
     },
 
-    /// Accept a Swift Package Manager build or test invocation and use the
-    /// Struo graph when its semantics are supported. Other invocations pass
-    /// through to the system Swift executable unchanged. Configure this as a
-    /// mise command wrapper to make ordinary `swift` commands use this
-    /// compatibility surface.
+    /// Run a `swift` command, through Struo when it can.
+    ///
+    /// Struo does the work of the `swift build` and `swift test` commands it
+    /// supports. Every other command runs the installed `swift` with the same
+    /// arguments. `STRUO_SWIFT_PATH` chooses which one.
     #[usage(name = "swift")]
     PackageCompatibility {
-        /// Arguments supplied by the Swift Package Manager invocation.
+        /// Arguments of the `swift` command. Put `--` before them.
         #[usage(trailing_var_arg = true, value_name = "ARG")]
         argv: Vec<String>,
     },
 
-    /// Accept a Bazel build or test invocation and use the Struo graph when
-    /// its semantics are supported. Other invocations pass through to the
-    /// system Bazel executable unchanged. Configure this as a mise command
-    /// wrapper to make ordinary `bazel` commands use this compatibility
-    /// surface.
+    /// Run a `bazel` command, through Struo when it can.
+    ///
+    /// Struo does the work of the `bazel build` and `bazel test` commands it
+    /// supports. Every other command runs the installed `bazel` with the same
+    /// arguments. `STRUO_BAZEL_PATH` chooses which one.
     #[usage(name = "bazel")]
     BazelCompatibility {
-        /// Arguments supplied by the Bazel invocation.
+        /// Arguments of the `bazel` command. Put `--` before them.
         #[usage(trailing_var_arg = true, value_name = "ARG")]
         argv: Vec<String>,
     },
 
-    /// Accept a Cargo build or test invocation and use the Struo graph when its
-    /// semantics are supported. Other invocations pass through to the system
-    /// Cargo executable unchanged. Configure this as a mise command wrapper to
-    /// make ordinary `cargo` commands use this compatibility surface.
+    /// Run a `cargo` command, through Struo when it can.
+    ///
+    /// Struo does the work of the `cargo build` and `cargo test` commands it
+    /// supports. Every other command runs the installed `cargo` with the same
+    /// arguments. `STRUO_CARGO_PATH` chooses which one.
     #[usage(name = "cargo")]
     CrateCompatibility {
-        /// Arguments supplied by the Cargo invocation.
+        /// Arguments of the `cargo` command. Put `--` before them.
         #[usage(trailing_var_arg = true, value_name = "ARG")]
         argv: Vec<String>,
     },
 
-    /// Expose Struo's graph and memory queries to a coding agent.
+    /// Give a coding agent Struo's tools over the Model Context Protocol.
     ///
-    /// Speaks the Model Context Protocol over standard input and output so a
-    /// coding harness can discover schemas and starters, validate and edit
-    /// typed graphs, inspect or execute annotated scripts, run graph
-    /// verbs, and query project evidence without scraping prose.
-    /// Mounts inspection tools by default; pass `--allow-run` to expose
-    /// manifest editing, test, build, run, and runtime session tools.
+    /// The agent starts this command and talks to it over standard input and
+    /// output. By default it gets the tools that inspect and validate. With
+    /// `--allow-run`, it also gets those that edit `struo.star` and that
+    /// build, test, run, and publish.
     Mcp {
-        /// Workspace root the agent tools resolve targets against.
-        /// Defaults to the value of the global `-C/--directory` flag
-        /// (or the current directory).
+        /// Workspace the tools work in. Defaults to the global `--directory`
+        /// option, or else the current directory.
         #[usage(long, value_name = "DIR")]
         workspace: Option<PathBuf>,
 
-        /// Advertise and allow state-changing editing and execution tools.
+        /// Also offer the tools that change files or run commands.
         #[usage(long)]
         allow_run: bool,
     },

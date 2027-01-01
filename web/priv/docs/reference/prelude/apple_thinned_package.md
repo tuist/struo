@@ -1,24 +1,48 @@
 # `apple_thinned_package`
 
-Device-specific Apple application archive.
+An `apple_thinned_package` makes the version of an app that one device model would download from the
+App Store, as an `.ipa` file. Declare one for each device model to measure the size of your app, for
+example with
+[Sentry's size analysis](https://docs.sentry.io/platforms/apple/guides/ios/size-analysis/#app-thinning).
 
-## Description
+## Example
 
-Produces an application archive thinned for one Apple device model. The target
-accepts one device build from `apple_application`, runs Xcode's thinning tool,
-re-signs the resulting bundle with an ad-hoc signature, and packages it in an
-archive with the `.ipa` extension.
+```starlark
+apple_application(
+    name = "HelloDevice",
+    srcs = ["Sources/**/*.swift"],
+    platform = "ios",
+    sdk_variant = "device",
+    bundle_id = "dev.struo.Hello",
+    minimum_os = "17.0",
+)
 
-This target is intended for services such as
-[Sentry application size analysis](https://docs.sentry.io/platforms/apple/guides/ios/size-analysis/#app-thinning),
-which expects the application to be thinned before upload. One target produces
-variants for one device model so each model has an independent cache key.
+apple_thinned_package(
+    name = "HelloSizeAnalysis",
+    deps = ["./HelloDevice"],
+    device_model = "iPhone17,1",
+)
+```
+
+Build the archive with:
+
+```sh
+struo build HelloSizeAnalysis
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example apple_thinned_package apple-thinned-package-minimal
+```
+
+Building needs macOS with Xcode.
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `device_model` | string | yes |  | One non-empty Apple device model identifier, such as `iPhone17,1`; `all` is reserved (not configurable) |
+| `device_model` | string | yes |  | One non-empty Apple device model identifier, such as `iPhone17,1`; `all` is reserved. Doesn't accept `select()` |
 
 ## Dependency Edges
 
@@ -27,7 +51,7 @@ variants for one device model so each model has an independent cache key.
 | `deps` | `apple_application` | Exactly one device application to thin and package |
 
 The application must set `platform = "ios"` and `sdk_variant = "device"`.
-Simulator and desktop applications fail during graph analysis.
+Simulator and desktop applications fail before the build starts.
 
 ## Providers
 
@@ -53,36 +77,9 @@ When Xcode returns multiple records, every archive receives a one-based suffix
 such as `-1` or `-2`. When Xcode produces no variant for `device_model`, the build
 fails instead of returning a universal archive. Check the model identifier.
 
-Use the archives only for size analysis. Their ad-hoc signature does not let you
-install them on a device or submit them to an application store. To install the
-application on a device, build it with
+Use the archives only to measure size. Struo signs them ad hoc, so you can't install them on a device or
+submit them to the App Store. To install the application on a device, build it with
 [development signing](/reference/prelude/apple_application#development-signing).
 
-The manifest uses the `struo.apple.thinned-package.v1` schema. It records the
-requested device model, every generated archive, and the installation targets
-reported by Xcode without retaining Xcode's host-specific temporary paths.
-
-## Example
-
-```starlark
-apple_application(
-    name = "HelloDevice",
-    srcs = ["Sources/**/*.swift"],
-    platform = "ios",
-    sdk_variant = "device",
-    bundle_id = "dev.struo.Hello",
-    minimum_os = "17.0",
-)
-
-apple_thinned_package(
-    name = "HelloSizeAnalysis",
-    deps = ["./HelloDevice"],
-    device_model = "iPhone17,1",
-)
-```
-
-Build the archive with:
-
-```sh
-struo build apps/Hello/HelloSizeAnalysis
-```
+The manifest, in the `struo.apple.thinned-package.v1` format, records the device model you asked for,
+every archive, and the devices Xcode says each one is for.

@@ -1,35 +1,31 @@
 # `kotlin_jvm_library`
 
-Kotlin library for the Java virtual machine.
+A `kotlin_jvm_library` compiles Kotlin, Java, or mixed sources into one JAR. Declare one for
+each part of a program that other targets use. Kotlin targets accept it in `deps`, and so do
+Android targets that accept `java_library`.
 
-## Description
+## Example
 
-Compiles Kotlin sources with `kotlinc` into one Java archive. The provider can
-feed other Kotlin targets and Android targets that accept `java_library`.
+```starlark
+kotlin_jvm_library(
+    name = "Greeting",
+    srcs = ["src/main/kotlin/**/*.kt"],
+    dependencies = {
+        "provided_deps": ["./CompileApi"],
+        "runtime_deps": ["./RuntimeSupport"],
+    },
+    module_name = "greeting",
+    jvm_target = "17",
+)
+```
 
-If `srcs` contains only `.java` files, Struo compiles them directly with
-`javac`. In a mixed target, `kotlinc` reads the Java sources so Kotlin can
-reference Java declarations, then `javac` compiles them against the Kotlin
-classes, so Java can reference Kotlin declarations too. Both class trees are
-merged into the archive with fixed entry timestamps and permissions, so the
-archive bytes depend only on the class files. `javac` receives
-`--release` derived from `jvm_target` (`1.8` becomes `8`) unless `javac_opts`
-sets `--release`, `-source`, or `-target`.
-Dependency roles distinguish normal, friend, exported, compile-only, and
-runtime-only classpaths.
+Print the complete starter, with its source files:
 
-Kotlin Multiplatform modules declare their shared source sets in
-`source_sets`, such as `commonMain`, and keep the JVM source set in `srcs`.
-Each source set compiles as its own fragment, so an `expect` declaration in
-`commonMain` matches its `actual` in the JVM sources, as it does when the
-Kotlin Gradle plugin compiles a JVM target. Sources in `srcs` outside every
-source set form the JVM fragment, which refines every declared source set.
-Intermediate source sets name their parents in `source_set_depends_on`.
-Each Kotlin file belongs to one source set.
+```sh
+struo query example kotlin_jvm_library kotlin-jvm-library-minimal
+```
 
-By default, an edit recompiles the whole target. On Linux with Kotlin 2.4.21 and
-JDK 17, Kotlin-only targets can opt in to
-[local incremental compilation](/guide/graph/kotlin#local-incremental-compilation).
+`kotlin-jvm-mixed-java` is a second starter, with Kotlin and Java sources that use each other.
 
 ## Attributes
 
@@ -58,17 +54,8 @@ JDK 17, Kotlin-only targets can opt in to
 | `javac` | string | no | host tool | Override the Java compiler used for Java sources |
 | `javac_opts` | list&lt;string&gt; | no | `[]` | Additional Java compiler arguments for Java sources |
 
-There are no attributes for Java annotation processing or Kotlin symbol
-processing. Keep these steps behind a [`script`](/reference/prelude/script)
-target.
-
-### Package resources
-
-Struo copies the contents of each directory in `resource_dirs` to the root of the
-JAR. The directories and their files must not be symlinks. Select a custom
-`META-INF/MANIFEST.MF` with `manifest`, and declare `META-INF/versions` classes
-with `versioned_java_sources`; a resource directory that contains either one
-fails.
+There are no attributes for Java annotation processing or Kotlin symbol processing. Run these
+steps in a [`script`](/reference/prelude/script) target.
 
 ## Dependency Edges
 
@@ -81,12 +68,20 @@ fails.
 | `runtime_deps` | `kotlin_jvm_library`, `java_library` | Libraries added only to this target's runtime classpath |
 | `java_module_deps` | `kotlin_jvm_library`, `java_library` | Compile-only libraries whose own JARs go on the module path when compiling a versioned descriptor |
 
-Declare named roles in `dependencies`. To depend on a prebuilt Java
-archive, declare it with [`java_import`](/reference/prelude/java_import).
+Write `deps` as an attribute and the other roles as keys of `dependencies`, as in the example.
+To depend on a prebuilt Java archive, declare it with
+[`java_import`](/reference/prelude/java_import).
 
-## Providers
+## Providers and verbs
 
 The target emits `kotlin_jvm_library` and `java_library`.
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default`, `jar` |
+| `metadata` | none |
+
+`struo query affected-tests` uses `metadata` to find the files the target reads besides `srcs`.
 
 ## Provider Record
 
@@ -101,14 +96,8 @@ The target emits `kotlin_jvm_library` and `java_library`.
 | `transitive_asset_files` | list&lt;string&gt; | Android asset files from runtime-bearing dependency roles |
 | `transitive_android_native_libraries` | list&lt;record&gt; | Android ABI/path records from runtime-bearing dependency roles |
 
-Android payloads follow the runtime closure, including ordinary, associated,
-exported and runtime dependencies, but excluding compile-only roles.
-
-## Verbs
-
-| Verb | Output groups |
-| --- | --- |
-| `build` | `default`, `jar` |
+Android payloads follow the runtime closure, including ordinary, associated, exported and
+runtime dependencies, but excluding compile-only roles.
 
 ## Outputs
 
@@ -118,24 +107,43 @@ exported and runtime dependencies, but excluding compile-only roles.
 | Kotlin classes, with Java sources | `.struo/out/<target>/kotlin_classes` |
 | Java classes, with Java sources | `.struo/out/<target>/java_classes` |
 
-With `manifest`, `resource_dirs`, or `versioned_java_sources`, a separate step
-packages the compiled classes with `jar` from JDK 17 or newer. Archive entry
-timestamps are fixed, and the packaged files and the archive tool participate in
-caching. Without any of these attributes or Java sources, the Kotlin compiler
-writes the archive directly. Struo does not infer publication metadata or
-invent library versions.
+With `manifest`, `resource_dirs`, or `versioned_java_sources`, a separate step packages the
+compiled classes with `jar` from JDK 17 or newer. Entry timestamps are fixed, and the packaged
+files and the archive tool are part of the cache key. Without any of these attributes or Java
+sources, the Kotlin compiler writes the archive directly. Struo does not infer publication
+metadata or invent library versions.
 
-## Example
+## Java and mixed sources
 
-```starlark
-kotlin_jvm_library(
-    name = "Greeting",
-    srcs = ["src/main/kotlin/**/*.kt"],
-    dependencies = {
-        "provided_deps": ["./CompileApi"],
-        "runtime_deps": ["./RuntimeSupport"],
-    },
-    module_name = "greeting",
-    jvm_target = "17",
-)
-```
+If `srcs` contains only `.java` files, Struo compiles them directly with `javac`. In a mixed
+target, `kotlinc` reads the Java sources first, so Kotlin can refer to Java declarations. Then
+`javac` compiles them against the Kotlin classes, so Java can refer to Kotlin declarations too.
+Struo merges both sets of classes into the JAR with fixed timestamps and permissions, so the JAR
+depends only on the class files.
+
+`javac` receives `--release` derived from `jvm_target` (`1.8` becomes `8`) unless `javac_opts`
+sets `--release`, `-source`, or `-target`.
+
+## Kotlin Multiplatform source sets
+
+A Kotlin Multiplatform module declares its shared source sets in `source_sets`, such as
+`commonMain`, and keeps the JVM source set in `srcs`. Each source set compiles as its own
+fragment, so an `expect` declaration in `commonMain` matches its `actual` in the JVM sources, as
+it does when the Kotlin Gradle plugin compiles a JVM target.
+
+Sources in `srcs` outside every source set form the JVM fragment, which refines every declared
+source set. Intermediate source sets name their parents in `source_set_depends_on`. Each Kotlin
+file belongs to one source set.
+
+## Package resources
+
+Struo copies the contents of each directory in `resource_dirs` to the root of the JAR. The
+directories and their files must not be symlinks. Select a custom `META-INF/MANIFEST.MF` with
+`manifest`, and declare `META-INF/versions` classes with `versioned_java_sources`; a resource
+directory that contains either one fails.
+
+## Incremental compilation
+
+By default, an edit recompiles the whole target. On Linux with Kotlin 2.4.21 and JDK 17,
+Kotlin-only targets can opt in to
+[local incremental compilation](/guide/graph/kotlin#local-incremental-compilation).

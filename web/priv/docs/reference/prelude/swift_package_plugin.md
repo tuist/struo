@@ -1,23 +1,16 @@
 # `swift_package_plugin`
 
-One compiled Swift package build-tool plugin.
+A `swift_package_plugin` compiles one Swift package build-tool plugin.
+[`swift_package_workspace`](/reference/prelude/swift_package_workspace) and
+[`xcode_workspace`](/reference/prelude/xcode_workspace) create one for each plugin that a target
+applies. You don't usually declare it yourself. A
+[`swift_package_build_tools`](/reference/prelude/swift_package_build_tools) target then runs it.
 
-## Description
+Print a package that has one:
 
-Native Swift package and Xcode workspace resolvers create one of these targets
-for each build-tool plugin that a target in the graph applies. The target
-compiles the plugin's Swift sources against the selected toolchain's plugin
-library, together with a small host program that exchanges messages with it.
-The plugin compiles once, however many targets apply it, and the result is
-cached by content like any other compilation.
-
-Each [`swift_package_build_tools`](/reference/prelude/swift_package_build_tools)
-target that applies the plugin depends on this target and runs the compiled
-plugin on its own package target. The tools the plugin's commands run are this
-target's dependencies, built for the host, or come from an executable artifact
-bundle that the plugin's package declares.
-
-Command plugins are not compiled. Run them through Swift Package Manager.
+```sh
+struo query example swift_package_plugin swift-package-build-tools
+```
 
 ## Attributes
 
@@ -29,29 +22,38 @@ Command plugins are not compiled. Run them through Swift Package Manager.
 | `tools` | string | no | `[]` | Resolver-owned JSON list of the tools the plugin's commands run. An entry has a `name` and the `deps` that may build it, or the `bundle` path of an executable artifact bundle |
 | `xcode_developer_dir` | string | no | | Xcode developer directory used to select the host Swift toolchain |
 
-The plugin's Swift sources are the target's `srcs`. These attributes are not
-configurable. Prefer the native resolvers over authoring this synthetic target
-directly.
+The plugin's Swift files are the target's `srcs`. None of these attributes accept `select()`.
 
-## Dependencies
+## Dependency Edges
 
-| Role | Accepts | Description |
+| Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `apple_application`, `apple_executable`, `artifact` | Host tools the plugin's commands run and extracted artifact bundles |
 
 ## Providers and verbs
 
-The target exposes `build` and provides
-[`swift_package_plugin`](/reference/modules#swift-package-plugin).
+The target emits `swift_package_plugin`.
 
-## Compatibility
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default` |
 
-The plugin is compiled for the host in the Swift language mode that matches
-the major version of its package's tools version.
-A tool resolves to an executable target or product that the plugin depends on,
-or to an executable artifact bundle declared by the plugin's own package. An
-artifact bundle vended through another package's product is not found.
-Build-tool plugins are not supported with the Linux execution toolchain.
+See [Swift Package Plugin](/reference/modules#swift-package-plugin) for the provider's fields.
+
+## How a plugin compiles
+
+Struo compiles the plugin for the host against the plugin library of the selected toolchain,
+with a small program that exchanges messages with it. The language mode follows the major
+version of the package's tools version. The plugin compiles once, however many targets apply it,
+and the result is cached.
+
+The tools its commands run are dependencies of this target, built for the host, or come from an
+executable artifact bundle. A tool must be an executable target or product that the plugin
+depends on, or an artifact bundle declared by the plugin's own package. Struo does not find a
+bundle that comes through another package's product.
+
+Command plugins are not compiled. Run them with Swift Package Manager. Build-tool plugins do not
+work with the Linux execution toolchain.
 
 ## Sources
 

@@ -1,65 +1,25 @@
 # `vitest_test`
 
-JavaScript and TypeScript tests run with Vitest.
+A `vitest_test` runs JavaScript and TypeScript tests with Vitest. Struo records each test, so
+you can run one test, split a suite into batches, or run only the affected tests. Declare one
+for each group of tests that share settings.
 
-## Start Here
+## Example
 
-Install Vitest in the package with the project's JavaScript package manager,
-or make the `vitest` command available on the executable search path. For
-example:
-
-```sh
-npm install --save-dev vitest
+```starlark
+vitest_test(name = "tests", srcs = ["tests/**/*.test.js"])
 ```
 
-Retrieve the runnable starter when you want a complete declaration, package
-manifest, and sample tests:
+Install Vitest in the package first. Struo uses `node_modules/vitest/vitest.mjs`, and otherwise
+a `vitest` command on `PATH`.
+
+Print the complete starter, with its source files:
 
 ```sh
-struo query example vitest_test vitest-test-minimal --format json
+struo query example vitest_test vitest-test-minimal
 ```
 
-Copy the declaration below into `struo.star`, adjust `srcs` and any setup files
-for the project, then establish discovery and run the file batches:
-
-```sh
-struo test tests --format json
-struo query test-manifest tests --format json
-struo test tests --jobs 4 --format json
-```
-
-The first command runs the complete target. Later runs can use the resulting
-manifest for automatic batching and exact selection. See
-[Testing and Scheduling](/guide/graph/testing) for affected plans, case-level
-batching, and exact unit commands.
-
-## Description
-
-`vitest_test` prefers the package-local Vitest entry point, then falls back to
-the installed `vitest` command. It uses Vitest's structured reporter, records
-stable file and full-name identifiers, and writes normalized Struo results.
-Exact execution selects the discovered file and an anchored test name pattern.
-
-The target kind declares Node.js and Vitest as tool requirements. A
-workspace-relative `runner` is treated as an input, while an installed runner
-is identified as part of the toolchain.
-
-Automatic batching uses one batch per test file by default. Set `batching` to
-`case` for individual cases, or `target` for one target batch. A complete run
-must establish a current manifest before smaller batches are planned.
-Struo disables Vitest's mutable local cache inside the action because the
-installed packages are declared inputs. Struo's action cache reuses successful
-test results when those inputs have not changed.
-
-When an unfiltered run contains duplicate file/full-name identities, Struo
-automatically reports one target-owned suite unit instead of failing the run
-or inventing case identities. Every assertion remains in the native JSON
-report, and assertion totals are available in `runner.metadata.native_summary`.
-Any native failure still fails the suite. The discovered manifest disables
-case listing, exact selection, and sharding, so subsequent runs remain whole
-targets and successful results stay cacheable. An explicitly filtered run
-still rejects duplicate identities. Set `unit = "suite"` to always use this
-whole-target reporting mode, even when names are unique.
+Run `npm install` in it before you test.
 
 ## Attributes
 
@@ -80,31 +40,60 @@ whole-target reporting mode, even when names are unique.
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through test discovery |
 | `timeout_ms` | int | no | empty | Optional timeout in milliseconds |
 
+List setup files, transforms, snapshots, and other files the tests read in `data`. A change to a
+file in `srcs`, `config`, `data`, or `dependencies` selects the target in
+`struo query affected-tests`, and so does a change in a target listed in `deps`.
+
 ## Dependency Edges
 
 `deps` names targets whose changes should select this test target.
 
-## Providers and Verbs
+## Providers and verbs
 
-The target emits `struo_test_info` and exposes `test` with the `default`,
-`test_results`, and `logs` output groups.
+The target emits `struo_test_info`.
 
-`test-discovery` collects current case identities without running test bodies.
-With `coverage_per_test = true`, Struo runs each exact case in isolation with
-the native thread pool limited to one worker. Install `@vitest/coverage-v8`
-at the same version as Vitest and declare product inputs in `coverage_sources`.
-Struo preserves unexecuted sources as zero-hit inputs. User-created worker
-threads, child processes, missing instrumentation, duplicate identities,
-skipped cases and failures cannot establish complete checkpoints. Suite units
-do not support this collector. Coverage observations bypass the action cache.
+| Verb | Output groups |
+| --- | --- |
+| `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
 
-## Example
+`test-discovery` lists the tests without running them.
 
-```starlark
-vitest_test(name = "tests", srcs = ["tests/**/*.test.js"])
+## Runs and batches
+
+The first `struo test` runs the whole target and records its tests. Later runs can use that list
+to split the work and to run single tests. To see the list and run up to four batches at once:
+
+```sh
+struo test tests
+struo query test-manifest tests
+struo test tests --jobs 4
 ```
 
-Include setup files, transforms, snapshots, and other runtime files in `data`.
-Files listed in `srcs`, `config`, `data`, and `dependencies` select the target
-in `struo query affected-tests`, in addition to the targets that own a changed
-path.
+One batch holds one test file by default. Set `batching` to `case` for one batch per test, or to
+`target` to keep everything together. Struo needs one complete run before it splits the work.
+
+Vitest's own cache is off. Struo caches successful results and reuses them while the inputs stay
+the same. [Testing and Scheduling](/guide/graph/testing) explains how to run one test or only
+the affected ones.
+
+## Tests with the same name
+
+Struo names a test by its file and full name. When two tests in a file share a name, Struo
+reports the whole target as one suite instead. The totals are in
+`runner.metadata.native_summary`, every assertion stays in Vitest's JSON report, and any failure
+fails the suite. Later runs cannot list, select, or split the tests, but successful results are
+still cached. A run that selects tests fails when names repeat.
+
+Set `unit = "suite"` to always report the target as one suite.
+
+## Coverage
+
+With `coverage_per_test = True`, Struo runs each test on its own with one worker and measures
+which files in `coverage_sources` it reaches. Install `@vitest/coverage-v8` at the same version
+as Vitest. Files that no test reaches stay in the record, and nothing comes from the action
+cache.
+
+Coverage is incomplete when a test starts a worker thread or child process, shares its name with
+another test, fails, or is skipped, or when a file has no measurements. It does not work with
+`unit = "suite"`.

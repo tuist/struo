@@ -1,22 +1,27 @@
 # `zig_binary`
 
-Zig executable target.
+A `zig_binary` compiles a Zig program, and `struo run` starts it. Declare one for each program.
+The [Zig page](/guide/graph/zig) starts from a complete project.
 
-## Description
+## Example
 
-Compiles a Zig executable with `zig build-exe`. The root can be set with
-`main`, or omitted when `deps` contains exactly one Zig module dependency.
-Zig module deps are passed through `--dep` and `-M`. C provider deps contribute
-headers, definitions, include directories, static libraries, dynamic libraries,
-and linker flags.
+```starlark
+zig_binary(
+    name = "hello",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math"],
+    main = "src/main.zig",
+)
+```
 
-`struo run` first builds the binary, then executes it with the configured
-`env` and `args`.
+`math` is a [`zig_library`](/reference/prelude/zig_library). Set the root file with `main`. You
+can leave it out when `deps` contains exactly one Zig module.
 
-Canonical module names are generated from target labels with collision-safe
-escaping. `import_names` keys must match exactly one Zig module dependency by
-full label, short label name, import name, or canonical name; ambiguous or
-unknown keys fail validation.
+Print the complete starter, with its source files:
+
+```sh
+struo query example zig_binary zig-binary-with-library
+```
 
 ## Attributes
 
@@ -75,24 +80,28 @@ unknown keys fail validation.
 | --- | --- | --- |
 | `deps` | `zig_module`, `zig_dependency_set`, `c_provider`, `llvm_ir_provider` | Zig modules, Zig dependency sets, C libraries and headers, and LLVM IR inputs |
 
-## Providers
+C dependencies add their headers, definitions, include directories, libraries, and linker flags.
 
-The target emits `zig_binary`.
+## Providers and verbs
 
-## Verbs
+The target emits `zig_binary` and `struo_executable`.
 
-| Verb | Output groups | Requires |
+| Verb | Output groups | Needs |
 | --- | --- | --- |
 | `build` | `binary`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |  |
 | `run` | `default` | `binary` |
 
-## Example
+`struo run` builds the program, then starts it with `env` and `args`.
 
-```starlark
-zig_binary(
-    name = "hello",
-    srcs = ["src/**/*.zig"],
-    deps = ["./math"],
-    main = "src/main.zig",
-)
-```
+## Module names
+
+Struo makes a module's internal name from its target name, so two modules never collide. Each
+key of `import_names` must match exactly one Zig module dependency, by its full target name,
+short name, import name, or internal name. A key that matches none or several fails validation.
+
+## Caching and LLVM
+
+Struo compiles with LLVM, so the Zig compiler needs LLVM support for the target. A compilation
+that is not stripped bypasses the cache, because its debug information may differ between
+builds. Set `strip = True` to cache it. Adding `-fno-llvm` or an `@response` file to the flags
+also bypasses the cache.

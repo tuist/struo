@@ -1,13 +1,30 @@
 # `react_native_bundle`
 
-Metro and Hermes release bundle.
+A `react_native_bundle` turns the JavaScript of a React Native app into one file for iOS or
+Android with [Metro](https://metrobundler.dev/), and compiles it to
+[Hermes](https://reactnative.dev/docs/hermes) bytecode. Declare one per platform and list it in
+the `deps` of the app target that ships it.
 
-## Description
+## Example
 
-Runs [Metro](https://metrobundler.dev/) for one platform and optionally compiles
-its output with the [Hermes](https://reactnative.dev/docs/hermes) compiler
-paired to the locked React Native version. Hermes source maps are composed with
-Metro source maps into one final map.
+```starlark
+react_native_bundle(
+    name = "AndroidBundle",
+    srcs = ["index.js", "App.tsx", "app.json", "babel.config.js", "metro.config.js"],
+    deps = ["./Dependencies"],
+    metro_config = "metro.config.js",
+    platform = "android",
+)
+```
+
+`Dependencies` is a [`react_native_dependencies`](/reference/prelude/react_native_dependencies)
+target.
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example react_native_bundle react-native-application-minimal
+```
 
 ## Attributes
 
@@ -24,25 +41,34 @@ Metro source maps into one final map.
 | `max_workers` | int | no | `4` | Metro transform workers; the bundle reserves CPU and memory for each |
 | `node` | string | no | `node` | Node.js executable |
 
-Metro would otherwise size its worker pool from the host's core count, not its
-memory, and each worker can hold several hundred megabytes on a large app. The
-bundle passes `max_workers` to Metro and reserves 1 GiB plus 768 MiB per worker
-from the memory budget. Set worker counts through `max_workers`; passing
-`--max-workers` in `bundle_args` is rejected because it would bypass that
-reservation.
+## Dependency Edges
 
-The `deps` edge accepts exactly one `react_native_dependency_set`.
-Apple and Android application targets can consume the provider to stage this
-target's declared JavaScript sources for native non-debug bundling.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `react_native_dependency_set` | Exactly one target with the locked packages |
 
-On macOS, x86-64 Linux, and x86-64 Windows, Struo resolves the Hermes compiler
-through the locked React Native package. This supports both hoisted and
-isolated dependency layouts. React Native 0.83 and later pair with a locked
-`hermes-compiler` package. Earlier releases ship the compiler inside
-`react-native` itself, so their lockfiles need no `hermes-compiler` entry and
-the bundle uses that compiler, as React Native's Gradle plugin does. Other
-hosts fail during analysis with a clear unsupported-host message.
+## Providers and verbs
 
-## Verbs
+The target emits `react_native_bundle`.
 
-The `build` verb exposes `default`, `bundle`, `source_map`, and `assets`.
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default`, `bundle`, `source_map`, `assets` |
+
+Apple and Android app targets that depend on this one use its JavaScript sources for builds
+other than debug.
+
+## Metro workers
+
+Metro would otherwise start one worker per CPU core, and each can use several hundred megabytes
+in a large app. Struo passes `max_workers` to Metro and reserves 1 GiB plus 768 MiB per worker
+from its memory budget. It rejects `--max-workers` in `bundle_args`, because that would bypass
+the reservation.
+
+## Hermes
+
+Struo takes the Hermes compiler from the locked React Native packages, on macOS, x86-64 Linux,
+and x86-64 Windows. Analysis fails on other hosts. React Native 0.83 and later use the locked
+`hermes-compiler` package. Earlier releases ship the compiler inside `react-native`, so their
+lockfiles need no such entry. Hoisted and isolated dependency layouts both work. The source map
+combines those of Metro and Hermes.

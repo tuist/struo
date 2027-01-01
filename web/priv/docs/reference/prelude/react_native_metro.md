@@ -1,21 +1,31 @@
 # `react_native_metro`
 
-Live Metro development server for React Native.
+A `react_native_metro` runs the [Metro](https://metrobundler.dev/) development server for a
+React Native app, with Fast Refresh. Declare one per app and start it with `struo run`.
 
-## Description
+## Example
 
-Runs [Metro](https://metrobundler.dev/) against live workspace sources while
-resolving packages from the locked dependency target. The action is
-non-cacheable and remains attached to the source tree so React Native Fast
-Refresh observes JavaScript and TypeScript edits without a native rebuild.
-The user Metro configuration is loaded from the live package, so it can import
-sibling configuration files. Struo keeps a private locked dependency snapshot
-for the lifetime of the server so another dependency build cannot invalidate
-the running watch process.
+```starlark
+react_native_metro(
+    name = "Metro",
+    srcs = ["index.js", "App.tsx", "app.json", "babel.config.js", "metro.config.js"],
+    deps = ["./Dependencies"],
+    metro_config = "metro.config.js",
+)
+```
 
-The default watch roots cover the application package and the locked dependency
-snapshot. A monorepo can add sibling package roots through its Metro
-configuration.
+`Dependencies` is a [`react_native_dependencies`](/reference/prelude/react_native_dependencies)
+target.
+
+```sh
+struo run Metro
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example react_native_metro react-native-application-minimal
+```
 
 ## Attributes
 
@@ -27,5 +37,26 @@ configuration.
 | `reset_cache` | bool | no | `false` | Clear Metro's transform cache at startup |
 | `node` | string | no | `node` | Node.js executable |
 
-The `deps` edge accepts exactly one `react_native_dependency_set`. The target
-exposes the `run` verb.
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `react_native_dependency_set` | Exactly one target with the locked packages |
+
+## Providers and verbs
+
+The target emits `react_native_metro`.
+
+| Verb | Output groups |
+| --- | --- |
+| `run` | `default` |
+
+## How the server runs
+
+Metro reads your files directly, so an edit to JavaScript or TypeScript shows up without a
+native rebuild. It loads your configuration from the package, which can therefore import files
+beside it. Packages come from a private copy of the locked dependencies that lasts as long as
+the server, so another build cannot break it.
+
+Metro watches the app's package and that copy. In a monorepo, add the sibling packages in your
+Metro configuration. Runs are never cached.

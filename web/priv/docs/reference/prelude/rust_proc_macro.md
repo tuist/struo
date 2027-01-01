@@ -1,12 +1,26 @@
 # `rust_proc_macro`
 
-Rust procedural macro compiled with `rustc`.
+A `rust_proc_macro` compiles a Rust procedural macro for the computer that builds. Other Rust
+targets list it in `deps` or `proc_macro_deps`. Declare one for each macro crate when you write
+Rust targets yourself. In a plain Cargo project you don't need one:
+[`cargo_workspace`](/reference/prelude/cargo_workspace) creates these targets from `Cargo.toml`.
 
-## Description
+## Example
 
-Compiles a Rust procedural macro for the execution host. Downstream
-Rust targets consume the output through `--extern` as a procedural-macro
-dependency instead of a normal target dependency.
+```starlark
+rust_proc_macro(
+    name = "identity",
+    srcs = ["src/**/*.rs"],
+    crate_name = "identity",
+    edition = "2021",
+)
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example rust_proc_macro rust-proc-macro-minimal
+```
 
 ## Attributes
 
@@ -15,7 +29,7 @@ dependency instead of a normal target dependency.
 | `crate_name` | string | no | target name | Rust crate name passed to `rustc`; `-` and `.` are rewritten as `_` when omitted |
 | `crate_root` | string | no | `src/lib.rs` | Package-relative macro root |
 | `edition` | string | no | `2021` | Rust edition passed to `rustc` |
-| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names lowered to `--cfg=feature=...` flags |
+| `features` | list&lt;string&gt; | no | `[]` | Cargo feature names passed as `--cfg=feature=...` flags |
 | `crate_features` | list&lt;string&gt; | no | `[]` | Bazel-compatible alias for `features` |
 | `target` | string | no | host target | Rust target triple passed to `rustc --target` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for rustc, matching Buck2's `env` attribute |
@@ -27,7 +41,7 @@ dependency instead of a normal target dependency.
 | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
 | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` |
 | `linker` | string | no | empty | Optional linker path passed as `-C linker=...`; defaults to `cc` for host Unix binary-like targets and to the Android NDK clang wrapper for Android targets when available |
-| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags lowered to `-C link-arg=...` |
+| `linker_flags` | list&lt;string&gt; | no | `[]` | Additional linker flags passed as `-C link-arg=...` |
 | `native_linkopts` | list&lt;string&gt; | no | `[]` | Shared Rust compatibility attribute for native-producing Rust target kinds |
 | `exported_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible alias for native linker flags propagated to downstream native consumers |
 | `exported_post_linker_flags` | list&lt;string&gt; | no | `[]` | Buck-compatible propagated linker flags appended after normal exported linker flags |
@@ -47,18 +61,16 @@ dependency instead of a normal target dependency.
 | `build_script` | string | no | empty | Package-relative Cargo build script path run before `rustc`; common `cargo:rustc-*` stdout directives are consumed, dependency `cargo:rustc-link-search` outputs are replayed downstream, and direct dependency `links` metadata is consumed |
 | `build_script_tools` | list&lt;string&gt; | no | `[]` | Host tool names the build script invokes; each is resolved on the search path during graph loading |
 | `cargo_config_env` | map&lt;string, string&gt; | no | `{}` | Environment declared by Cargo configuration, applied below `env` and `rustc_env` |
-| `_build_script_inputs` | list&lt;string&gt; | resolver-owned | `[]` | Generated package source inputs made available to its Cargo build script |
-| `package_name` | string | no | target name | Original Cargo package name when lowered from Cargo metadata |
-| `version` | string | no | empty | Resolved Cargo package version when lowered from Cargo metadata |
+| `package_name` | string | no | target name | Cargo package name, when the target comes from Cargo metadata |
+| `version` | string | no | empty | Cargo package version, when the target comes from Cargo metadata |
 | `source` | string | no | empty | Cargo source identifier |
 | `checksum` | string | no | empty | Cargo.lock checksum for registry packages |
 
-Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
-`doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
-`mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Passing a non-empty value fails validation.
-Use `link_deps` and `proc_macro_deps` as keys in `dependencies`, not as
-top-level attributes.
+Struo also declares `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`, `doc_linker_flags`,
+`doc_named_deps`, `link_style`, `mapped_srcs`, `rpath`, `runtime_dependency_handling`, and
+`rustdoc_flags`, which other tools have, but does not support them: a non-empty value stops the
+build. `link_deps` and `proc_macro_deps` are dependency roles. Write them as keys of
+`dependencies`, not as attributes.
 
 ## Dependency Edges
 
@@ -71,22 +83,12 @@ top-level attributes.
 | `proc_macro_deps` | `rust_proc_macro` | Procedural macros compiled for the execution host and passed to `rustc` through `--extern` |
 | `link_deps` | `c_provider` | Native libraries and linker options consumed by the host plug-in |
 
-## Sources
+In a Cargo workspace, Struo also uses the roles `source_deps`, `resolution_deps`,
+`readiness_deps`, and `acquisition_deps` to order downloads and compilation. Don't write them.
 
-- [Cargo metadata](https://doc.rust-lang.org/stable/cargo/commands/cargo-metadata.html)
-  defines procedural macro targets and the host dependency information lowered
-  into generated `rust_proc_macro` targets.
-- [The Cargo lockfile](https://doc.rust-lang.org/cargo/reference/lockfile.html)
-  defines the resolved package versions and checksums attached to those targets.
-- [Bazel rules for Rust, Crate Universe](https://bazelbuild.github.io/rules_rust/crate_universe_bzlmod.html)
-  documents the upstream pattern of generating build targets from Cargo while
-  separating procedural macro dependencies from normal crate dependencies.
-
-## Providers
+## Providers and verbs
 
 The target emits `rust_proc_macro`.
-
-## Verbs
 
 | Verb | Output groups |
 | --- | --- |
@@ -98,13 +100,13 @@ The target emits `rust_proc_macro`.
 | --- | --- |
 | Procedural macro library | `.struo/out/<target>/lib<crate_name>.dylib`, `.so`, or `.dll` |
 
-## Example
+## Sources
 
-```starlark
-rust_proc_macro(
-    name = "identity",
-    srcs = ["src/**/*.rs"],
-    crate_name = "identity",
-    edition = "2021",
-)
-```
+- [Cargo metadata](https://doc.rust-lang.org/stable/cargo/commands/cargo-metadata.html) defines
+  procedural macro targets and the host dependency information used for generated
+  `rust_proc_macro` targets.
+- [The Cargo lockfile](https://doc.rust-lang.org/cargo/reference/lockfile.html) defines the
+  resolved package versions and checksums attached to those targets.
+- [Bazel rules for Rust, Crate Universe](https://bazelbuild.github.io/rules_rust/crate_universe_bzlmod.html)
+  documents the upstream pattern of generating build targets from Cargo while separating
+  procedural macro dependencies from normal crate dependencies.

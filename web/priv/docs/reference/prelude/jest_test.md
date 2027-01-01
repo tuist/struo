@@ -1,73 +1,29 @@
 # `jest_test`
 
-JavaScript and TypeScript tests run with Jest.
+A `jest_test` runs JavaScript and TypeScript tests with Jest. Declare one for each package with Jest
+tests. Jest has to be installed in the package, or its `jest` command has to be on your `PATH`.
 
-## Start Here
+## Example
 
-Install Jest in the package with the project's JavaScript package manager, or
-make the `jest` command available on the executable search path. For example:
+```starlark
+jest_test(name = "tests", srcs = ["tests/**/*.test.js"])
+```
+
+Put setup files, transforms, snapshots, and other files the tests read in `data`.
 
 ```sh
 npm install --save-dev jest
+struo test tests
 ```
 
-Retrieve the runnable starter when you want a complete declaration, package
-manifest, and sample tests:
+Print the complete starter, with its source files:
 
 ```sh
-struo query example jest_test jest-test-minimal --format json
+struo query example jest_test jest-test-minimal
 ```
 
-Copy the declaration below into `struo.star`, adjust `srcs` and any setup files
-for the project, then establish discovery and run the file batches:
-
-```sh
-struo test tests --format json
-struo query test-manifest tests --format json
-struo test tests --jobs 4 --format json
-```
-
-The first command runs the complete target. Later runs can use the resulting
-manifest for automatic batching and exact selection. See
-[Testing and Scheduling](/guide/graph/testing) for affected plans, case-level
-batching, and exact unit commands.
-
-## Description
-
-`jest_test` prefers the package-local Jest entry point, then falls back to the
-installed `jest` command. It uses structured output, records stable file and
-full-name identifiers, and writes normalized Struo results. Exact execution
-selects the discovered file and an anchored test name pattern.
-
-The target kind declares Node.js and Jest as tool requirements. A
-workspace-relative `runner` is treated as an input, while an installed runner
-is identified as part of the toolchain.
-
-Automatic batching uses one batch per test file by default. Set `batching` to
-`case` for individual cases, or `target` for one target batch. A complete run
-must establish a current manifest before smaller batches are planned.
-Struo disables Jest's mutable local cache inside the action because installed
-packages are declared inputs. When `runner` is Jest's own entry point, Struo
-also keeps Jest's module map out of the workspace's `.struo` directory, so
-package copies that other targets stage there do not collide with the
-project's packages. The project's `modulePathIgnorePatterns` still apply. A
-multi-project configuration whose projects set their own patterns, and a
-wrapper runner, keep their configuration unchanged.
-
-Files listed in `srcs`, `config`, `data`, and `dependencies` select the target
-in `struo query affected-tests`, in addition to the targets that own a changed
-path. Struo's action cache reuses successful test
-results when those inputs have not changed.
-
-When an unfiltered run contains duplicate file/full-name identities, Struo
-automatically reports one target-owned suite unit instead of failing the run
-or inventing case identities. Every assertion remains in the native JSON
-report, and assertion totals are available in `runner.metadata.native_summary`.
-Any native failure still fails the suite. The discovered manifest disables
-case listing, exact selection, and sharding, so subsequent runs remain whole
-targets and successful results stay cacheable. An explicitly filtered run
-still rejects duplicate identities. Set `unit = "suite"` to always use this
-whole-target reporting mode, even when names are unique.
+After a first complete run, Struo knows the single tests and can split them into batches.
+[Run Tests](/guide/graph/testing) shows how to run one test or only the tests a change affects.
 
 ## Attributes
 
@@ -76,40 +32,68 @@ whole-target reporting mode, even when names are unique.
 | `node` | string | no | `node` | Node.js executable name, absolute path, or workspace-relative path |
 | `runner` | string | no | automatic | Package-relative Jest entry point or installed command. Struo prefers `node_modules/jest/bin/jest.js`, then searches for `jest` |
 | `config` | list&lt;string&gt; | no | package and lock files | Dependency and runner configuration inputs |
-| `dependencies` | list&lt;string&gt; | no | `node_modules/**/*` | Installed runner and package files required during execution |
+| `dependencies` | list&lt;string&gt; | no | `node_modules/**/*` | Files of installed packages that the tests need. Write it as `attrs = {"dependencies": [...]}`, because `dependencies` is also a field of every target |
 | `data` | list&lt;string&gt; | no | `[]` | Setup, transform, snapshot, and runtime inputs |
+| `srcs_exclude` | list&lt;string&gt; | no | `[]` | Patterns to leave out of `srcs` and `data`, relative to the package |
 | `args` | list&lt;string&gt; | no | `[]` | Additional Jest arguments |
-| `coverage_per_test` | bool | no | `false` | Measure each exact case with native V8 coverage |
-| `coverage_sources` | list&lt;string&gt; | no | `[]` | Product source globs to instrument, required for coverage selection |
+| `coverage_per_test` | bool | no | `false` | Measure which code each test runs. See [coverage of each test](#coverage-of-each-test) |
+| `coverage_sources` | list&lt;string&gt; | no | `[]` | Source files to measure. Required with `coverage_per_test` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Test environment variables. Tests get a private `HOME` unless you set `HOME` here or list it in `env_inherit` |
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variables inherited by name |
-| `unit` | string | no | `case` | `case` for unique case identities with automatic whole-target fallback on duplicates; `suite` to always disable case selection and sharding |
-| `batching` | string | no | `file` | Automatic granularity: `file`, `case`, or `target` |
+| `unit` | string | no | `case` | `case` reports single tests. `suite` reports the target as one unit. See [tests with the same name](#tests-with-the-same-name) |
+| `batching` | string | no | `file` | What one batch holds: `file`, `case`, or `target`. See [batches](#batches) |
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through test discovery |
 | `timeout_ms` | int | no | empty | Optional timeout in milliseconds |
 
 ## Dependency Edges
 
-`deps` names targets whose changes should select this test target.
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | any target | Targets whose changes select these tests |
 
-## Providers and Verbs
+## Providers and verbs
 
-The target emits `struo_test_info` and exposes `test` with the `default`,
-`test_results`, and `logs` output groups.
+The target emits `struo_test_info`.
 
-`test-discovery` collects current case identities without running test bodies.
-With `coverage_per_test = true`, Struo runs each exact case in isolation,
-disables Watchman and cached observations, and converts V8 coverage into
-normalized per-case evidence. Declare product inputs in `coverage_sources`;
-unexecuted sources remain in the zero-hit universe. Child processes, worker
-threads, missing instrumentation, duplicate identities, skipped cases and
-failures cannot establish a complete coverage checkpoint. Suite units do not
-support this collector.
+| Verb | Output groups |
+| --- | --- |
+| `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
 
-## Example
+## How Jest runs
 
-```starlark
-jest_test(name = "tests", srcs = ["tests/**/*.test.js"])
-```
+Struo uses the Jest installed in the package and otherwise the `jest` command. Each test is
+identified by its file and full name. To run one, Struo passes the file and a pattern that matches
+exactly that name.
 
-Include setup files, transforms, snapshots, and other runtime files in `data`.
+Struo turns off Jest's own cache. When `runner` is Jest's entry point, it also hides the workspace's
+`.struo` directory from Jest, so copies of packages there don't clash with yours. Your
+`modulePathIgnorePatterns` still apply. A configuration with several projects that set their own
+patterns, and a `runner` that wraps Jest, stay as they are.
+
+## Batches
+
+Struo runs one batch per test file. Set `batching` to `case` for one batch per test, or to `target`
+for one batch in total. Smaller batches need a complete run first.
+
+A change to a file in `srcs`, `config`, `data`, or `dependencies` selects the target in
+`struo query affected-tests`. Struo reuses a passing result while these files stay the same.
+
+## Tests with the same name
+
+When two tests in a file have the same full name, Struo reports the whole target as one unit. The run
+doesn't fail for that, and it still fails when a test does. Every assertion is in Jest's JSON report,
+and the totals are in `runner.metadata.native_summary`. Struo then can't list, select, or split single
+tests, and it caches passing results of the whole target. A run that you filtered yourself fails
+instead. Set `unit = "suite"` to always report the target as one unit.
+
+## Coverage of each test
+
+With `coverage_per_test = True`, Struo runs each test on its own and records the code it reaches, so
+that [test selection](/guide/graph/test-selection#coverage-assisted-selection) can leave out tests that
+a change doesn't affect. List the code to measure in `coverage_sources`. Files there that no test runs
+are reported as not covered.
+
+Coverage is incomplete for a test that fails, is skipped, shares its name with another one, or starts a
+process or worker thread, and for files that couldn't be measured. Struo keeps selecting such a test
+by its dependencies. This mode doesn't work with `unit = "suite"`.

@@ -1,49 +1,10 @@
 # `cmake_workspace`
 
-Imports a checked CMake graph snapshot.
-
-## Description
-
-The resolver reads a normalized snapshot produced from CMake's
-[file-based application programming interface](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html).
-It validates exact configuration input text and selection provenance, then
-creates one queryable [`cmake_target`](/reference/prelude/cmake_target) per
-selected configured target and transitive dependency.
-
-This target does not configure or build the project. Pair it with
-[`cmake_project`](/reference/prelude/cmake_project) for execution.
-
-## Attributes
-
-| Attribute | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `snapshot` | string | yes |  | Package-relative normalized CMake snapshot |
-| `resolver_inputs` | list&lt;string&gt; | no | `[]` | Snapshot plus every text configuration input supplied to the resolver |
-| `source_dir` | string | no | `.` | Source directory recorded in selection provenance |
-| `generator` | string | no | `Ninja` | CMake generator recorded in selection provenance |
-| `build_type` | string | no | `Debug` | CMake build configuration recorded in selection provenance |
-| `exports` | list&lt;string&gt; | no | snapshot exports | Native CMake names or generated Struo names to expose |
-| `_cmake_resolved` | bool | resolver-owned | `false` | Marks a workspace expanded by the resolver |
-| `_cmake_snapshot_fingerprint` | string | resolver-owned | empty | Canonical fingerprint from the checked snapshot |
-| `_cmake_exports` | list&lt;string&gt; | resolver-owned | `[]` | Generated names selected as roots |
-
-The underscore-prefixed attributes are produced by the resolver and should not
-be set in `struo.star`.
-
-## Dependency Edges
-
-| Edge | Accepts | Description |
-| --- | --- | --- |
-| `deps` | `cmake_target` | Resolver-generated logical CMake targets |
-
-## Providers
-
-The target emits `cmake_workspace` with the snapshot fingerprint, selected
-exports, and imported target provider records.
-
-## Verbs
-
-This target has no executable verb.
+A `cmake_workspace` imports a saved description of a CMake project, so that queries can show its
+targets without running CMake. Declare one beside a
+[`cmake_project`](/reference/prelude/cmake_project), which does the building, when you check
+that description into your repository.
+[`cmake_native_workspace`](/reference/prelude/cmake_native_workspace) needs no saved description.
 
 ## Example
 
@@ -59,6 +20,44 @@ cmake_workspace(
 )
 ```
 
-Graph loading rejects the snapshot when a bound input or selection value
-changes. See the [CMake page](/guide/graph/cmake) for the explicit refresh
-workflow.
+Print the complete starter, with its source files:
+
+```sh
+struo query example cmake_workspace cmake-project-minimal
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `snapshot` | string | yes |  | The saved description, relative to the package |
+| `resolver_inputs` | list&lt;string&gt; | no | `[]` | The saved description and every configuration file it was made from |
+| `source_dir` | string | no | `.` | Source directory the description was made for |
+| `generator` | string | no | `Ninja` | CMake generator it was made with |
+| `build_type` | string | no | `Debug` | Build type it was made with |
+| `exports` | list&lt;string&gt; | no | snapshot exports | Native CMake names or generated Struo names to expose |
+| `_cmake_resolved` | bool | set by Struo | `false` | Whether the snapshot was imported |
+| `_cmake_snapshot_fingerprint` | string | set by Struo | empty | Fingerprint of the snapshot |
+| `_cmake_exports` | list&lt;string&gt; | set by Struo | `[]` | Targets chosen with `exports` |
+
+Don't set the attributes that start with an underscore.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `cmake_target` | Set by Struo to the targets in the snapshot |
+
+## Providers and verbs
+
+The target emits `cmake_workspace` with the fingerprint of the snapshot, the chosen exports, and
+the imported targets. It has no verb.
+
+## The snapshot
+
+The snapshot comes from CMake's
+[File API](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html) and records the exact
+text of the configuration files and the settings above. Struo compares both when it loads the
+graph and rejects the snapshot when one of them changed. It then creates one
+[`cmake_target`](/reference/prelude/cmake_target) for each selected target and everything that
+target uses. The [CMake page](/guide/graph/cmake) shows how to make a new snapshot.

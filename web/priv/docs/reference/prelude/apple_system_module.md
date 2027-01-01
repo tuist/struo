@@ -1,31 +1,44 @@
 # `apple_system_module`
 
-Authored Clang system module exposed to Apple consumers.
+An `apple_system_module` lets Swift and C code import a library that is part of the operating system,
+through a module map you write. Declare one for a library without its own module, such as the
+`system` targets of a Swift package. It compiles nothing.
 
-## Description
+## Example
 
-`apple_system_module` exposes a module map and its headers without compiling a
-library archive. Dependent Swift and C-family targets receive the module map
-at compile time, and final Apple binaries link the declared system libraries.
-This is useful for Swift Package Manager `system` targets that wrap headers
-provided by the operating system.
+```starlark
+apple_system_module(
+    name = "ExampleSystem",
+    srcs = ["System/module.modulemap", "System/Example.h"],
+    headers = ["System/Example.h"],
+    modulemap = "System/module.modulemap",
+)
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example apple_system_module apple-system-module-minimal
+```
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `modulemap` | string | yes |  | Workspace-relative authored Clang module map |
-| `headers` | list&lt;string&gt; | no | `[]` | Module-map headers tracked as compiler inputs |
-| `header_dirs` | list&lt;string&gt; | no | `[]` | Additional exported header search directories |
-| `sdk_dylibs` | list&lt;string&gt; | no | `[]` | System libraries linked by dependent Apple binaries |
-| `linkopts` | list&lt;string&gt; | no | `[]` | Additional linker flags propagated to dependent Apple binaries |
+| `modulemap` | string | yes |  | Path of the module map you wrote, relative to the package |
+| `headers` | list&lt;string&gt; | no | `[]` | Headers the module map names |
+| `header_dirs` | list&lt;string&gt; | no | `[]` | More directories where dependent targets search for headers |
+| `sdk_dylibs` | list&lt;string&gt; | no | `[]` | System libraries that dependent programs link |
+| `linkopts` | list&lt;string&gt; | no | `[]` | Linker flags for dependent programs |
 
 ## Providers and verbs
 
-The target emits `apple_linkable` and `apple_module`, so Apple libraries,
-frameworks, applications, and test bundles can use it through their ordinary
-`deps` edges.
+The target emits `apple_linkable` and `apple_module`. Apple libraries, frameworks, applications, and test
+bundles list it in `deps`.
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `modulemap` |
+
+Targets that depend on this one read the module map when they compile. Applications, tests, and other
+final programs link the libraries in `sdk_dylibs`.

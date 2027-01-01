@@ -1,30 +1,16 @@
 # `swift_package_build_tools`
 
-Swift package build-tool plugin execution and generated files.
+A `swift_package_build_tools` runs the build-tool plugins of one Swift package target and passes
+the files they generate to the Apple target that compiles it.
+[`swift_package_workspace`](/reference/prelude/swift_package_workspace) and
+[`xcode_workspace`](/reference/prelude/xcode_workspace) create one for each package target with
+such plugins. You don't usually declare it yourself.
 
-## Description
+Print a package that has one:
 
-Native Swift package and Xcode workspace resolvers create one of these targets
-for each package target that applies build-tool plugins. It depends on the
-[`swift_package_plugin`](/reference/prelude/swift_package_plugin) targets that
-compile those plugins, runs them, runs the commands they declare, and hands the
-generated files to the consuming Apple target: generated sources are compiled,
-generated resources are packaged, and declared generated headers are available
-on the consumer's private header search paths.
-
-Struo plans plugins itself. It gives each compiled plugin the package graph of
-the target it runs on and reads back the commands it declares. Swift Package
-Manager does not resolve, plan, or build anything, so a plugin runs against the
-versions Struo selected. The tools a plugin's commands run are built by Struo
-for the host, or taken from an executable artifact bundle the plugin's package
-declares.
-
-Prebuild commands run first, in the order the plugins declared them. Build
-commands then run in dependency order. Commands without outputs run when the
-consuming package uses Swift tools version 6 or newer. Command failures and
-plugin error diagnostics fail the build. Plugin runs and commands inherit the
-host environment, execute locally without sandboxing, and bypass caching.
-Plugin compilation and normal compilation retain their content-addressed cache.
+```sh
+struo query example swift_package_build_tools swift-package-build-tools
+```
 
 ## Attributes
 
@@ -44,45 +30,65 @@ Plugin compilation and normal compilation retain their content-addressed cache.
 | `configuration` | string | no | `Debug` | Names containing `debug` or `development`, case-insensitively, select debug; other names select release |
 | `xcode_developer_dir` | string | no | | Xcode developer directory |
 
-These attributes are not configurable. Prefer the native resolvers over
-authoring this synthetic target directly.
+None of these attributes accept `select()`.
 
-## Dependencies
+## Dependency Edges
 
-| Role | Accepts | Description |
+| Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `swift_package_plugin` | Compiled build-tool plugins the target applies |
 
 ## Providers and verbs
 
-The target exposes `build` and provides
-[`apple_generated_files`](/reference/modules#apple-generated-files).
-Consumers include declared build command outputs and the files a prebuild
-command leaves at the top of its output directory, rather than arbitrary files
-in the plugin's working directory.
+The target emits `apple_generated_files`.
 
-## Compatibility
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default` |
 
-A plugin is told about the package of the target it runs on, with every
-target's files, and about the packages that package depends on, with their
-products and targets. It is not given the files of targets in other packages,
-build settings such as compilation conditions and linked libraries, or the
-files that plugins applied earlier to the same target generated. Tools named
-by a plugin resolve to executable targets, executable products, and executable
-artifact bundles declared by the plugin's own package; an artifact bundle
-vended through another package's product is not found. Host and destination
-consumers receive separate outputs.
+Consumers receive the outputs that build commands declare and the files that a prebuild command
+leaves at the top of its output directory. They do not receive other files from the plugin's
+working directory. See [Apple Generated Files](/reference/modules#apple-generated-files) for the
+fields.
 
-The request and replies follow the plugin message format of Swift 5.9 through
-6.3, which the plugin library decodes; a toolchain that changes the format
-needs a matching update.
+## How plugins run
 
-A target declared by hand without `plugin_plan` is planned by
-the selected Swift toolchain instead, through SwiftPM's unsupported multi-root
-and native planning interfaces. That path is tested against Apple Swift 6.3.3.
-Only the consuming package becomes a planning root, source-control
-dependencies use local mirrors at their locked revisions, and planning fails
-instead of selecting versions absent from the lockfile.
+Struo plans the plugins itself. It gives each compiled
+[plugin](/reference/prelude/swift_package_plugin) the package graph of its target and reads back
+the commands the plugin declares. Swift Package Manager does not resolve, plan, or build
+anything, so a plugin sees the versions that Struo selected. Struo builds the tools that the
+commands run, or takes them from an executable artifact bundle in the plugin's package.
+
+Prebuild commands run first, in the order the plugins declared them. Build commands follow in
+dependency order. Commands without outputs run when the package uses Swift tools version 6 or
+newer. A command that fails, or a plugin that reports an error, fails the build.
+
+Generated sources are compiled, generated resources are packaged, and declared generated headers
+are on the consumer's private header search paths. Consumers for the host and for the
+destination platform get separate outputs.
+
+Plugins and their commands inherit your environment, run locally without a sandbox, and are
+never cached. Compiling the plugins and the package is cached as usual.
+
+## What a plugin can see
+
+A plugin gets the package of its target with every target's files, and the products and targets
+of the packages it depends on. It does not get the files of targets in other packages, build
+settings such as compilation conditions and linked libraries, or files that earlier plugins
+generated for the same target.
+
+A tool name resolves to an executable target, product, or artifact bundle of the plugin's own
+package. Struo does not find an artifact bundle that comes through another package's product.
+
+Struo speaks the plugin message format of Swift 5.9 through 6.3. A toolchain that changes the
+format needs a matching Struo release.
+
+## Targets declared by hand
+
+Without `plugin_plan`, the selected Swift toolchain plans the plugins through unsupported Swift
+Package Manager interfaces. That path is tested with Apple Swift 6.3.3. Only the consuming
+package is planned, source-control dependencies come from local copies at their locked
+revisions, and planning fails instead of choosing a version that is not in the lockfile.
 
 ## Sources
 

@@ -1,51 +1,8 @@
 # `java_import`
 
-Prebuilt Java archives.
-
-## Description
-
-Exposes prebuilt Java archives, such as artifacts resolved from a Maven
-repository by another tool, as a `java_library` provider. Kotlin and Android
-targets consume it through any dependency role that accepts `java_library`.
-The archives are placed on both the compile and runtime classpaths of
-consumers.
-
-Package-relative paths and patterns are read from the workspace, and their
-contents participate in consumers' action keys. Absolute host paths are
-snapshotted into the build directory, so cache identity follows the archive
-contents rather than its location. This target does not download or resolve
-Maven coordinates. Declare each archive explicitly, or use
-[`gradle_dependencies`](/reference/prelude/gradle_dependencies) to fetch the
-artifacts a Gradle lockfile selects.
-
-## Attributes
-
-| Attribute | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `jars` | list&lt;string&gt; | yes |  | Package-relative archive paths or patterns, or absolute host paths |
-
-A path or pattern that matches nothing fails with the
-`java_import_jar_not_found` diagnostic.
-
-## Dependency Edges
-
-| Edge | Accepts | Description |
-| --- | --- | --- |
-| `deps` | `kotlin_jvm_library`, `java_library` | Libraries the archives need, propagated to consumers' compile and runtime classpaths |
-| `runtime_deps` | `kotlin_jvm_library`, `java_library` | Libraries propagated only to consumers' runtime classpaths |
-
-## Providers
-
-The target emits `java_library` with `jars`, `transitive_compile_jars`,
-`transitive_runtime_jars`, and `transitive_data`. Android asset roots/files and
-ABI-tagged native libraries propagate from ordinary and runtime dependencies,
-so an Android consumer retains supported AAR payloads across Java imports.
-
-## Verbs
-
-| Verb | Output groups |
-| --- | --- |
-| `build` | `default`, `jar` |
+A `java_import` makes existing JARs available to Kotlin and Android targets. Declare one for JARs
+that are in your repository. To download the ones that a Gradle lockfile selects, use
+[`gradle_dependencies`](/reference/prelude/gradle_dependencies).
 
 ## Example
 
@@ -62,3 +19,41 @@ kotlin_jvm_test(
     test_framework = "junit4",
 )
 ```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example java_import java-import-minimal
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `jars` | list&lt;string&gt; | yes |  | Package-relative archive paths or patterns, or absolute host paths |
+
+A path or pattern that matches nothing fails with the
+`java_import_jar_not_found` diagnostic.
+
+Struo reads paths in the package from the workspace. It copies absolute paths into the build
+directory, so results depend on what a JAR contains and not on where it is.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `kotlin_jvm_library`, `java_library` | Libraries the archives need, propagated to consumers' compile and runtime classpaths |
+| `runtime_deps` | `kotlin_jvm_library`, `java_library` | Libraries propagated only to consumers' runtime classpaths |
+
+## Providers
+
+The target emits `java_library` with `jars`, `transitive_compile_jars`,
+`transitive_runtime_jars`, and `transitive_data`. JARs are on the compile and runtime
+classpaths of the targets that use them. Android assets and native libraries of both kinds of
+dependencies are passed on too.
+
+## Verbs
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default`, `jar` |

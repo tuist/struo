@@ -1,16 +1,19 @@
 # `github_step`
 
-One operation on the machine of a GitHub Actions job, such as a step.
-
-## Description
+A `github_step` is one operation on the machine of a GitHub Actions job, such as a step of the
+workflow. Struo adds these targets while
+[a workflow runs](/reference/prelude/github_workflows#run-workflows-for-an-event). You don't
+declare them yourself.
 
 The steps of a job share one virtual machine and run in order, so each one depends on the
 one before it. Struo decides on the next step after the last one ended, because its
 condition and inputs can use what earlier steps wrote. A step is never cached.
 
-Struo adds this target while [a workflow
-runs](/reference/prelude/github_workflows#run-workflows-for-an-event). You never
-declare one.
+To see a repository that leads to one, print its starter:
+
+```sh
+struo query example github_step github-step
+```
 
 ## Attributes
 
@@ -23,21 +26,16 @@ declare one.
 | `image` | string | no | | The image the machine starts from. Only the first operation of a job sets it |
 | `stop` | bool | no | | Whether this is the job's last operation |
 
-## Dependency edges
+## Dependency Edges
 
-| Edge | Expected providers | Description |
+| Edge | Accepts | Description |
 | --- | --- | --- |
-| `deps` | any | The operation before this one, and what this one copies into the machine |
+| `deps` | any target | The operation before this one, and what this one copies into the machine |
 
-## Providers
+## Providers and verbs
 
-The target emits `result`, and `artifacts` from the last operation of a job.
-
-## Example
-
-```sh
-struo query example github_step github-step
-```
+The target emits `result`, and `artifacts` from the last operation of a job. Its verb is `build`,
+with the `default` output group.
 
 ## Sources
 

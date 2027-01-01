@@ -1,94 +1,51 @@
 # `cargo_workspace`
 
-Native Cargo project seed.
+A `cargo_workspace` turns an existing Cargo project into targets, one for each library, program,
+test, and external crate. Struo finds a `Cargo.toml` at the root of your workspace on its own, so
+declare this target only to change one of the settings below. The
+[Rust page](/guide/graph/rust) shows how to use it.
 
-## Description
+## Example
 
-`cargo_workspace` reads native Cargo manifests and resolves supported
-dependencies through Struo graph actions, without invoking Cargo's dependency
-resolver. Struo retains compatible pins from an existing `Cargo.lock` and
-resolves dependencies without creating a lockfile when one is absent.
-When `struo lock` has pinned the workspace, Struo uses only those pins and
-ignores `Cargo.lock`. See [pin crate versions](/guide/graph/rust#pin-crate-versions).
-First-party packages become `rust_library`, `rust_binary`, `rust_test`, or
-`rust_proc_macro` targets. External packages compile as separate Rust targets.
+```starlark
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml"],
+    resolver_inputs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "**/Cargo.toml",
+        ".cargo/config",
+        ".cargo/config.toml",
+    ],
+)
+```
 
-Struo applies Cargo's manifest semantics for workspace membership, targets,
-features, renamed dependencies, and build scripts. Registry metadata and
-checksum-pinned source acquisition run as graph actions. Dependency resolution
-leaves native manifests and lockfiles unchanged. Use `cargo_lockfile` to generate
-a native lockfile proposal, then apply it with `struo edit sources`.
-Importing a pre-existing vendor directory through `vendor_dir` requires a
-provenance-bound `metadata_file` snapshot. Configured directory source
-replacement for registry packages uses graph-owned manifest discovery and
-per-package source snapshots. Struo preserves the original registry identity
-and compatible lockfile pins. Before compilation, it validates the captured
-manifest and checksum metadata against the selection and checks declared file
-checksums for files present in the snapshot. Directory sources must stay inside
-the workspace and cannot contain symlinks. Hidden package directories do not
-participate in selection, matching Cargo.
-Legacy lockfiles retain their checksum metadata without requiring a lockfile
-format upgrade. Registry source acquisition requires a package checksum.
-Feature resolution ignores Cargo terminal coloring, so presentation settings
-do not change the imported feature set or action keys.
-Targets whose `required-features` are not selected are omitted, matching
-Cargo's target selection. Generated tests, benchmarks, and examples include
-development dependencies. Procedural-macro unit tests retain access to the
-compiler-provided `proc_macro` crate. Each library and procedural macro that
-Cargo would doctest gets a `<library>_doc_tests` target that runs its
-documentation examples, as `cargo test --doc` does, and the default test set
-includes it. As in Cargo, libraries that only build a `cdylib` or `staticlib`
-get none. Struo runs doctests only when the workspace builds for the host,
-while Cargo also runs them when cross-compiling. `RUSTDOCFLAGS` and
-`build.rustdocflags` do not apply to them.
-Each generated test runs from its own package root
-and receives a `CARGO_BIN_EXE_<name>` entry for every binary in its package,
-matching what Cargo gives an integration test. Entries in the `[env]` table of
-Cargo configuration reach the compiler, the build scripts, the test processes,
-and `struo run`.
+This is the target that Struo creates for you. Build the project and list what it found:
 
-`struo query affected-tests` selects the workspace's tests for changes to its
-root manifest, lockfile, Cargo configuration, or Rust toolchain files. Changes
-to a member manifest select that member's tests and dependent tests instead.
+```sh
+struo build
+struo query targets
+```
 
-Each package's sources are its directory without the local packages Cargo
-resolved inside it, its `target` directory, Cargo's configured target
-directory, and, for a package at the workspace root, `.git`. A crate inside the
-package that no manifest refers to, such as a test fixture, stays a source.
+Print a complete starter, with its source files:
 
-Packages are compiled with Cargo's `dev` profile, and test targets with the
-`test` profile, read from the root manifest and Cargo configuration. Overrides
-apply as in Cargo: `build-override` for procedural macros and the crates built
-for the execution host, then `[profile.dev.package."*"]` for packages outside
-the workspace, then `[profile.dev.package.<name>]` and
-`[profile.dev.package."<name>@<version>"]`. The `opt-level`, `debug`,
-`debug-assertions`, `overflow-checks`, and `codegen-units` settings become
-compiler flags. Build scripts see the matching `OPT_LEVEL`, `DEBUG`, and
-`CARGO_CFG_DEBUG_ASSERTIONS`, and, as in Cargo, profile settings stay out of
-`CARGO_ENCODED_RUSTFLAGS`.
+```sh
+struo query example cargo_workspace cargo-workspace-native-project
+struo query example cargo_workspace rust-binary-with-crate
+```
 
-Packages are compiled once for the execution host. A second, host-only build
-of a package appears only when it would differ: when `target` names something
-other than the host, or when `dep_rustc_flags` carries a panic strategy that
-compiler plugins and build scripts must not inherit, or when an external
-codegen backend requires separate host libraries. Native Forge builds can
-share compatible libraries on x86-64 and Arm64 macOS and glibc Linux.
-Cargo target names are
-normalized to valid Rust crate identifiers while binary names retain their
-manifest spelling. Multi-output
-libraries emit one target per declared Rust library crate type. Cargo's
-workspace member list determines which packages are first-party, so local path
-dependencies outside that list remain ordinary dependency targets.
+You can declare other targets beside it, for example to put a program in a container image.
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `manifest` | string | no | `Cargo.toml` | Package-relative Cargo manifest |
-| `lockfile` | string | no | `Cargo.lock` | Package-relative authoritative lockfile |
-| `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Text inputs available while deriving the graph |
-| `metadata_file` | string | no |  | Optional checked Cargo metadata snapshot |
-| `host_metadata_file` | string | no |  | Optional host metadata snapshot for cross-compilation |
+| `lockfile` | string | no | `Cargo.lock` | Path of the lockfile |
+| `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Manifests and configuration files to read |
+| `metadata_file` | string | no |  | Saved output of `cargo metadata`, in the format that [`cargo_dependencies`](/reference/prelude/cargo_dependencies#import-a-checked-snapshot) describes |
+| `host_metadata_file` | string | no |  | The same for the computer that builds, when `target` is set |
 | `metadata_refresh` | string | no | `retained-v1` | Change this value to look up the registry and Git dependencies again instead of reusing saved results |
 | `vendor_dir` | string | no | Struo-managed | Optional package-relative pre-vendored external sources |
 | `build_script_sources` | map&lt;string, map&lt;string, string&gt;&gt; | no | `{}` | External consumer selector to sibling destination to locked package source file; see [sibling sources](/guide/graph/rust/#build-scripts-that-read-sibling-packages) |
@@ -105,19 +62,22 @@ dependencies outside that list remain ordinary dependency targets.
 | `build_script_tools` | list&lt;string&gt; | no | `cmake`, `nasm`, `perl`, `pkg-config`, `protoc`, `python3` | Host tool names package build scripts may invoke; each is resolved on the search path during graph loading |
 | `toolchain` | string | no | installed Rust | [System dependency](/guide/graph/system-dependencies/#build-without-installing-rust) target that provides the compiler, Cargo and linker. Relative to the project root, or to this package with `./`. Every Cargo workspace built together must use the same one |
 | `bind` | map&lt;string, map&lt;string, string&gt;&gt; | no | `{}` | Cargo package name, from the workspace or any locked dependency, to environment variable to a [system dependency](/guide/graph/system-dependencies/) target. Only the build scripts of packages with that name see the dependency. A name outside the resolved graph is an error that lists the nearest names; a package without a build script is an error when it is built |
-| `test_env` | map&lt;string, string&gt; | no | `{}` | Environment variables applied to generated tests after inherited variables |
-| `test_env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variable names explicitly inherited by generated tests |
-| `test_cacheable` | bool | no | `true` | Cache successful generated test results; disable for tests depending on undeclared host tools or configuration |
-| `coverage_per_test` | bool | no | `false` | Instrument first-party products and enable isolated coverage on generated tests with declared product sources |
-| `coverage_sources` | list&lt;string&gt; | no | `[]` | Product Rust source globs forwarded to generated test targets |
-| `llvm_cov` | string | no | compiler llvm-tools | Compiler-matching coverage exporter |
-| `llvm_profdata` | string | no | compiler llvm-tools | Compiler-matching profile merger |
+| `test_env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the tests. They win over inherited ones |
+| `test_env_inherit` | list&lt;string&gt; | no | `[]` | Environment variables of your computer that the tests see |
+| `test_cacheable` | bool | no | `true` | Reuse passing results. Turn it off for tests that use programs or settings Struo can't see |
+| `coverage_per_test` | bool | no | `false` | Measure which code each test runs |
+| `coverage_sources` | list&lt;string&gt; | no | `[]` | Source files to measure |
+| `llvm_cov` | string | no | compiler llvm-tools | `llvm-cov` of the same version as the compiler |
+| `llvm_profdata` | string | no | compiler llvm-tools | `llvm-profdata` of the same version as the compiler |
 
-Coverage selection is opt-in and approximate. Keep product dependency sources
-separate from test-registration inputs. A generated test's own crate sources
-remain compatibility inputs, including product code declared beside its tests.
-Changing those files retains work rather than assuming that coverage can prove
-test registration unchanged. See [coverage selection](/guide/graph/test-selection#coverage-assisted-selection).
+With `coverage_per_test`, a change to the crate that holds a test always selects that test,
+because the change may add or remove tests. Keep the code you measure in other crates. See [coverage selection](/guide/graph/test-selection#coverage-assisted-selection).
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `rust_crate`, `rust_proc_macro`, `rust_binary` | Set by Struo to the targets it created |
 
 ## Providers
 
@@ -129,11 +89,46 @@ The target emits `cargo_workspace`.
 | --- | --- |
 | `build` | none |
 
-## Direct Use
+## Targets it creates
 
-On a fresh clone, build the workspace to execute missing registry metadata
-and source acquisition actions. Struo uses compatible lockfile pins when
-selecting dependencies and stores acquired sources in graph outputs.
+Packages of the workspace become `rust_library`, `rust_binary`, `rust_test`, or
+`rust_proc_macro` targets. Each external crate is a target of its own. Cargo's list of workspace
+members decides what belongs to the workspace, so a local path dependency outside that list
+counts as external.
+
+Each package's sources are its directory without the local packages Cargo
+resolved inside it, its `target` directory, Cargo's configured target
+directory, and, for a package at the workspace root, `.git`. A crate inside the
+package that no manifest refers to, such as a test fixture, stays a source.
+
+A library that declares several crate types gets one target for each. Library names have to be
+valid Rust identifiers, so Struo replaces other characters, as Cargo does. Programs keep the
+name in the manifest.
+
+Struo compiles a crate a second time for your own computer only when the result would differ:
+when `target` names another platform, when `dep_rustc_flags` sets a panic strategy that
+procedural macros and build scripts must not get, or when another codegen backend needs its own
+libraries. Forge can share them on x86-64 and Arm64 macOS and on Linux with glibc.
+
+## Versions and downloads
+
+Struo resolves versions itself and doesn't run Cargo. It uses only the pins of `struo lock`
+when there are any, and ignores `Cargo.lock` then. See
+[pin crate versions](/guide/graph/rust#pin-crate-versions). Otherwise it keeps the versions in
+`Cargo.lock` that still fit, including lockfiles in an older format, and selects the rest. It
+never changes your manifests or lockfile. To update `Cargo.lock`, use
+[`cargo_lockfile`](/reference/prelude/cargo_lockfile).
+
+Workspace membership, features, renamed dependencies, and build scripts work as in Cargo. A
+crate from a registry needs a checksum.
+
+When Cargo's configuration replaces a registry with a directory, Struo reads the crates from
+there and keeps their versions and registry. It compares the manifest and every declared file
+that is present with the checksums before it compiles the crate. The directory has to be inside
+the workspace and can't contain symbolic links. Hidden directories in it are ignored, as in
+Cargo. To import a directory of vendored crates through `vendor_dir`, add a
+[checked snapshot](/reference/prelude/cargo_dependencies#import-a-checked-snapshot) with
+`metadata_file`.
 
 On Linux and macOS, set `STRUO_CARGO_CACHE=1` to reuse the crates.io index and
 crate archives that Cargo already downloaded to `CARGO_HOME`, or `~/.cargo`:
@@ -145,52 +140,50 @@ STRUO_CARGO_CACHE=1 struo build
 This needs a `Cargo.lock` and the default `metadata_refresh`. Struo downloads
 what the Cargo cache doesn't have. Use it only with a Cargo cache you trust.
 
-Build and inspect the automatically derived graph:
+## Profiles
 
-```sh
-struo build
-struo query workspace
-struo query targets
-```
+Packages are compiled with Cargo's `dev` profile, and test targets with the
+`test` profile, read from the root manifest and Cargo configuration. Overrides
+apply as in Cargo: `build-override` for procedural macros and the crates built
+for the execution host, then `[profile.dev.package."*"]` for packages outside
+the workspace, then `[profile.dev.package.<name>]` and
+`[profile.dev.package."<name>@<version>"]`. The `opt-level`, `debug`,
+`debug-assertions`, `overflow-checks`, and `codegen-units` settings become
+compiler flags. Build scripts see the matching `OPT_LEVEL`, `DEBUG`, and
+`CARGO_CFG_DEBUG_ASSERTIONS`, and, as in Cargo, profile settings stay out of
+`CARGO_ENCODED_RUSTFLAGS`.
 
-No `struo.star` is required. To configure the resolver explicitly, author a
-target equivalent to:
+## Tests
 
-```starlark
-cargo_workspace(
-    name = "cargo",
-    srcs = ["Cargo.toml"],
-    resolver_inputs = [
-        "Cargo.toml",
-        "Cargo.lock",
-        "**/Cargo.toml",
-        ".cargo/config",
-        ".cargo/config.toml",
-    ],
-)
-```
+Tests, benchmarks, and examples get the dev-dependencies of their package. Targets whose
+`required-features` are off are left out, as in Cargo. Each test runs in the directory of its
+package and gets a `CARGO_BIN_EXE_<name>` variable for every program of the package. Variables
+in the `[env]` table of Cargo's configuration reach the compiler, build scripts, tests, and
+`struo run`.
 
-Keep this seed as the only Struo target while the Cargo manifests describe the
-complete build. Add explicit targets beside it for exceptional cross-language
-or packaging boundaries. Use a project Starlark module only when those
-exceptions share reusable behavior that the built-in target kinds cannot
-express.
+Each library and procedural macro whose documentation examples Cargo would test gets a
+`<library>_doc_tests` target, which `struo test` runs too. Libraries that only build a `cdylib`
+or `staticlib` have none, as in Cargo. Struo runs these only when it builds for your own
+platform, while Cargo also runs them when it compiles for another one. `RUSTDOCFLAGS` and
+`build.rustdocflags` don't apply to them.
+
+`struo query affected-tests` selects the workspace's tests for changes to its
+root manifest, lockfile, Cargo configuration, or Rust toolchain files. Changes
+to a member manifest select that member's tests and dependent tests instead.
 
 ### Host-dependent tests
 
-Generated tests use a restricted environment by default. Tests that invoke
-Cargo or other host tools can opt into the required environment on the seed:
+Tests see only a few environment variables. When your tests run Cargo or another program from
+your computer, pass on the variables they need:
 
 ```starlark
 test_env_inherit = ["PATH", "CARGO_HOME", "RUSTUP_HOME"],
 test_cacheable = False,
 ```
 
-Use `test_env` for explicit values, which take precedence over inherited
-variables. Inheriting a tool search path does not declare the tools or their
-external state as inputs, so keep test-result caching disabled for these
-host-dependent suites. Compilation remains cacheable. These settings apply
-to both integration tests and generated unit tests.
+`test_env` sets a variable to a value and wins over an inherited one. Struo doesn't notice when a program
+found through `PATH` changes, so keep `test_cacheable = False` for such tests. Compiling them is still
+cached. These settings apply to unit tests and integration tests.
 
 ## Sources
 

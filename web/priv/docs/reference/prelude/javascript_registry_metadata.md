@@ -1,22 +1,29 @@
 # `javascript_registry_metadata`
 
-Acquire one public npm-compatible registry metadata response as a graph
-action. The generated target carries the registry URL and an explicit
-metadata generation; it does not choose package versions.
+A `javascript_registry_metadata` target holds what an npm registry answered about one package.
+[`javascript_dependencies`](/reference/prelude/javascript_dependencies) creates these targets when you
+set `resolution = "update"`. You don't declare them yourself. It doesn't choose a version.
 
-`javascript_dependencies` emits these targets in experimental JavaScript update
-mode. Responses are streamed to a bounded output and read by declared
-deferred callbacks. Reusing a generation permits local or remote cache
-recovery without contacting the registry. Change the generation to request
-fresh observations.
+To see a project that leads to one, print its starter:
 
-The action uses the generic `fetch_response` primitive, with a 16 MiB response
-limit, an explicit refresh identity and a public-registry trust identity.
-The cache must support
-[retained answers](/reference/infrastructure/cache#retained-answers). HTTP
-caches currently fail with an unsupported-provider diagnostic.
-Read-only graph queries replay settled observations without acquiring them.
+```sh
+struo query example javascript_registry_metadata javascript-resolution-pnpm
+```
 
-Private registry credentials, automatic TTL refresh and conditional HTTP
-revalidation are not supported by this target. See the
-[JavaScript resolution contract](/reference/modules/#javascript-resolution-callbacks).
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `url` | string | yes |  | URL of the package in the registry |
+| `generation` | string | yes |  | Identity of this lookup, from `metadata_generation` on `javascript_dependencies`. A new value asks the registry again |
+
+## Providers and verbs
+
+The target emits `javascript_resolution`. Its verb is `build`, with the `default` output group.
+
+An answer can have 16 MiB. The cache has to support
+[retained answers](/reference/infrastructure/cache#retained-answers), which many HTTP caches don't. Private
+registries aren't supported.
+
+See [JavaScript resolution callbacks](/reference/modules/#javascript-resolution-callbacks) for the code
+that reads the answers.

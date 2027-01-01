@@ -1,14 +1,32 @@
 # `swift_android_library`
 
-Swift shared library for Android.
+A `swift_android_library` compiles Swift into a shared library for Android. Declare one for the
+Swift code an Android app uses, and list it in the app's `deps`. It needs Swift, the
+[Swift SDK for Android](https://www.swift.org/documentation/articles/swift-sdk-for-android-getting-started.html),
+and the Android NDK.
 
-## Description
+## Example
 
-Compiles Swift sources with `swiftc` into an Android `.so` and emits an
-`android_native_library` provider. The Swift standard library is linked
-statically. Struo snapshots the matching C++ shared runtime from the Swift
-Software Development Kit and `android_binary` packages both libraries under
-the architecture-specific directory in the Android application package.
+```starlark
+swift_android_library(
+    name = "SharedSwift",
+    srcs = ["Sources/**/*.swift"],
+    android_abi = "arm64-v8a",
+    module_name = "SharedSwift",
+    swift_sdk = "swift-6.3.2-RELEASE_android",
+    android_ndk = "/opt/android-ndk",
+    swift_flags = ["-O"],
+)
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example swift_android_library swift-android-library-minimal
+```
+
+`native-mobile-shared-code-e2e` is a second starter, with an iOS and an Android app that share
+Rust, Swift, and Kotlin code.
 
 ## Attributes
 
@@ -28,16 +46,15 @@ the architecture-specific directory in the Android application package.
 | `swiftc` | string | no | `PATH` | Override Swift compiler path |
 | `swift_flags` | list&lt;string&gt; | no | `[]` | Additional Swift compiler flags |
 | `copts` | list&lt;string&gt; | no | `[]` | Bazel-compatible alias for additional Swift compiler flags |
-| `defines` | list&lt;string&gt; | no | `[]` | Conditional compilation symbols lowered to `-D` flags and propagated to downstream Swift modules |
+| `defines` | list&lt;string&gt; | no | `[]` | Conditional compilation symbols passed as `-D` flags and propagated to downstream Swift modules |
 | `linkopts` | list&lt;string&gt; | no | `[]` | Additional linker flags appended after dependency linker flags and propagated downstream |
 | `data` | list&lt;string&gt; | no | `[]` | Runtime data file globs propagated to downstream consumers |
 | `swiftc_inputs` | list&lt;string&gt; | no | `[]` | Bazel-compatible extra Swift compiler input globs |
 | `library_evolution` | bool | no | `false` | Enable Swift library evolution and emit a textual module interface |
 
-Accepted but unsupported attributes:
-`always_include_developer_search_paths`, `alwayslink`,
-`generated_header_name`, `generates_header`, `linkstatic`, `plugins`, and
-`private_deps`. Non-empty values fail validation.
+Accepted but unsupported attributes: `always_include_developer_search_paths`, `alwayslink`,
+`generated_header_name`, `generates_header`, `linkstatic`, `plugins`, and `private_deps`.
+Non-empty values fail validation.
 
 ## Dependency Edges
 
@@ -45,41 +62,13 @@ Accepted but unsupported attributes:
 | --- | --- | --- |
 | `deps` | `swift_module`, `android_native_library` | Swift modules and Android native libraries linked or packaged with this library |
 
-## Providers
+## Providers and verbs
 
-The target emits `swift_module`, `android_native_library`, and
-`native_linkable`.
-
-## Runtime Boundary
-
-Struo follows the official
-[Swift Software Development Kit for Android packaging model](https://www.swift.org/documentation/articles/swift-sdk-for-android-getting-started.html):
-the Swift standard library is linked statically, while `libc++_shared.so` is
-snapshotted from the selected toolchain, content-verified, cached, and emitted
-as a native dependency. The complete runtime closure therefore reaches the
-Android application package without a shell staging command.
-
-Kotlin or Java callers still need a
-[Java Native Interface](https://developer.android.com/training/articles/perf-jni)
-boundary. The runnable shared-code starter includes direct entry points for
-its primitive example. Richer application programming interfaces should use
-the official [SwiftJava generator](https://github.com/swiftlang/swift-java),
-whose Java Native Interface mode supports Android.
-
-## Verbs
+The target emits `swift_module`, `android_native_library`, and `native_linkable`.
 
 | Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `native_library`, `swiftmodule` |
-
-## Source References
-
-Target kind discovery exposes the official
-[Swift Android Software Development Kit guide](https://www.swift.org/documentation/articles/swift-sdk-for-android-getting-started.html)
-for runtime packaging and the
-[SwiftJava project](https://github.com/swiftlang/swift-java) for generated
-Java Native Interface bindings. A coding harness can fetch either source
-through Struo before adapting a richer interoperation boundary.
 
 ## Provider Record
 
@@ -112,16 +101,13 @@ through Struo before adapting a richer interoperation boundary.
 | Swift doc | `.struo/out/<target>/<module_name>.swiftdoc` |
 | Swift interface | `.struo/out/<target>/<module_name>.swiftinterface` when library evolution is enabled |
 
-## Example
+## What the app contains
 
-```starlark
-swift_android_library(
-    name = "SharedSwift",
-    srcs = ["Sources/**/*.swift"],
-    android_abi = "arm64-v8a",
-    module_name = "SharedSwift",
-    swift_sdk = "swift-6.3.2-RELEASE_android",
-    android_ndk = "/opt/android-ndk",
-    swift_flags = ["-O"],
-)
-```
+The Swift standard library is linked into the library. Struo copies the C++ runtime,
+`libc++_shared.so`, from the Swift SDK and adds it as a second native library. `android_binary`
+puts both in the directory for their architecture, so the app needs no packaging script.
+
+Kotlin and Java call Swift through the
+[Java Native Interface](https://developer.android.com/training/articles/perf-jni). The second
+starter does this by hand for simple types. For larger interfaces, generate the bindings with
+[SwiftJava](https://github.com/swiftlang/swift-java).

@@ -1,13 +1,30 @@
 # `system_dependency`
 
-Provides a pinned system tool or library to the targets that depend on it.
-Struo downloads it once, checks it against its pin, and restores it from the
-cache afterwards. Nothing is installed on the host.
+A `system_dependency` gives your targets a tool or library at a fixed version. Struo downloads
+it once, checks it, and takes it from the cache afterwards. Nothing is installed on the
+computer. Declare one for each tool or library that a target needs and the computer may not
+have.
 
-See the [system dependencies page](/guide/graph/system-dependencies/) for
-scripts, Cargo, Xcode and Starlark examples. For a program that its project
-publishes, use [`github_release`](/reference/prelude/github_release) or
+## Example
+
+```starlark
+system_dependency(
+    name = "musl",
+    package = "musl-1.2.5-x86_64-linux",
+)
+```
+
+A script uses it with a `# struo tool` line, and Cargo and Xcode targets name it in `bind`.
+[System dependencies](/guide/graph/system-dependencies/) has examples for scripts, Cargo, Xcode,
+and Starlark. For a program that its project publishes, use
+[`github_release`](/reference/prelude/github_release) or
 [`http_release`](/reference/prelude/http_release).
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example system_dependency system-dependency-minimal
+```
 
 ## Attributes
 
@@ -19,13 +36,14 @@ publishes, use [`github_release`](/reference/prelude/github_release) or
 | `store_output` | string | no |  | Exact output path to publish from a source build |
 | `system` | string | no |  | Platform for a source build, such as `x86_64-linux`. Must match the selected worker |
 
-None of these attributes are configurable by platform select.
+None of these attributes accept `select()`.
 
 ## Providers and verbs
 
-Providers: `artifact`.
+The target emits `artifact`.
 
-- `build`: `default`, `artifact`.
+| Verb | Output groups |
+| --- | --- |
+| `build` | `default`, `artifact` |
 
-Consumers receive the package as an artifact root. A script names it with
-`# struo tool`, and Cargo and Xcode targets name it in `bind`.
+Consumers receive the package as a directory.

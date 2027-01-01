@@ -1,12 +1,13 @@
 # `http_release`
 
-A program that a project publishes as download links on its own site. You name the link
-for each platform, and `struo lock` records the checksum of each file and where the
-program is in it. Builds download exactly that file, and nothing is installed on your
-computer.
+An `http_release` is a program that a project publishes as download links on its own site. You
+declare it with the link for each platform. `struo lock` records the checksum of each file and where
+the program is in it, and builds download exactly that file. Nothing is installed on your computer.
 
-For a program on GitHub, use [`github_release`](/reference/prelude/github_release),
-which finds the files and new versions for you.
+For a program on GitHub, use [`github_release`](/reference/prelude/github_release), which finds the
+files and new versions for you.
+
+## Example
 
 ```starlark
 http_release(
@@ -33,6 +34,12 @@ Run `struo lock` after you add one, and commit the `struo.lock` directory. The
 [System Dependencies page](/guide/graph/system-dependencies#programs-from-other-sites)
 shows a complete example.
 
+Print the complete starter, with its source files:
+
+```sh
+struo query example http_release http-release-minimal
+```
+
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
@@ -42,7 +49,12 @@ shows a complete example.
 | `checksums` | string | no |  | Link to the checksums that the project publishes. See [compare with published checksums](#compare-with-published-checksums) |
 | `executables` | list&lt;string&gt; | no | the target's name | Programs to use, without `.exe` |
 
-None of these attributes are configurable by platform select.
+None of these attributes accepts `select()`.
+
+## Providers and verbs
+
+The target emits `artifact` and `struo_executable`. Its verb is `build`, with the `default` and
+`artifact` output groups.
 
 ## Name the files
 
@@ -118,14 +130,3 @@ now serves another file for a link that you pinned, it fails with `lock.checksum
 
 Struo downloads the file for the machine that runs the commands, as it does for
 [`github_release`](/reference/prelude/github_release#remote-execution).
-
-## Providers and verbs
-
-Providers: `artifact`, `struo_executable`.
-
-- `build`: `default`, `artifact`.
-
-```sh
-struo query schema http_release
-struo query example http_release http-release-minimal
-```

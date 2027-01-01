@@ -1,22 +1,12 @@
 # `gradle_dependencies`
 
-Select dependencies from declared Gradle module metadata in Starlark, or import checksum-pinned JARs from native lock state.
+A `gradle_dependencies` target downloads the Maven dependencies of a Gradle project for Kotlin, Java,
+and Android targets that you declare yourself. It either imports the versions in `gradle.lockfile`, or
+chooses versions from requirements you write down. It never runs Gradle and never changes your files.
 
-## Description
+## Example
 
-Declare `requirements` to let Struo select versions and variants from native metadata. With `metadata_mode = "repository"`, graph actions acquire POMs, parent POMs, imported BOMs and redirected Gradle module metadata. The default `declared` mode reads explicit metadata files in `srcs`. Struo converges each configuration before emitting its artifacts and classpath. Neither mode runs a native dependency solver. Requirements and consumer attributes remain explicit in these modes. Restricted `native` mode reads a supported literal Java Gradle declaration subset in Struo before selection, without invoking Gradle.
-
-Without `requirements`, Struo imports the closure from `gradle.lockfile` and `gradle/verification-metadata.xml`. Both files must be declared in `srcs`. This compatibility mode does not reconstruct native dependency edges or variant choices, and it orders each classpath by coordinates instead of Gradle's order. Neither mode edits source files.
-
-Generate both files with Gradle tasks that use the configurations and their artifacts, such as compiling and testing. A dependency report alone may not download the JARs that verification metadata needs.
-
-Each locked module becomes a [`maven_artifact`](/reference/prelude/maven_artifact) target. Each selected configuration becomes a [`gradle_classpath`](/reference/prelude/gradle_classpath) target named `<owner>.configuration.<configuration>`. A Kotlin, Java, or Android consumer can depend on its selected classpath rather than an aggregate of every configuration. Its actions can start once those JARs are ready while unrelated artifacts are still downloading.
-
-The lock records versions and configuration membership, not selected variants, artifact names, dependency edges, or classpath order. Verification metadata records verified files, not native artifact selection. Struo imports a single unambiguous verified JAR per module. When verification lists several archives, select the correct JAR explicitly through `artifacts`, using separate owners for configurations with different selections. For a platform or metadata redirect that native Gradle confirms has no archive, explicitly select an empty string. POM-only verification is not sufficient evidence that a module has no archive.
-
-JARs stay whole, preserving signatures, multi-release entries and service descriptors. Each download is checksum-verified and cached through Struo's configured cache. Outputs use stable, relative per-target paths instead of Gradle's internal cache or the host Maven repository. In compatibility-import mode repositories are ordered mirrors for an already pinned file. Repository acquisition instead selects a component origin from native descriptors.
-
-## Declaration
+This imports an existing lockfile:
 
 ```starlark
 gradle_dependencies(
@@ -41,51 +31,106 @@ kotlin_jvm_library(
 )
 ```
 
-The `gradle-dependencies-minimal` starter runs Kotlin JUnit tests against a Gradle-generated lock. Discover it with `struo query schema gradle_dependencies`.
+A target for each configuration, named `<owner>.configuration.<configuration>`, holds its JARs.
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example gradle_dependencies gradle-dependencies-minimal
+```
 
 ## Attributes
 
-| Attribute | Type | Default | Description |
-| --- | --- | --- | --- |
-| `metadata_mode` | string | `declared` | Read explicit metadata files, acquire metadata with `repository`, or interpret supported literal Java Gradle declarations with `native` |
-| `java_home` | string | empty | Retained for compatibility; declaration loading does not invoke Java |
-| `gradle_home` | string | empty | Retained for compatibility; declaration loading does not invoke Gradle |
-| `metadata_refresh` | string | empty | Required immutable observation generation in repository mode; change only for an authorized refresh |
-| `metadata_cache_only` | bool | `false` | Restore metadata observations without contacting repositories; fail on a missing observation |
-| `requirements` | map&lt;string,list&lt;any&gt;&gt; | `{}` | Native coordinates, group/module/version records, non-activating records with `constraint = true`, or `{ library = "alias" }` and `{ bundle = "alias" }` catalog references per configuration; enables Starlark selection |
-| `module_metadata` | map&lt;string,string&gt; | `{}` | Full coordinates to package-relative native `.module` files in `srcs` |
-| `pom_metadata` | map&lt;string,string&gt; | `{}` | Full coordinates to package-relative POMs in `srcs`, including required parents and imported BOMs |
-| `configuration_attributes` | map&lt;string,any&gt; | `{}` | Explicit consumer attributes per configuration; standard Java attributes use native compatibility and disambiguation |
-| `lock_mode` | string | `locked` | Selection enforces native pins and closure in `locked` mode; `update` computes a fresh selection without source writes |
-| `lock_proposal` | bool | `false` | Expose `<owner>.lock-update` to stage a guarded native lock creation or update; requires update mode and any existing lockfile in `srcs` |
-| `remove_configurations` | list&lt;string&gt; | `[]` | Explicit obsolete lock configurations to remove; removing the last one proposes lockfile deletion |
-| `verification_additions` | map&lt;string,any&gt; | `{}` | Reviewed SHA-256 pins keyed by full coordinate and artifact filename, published with the lock proposal |
-| `lockfile` | string | `gradle.lockfile` | Package-relative native lockfile |
-| `verification_metadata` | string | `gradle/verification-metadata.xml` | Native artifact verification inventory |
-| `catalog` | string | `gradle/libs.versions.toml` | Version catalog, required in `srcs` for catalog requirements or `libraries` |
-| `libraries` | list&lt;string&gt; | `[]` | Selected catalog aliases whose exact strict pins are checked against selected lock entries; does not narrow classpaths |
-| `configurations` | list&lt;string&gt; | all locked | Configurations to expose |
-| `repositories` | list&lt;any&gt; | Maven Central, Google | Ordered repository base URLs; repository mode also accepts normalized repository policy records |
-| `artifacts` | map&lt;string,string&gt; | `{}` | Selected JAR per `group:name`; empty string explicitly selects no archive |
-| `artifact_urls` | map&lt;string,list&lt;string&gt;&gt; | `{}` | URLs per `group:name:version/file` when native metadata assigns a different repository filename |
+These apply in every mode:
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `configurations` | list&lt;string&gt; | no | all in the lockfile | Gradle configurations to make available |
+| `lockfile` | string | no | `gradle.lockfile` | Path of the lockfile, relative to the package |
+| `verification_metadata` | string | no | `gradle/verification-metadata.xml` | Path of Gradle's file with checksums |
+| `catalog` | string | no | `gradle/libs.versions.toml` | Path of the version catalog. List it in `srcs` when `requirements` or `libraries` use it |
+| `repositories` | list&lt;any&gt; | no | Maven Central, Google | Repository URLs, in order. With `metadata_mode = "repository"`, also records with content filters |
+| `java_home` | string | no | empty | Accepted without effect |
+| `gradle_home` | string | no | empty | Accepted without effect |
+
+These apply when you import a lockfile, and fail together with `requirements`:
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `artifacts` | map&lt;string,string&gt; | no | `{}` | JAR to use for each `group:name`. An empty string means the module has none |
+| `artifact_urls` | map&lt;string,list&lt;string&gt;&gt; | no | `{}` | URLs for `group:name:version/file`, when the repository uses another file name |
+| `libraries` | list&lt;string&gt; | no | `[]` | Catalog names whose exact version has to match the lockfile. Doesn't change what is downloaded |
+
+These choose versions from requirements:
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `requirements` | map&lt;string,list&lt;any&gt;&gt; | no | `{}` | What each configuration needs. See [write requirements](#write-requirements). Setting it turns this mode on |
+| `metadata_mode` | string | no | `declared` | Where metadata comes from: `declared` files, a `repository`, or `native` for a Gradle script |
+| `metadata_refresh` | string | no | empty | Required with `repository` and `native`. Change this value to ask the repositories again instead of reusing saved answers |
+| `metadata_cache_only` | bool | no | `false` | Use saved answers only, and fail when one is missing |
+| `module_metadata` | map&lt;string,string&gt; | no | `{}` | Gradle `.module` file for each `group:name:version`, for `declared`. List them in `srcs` |
+| `pom_metadata` | map&lt;string,string&gt; | no | `{}` | POM for each `group:name:version`, with its parents and imported BOMs, for `declared`. List them in `srcs` |
+| `configuration_attributes` | map&lt;string,any&gt; | no | `{}` | Gradle attributes that each configuration asks for, such as `org.gradle.usage` |
+| `lock_mode` | string | no | `locked` | `locked` keeps the versions in the lockfile and fails when it doesn't fit. `update` ignores them |
+| `lock_proposal` | bool | no | `false` | Create a [`<owner>.lock-update`](#explicit-lock-updates) target that proposes a lockfile. Needs `lock_mode = "update"` |
+| `remove_configurations` | list&lt;string&gt; | no | `[]` | Configurations to remove from the proposed lockfile |
+| `verification_additions` | map&lt;string,any&gt; | no | `{}` | SHA-256 checksums you checked, by module and file name, to add to the verification file |
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `deps` | `gradle_classpath` | Set by Struo to the configurations |
+
+## Providers and verbs
+
+The target emits `gradle_dependencies`. Its verb is `build`, without named output groups.
+
+Each module is a [`maven_artifact`](/reference/prelude/maven_artifact) target, and each configuration a
+[`gradle_classpath`](/reference/prelude/gradle_classpath) target. Depend on the configuration you need.
+It is ready when its own JARs are, while others still download.
+
+## Import a lockfile
+
+Without `requirements`, Struo uses the versions in `gradle.lockfile` and the checksums in
+`gradle/verification-metadata.xml`. List both in `srcs`.
+
+To write them, run Gradle tasks that use the dependencies, such as compiling and testing. A dependency
+report may not download the JARs that the verification file has to list.
+
+The lockfile holds versions and nothing about how modules depend on each other, which JAR Gradle
+chose, or the order of the classpath. Struo therefore sorts each classpath by coordinates, and uses the
+JAR when the verification file lists exactly one for a module. When it lists several, name the right
+one in `artifacts`. When configurations need different ones, declare a target for each. For a platform or
+another module without a JAR, set an empty string, after you checked that in Gradle. A verification
+file that lists only the POM isn't proof of that.
 
 ## Archives and checksums
 
-Compatibility import accepts one JAR or supported AAR per module and owner. A supported AAR contains only classes, embedded `libs/*.jar` files, assets and native libraries for known Android architectures; `classes.jar` may be absent. An AAR with resources, manifest entries to merge, consumer rules or other files fails with `gradle_aar_contents_unsupported`. Keep building its consumers with Gradle.
+Each module gives one JAR or one AAR. An AAR can contain classes, `libs/*.jar` files, assets, and native
+libraries for known Android architectures. One with resources, consumer rules, manifest entries to merge,
+or other files fails with `gradle_aar_contents_unsupported`; build the code that uses it with Gradle.
 
-Each selected artifact needs exactly one lowercase SHA-1, SHA-256 or SHA-512 checksum. Signature verification, alternative checksums and several algorithms for one artifact fail instead of being weakened. Duplicate policy containers or switches in the verification file also fail. Correct the file in Gradle, then load the target again.
+Each file needs exactly one SHA-1, SHA-256, or SHA-512 checksum in lowercase. Signatures, alternative
+checksums, several algorithms for one file, and repeated settings in the verification file fail. Correct
+the file with Gradle and try again.
 
-Locks for the buildscript classpath are not read. Dynamic versions, version ranges and timestamped `SNAPSHOT` discovery are not supported, so declare exact release versions.
+Locks of the build script's own classpath aren't read. Use exact release versions, because dynamic
+versions, version ranges, and timestamped snapshots aren't supported.
 
-In compatibility mode, `libraries` checks only exact strict catalog versions against the lock. In selection mode, catalog requirements take part in version selection.
+JARs stay as they are, with their signatures and service files. Here the repositories are mirrors,
+tried in order, because the checksum already says which file it has to be.
 
 ## Affected tests
 
-A change to the lockfile, the verification file or a metadata file that selection read selects every test that depends on these dependencies, including tests that use one artifact directly. Unchanged artifacts are still restored from the cache.
+Changing the lockfile, the verification file, or a metadata file selects every test that depends on these
+dependencies. Files that stay the same still come from the cache.
 
-## Starlark selection
+## Choose versions from requirements
 
-Repository acquisition uses the same declarations without explicit metadata maps:
+With `requirements`, Struo chooses versions and variants itself, as Gradle would, and downloads the
+files only after every version is final. This reads metadata from a repository:
 
 ```starlark
 gradle_dependencies(
@@ -101,33 +146,45 @@ gradle_dependencies(
 )
 ```
 
-Metadata responses are bounded to 4 MiB and keyed by source, native verification trust, refresh generation and byte limit. Only HTTP 404 permits repository fallback; redirects and other errors fail. A POM redirects to `.module` only through Gradle's native publication comment. Each consumed model requires its own native verification pin. A redirect-only POM or a module used only to locate a parent/BOM's POM does not replace verification of the consumed model. If module redirection falls back to a POM, that POM must be independently pinned. Each parent or BOM selects its own component origin; a component's POM model and artifacts stay at its selected origin rather than trying other repositories as mirrors. Normalized policies support content filters and POM/module source selection; artifact-derived metadata acquisition is unsupported.
+`configuration_attributes` and the requirements have to be complete, because Struo doesn't read them
+from a script in this mode.
 
-Published POM profiles follow Gradle's dependency-consumption rules, not Maven build activation: negated-property profiles suppress active-by-default profiles; otherwise active-by-default profiles apply. Other activation methods do not activate a published profile. Active properties, dependency management and dependencies merge in declaration order. POM relocation and dependencies with a classifier or a type other than `jar` fail; select them through Gradle module metadata instead. In `declared` mode, a POM that redirects to Gradle module metadata also needs that file in `module_metadata`. POM and verification files must not use DTDs or external entities.
+### Write requirements
 
-Metadata observations work with local caches, shared filesystem object stores, conditional-capable object stores, Tuist and Remote Execution API caches. HTTP caches fail closed. See [retained answers](/reference/infrastructure/cache#retained-answers) for what each cache guarantees. Cross-checkout recovery has been tested with a shared filesystem store, not a live cloud service. A new refresh generation permits a new observation; cache-only mode never refreshes on a miss. A retained observation whose body is missing fails instead of silently changing selection.
+An entry of `requirements` is one of:
 
-Configurations expand independently. A consumer can finish while an unrelated configuration's metadata is blocked. Within one configuration, Struo waits for version and variant convergence before fetching selected artifacts, so an early version cannot leak an evicted artifact into a build. Settled metadata definitions replay for read-only queries and affected tests without contacting repositories.
+- coordinates, such as `"example:library:1.0"`;
+- a record with `group`, `module`, and `version`, where `version` can have `requires`, `strictly`,
+  `prefers`, and `rejects`;
+- `{"library": "alias"}` or `{"bundle": "alias"}`, from the version catalog. Catalog versions can use
+  `version.ref` and exact `require`, `strictly`, `prefer`, and `reject`.
 
-### Native declarations
+To limit a version without adding the module, set `constraint` to `True` in a record:
+`{"group": "example", "module": "library", "version": {"requires": "2.0"}, "constraint": True}`. It applies
+to direct and transitive dependencies. Such a record can have `group`, `module`, `version`, and `reason`.
 
-`metadata_mode = "native"` interprets captured Gradle declaration bytes in Struo before repository acquisition. Declare one build script and its settings in `srcs`, choose an explicit list of standard Java classpaths, and set `metadata_refresh`. Loading does not require Java or Gradle. Requirements, repositories and consumer attributes come from supported literal declarations; explicit selection overrides remain unsupported.
+### Repository metadata
 
-The supported Java subset and `gradle_dsl_unsupported` boundary match [`gradle_workspace`](/reference/prelude/gradle_workspace), including standard classpath inheritance, evaluated coordinates, default-catalog library accessors, rich dependency constraints, exclusions and bounded configuration/lifecycle callbacks. Supported custom configurations must exist and be resolvable when requested. Kotlin and Android plugins, mixed Java/unsupported plugins and multiproject builds are rejected rather than partially loaded. Kotlin DSL support does not provide general Kotlin compile-time name or type validation. Explicit declared/repository modes retain their separate metadata-selection contracts.
+Struo reads POMs with their parents and imported BOMs, and Gradle module metadata when a POM points to
+it. It checks each file it uses against its own checksum in the verification file, unless that file sets
+`<verify-metadata>false</verify-metadata>`. A POM that only points to Gradle metadata, or a module read
+only to find a parent, needs no checksum of its own.
 
-Dependency locking supports bounded per-configuration activation and `dependencyLocking { lockAllConfigurations() }` with `DEFAULT` and `STRICT` modes and the standard `gradle.lockfile`, as described in the workspace reference. Arbitrary providers, ignored dependencies and custom lock locations remain unsupported. An active native lock cannot be replaced with a Struo `lockfile` override. Struo's explicit `locked` mode requires complete state for each requested configuration, including `empty=` for an empty closure. Explicit `update` mode selects without old pins or source writes. Script-derived lock proposals remain unsupported.
+A file can have 4 MiB. Struo tries the next repository only after a 404. Redirects and other errors
+fail. The files of a module come from the repository where Struo found it. Repository records can filter
+by content and say whether to read POMs or Gradle metadata. Finding a module by its JAR alone isn't
+supported.
 
-No declaration producer action or native runtime evaluation precedes the graph. Repository metadata acquisition can still require deferred graph actions; read-only queries need their settled results. Struo captures supported declaration inputs as affected inputs.
+The cache has to support [retained answers](/reference/infrastructure/cache#retained-answers), which many
+HTTP caches don't. Queries and affected-test selection reuse the answers without contacting a repository.
+If a saved answer lost its content, the build fails and doesn't choose again.
 
-### Explicit lock updates
+Each configuration is resolved on its own and can finish while another waits. Nothing is downloaded for
+a version that loses to another.
 
-In declared or repository mode, set `lock_mode = "update"` and `lock_proposal = true`, then build `<owner>.lock-update`. This stages `gradle.lockfile` and `proposal.json` as target outputs without modifying source files. Validate the proposal with `struo edit sources --file <proposal> --outputs <target-output-directory> --check`; omit `--check` only when ready to apply it. Script-derived native mode does not support source-publication proposals; use explicit requirements for that workflow.
+### Declared metadata
 
-The proposal replaces only the selected configurations, preserving unrelated native configuration entries and empty configurations. It guards the exact original lock, verification, catalog and declared metadata bytes, together with configuration preimages captured by graph loading. A concurrent change rejects publication. Existing native lock state must be declared in `srcs`. A previously absent lockfile can be created only if it remains absent until application; check mode does not create it. `remove_configurations` removes only explicitly named obsolete configurations and may be used without requirements for cleanup. A selected configuration cannot also be removed. Removing the last configuration proposes deletion, not an empty locked configuration.
-
-`verification_additions` supplies explicit reviewed pins, for example `{ "g:lib:1" = { "lib-1.jar" = { sha256 = "<64 hex digits>" } } }`. Selection verifies against the proposed trust state, and `<owner>.lock-update` stages both native files in one guarded publication proposal. Existing verification policy, keys, ignored artifacts and unrelated checksums remain in the document. Existing checksum values cannot be replaced through this attribute. Downloading bytes never enrolls their hashes as trusted. Any existing verification file must be declared in `srcs`; an absent file uses an expected-absence guard. Its parent directory must already exist for explicit application. Rewriting may normalize XML formatting.
-
-Declared metadata remains useful for offline fixtures:
+This works without a network:
 
 ```starlark
 gradle_dependencies(
@@ -142,22 +199,90 @@ gradle_dependencies(
 )
 ```
 
-Supply metadata for the reachable selected versions and conflict candidates, including transitive components. Struo merges exact `requires`, `strictly`, `prefers` and `rejects` version requirements, retracts edges from evicted versions, and applies variant dependency constraints only to reachable modules. A constraint alone does not introduce a module. Conflict selection compares native base versions before qualified versions and component release status. Each resulting configuration must have one selected version per module. Different configurations may select different versions or artifacts.
+List the metadata of every version that Struo could choose, including those of transitive dependencies
+and the versions that lose a conflict. Each configuration ends up with one version of a module, and two
+configurations can have different ones.
 
-To declare a configuration constraint explicitly, add `{ group = "example", module = "library", version = { requires = "2.0" }, constraint = true }` to its requirements. Constraints affect both direct and transitive dependencies, but do not contribute a classpath position or trigger metadata acquisition for an otherwise unused module. Constraint records support only `group`, `module`, `version` and optional `reason`; attributes, exclusions and catalog aliases are unsupported. The marker must be boolean; `false` retains ordinary dependency behavior.
+### POMs
 
-Catalog requirements expand native library and bundle declarations in declaration order. They support `version.ref` and exact rich `require`, `strictly`, `prefer` and `reject` fields. A consulted catalog remains an affected-test input. Catalog references do not require the compatibility-mode `libraries` attribute.
+For a module without a `.module` file, `pom_metadata` names its POM. Struo finds parents by coordinates
+and ignores `relativePath`. It applies inherited dependencies and properties, and imported BOMs, where
+the first import wins. Used as a library, a POM gives versions, scopes, and exclusions. With
+`org.gradle.category = "platform"` it gives only constraints, without a JAR. A library with `pom`
+packaging still needs a JAR.
 
-When no `.module` file is declared for a component, `pom_metadata` supplies its Maven model. Struo reads parents by coordinates, ignores `relativePath`, inherits dependencies and properties, and applies imported BOM management with first-import precedence and local-entry replacement. Child properties affect parent management; imported BOMs retain their own property context. Ordinary library consumption uses management to default dependency versions, scopes and exclusions. Explicit `org.gradle.category = "platform"` consumption contributes management constraints without an archive or ordinary dependencies. A library with `pom` packaging still needs a verified JAR.
+Struo tells `java-api` from `java-runtime`, and leaves out optional, provided, test, and system
+dependencies, as Gradle does with its JVM plugins. An exclusion applies only along the path it is on, so a
+module stays when another path needs it. A missing group or artifact in an exclusion means `*`, and an
+empty exclusion does nothing.
 
-POM library views distinguish `java-api` and `java-runtime`, omitting optional, provided, test and system dependencies. Native Gradle derives these views when its JVM ecosystem plugins are active; an unconfigured native build may select the legacy default configuration instead. Exclusions remain path-scoped, including exclusions on platform constraints. An unexcluded path keeps a dependency reachable. Missing group or artifact fields in a POM exclusion mean `*`; an empty exclusion has no effect.
+Of the profiles in a POM, Struo applies those that Gradle would: profiles that are active when a property
+is missing, or else those active by default. Relocation, and dependencies with a classifier or a type
+other than `jar`, fail; use Gradle module metadata for them. In `declared` mode, a POM that points to
+Gradle module metadata needs that file in `module_metadata` too. POMs and verification files can't use
+DTDs or external entities.
 
-Missing component status defaults to `integration`. A `strictly` field replaces `requires` within the same rich-version request. Separate strict constraints and explicit rejections validate the selected conflict winner; rejecting a losing version does not fail resolution. With no required version, Struo chooses the highest non-rejected preference using Gradle's static version ordering.
+### Versions, variants, and checksums
 
-Struo checks consumed `.module` and POM bytes against native verification metadata before reading their dependency edges. Metadata verification defaults to enabled, as in Gradle; this path requires a single SHA-256 pin per metadata file. An explicit native `<verify-metadata>false</verify-metadata>` disables that check. Artifact verification remains required. Struo reads artifact names and URLs from the selected variant, and a contradictory artifact checksum fails. Metadata-only variants can have an empty file list; a present file entry requires nonempty `name` and `url` strings. Selected artifact targets include variant and file identity so one configuration cannot substitute another's artifact. Configuration classpaths follow dependency traversal order; full native POM artifact-order parity remains unverified.
+`strictly` replaces `requires` in the same record. Strict versions and rejections are checked against the
+version that wins, so rejecting one that loses doesn't fail. Without a required version, Struo chooses
+the highest preferred one that isn't rejected. A module that doesn't state its status counts as
+`integration`.
 
-`locked` mode requires the selected configuration in `gradle.lockfile`, treats its versions as strict pins and rejects missing or obsolete components. `update` ignores the old selections, but retains existing artifact trust requirements. It does not enroll newly downloaded hashes or write either native file. `libraries`, `artifacts` and `artifact_urls` apply to compatibility import mode and fail if combined with selection requirements.
+Struo checks `.module` files and POMs against the verification file before it reads them. Each needs one
+SHA-256 checksum. `<verify-metadata>false</verify-metadata>` turns off this check, and never the one for
+JARs. File names and URLs come from the chosen variant, and a checksum there that disagrees fails. The
+classpath follows the order of the dependencies. That order isn't confirmed to match Gradle's in every
+case when POMs are involved.
 
-Standard Java variant matching follows Gradle's category, usage, JVM version, library elements, bundling and JVM environment precedence. Producers may omit requested attributes; a candidate covering strictly more requested attributes wins before disambiguation. Compatible JVM versions must not exceed the requested version, and the highest compatible version is preferred after usage selection. API consumers can fall back to runtime variants, and JARs can satisfy classes or resources requests. Unrequested categories prefer libraries, then regular platforms. Unsupported custom attribute rules are not inferred from metadata.
+With `lock_mode = "locked"`, `gradle.lockfile` has to list the configuration, and a missing or extra
+module fails. `update` ignores the old versions, still checks files against the verification file, and
+changes neither file.
 
-Selection supports one JAR or supported AAR per selected variant, and an AAR needs Gradle module metadata because a POM cannot select one. Dynamic/range selectors, custom verbs, component redirects and other dependency-level rules fail with diagnostics. Requests or producer variants carrying `org.gradle.plugin.api-version` also fail: native Gradle version compatibility and disambiguation are not approximated as exact attribute equality. Repeated selection states fail with `gradle_resolution_cycle_unsupported`; native cyclic conflict-history semantics, including a version that upgrades itself, remain unsupported. Other nonconverging graphs reach a bounded resolution limit.
+Struo chooses between variants like Gradle, by category, usage, JVM version, library elements, bundling,
+and JVM environment. It takes the highest JVM version that isn't above the one you ask for. A request
+for an API can get a runtime variant, and a request for classes or resources can get a JAR. Without a
+category, libraries come before platforms. Rules for your own attributes aren't read.
+
+Each variant can have one JAR or AAR, and an AAR needs Gradle module metadata. Dynamic versions and
+ranges, custom artifact verbs, redirects, other rules for dependencies, and variants with
+`org.gradle.plugin.api-version` fail with a diagnostic. Dependencies that keep changing each other's
+version fail with `gradle_resolution_cycle_unsupported`.
+
+### Native declarations
+
+With `metadata_mode = "native"`, Struo takes the requirements, repositories, and attributes from a Gradle
+script, without running Gradle or needing Java. List one build script and its settings file in `srcs`, set
+`configurations` to Java classpaths, and set `metadata_refresh`. You can't set the requirements yourself in this mode.
+
+Struo reads the same scripts as [`gradle_workspace`](/reference/prelude/gradle_workspace), and fails with
+`gradle_dsl_unsupported` at anything else. A custom configuration has to exist and be resolvable. Kotlin
+and Android plugins, and builds with several projects, fail.
+
+Locking can be turned on for single configurations or with
+`dependencyLocking { lockAllConfigurations() }`, in the `DEFAULT` or `STRICT` mode and with the standard
+`gradle.lockfile`. Ignored dependencies and other lock files aren't supported, and `lockfile` can't replace
+an active lock. With `lock_mode = "locked"`, the lockfile needs an entry for each configuration, such as
+`empty=` for one without dependencies. Proposing a lockfile isn't supported in this mode.
+
+## Explicit lock updates
+
+With `declared` or `repository` metadata, set `lock_mode = "update"` and `lock_proposal = True`, then build
+`<owner>.lock-update`. It writes a new `gradle.lockfile` and a `proposal.json` to its output directory and
+leaves your files alone. Check the proposal, and run the same command without `--check` to apply it:
+
+```sh
+struo edit sources --file <proposal> --outputs <target-output-directory> --check
+```
+
+The proposal replaces only the configurations you chose. It can't be applied when the lockfile, the
+verification file, the catalog, or a metadata file changed after it was made. List an existing lockfile in
+`srcs`. `remove_configurations` removes the configurations you name and works without `requirements`.
+Removing the last one deletes the file.
+
+`verification_additions` adds checksums that you checked, for example
+`{"g:lib:1": {"lib-1.jar": {"sha256": "<64 hex digits>"}}}`. The proposal then contains both files.
+Everything else in the verification file stays, though its formatting can change. You can't replace a
+checksum this way, and Struo never trusts a file only because it downloaded it. List an existing
+verification file in `srcs`. When there is none, its directory has to exist before you apply the
+proposal.

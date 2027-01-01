@@ -1,33 +1,33 @@
 # `mix_project`
 
-Compiles a first-party Mix project against separately cached Elixir
-applications.
+A `mix_project` compiles your own Mix project with the compilers that `mix.exs` registers, and
+can run its Mix tasks. Declare one when you write Elixir targets yourself and the project needs
+Mix's compilers. [`elixir_library`](/reference/prelude/elixir_library) is enough for plain
+Elixir code, and [`mix_workspace`](/reference/prelude/mix_workspace) creates this target for you
+in a plain Mix project.
 
-## Description
+## Example
 
-`mix_project` runs the compiler pipeline registered by `mix.exs`, including
-project compilers that direct `elixirc` cannot reproduce. Dependencies arrive
-through `elixir_app` providers and are loaded before compilation. The action
-does not compile dependencies. It stages their declared source trees inside an
-isolated workspace so compile-time macros and path dependencies observe the
-same relative layout as the original workspace.
+```starlark
+mix_project(
+    name = "application",
+    srcs = ["lib/**/*"],
+    deps = ["./mix_dependencies"],
+    app_name = "greeting",
+    mix_env = "dev",
+    manifest = "mix.exs",
+    run_task = "phx.server",
+)
+```
 
-The build captures the project-owned Mix environment, including the
-application directory, compiler manifests, protocol consolidation, and
-outputs produced by registered project compilers. Dependency applications
-remain separately cached targets and are linked into consumer layouts.
-Declared source, configuration, data, private, include, and tool inputs
-participate in the cache key.
+`struo build application` compiles the project, and `struo run application` starts the Phoenix
+server.
 
-The optional `run` verb consumes the existing build output. Set
-`run_task` for one task, use `run_tasks` for an ordered list of exact task
-argument vectors, or supply an unconfigured task with
-`struo run <target> -- <task>`. Server and interactive runs are uncached by default.
-Deterministic checks can opt into action caching with `run_cacheable = true`.
-Uncached runs inherit their parent environment so development applications can
-launch locally installed tools and read user-level configuration. Explicit
-target environment values take precedence. Cacheable runs retain the
-constrained compiler path and scratch home.
+Print the complete starter, with its source files:
+
+```sh
+struo query example mix_project mix-project-minimal
+```
 
 ## Attributes
 
@@ -55,56 +55,45 @@ constrained compiler path and scratch home.
 | `run_args` | list&lt;string&gt; | no | `[]` | Arguments passed before caller-supplied arguments |
 | `run_cacheable` | bool | no | `false` | Whether a successful run action can be restored from the action cache; uncached runs inherit their parent environment |
 
+Struo sets the attributes whose names start with `_`. Don't write them.
+
 ## Dependency Edges
 
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `elixir_app` | Compiled applications loaded before the project compiler pipeline |
 
-## Providers
+## Providers and verbs
 
-The target emits `elixir_app` and `mix_project`. Its provider includes
-`app_name`, `mix_env`, `mix_config`, `source_root`, `source_inputs`,
-`build_env_dir`, `app_dir`, `ebin_dir`, `priv_dir`, `include_dir`,
-`compile_metadata`, `compile_warnings`, `transitive_elixir_apps`, and
-`transitive_sources`.
+The target emits `elixir_app` and `mix_project`.
 
-## Verbs
+| Verb | Output groups | Needs |
+| --- | --- | --- |
+| `build` | `bytecode` |  |
+| `run` | `default` | `bytecode` |
 
-| Verb | Output groups |
-| --- | --- |
-| `build` | `bytecode` |
-| `run` | `default`; requires `bytecode` |
+The provider includes `app_name`, `mix_env`, `mix_config`, `source_root`, `source_inputs`,
+`build_env_dir`, `app_dir`, `ebin_dir`, `priv_dir`, `include_dir`, `compile_metadata`,
+`compile_warnings`, `transitive_elixir_apps`, and `transitive_sources`.
 
-## Example
+## What a build does
 
-```starlark
-mix_project(
-    name = "application",
-    srcs = ["lib/**/*"],
-    deps = ["./mix_dependencies"],
-    app_name = "greeting",
-    mix_env = "dev",
-    manifest = "mix.exs",
-    run_task = "phx.server",
-)
-```
+Dependencies are compiled by their own targets and loaded before the project compiles. Struo
+puts their sources at the same relative paths as in your workspace, so compile-time macros and
+path dependencies find them.
 
-The same target can leave `run_task` empty and select the task at invocation
-time:
+The output is the project's own Mix environment: the application directory, the compiler
+manifests, consolidated protocols, and whatever the registered compilers write. Declared
+sources, configuration, data, private files, headers, and tools are part of the cache key.
 
-```sh
-struo run application -- phx.server
-```
+## Run Mix tasks
 
-When `run_task` is set, arguments after `--` are appended to that task. A
-target with `run_tasks` rejects caller-supplied arguments because it would be
-ambiguous which task should receive them.
+Choose the task in one of three ways:
 
-Use `run_no_compile = false` or `run_no_deps_check = false` only when the
-selected Mix task rejects those switches or must perform its own checks.
-
-For ordered checks, declare each task and its arguments as a nested list:
+- Set `run_task`. Arguments after `--` are added to the task.
+- Leave it empty and name the task on the command line: `struo run application -- phx.server`.
+- Set `run_tasks` to a list of tasks with their exact arguments, run in order. Such a target
+  rejects arguments on the command line, because Struo cannot tell which task they are for.
 
 ```starlark
 run_tasks = [
@@ -115,9 +104,17 @@ run_tasks = [
 run_cacheable = True,
 ```
 
+Runs are uncached by default, which suits servers and interactive tasks. They inherit your
+environment, so the application can start installed tools and read your configuration. Values in
+`env` and `os_env` win. `run_cacheable = True` caches a successful run. It then sees only the
+compiler's `PATH` and a scratch home directory.
+
+Set `run_no_compile = False` or `run_no_deps_check = False` only when the task rejects those
+switches or must do its own checks.
+
 ## Sources
 
-- [Mix compilation](https://hexdocs.pm/mix/Mix.Tasks.Compile.html) defines the
-  registered compiler pipeline.
-- [Mix project configuration](https://hexdocs.pm/mix/Mix.Project.html)
-  documents application metadata, environments, and build paths.
+- [Mix compilation](https://hexdocs.pm/mix/Mix.Tasks.Compile.html) defines the registered
+  compiler pipeline.
+- [Mix project configuration](https://hexdocs.pm/mix/Mix.Project.html) documents application
+  metadata, environments, and build paths.

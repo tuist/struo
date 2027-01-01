@@ -2,10 +2,13 @@ use usage_rs::Subcommands;
 
 #[derive(Subcommands)]
 pub enum ToolchainCmd {
-    /// Print the toolchain contract derived from mise.toml.
+    /// Print the tools in `mise.toml`, their locked versions, and a fingerprint.
+    ///
+    /// Locked versions come from `mise.lock`. Fails when the project has no
+    /// `mise.toml`.
     Inspect {
-        /// Mise platform key to inspect, e.g. linux-x64. Defaults to
-        /// the current host platform.
+        /// Platform to inspect, as Mise names it, such as `linux-x64`. Defaults
+        /// to the platform of this computer.
         #[usage(long)]
         platform: Option<String>,
     },

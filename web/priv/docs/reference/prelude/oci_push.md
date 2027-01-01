@@ -1,27 +1,62 @@
 # `oci_push`
 
-Publishes a built image or multi-platform index to a registry while preserving
-its manifest digest. Invoke it with `struo run`: publication is a side effect,
-not a cached build result. It needs `crane`, not Docker. Name a target that provides
-it in `tools`, as the [Container Images example](/guide/graph/containers#publish-an-image) shows, or
-install it.
+An `oci_push` publishes an image or an index to a registry. Declare one for each repository you
+publish to, and start it with `struo run`. It needs `crane`, not Docker.
 
-## Destination and authentication
+## Example
 
-The `image` role accepts a `container_image` provider. Set the required
-`repository` to the destination and `remote_tags` to the tags to update; the
-default is `["latest"]`. Authenticate with the registry before running the
-target. Avoid putting credentials in a manifest.
+```starlark
+oci_push(
+    name = "hello_push",
+    dependencies = {"image": ["hello_image"]},
+    remote_tags = ["latest"],
+    repository = "registry.example.com/team/hello",
+    tools = ["./crane"],
+)
+```
 
-`insecure` defaults to `false`. Optional signing uses `sign`, `cosign_args`,
-and `cosign_key`; signing also needs `cosign`, from `tools` or installed, and its credentials.
-
-The target exposes `build` and `run` with no output groups. Build constructs
-the dependency closure; run uploads the layout and updates the requested tags.
+Log in to the registry first. Struo uses the credentials from your Docker configuration, so
+never put them in `struo.star`.
 
 ```sh
-struo query schema oci_push
+struo run hello_push
+```
+
+Print the complete starter, with its source files:
+
+```sh
 struo query example oci_push oci-pull-and-extend
 ```
 
-See [Container Images](/guide/graph/containers) for the image-to-registry workflow.
+The starter pins `crane` with a `github_release`. Run `struo lock` in it once before you build.
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `repository` | string | yes |  | Registry and repository to push to, without tag or digest |
+| `remote_tags` | list&lt;string&gt; | no | `["latest"]` | Tags to update |
+| `insecure` | bool | no | `false` | Allow a registry without TLS |
+| `sign` | bool | no | `false` | Sign the published digest with `cosign` |
+| `cosign_args` | list&lt;string&gt; | no | `[]` | More arguments for `cosign sign`, such as `--tlog-upload=false` |
+| `cosign_key` | string | no |  | Key file or KMS address for `cosign`. Without one, signing is keyless. The password of a key comes from `COSIGN_PASSWORD` |
+| `tools` | list&lt;string&gt; | no | `[]` | Targets that provide `crane` and `cosign`. A program that none provides comes from this computer |
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `image` | `container_image` | The image or index whose layout is pushed |
+| `tools` | `artifact` | The targets named in `tools`, such as a [`github_release`](/reference/prelude/github_release) |
+
+## Providers and verbs
+
+The target emits `oci_push`.
+
+| Verb | Output groups |
+| --- | --- |
+| `build` | none |
+| `run` | none |
+
+`build` builds the image. `run` uploads it and updates the tags, every time you run it. The
+digest in the registry is the one you built.

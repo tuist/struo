@@ -1,64 +1,36 @@
 # `rspec_test`
 
-[Ruby Specification (RSpec)](https://rspec.info/) tests run through Struo.
+An `rspec_test` runs Ruby specs with [RSpec](https://rspec.info/). Struo records each example,
+so you can run one example, split a suite into batches, or run only the affected specs. Declare
+one for each group of specs that share settings.
 
-## Start Here
+## Example
 
-Struo resolves the Ruby interpreter and the Ruby Specification runner as
-separate tools. Each may be a name on the executable search path, an absolute
-path, or a workspace-relative path. A common direct installation is:
-
-```sh
-gem install rspec
+```starlark
+rspec_test(
+    name = "tests",
+    srcs = ["spec/**/*_spec.rb"],
+    env_inherit = ["GEM_HOME", "GEM_PATH"],
+)
 ```
 
-Retrieve the runnable starter when you want a complete declaration and sample
-specifications:
+List helper files and other files the specs read in `data` when `srcs` does not match them.
+
+Struo finds Ruby and the `rspec` command separately. Install RSpec with `gem install rspec`, or
+point `runner` at the command in your project.
+
+Print the complete starter, with its source files:
 
 ```sh
-struo query example rspec_test rspec-test-minimal --format json
+struo query example rspec_test rspec-test-minimal
 ```
-
-Copy the declaration below into `struo.star`, adjust `srcs` and the Ruby
-environment for the project, then establish discovery and run the file
-batches:
-
-```sh
-struo test tests --format json
-struo query test-manifest tests --format json
-struo test tests --jobs 4 --format json
-```
-
-The first command runs the complete target. Later runs can use the resulting
-manifest for automatic batching and exact selection. See
-[Testing and Scheduling](/guide/graph/testing) for affected plans, case-level
-batching, and exact unit commands.
-
-## Description
-
-`rspec_test` invokes the selected Ruby Specification command with its
-structured formatter, converts examples into stable target-qualified
-identifiers, and writes normalized Struo results. Exact execution passes the
-native example identifier back to the runner.
-
-Struo selects the formatter by its fully qualified RSpec class name, so its
-reporting option does not look like an application's `--format json` option
-to tests that inspect command-line arguments.
-
-The target kind declares Ruby and Ruby Specification as tool requirements.
-The runner does not need to be loadable by an unrelated system Ruby
-installation.
-
-Automatic batching uses one batch per specification file by default. Set
-`batching` to `case` for individual examples, or `target` for one target batch.
-A complete discovery run is required before smaller batches are planned.
 
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `ruby` | string | no | `ruby` | Ruby interpreter name, absolute path, or workspace-relative path |
-| `runner` | string | no | `rspec` | Ruby Specification runner name, absolute path, or workspace-relative path |
+| `runner` | string | no | `rspec` | RSpec command name, absolute path, or workspace-relative path |
 | `compact_inventory` | bool | no | `false` | Collect only example IDs during discovery with an RSpec 3 runner that supports custom formatters |
 | `direct_inventory` | bool | no | `false` | Run compact RSpec 3 discovery directly in the workspace, without the Ruby adapter |
 | `config` | list&lt;string&gt; | no | `Gemfile`, `Gemfile.lock` | Dependency and runner configuration inputs |
@@ -76,41 +48,56 @@ A complete discovery run is required before smaller batches are planned.
 
 `deps` names targets whose changes should select this test target.
 
-## Providers and Verbs
+## Providers and verbs
 
-The target emits `struo_test_info` and exposes `test` with the `default`,
-`test_results`, and `logs` output groups.
+The target emits `struo_test_info`.
 
-`test-discovery` emits the current example identifiers through native dry-run
-collection. Failed collection cannot publish an inventory. Set
-`compact_inventory = true` when the configured RSpec 3 runner accepts
-`--require` and a custom `--format`, and its discovery does not depend on the
-standard JSON formatter. The discovery artifact then contains only native
-example IDs. Normal test execution still writes the standard RSpec report.
+| Verb | Output groups |
+| --- | --- |
+| `test` | `default`, `test_results`, `logs` |
+| `test-discovery` | `test_inventory` |
 
-Opt in to `direct_inventory = true` on Unix if the RSpec runner sets up its own
-environment and writes its report synchronously to the absolute `--out` path
-it receives. Discovery runs locally in the original workspace, without
-sandboxing, and the normalized inventory must fit within 1 MiB. Leave this
-option off when discovery depends on setup performed by the configured Ruby
-launcher. This option implies compact discovery and does not change exact test
-execution.
+`test-discovery` lists the tests without running them.
 
-Opt-in `coverage_per_test` uses the current inventory and measures one exact example
-per process, without reusing cached observations. Declare product Ruby paths
-in `coverage_sources`. Ruby Coverage must support `line_stub` so unloaded
-sources remain in the zero-hit instrumented universe. Child processes,
-skipped examples and failed runs cannot establish complete checkpoints.
+## Runs and batches
 
-## Example
+The first `struo test` runs the whole target and records its tests. Later runs can use that list
+to split the work and to run single tests. To see the list and run up to four batches at once:
 
-```starlark
-rspec_test(
-    name = "tests",
-    srcs = ["spec/**/*_spec.rb"],
-    env_inherit = ["GEM_HOME", "GEM_PATH"],
-)
+```sh
+struo test tests
+struo query test-manifest tests
+struo test tests --jobs 4
 ```
 
-List helper files and other runtime inputs in `data` when they are outside the
-source patterns.
+One batch holds one spec file by default. Set `batching` to `case` for one batch per example, or
+to `target` to keep everything together. Struo needs one complete run before it splits the work.
+
+Struo names its report format by class, so specs that inspect command-line arguments do not see
+an extra `--format json`.
+
+[Testing and Scheduling](/guide/graph/testing) explains how to run one test or only the affected
+ones.
+
+## List examples faster
+
+`test-discovery` lists the examples with RSpec's dry run. When listing fails, there is no list.
+Two attributes make it cheaper, and neither changes how examples run:
+
+- `compact_inventory = True` lists only the example IDs. It needs RSpec 3, a runner that accepts
+  `--require` and a custom `--format`, and specs that don't rely on the JSON format while they
+  are listed.
+- `direct_inventory = True` also skips Struo's Ruby helper and runs the runner directly in your
+  workspace, without a sandbox. It works on Unix when the runner sets up its own environment and
+  writes its report to the absolute `--out` path before it exits. The list can be at most 1 MiB.
+  Leave it off when listing depends on what your Ruby launcher sets up.
+
+## Coverage
+
+With `coverage_per_test = True`, Struo runs each example in its own process and measures which
+product files it reaches, with Ruby's `Coverage` library. List the product files in
+`coverage_sources`. Ruby's `Coverage` must support `line_stub`, so that product files no example
+loads stay in the record.
+
+Nothing comes from the action cache. An example that starts a child process, fails, or is
+skipped has incomplete coverage.

@@ -1,12 +1,36 @@
 # `llvm_binary`
 
-Polyglot native executable linked through content-addressed LLVM IR partitioning and distributed ThinLTO across C, C++, Zig, and Rust dependencies.
+An `llvm_binary` links C, C++, Zig, and Rust code into one executable and optimizes across all
+of it with LLVM's ThinLTO. Declare one when a program mixes these languages, or when
+whole-program optimization makes each edit slow to rebuild. It needs `clang` and `ld.lld` from
+the same LLVM release.
 
-## Description
+## Example
 
-Compiles any own C or C++ sources into ThinLTO bitcode (optionally partitioned into deterministic, content-stable LLVM IR shards before optimization), collects ThinLTO bitcode units from `c_library`, `zig_static_library`, and `rust_library` dependencies that enable `llvm_ir_mode = "thin_lto"`, runs one ThinLTO summary index step with `ld.lld`, expands exact minimal-input ThinLTO backend optimization and codegen actions from each unit's `.imports` file, and links the resulting native objects with dead-section garbage collection and safe identical code folding.
+```starlark
+c_library(
+    name = "math",
+    srcs = ["src/math.c"],
+    hdrs = ["include/math.h"],
+    includes = ["include"],
+    llvm_ir_mode = "thin_lto",
+    llvm_ir_partitions = 2,
+)
 
-Because each pre-link shard and each post-link ThinLTO backend action depends only on its own bitcode, its `.thinlto.bc` summary index, and the exact cross-unit bitcode files it imports, small edits re-optimize only affected shards and their direct importers while untouched shards hit the local or remote action cache.
+llvm_binary(
+    name = "app",
+    srcs = ["src/main.c"],
+    deps = ["math"],
+    opt_level = "3",
+    lto = "thin",
+)
+```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example llvm_binary llvm-binary-minimal
+```
 
 ## Attributes
 
@@ -40,34 +64,28 @@ Because each pre-link shard and each post-link ThinLTO backend action depends on
 | `deps` | `c_provider`, `llvm_ir_provider`, `native_linkable` | C, C++, Zig, or Rust libraries providing native archives or ThinLTO LLVM bitcode units |
 | `srcs` | `files` | Targets named in `srcs`, such as a `genrule`, whose files are compiled as sources or read as headers |
 
-## Providers
+## Providers and verbs
 
 The target emits `llvm_binary` and `struo_executable`.
 
-## Verbs
-
-| Verb | Output groups | Requires |
+| Verb | Output groups | Needs |
 | --- | --- | --- |
-| `build` | `binary` | |
+| `build` | `binary` |  |
 | `run` | `default` | `binary` |
 
-## Example
+## How the optimization is split up
 
-```starlark
-c_library(
-    name = "math",
-    srcs = ["src/math.c"],
-    hdrs = ["include/math.h"],
-    includes = ["include"],
-    llvm_ir_mode = "thin_lto",
-    llvm_ir_partitions = 2,
-)
+Struo turns ThinLTO into separate actions, so each can be cached and run on its own:
 
-llvm_binary(
-    name = "app",
-    srcs = ["src/main.c"],
-    deps = ["math"],
-    opt_level = "3",
-    lto = "thin",
-)
-```
+1. Each C and C++ file in `srcs` compiles to LLVM bitcode. With `ir_partitions` above 1, Struo
+   first splits a file's intermediate representation into that many pieces.
+2. `c_library`, `zig_static_library`, and `rust_library` dependencies with
+   `llvm_ir_mode = "thin_lto"` contribute their bitcode.
+3. One index step with `ld.lld` decides what each piece imports from the others.
+4. Each piece is optimized and compiled to a native object. The action's inputs are the piece,
+   its index, and the bitcode files it imports.
+5. The linker joins the objects, removes unused sections, and folds identical code as `icf`
+   allows.
+
+After a small edit, Struo optimizes only the pieces that changed and the pieces that import
+them. The rest come from the local or remote cache.

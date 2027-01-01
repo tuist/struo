@@ -1,39 +1,10 @@
 # `archive_download`
 
-Checksum-pinned archive download.
-
-## Description
-
-Downloads a [ZIP archive](https://www.loc.gov/preservation/digital/formats/fdd/fdd000354.shtml),
-checks its [Secure Hash Algorithm 256-bit](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
-digest, and materializes its contents as a cacheable directory. The source URL
-and checksum identify the action, so a cache hit restores the extracted
-directory without another download.
-
-Use `authorization_env` only when the archive server requires authentication.
-It names an environment variable that provides a web Authorization header
-while the action runs. Its value is never stored in the graph, action cache,
-logs, or build evidence.
-
-## Attributes
-
-| Attribute | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `url` | string | yes |  | Web archive URL |
-| `sha256` | string | yes |  | Expected 64-character Secure Hash Algorithm 256-bit digest |
-| `authorization_env` | string | no |  | Optional environment-variable name that supplies the web Authorization header while downloading |
-
-None of these attributes are configurable by platform select.
-
-`url` must point to a ZIP archive. For a ZIP archive that is already in the
-workspace, use [`archive_extract`](/reference/prelude/archive_extract). An archive
-with entries that would be written outside the output directory is rejected.
-
-## Providers and verbs
-
-The target emits `artifact` and exposes `build` with `default` and `artifact`
-output groups. Consumers such as `apple_xcframework_import` can depend on the
-artifact so it is materialized before their analysis runs.
+An `archive_download` downloads a ZIP archive, checks it against a checksum you give, and
+unpacks it into a directory that other targets read. Declare one for a prebuilt library or
+data set that isn't in your repository. For a program, use
+[`github_release`](/reference/prelude/github_release) or
+[`http_release`](/reference/prelude/http_release).
 
 ## Example
 
@@ -44,3 +15,38 @@ archive_download(
     sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 )
 ```
+
+Print the complete starter, with its source files:
+
+```sh
+struo query example archive_download archive-download-minimal
+```
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `url` | string | yes |  | URL of the ZIP archive |
+| `sha256` | string | yes |  | SHA-256 checksum of the archive, as 64 hexadecimal characters |
+| `authorization_env` | string | no |  | Name of the environment variable that holds the value of the `Authorization` header |
+
+None of these attributes accepts `select()`.
+
+`url` must point to a ZIP archive. For a ZIP archive that is already in the
+workspace, use [`archive_extract`](/reference/prelude/archive_extract). An archive
+with entries that would be written outside the output directory is rejected.
+
+## Providers and verbs
+
+The target emits `artifact` and exposes `build` with the `default` and `artifact` output
+groups. Targets such as
+[`apple_xcframework_import`](/reference/prelude/apple_xcframework_import) accept it in
+`deps` and read the unpacked files.
+
+## Caching and credentials
+
+The URL and the checksum identify the download. When the result is in the cache, Struo
+restores the directory without downloading the archive again.
+
+Set `authorization_env` only when the server asks for credentials. Struo reads the variable
+while it downloads and never stores its value in the graph, the cache, or the logs.
