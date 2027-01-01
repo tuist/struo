@@ -342,6 +342,13 @@ pub(super) fn attr_schema_from_value(
         enables_verb: optional_present_string(value, path, "enables_verb")?,
         enables_provider: optional_present_string(value, path, "enables_provider")?,
     };
+    if (schema.name == "srcs" && (schema.required || schema.required_unless.is_some()))
+        || schema.required_unless.as_deref() == Some("srcs")
+    {
+        return Err(format!(
+            "{path}: `srcs` is a built-in target field. Remove the attribute declaration and check ctx[\"srcs\"] in the implementation."
+        ));
+    }
     if schema.enables_verb.is_some() && (schema.ty != "bool" || schema.configurable) {
         return Err(format!(
             "{path}: enabling a verb requires a non-configurable bool"

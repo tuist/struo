@@ -38,8 +38,8 @@ Modules written before `verb` existed keep working: `capabilities`,
 Six names already have a meaning on every target: `srcs`, `deps`, `dependencies`,
 `visibility`, `target_compatible_with` and `exec_properties`. Don't declare an attribute
 with one of them. Every kind accepts `srcs`, for example, and your implementation reads it
-from [`ctx["srcs"]`](/reference/modules/context). If you declare a required `srcs` as well,
-Struo reports it as missing even when the target sets it.
+from [`ctx["srcs"]`](/reference/modules/context). If your kind needs sources, check
+`ctx["srcs"]` in the implementation. Struo rejects a kind that declares a required `srcs`.
 
 `attr(name, ty, ...)` declares one attribute:
 

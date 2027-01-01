@@ -191,6 +191,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
         declaration_source,
         schema_invariants: vec![
             "Supported attribute types are string, bool, int, float, list<string>, map<string,string>, target, package_relative_path, and select values for configurable attributes.",
+            "Read the built-in source field from ctx[\"srcs\"]. Do not declare srcs as a required attribute.",
             "Use package_relative_path for literal slash-separated paths inside the package. Absolute paths and dot segments are rejected before analysis.",
             "Set allowed_values on string or target attributes when validation must reject values outside a fixed set before analysis.",
             "Set disallowed_values on string or target attributes when validation must reject a small reserved set before analysis. Surrounding whitespace is ignored when comparing values.",
