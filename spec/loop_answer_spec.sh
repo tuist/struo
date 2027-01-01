@@ -63,4 +63,16 @@ EOF
     The status should be success
     The stdout should include '"status":"passed"'
   End
+
+  It 'explains why a finished keyed run did not check the new commit'
+    follow_prompt > /dev/null
+    checked=$(git -C "$WORKSPACE" rev-parse --short=12 HEAD)
+    git -C "$WORKSPACE" -c user.name=test -c user.email=test@example.com commit -qm newer --allow-empty
+    head=$(git -C "$WORKSPACE" rev-parse --short=12 HEAD)
+    When call struo run fix-issue --input 'issue={"number":12}'
+    The status should be success
+    The stdout should include "This run checked $checked, and HEAD is now $head."
+    The stdout should include 'Showing the previous result.'
+    The stdout should include 'use another value for `issue.number` in the input files and run `struo run fix-issue --input issue=@new-issue.json`'
+  End
 End

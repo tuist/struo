@@ -271,6 +271,7 @@ pub(crate) fn require_repository_root(workspace: &Path) -> Result<()> {
 }
 
 /// Starts the run of `id` for these inputs, or continues it.
+#[allow(clippy::too_many_lines)]
 pub(crate) async fn advance(
     workspace: &Path,
     xdg: &Xdg,
@@ -358,7 +359,23 @@ pub(crate) async fn advance(
             if record.definition_digest == digest
                 && (!branch_keyed || head == record.start || head == record.latest) =>
         {
-            return Ok(report(&record));
+            let mut value = report(&record);
+            if let Some(path) = spec.key.as_ref().filter(|_| head != record.latest) {
+                let mut command = format!("struo run {}", shell_word(&id));
+                for name in spec.inputs.keys() {
+                    let _ = write!(
+                        command,
+                        " --input {}=@new-{}.json",
+                        shell_word(name),
+                        shell_word(name)
+                    );
+                }
+                value["hint"] = json!(format!(
+                    "Showing the previous result. This run checked {}, and HEAD is now {}. To check HEAD, use another value for `{path}` in the input files and run `{command}`, or leave `key` out of the loop.",
+                    git::short(&record.latest), git::short(&head)
+                ));
+            }
+            return Ok(value);
         }
         _ => new_record(
             workspace,
@@ -641,6 +658,9 @@ pub(crate) fn render_report(value: &Value) -> String {
         value["latest"].as_str().unwrap_or_default(),
         value["retries"]
     );
+    if let Some(hint) = value["hint"].as_str() {
+        let _ = writeln!(text, "  {hint}");
+    }
     for step in value["steps"].as_array().into_iter().flatten() {
         let cache = match (
             step["cache"]["hits"].as_u64(),
