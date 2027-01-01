@@ -115,6 +115,36 @@ impl SourceStamp {
     }
 }
 
+/// Whether every later write to `path` moves its metadata once its contents are
+/// on disk, as after `fdatasync`.
+///
+/// A program that keeps the file mapped can write to a page again without that
+/// until the system has written the page out. A file system in memory never
+/// does, and macOS did not move the times of such a file in 70 seconds of
+/// testing.
+#[must_use]
+pub fn writes_move_metadata(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        rustix::fs::statfs(path).is_ok_and(|stat| {
+            let found = i128::from(stat.f_type) & i128::from(u32::MAX);
+            [
+                libc::EXT4_SUPER_MAGIC,
+                libc::XFS_SUPER_MAGIC,
+                libc::BTRFS_SUPER_MAGIC,
+                libc::F2FS_SUPER_MAGIC,
+            ]
+            .iter()
+            .any(|magic| i128::from(*magic) & i128::from(u32::MAX) == found)
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 impl SourceStamp {
     /// Whether `relative` is a file whose metadata moved since this stamp.
     /// Says no for a directory or a link, which take too long to look through
@@ -185,6 +215,7 @@ impl SourceCheck {
 
     /// Check generated inputs against their captured blobs, not a source digest
     /// or an output stamp that may have been recorded after the capture.
+    /// `stamp` answers for each of `files` like [`Self::stamp_file`].
     #[must_use]
     pub fn with_outputs(
         self,
@@ -192,8 +223,14 @@ impl SourceCheck {
         raw: KeyedSources,
         projected: KeyedSources,
         written: &[String],
+        stamp: impl FnMut(&str, &Digest) -> Option<Arc<SourceStamp>>,
     ) -> Self {
-        self.verify(files, written, Origin::File)
+        let checked = if self.changed.is_some() {
+            self
+        } else {
+            self.extend(files, written, Origin::File, stamp)
+        };
+        checked
             .verify(raw, written, Origin::Raw)
             .verify(projected, written, Origin::Projection)
     }
@@ -224,6 +261,20 @@ impl SourceCheck {
             written,
             Origin::Fingerprint(fingerprint),
         )
+    }
+
+    /// Read the generated file `relative` and stamp it, or `None` when it is not
+    /// the output that `expected` names.
+    #[must_use]
+    pub fn stamp_file(
+        workspace: &Path,
+        relative: &str,
+        expected: Digest,
+    ) -> Option<Arc<SourceStamp>> {
+        let stamp = SourceStamp::of(workspace, relative).ok()?;
+        Origin::File
+            .matches(workspace, relative, expected)
+            .then(|| Arc::new(stamp))
     }
 
     fn verify(
@@ -612,6 +663,7 @@ mod tests {
             vec![],
             vec![],
             &[],
+            |path, digest| SourceCheck::stamp_file(workspace.0.path(), path, *digest),
         );
         assert_eq!(check.changed(), None);
         workspace.write("src/a.txt", "a1");
