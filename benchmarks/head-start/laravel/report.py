@@ -48,7 +48,7 @@ for r in rows:
         check(not r.get('hits') and r.get('misses', 1000) > 600 and r['steal_pct'] < args.most_steal, label, 'the cache was not filled from nothing')
         r['case'] = ''
         continue
-    match = re.fullmatch(r'(.+)-(same|leaf|http|core)-(\d+)(-next)?', label)
+    match = re.fullmatch(r'(.+)-(same|leaf|http|core|engine)-(\d+)(-next)?', label)
     r['kind'], r['round'], r['step'] = match[2], int(match[3]), 'next edit' if match[4] else 'first build'
     r['case'] = f"{name}:{r['kind']}"
     first = not match[4]
