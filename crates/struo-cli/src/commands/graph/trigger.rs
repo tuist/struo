@@ -42,12 +42,14 @@ impl TriggerBatch {
         workspace: &Path,
         cache: &CacheProvider,
         invocations: &[TriggerInvocation],
+        sandbox: SandboxMode,
     ) -> Result<Self> {
         let mut sessions = Vec::new();
         let mut configurations = BTreeMap::new();
         let mut members = Vec::new();
         let mut resolution = Vec::new();
         let workspace_configuration = struo_frontend::load_workspace_configuration(workspace)?;
+        let baseline = Digest::of_bytes(&workspace_configuration.canonical_bytes());
         for invocation in invocations {
             let configuration = invocation
                 .configuration
@@ -56,11 +58,15 @@ impl TriggerBatch {
             let index = if let Some(index) = configurations.get(&digest.to_string()) {
                 *index
             } else {
-                let resolved = trigger_configuration(configuration);
+                let mut resolved = trigger_configuration(configuration);
+                // Only a trusted loop uses the direct CLI's execution policy and paths.
+                if sandbox == SandboxMode::default() && digest == baseline {
+                    resolved.path_suffix.clear();
+                }
                 let session = BuildSession::load_workspace_with_configuration(
                     workspace,
                     cache,
-                    SandboxMode::Inputs,
+                    sandbox,
                     &resolved,
                     &KnownChanges::Unknown,
                 )
@@ -270,9 +276,14 @@ check = target_kind(
                     })
                     .collect();
                 let cache = CacheProvider::open_local(external.path().join("cache"));
-                let batch = TriggerBatch::prepare(workspace.path(), &cache, &invocations)
-                    .await
-                    .unwrap();
+                let batch = TriggerBatch::prepare(
+                    workspace.path(),
+                    &cache,
+                    &invocations,
+                    SandboxMode::Inputs,
+                )
+                .await
+                .unwrap();
                 let (mut available, mut high) = (0, pool.limits().memory_bytes);
                 while available < high {
                     let request = available + (high - available).div_ceil(2);
