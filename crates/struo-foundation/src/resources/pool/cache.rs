@@ -12,6 +12,20 @@ pub trait EvictableCache: std::fmt::Debug + Send + Sync {
 }
 
 impl ResourcePool {
+    const RESERVATION_OVERHEAD: u64 = (size_of::<Reservation>() + 2 * size_of::<usize>()) as u64;
+
+    /// Capacity beside retained state before scheduling work. This snapshot
+    /// neither claims memory nor accounts for waiters. Admission still checks both.
+    pub fn unreserved_memory_bytes(&self) -> u64 {
+        if self.limits.memory_bytes == 0 {
+            return u64::MAX;
+        }
+        self.limits
+            .memory_bytes
+            .saturating_sub(self.lock_state().queue.used_memory_bytes())
+            .saturating_sub(Self::RESERVATION_OVERHEAD)
+    }
+
     /// Register before reserving cache memory. Registration does not own the cache.
     pub fn register_cache(&self, cache: &Arc<dyn EvictableCache>) {
         let mut caches = self.caches.lock().unwrap_or_else(PoisonError::into_inner);
@@ -24,8 +38,7 @@ impl ResourcePool {
     /// cache's eviction mutex so admission cannot miss a newly retained entry.
     /// Readers must not retain these reservations while waiting for admission.
     pub fn try_reserve_memory(self: &Arc<Self>, bytes: u64) -> Option<ResourcePermit> {
-        let overhead = size_of::<Reservation>() + 2 * size_of::<usize>();
-        let memory_bytes = bytes.checked_add(overhead as u64)?;
+        let memory_bytes = bytes.checked_add(Self::RESERVATION_OVERHEAD)?;
         if self.limits.memory_bytes != 0 && memory_bytes > self.limits.memory_bytes {
             return None;
         }
