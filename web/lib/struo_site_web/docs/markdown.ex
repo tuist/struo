@@ -67,7 +67,6 @@ defmodule StruoSiteWeb.Docs.Markdown do
       |> HTML.add_heading_anchors()
       |> HTML.rewrite_links()
       |> HTML.wrap_tables()
-      |> fold_reference()
 
     %{
       title: title,
@@ -76,18 +75,6 @@ defmodule StruoSiteWeb.Docs.Markdown do
       headings: headings,
       markdown: source
     }
-  end
-
-  defp fold_reference(html) do
-    case String.split(html, @reference_break, parts: 2) do
-      [overview, reference] ->
-        overview <>
-          ~s(<details data-part="technical-reference"><summary>Technical reference</summary>) <>
-          reference <> "</details>"
-
-      [_] ->
-        html
-    end
   end
 
   @doc """
@@ -127,8 +114,8 @@ defmodule StruoSiteWeb.Docs.Markdown do
   @spec portable(String.t(), String.t()) :: String.t()
   def portable(markdown, site_url) do
     markdown
-    |> String.replace(@reference_break, "## Technical reference")
-    |> String.replace(~r/^::: cards(?: setup)?\n.*?^:::(?:\n|\z)/ms, fn block ->
+    |> String.replace(@reference_break, "")
+    |> String.replace(~r/^::: cards(?: setup| prompt)?\n.*?^:::(?:\n|\z)/ms, fn block ->
       block
       |> String.replace(~r/^:::.*\n?/m, "")
       |> String.replace(~r/^  .*\n?/m, "")
@@ -136,9 +123,11 @@ defmodule StruoSiteWeb.Docs.Markdown do
     end)
     |> String.replace(~r/^::: (?:actions|illustration [\w-]+)\n(.*?)^:::(?:\n|\z)/ms, "\\1")
     |> String.replace(
-      ~r{\]\(/(?:docs/)?((?:guide|reference)[^)]*)\)},
+      ~r{\]\(/(?:docs/)?((?:guide|examples|reference)[^)]*)\)},
       "](#{site_url}/docs-markdown/\\1)"
     )
+    |> String.trim_trailing()
+    |> Kernel.<>("\n\n[Documentation index](#{site_url}/llms.txt)\n")
   end
 
   defp strip_frontmatter("---\n" <> rest) do

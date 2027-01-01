@@ -2,8 +2,7 @@
 
 If your tool needs a build result that another tool already saved, you can read it directly from the cache. Struo's software development kits (SDKs) share a cache format across languages and work without starting the `struo` command.
 
-Choose [Rust](/guide/sdk/rust), [Elixir](/guide/sdk/elixir), [Swift](/guide/sdk/swift),
-[Ruby](/guide/sdk/ruby), [JavaScript](/guide/sdk/javascript), or [C](/guide/sdk/c).
+[Choose a language](#choose-a-language) to try the SDK in your project.
 If you already have a [script](/guide/scripted/), you can cache it without adding a library.
 
 ::: cards

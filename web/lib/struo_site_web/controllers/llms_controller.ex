@@ -21,7 +21,7 @@ defmodule StruoSiteWeb.LlmsController do
 
   defp render_index do
     sections =
-      Enum.map_join(Sidebar.guide_tree() ++ Sidebar.reference_tree(), "\n", fn group ->
+      Enum.map_join(Sidebar.groups(), "\n", fn group ->
         links =
           group
           |> Sidebar.pages()
@@ -37,9 +37,10 @@ defmodule StruoSiteWeb.LlmsController do
 
     If your MCP server offers `struo_search_docs` and `struo_read_docs`, use them for the installed version's documentation.
     Before inspecting a project, call `struo_query_workspace` to check the project path and loading errors.
-    Find the task or project type below. Each link opens Markdown.
-    Read the technical reference on that page for setup and verification,
-    then follow its links for exact commands, manifest fields, and target kinds.
+    Start with [Users](#{Endpoint.url()}/docs-markdown/guide) for project setup,
+    [Providers](#{Endpoint.url()}/docs-markdown/reference/infrastructure/providers) to implement a service,
+    [Examples](#{Endpoint.url()}/docs-markdown/examples) for runnable checks, or
+    [Reference](#{Endpoint.url()}/docs-markdown/reference) for exact commands, settings and tools.
 
     #{sections}
     #{comparisons()}\

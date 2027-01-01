@@ -26,9 +26,10 @@ Each record says:
 
 - the secret's name, such as `registry`;
 - the target and step that asked for it;
-- whether the step got the value;
-- which kind of source it came from, such as `env` for an environment variable;
-- the value's fingerprint, and its version when the source reports one.
+- whether Struo granted the request, found no available source, or failed to read the secret.
+
+Only granted requests include the source kind (such as `env` for an environment
+variable), the value's fingerprint and, when the source reports it, the version.
 
 A record never contains the value. If Struo reuses a step's result, the step doesn't ask
 for the secret and there is no record. The exception is a step that uses
@@ -43,10 +44,10 @@ provider](#where-records-go).
 ## Fingerprints
 
 A fingerprint identifies a value without revealing it, such as `hmac-sha256:9f2c…`.
-The same value has the same fingerprint, so you can see which runs used a leaked
-credential and which machines still use an old one.
+With the same key, the same value has the same fingerprint. You can use it to
+check which runs used a leaked credential.
 
-By default each machine makes its own fingerprints, and its records say so. To compare
+By default each machine uses its own key. To compare
 them across your team, give every machine the same key of at least 32 bytes. Name the
 variable that holds it in `struo.star`:
 

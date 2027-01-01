@@ -63,9 +63,9 @@ run scripts that use remote execution.
 
 ## Read a report again
 
-Struo saves what each of these checks found as a report, which it calls a
-*verification*. The output starts with the report's ID. Pass it to read the report
-again without repeating the work:
+When a check prints a verification ID, Struo has saved a report on your computer.
+Pass that ID to [`struo query verification`](/reference/cli/query/verification)
+to read the report again without repeating the work:
 
 ```sh
 struo query verification <ID>

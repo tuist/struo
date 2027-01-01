@@ -5,9 +5,11 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
   alias StruoSiteWeb.Docs.Sidebar.Group
   alias StruoSiteWeb.Docs.Sidebar.Item
 
-  test "keeps setup and concepts in Reference at their original addresses" do
-    assert Sidebar.tab_for_slug("/docs/guide/getting-started") == :reference
-    assert Sidebar.tab_for_slug("/docs/guide/concepts") == :reference
+  test "each tab owns its landing page and descendants" do
+    assert Sidebar.tab_for_slug("/docs/guide/getting-started") == :guides
+    assert Sidebar.tab_for_slug("/docs/guide/concepts") == :guides
+    assert Sidebar.tab_for_slug("/docs/examples") == :examples
+    assert Sidebar.tab_for_slug("/docs/examples/affected-tests") == :examples
     assert Sidebar.tab_for_slug("/docs/reference") == :reference
     assert Sidebar.tab_for_slug("/docs/reference/cli/exec") == :reference
     assert Sidebar.tab_for_slug("/docs/reference-other") == :guides
@@ -15,28 +17,22 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     assert Sidebar.tab_for_slug("/docs") == :guides
   end
 
-  test "adjacent pages follow reading order without wrapping or linking to groups" do
-    assert Sidebar.adjacent_pages("/docs/guide").previous == nil
-    assert Sidebar.adjacent_pages("/docs/guide").next.slug == "/docs/guide/harness"
-    assert Sidebar.adjacent_pages("/docs/guide/harness").next.slug == "/docs/guide/why"
+  test "service users and implementers have separate reading paths" do
+    assert [%{label: "Infrastructure"}, %{label: "Remote cache"}] =
+             Sidebar.trail("/docs/guide/infrastructure")
 
-    assert Sidebar.adjacent_pages("/docs/guide/getting-started").previous.slug ==
-             "/docs/reference"
-
-    assert Sidebar.adjacent_pages("/docs/reference/prelude/index").next == nil
-    assert Sidebar.adjacent_pages("/docs/reference/events").next == nil
-    assert Sidebar.adjacent_pages("/docs/reference").previous == nil
-    assert Sidebar.adjacent_pages("/docs/unknown") == %{previous: nil, next: nil}
+    assert [%{label: "Provider contracts"}, _] = Sidebar.trail("/docs/reference/events")
+    assert Sidebar.tab_for_slug("/docs/reference/infrastructure/providers") == :providers
   end
 
   test "trees are groups of items with /docs slugs" do
-    for %Group{items: items} <- Sidebar.guide_tree() ++ Sidebar.reference_tree() do
+    for %Group{items: items} <- Sidebar.groups() do
       assert Enum.all?(items, &valid_item?/1)
     end
   end
 
   test "a group with its own page doesn't list that page again" do
-    groups = Sidebar.guide_tree() ++ Sidebar.reference_tree()
+    groups = Sidebar.groups()
     scripts = Enum.find(groups, &(&1.slug == "/docs/guide/scripted"))
 
     assert Enum.count(Sidebar.pages(scripts), &(&1.slug == scripts.slug)) == 1
@@ -64,7 +60,7 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "infrastructure providers are their own group: Tuist, then the rest by name" do
     infrastructure = Enum.find(Sidebar.guide_tree(), &(&1.label == "Infrastructure"))
-    providers = Enum.find(Sidebar.guide_tree(), &(&1.label == "Infrastructure Providers"))
+    providers = Enum.find(Sidebar.guide_tree(), &(&1.label == "Integrations"))
 
     assert Enum.map(providers.items, & &1.label) == [
              "Tuist",
@@ -105,7 +101,7 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
   test "project types have their own expandable list with logos" do
     items = Enum.flat_map(Sidebar.guide_tree(), & &1.items)
     toolchains = Enum.find(items, &(&1.slug == "/docs/guide/graph/ecosystems"))
-    language = Enum.find(items, &(&1.slug == "/docs/guide/language"))
+    language = Enum.find(Sidebar.guide_tree(), &(&1.slug == "/docs/guide/language"))
 
     labels = Enum.map(toolchains.items, & &1.label)
 

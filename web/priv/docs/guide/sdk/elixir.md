@@ -245,17 +245,22 @@ started it exit. Stopping a supervisor therefore stops the builds below it.
 ## Run a command
 
 `Struo.Compute` runs one command on an execution provider and caches its result. The command receives
-only the inputs you pass by digest and returns only the outputs you declare:
+only the inputs you pass by digest and returns only the outputs you declare.
+
+By default, `make` runs at the action root, so it needs both `Makefile` and `src/`
+there. Configure an execution provider with Make and your compiler on the worker.
+This example uses `/srv/app` as the workspace root. The `app` rule must write `out/app`.
 
 ```elixir
 {:ok, cache} = Struo.Cache.open(workspace: "/srv/app")
+{:ok, makefile} = Struo.Cache.put_tree(cache, "/srv/app/Makefile")
 {:ok, source} = Struo.Cache.put_tree(cache, "/srv/app/src")
 compute = Struo.Compute.new()
 
 {:ok, run} =
   Struo.Compute.run(compute, cache, ["make", "-j8", "app"],
     env: %{"PATH" => "/usr/local/bin:/usr/bin:/bin"},
-    inputs: %{"src" => source},
+    inputs: %{"Makefile" => makefile, "src" => source},
     outputs: ["out/app"],
     timeout: :timer.minutes(10)
   )

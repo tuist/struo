@@ -42,9 +42,9 @@ List module files in the root manifest:
 modules(paths = ["modules/*.star"])
 ```
 
-When the workspace root is a `struo.star`, you don't need this entry for a file
-that a package's `struo.star` loads, directly or through other loaded files. Such
-a file is a project module when it exports a target kind. Files that only define
+You don't need this entry for a file that the root `struo.star` loads directly
+or through other loaded files. Such a file is a project module when it exports
+a target kind. Files that only define
 macros are evaluated where they are loaded and are not project modules.
 
 Each file exports one or more target kinds as public symbols, which are module
@@ -1145,9 +1145,11 @@ such a name is never used. Git addresses do not accept header options,
 `allow_not_found`, `capture_errors`, `follow_redirects`, `integrity`,
 `record_sha256` or `authorization_env`.
 
-When several builds ask at once, one answer wins and all of them use it. This needs
-a cache that can create a record only if it does not exist yet. The local cache can.
-An infrastructure provider whose cache cannot makes the action fail.
+When several builds fetch the first answer at once, the local cache picks one
+answer for all of them. With Tuist or another REAPI service, those builds may
+use different answers. Later lookups use the last answer stored. See
+[Retained answers](/reference/infrastructure/cache#retained-answers) for each
+provider's behavior and when Struo refuses a lookup.
 
 ## Deferred Action Planning
 
@@ -1937,7 +1939,7 @@ cached:
 | `toolchain_unavailable` | No installation here matches the record. The message lists those found |
 | `toolchain_changed` | The installation changed while the command ran. The outputs are deleted |
 | `toolchain_path_leak` | A relocatable action wrote the location into an output that `normalize_roots` does not list. The outputs are deleted |
-| `toolchain_guard_unavailable` | The action would run on an infrastructure provider, does not require an instance it names, or the helper program is missing |
+| `toolchain_guard_unavailable` | Struo cannot supervise commands on the selected executor, the action names an instance it does not require, or the helper program is missing |
 
 The helper program is installed beside `struo`. Set `STRUO_TOOLCHAIN_GUARD` if it is
 somewhere else, or if you [build from an SDK](/reference/sdk#pinned-toolchains).
@@ -2108,7 +2110,7 @@ value when the command starts, at most once per run.
 | --- | --- |
 | `"never"` | The default. Requires `cacheable = False`. The action always runs, and its outputs stay in this computer's cache |
 | `"local"` | The secret is not in the cache key, and results stay in this computer's cache |
-| `"identity"` | Struo reads the secret before the cache lookup and adds a fingerprint of it to the cache key. Results are shared only when the root manifest sets [`[secret_fingerprints]`](/reference/manifest#secret-fingerprints) and its variable is set. A later build always checks the secret again |
+| `"identity"` | Struo reads the secret before the cache lookup and adds a fingerprint of it to the cache key. Results are shared only when the root manifest calls [`secret_fingerprints`](/reference/manifest#secret-fingerprints) and its variable is set. A later build always checks the secret again |
 
 `"local"` and `"identity"` reject `cacheable = False`, and `secret_caching` without
 `secrets` is an error.

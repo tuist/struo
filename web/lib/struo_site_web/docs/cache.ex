@@ -42,7 +42,7 @@ defmodule StruoSiteWeb.Docs.Cache do
           page
 
         _ ->
-          page = file |> File.read!() |> Markdown.render()
+          page = file |> StruoSiteWeb.Docs.Reading.source() |> Markdown.render()
           :ets.insert(@table, {file, mtime, page})
           page
       end

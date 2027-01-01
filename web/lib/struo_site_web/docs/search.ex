@@ -72,7 +72,12 @@ defmodule StruoSiteWeb.Docs.Search do
     [group | _] = Sidebar.guide_tree()
 
     for item <- Sidebar.pages(group) do
-      %Result{kind: :page, url: item.slug, title: [{item.label, false}], trail: "Explore"}
+      %Result{
+        kind: :page,
+        url: item.slug,
+        title: [{item.label, false}],
+        trail: tab_label(item.slug)
+      }
     end
   end
 
@@ -298,6 +303,7 @@ defmodule StruoSiteWeb.Docs.Search do
     page.html
     |> Floki.parse_fragment!()
     |> collect(headings, [{nil, []}])
+    |> Enum.reject(&match?({%{id: "read-next"}, _}, &1))
     |> Enum.reverse()
     |> Enum.map(fn {heading, text} ->
       {heading,
@@ -339,16 +345,11 @@ defmodule StruoSiteWeb.Docs.Search do
     end)
   end
 
-  # Each sidebar page with where it sits, such as "Explore › Project Types", in
-  # reading order.
   defp sidebar_pages do
-    for {tab, tree} <- [
-          {"Explore", Sidebar.guide_tree()},
-          {"Reference", Sidebar.reference_tree()}
-        ],
-        group <- tree,
+    for tab <- Sidebar.tabs(),
+        group <- Sidebar.tree_for_tab(tab.id),
         {url, parents} <- group_pages(group) do
-      {url, Enum.join([tab | parents], " › ")}
+      {url, Enum.join(Enum.dedup([tab.text | parents]), " › ")}
     end
   end
 
@@ -365,9 +366,6 @@ defmodule StruoSiteWeb.Docs.Search do
   end
 
   defp tab_label(url) do
-    case Sidebar.tab_for_slug(url) do
-      :reference -> "Reference"
-      _ -> "Explore"
-    end
+    Enum.find(Sidebar.tabs(), &(&1.id == Sidebar.tab_for_slug(url))).text
   end
 end

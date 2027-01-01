@@ -133,6 +133,8 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
            - `struo run app`: compile → start <it>
 
            After **the** diagram.
+
+           [Documentation index](https://example.com/llms.txt)
            """
   end
 
@@ -153,7 +155,7 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
     assert html =~ "After <strong>the</strong> drawing."
 
     assert Markdown.portable(markdown, "https://example.com") ==
-             "1. Run the **tests**.\n\nAfter **the** drawing.\n"
+             "1. Run the **tests**.\n\nAfter **the** drawing.\n\n[Documentation index](https://example.com/llms.txt)\n"
   end
 
   test "portable gives agents links they can open and cards as a list" do
@@ -171,6 +173,8 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
            - [Loops](#loops): Run it.
 
            See [the CLI](https://example.com/docs-markdown/reference/cli) and [mise](https://mise.jdx.dev/).
+
+           [Documentation index](https://example.com/llms.txt)
            """
   end
 
@@ -192,10 +196,11 @@ defmodule StruoSiteWeb.Docs.MarkdownTest do
     """
 
     page = Markdown.render(source)
-    assert [_] = Floki.find(Floki.parse_fragment!(page.html), "details:not([open]) h2#inputs")
+    assert [_] = Floki.find(Floki.parse_fragment!(page.html), "h2#inputs")
+    refute page.html =~ "Technical reference"
     markdown = Markdown.portable(source, "https://example.com")
     assert markdown =~ "https://example.com/docs-markdown/reference/checks"
-    assert markdown =~ "## Technical reference\n\n## Inputs\n\nDeclare files with `input`."
+    assert markdown =~ "## Inputs\n\nDeclare files with `input`."
     refute markdown =~ "Edit a script for me."
   end
 

@@ -222,7 +222,7 @@ result. If your graph leaves out less than CI's did, the review stays
 
 ## Next steps
 
-- [Query Action Evidence](/guide/memory/evidence): see what ran and what changed between
+- [Explain a Build Cache Miss](/guide/memory/evidence): see what ran and what changed between
   runs.
 - [Connect a Coding Agent](/guide/harness): let an agent check for stale reviews.
 - [`struo query evidence` reference](/reference/cli/query/evidence): see every filter.

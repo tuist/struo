@@ -5,22 +5,14 @@ a Struo graph target.
 
 ## Description
 
-`bazel_binary` is created by the
-[`bazel_workspace`](/reference/prelude/bazel_workspace) resolver for every
-rule whose class ends in `_binary` (for example `rust_binary`, `cc_binary`,
-`py_binary`, `go_binary`). Direct authoring in `struo.star` is rejected: the
-resolver must materialize it so the `bazel_label` and `bazel_rule_kind`
-attributes stay tied to real Bazel state.
+[`bazel_workspace`](/reference/prelude/bazel_workspace) creates these targets
+for rule classes ending in `_binary`, such as `cc_binary`. By default, Struo
+also treats an executable `genrule` as a `bazel_binary`. Do not declare
+`bazel_binary` in `struo.star`.
 
-Build selects the default, hidden, and validation output closure from
-Bazel's pinned selected-graph analysis bridge. Struo supplies demanded
-repositories and executes supported actions without native dependency solving.
-Spawns have declared inputs, outputs and environments. Spawn caching requires
-complete `toolchain_inputs` on the workspace seed. File writes and supported
-aliases use cacheable Struo primitives. Required runfiles-tree actions remain
-unsupported. Unknown required action contracts fail explicitly without native
-fallback. See the
-[Bazel page](/guide/graph/bazel) for analysis prerequisites and limits.
+By default, you can build and run supported binaries without installing Bazel.
+If you use `native_tool` to analyze a `MODULE.bazel` workspace, you can build
+the binary but cannot run it with `struo run`.
 
 ## Attributes
 
@@ -29,27 +21,24 @@ fallback. See the
 | `bazel_label` | string | yes |  | Fully qualified Bazel label of the binary rule, for example `//src:kura`. Set by the resolver. |
 | `bazel_rule_kind` | string | yes |  | Bazel rule class, for example `rust_binary`. Set by the resolver. |
 | `bazel` | string | no | `bazel` | Bazel executable forwarded from the workspace seed. |
-| `env` | map&lt;string,string&gt; | no | `{}` | Declared environment forwarded from the workspace seed. Empty values override inherited host variables; native `aquery` action environments take precedence. |
-| `toolchain_inputs` | list&lt;string&gt; | no | `[]` | Complete implicit host toolchain inputs, forwarded from the workspace seed. Required for spawn caching. |
+| `env` | map&lt;string,string&gt; | no | `{}` | Environment variables from the workspace. |
+| `toolchain_inputs` | list&lt;string&gt; | no | `[]` | Host toolchain paths from the workspace. With `native_tool`, list all implicit toolchain inputs to cache build commands. |
 | `test_env` | map&lt;string,string&gt; | no | `{}` | Test runtime environment forwarded from the workspace seed. |
 
 ## Providers and verbs
 
-The target emits `bazel_binary` and `bazel_target` and exposes the `build`
-and `run` verbs. Graph-owned run execution remains unsupported despite
-the declared verb. It does not expose `test`.
+The target provides `bazel_binary` and `bazel_target` and supports `build`
+and `run` by default.
 
 ## Direct use
 
 ```sh
 struo build bz_src_kura
+struo run bz_src_kura
 ```
 
-`struo run` fails for graph-owned Bazel targets. Compatibility-wrapper
-`bazel run` calls pass through to native Bazel outside graph-owned execution.
-
-See the [`bazel_workspace`](/reference/prelude/bazel_workspace) reference for
-the workspace-level attributes that control graph enumeration.
+See the [Bazel guide](/guide/graph/bazel) for how to find runfiles and when
+`struo bazel` passes commands to an installed Bazel.
 
 ## Sources
 

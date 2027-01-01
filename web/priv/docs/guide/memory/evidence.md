@@ -1,26 +1,26 @@
 # Explain a Build Cache Miss
 
-If a build step ran when you expected Struo to reuse a result, compare its last two runs. Struo records whether each step used the cache and what went into the decision.
+A cache miss means Struo couldn't reuse a saved result. If a step ran again after a change you thought was unrelated, compare the inputs Struo tracked for the two runs.
 
-For builds and tests, you can often see which input changed. For scripts, you may only see that the inputs differ.
+For example, a build can use the same source files but a different compiler. Struo can often point to the tool that changed. For scripts, the records may show only that the inputs differ.
 
-::: cards
-- checkup_list [Explain a cache miss](/reference/cli/query/evidence): Look for changes that explain why a step ran again.
+::: cards prompt
+- checkup_list [Evidence command reference](/reference/cli/query/evidence): Compare saved results for the same step.
 
-  Investigate one action's cache behavior in this project. Read https://struo.run/docs-markdown/guide/memory/evidence for exact steps and evidence fields.
+  Why did this step run again? Ask which step I mean if I haven't named it. Use Struo's saved records to compare two runs of that step. Show the commands, cache results and any inputs you can prove changed.
 
-  Ask which action to inspect, then compare its latest records and show status, cache, action_digest, and input_digest. Compare input_fingerprint entries when present; report when evidence cannot identify an input. If another run is needed, inspect the command and its dependencies first and run it only if it has local, repeatable effects. Make any input-change experiment in a disposable copy, not over my source files. Report exact commands and observed digests.
+  Compare action_digest and input_digest, then input_fingerprint entries when available. If you can't match both records to the step or identify a particular input, say what's missing. Don't rerun anything or change files.
 
-  Keep changes local. Do not deploy, publish, access remote execution, delete records, or commit.
+  Read https://struo.run/docs-markdown/guide/memory/evidence for the queries and field meanings.
 :::
 
 <!-- reference -->
 
 ## Run and query an action
 
-This walkthrough uses `sort.sh` from the
-[Scripts page](/guide/scripted/) and [`jq`](https://jqlang.org/) to read JSON. Give
-the script a new input, so it has work to do:
+To investigate an existing build, [filter by target](#filter-evidence-by-subject). To try a cache miss yourself, copy `sort.sh` from [Scripts](/guide/scripted/) into an empty directory. Run only this script there so the newest records belong to it. The queries use [`jq`](https://jqlang.org/) to read JSON.
+
+Give the script a new input:
 
 ```sh
 printf 'Sam\nAlex %s\n' "$(date +%s)" > names.txt
@@ -44,8 +44,9 @@ struo --format json query evidence \
 ```
 
 `cache` is `miss` because the script had to run. The two digests are fingerprints:
-`input_digest` changes when an input file changes, and `action_digest` changes when
-anything that affects the result does.
+`input_digest` identifies the tracked input files and their contents, while
+`action_digest` also accounts for the command and its settings. If the script
+reads an undeclared file, changing it can leave both digests unchanged.
 
 Run the script again without changing anything, then repeat the query:
 
@@ -83,8 +84,7 @@ Add `--status failed` to see failures, or `--limit 10` for the newest ten record
 Every option is in the
 [`struo query evidence` reference](/reference/cli/query/evidence).
 
-Scripts and other `struo exec` commands have no target name. Find them in the JSON
-output, where `subject.id` is the action's digest.
+Scripts and other `struo exec` commands have no target name. Match `subject.id` to the `action=` value Struo printed for each run. Changing an input changes this ID, so filtering by the old ID alone can hide the miss.
 
 A script that runs only because another script `needs` it has no record of its own.
 You see one record, for the script you started. To get a record for the other script,
@@ -97,7 +97,7 @@ builds and tests, `input_fingerprint` lists what the action depended on, and eac
 entry has a category, a label, and a digest:
 
 ```sh
-struo --format json query evidence cli:build | jq '.[-2:] | map(.input_fingerprint)'
+struo --format json query evidence cli:build --limit 2 | jq 'map(.input_fingerprint)'
 ```
 
 An entry with the same category and label but a different digest is what changed, such

@@ -1,8 +1,14 @@
-# Your project
+# Guides
 
 Start with one task your team repeats. If a script packages a folder, Struo can reuse the archive when the files haven't changed. The rest of your build can stay as it is.
 
-[Connect your agent](/guide/harness) to find out what Struo can read from your existing project files and what you'd need to describe yourself.
+- [Get started](/guide/getting-started) to install Struo and run your first task.
+- [Find your project type](/guide/graph/ecosystems) to see what Struo can read from your existing files.
+- [Connect your agent](/guide/harness) to inspect your project without running a build.
+
+Want to try Struo outside your project? [Run an example](/examples) in a temporary directory.
+
+If you run a service that other teams will connect to Struo, start with [Building a Provider](/reference/infrastructure/providers).
 
 ::: cards
 - folders [Explore my project](/reference/cli/query): Ask your agent what Struo recognizes and where you could reuse work.

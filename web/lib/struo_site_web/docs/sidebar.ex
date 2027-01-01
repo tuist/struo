@@ -2,9 +2,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   @moduledoc """
   Documentation navigation trees, top navigation, and footer.
 
-  Two trees are selected by URL prefix (`tab_for_slug/1`): the reference tree
-  under `/docs/reference` and the guide tree everywhere else. Slugs are the full
-  `/docs/...` paths, so no path rewriting is needed at render time.
+  Each tab owns a tree of full `/docs/...` paths.
 
   A group may have its own page, the introduction to its section. The sidebar
   links the group's label to it instead of listing it as an item.
@@ -17,7 +15,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
 
   defmodule Group do
     @moduledoc false
-    defstruct [:label, :slug, items: []]
+    defstruct [:label, :slug, :icon, items: []]
   end
 
   @statuses %{
@@ -56,15 +54,19 @@ defmodule StruoSiteWeb.Docs.Sidebar do
     |> Enum.find(&(&1.slug == slug and &1.status != nil))
   end
 
+  @provider_guide "/docs/reference/infrastructure/providers"
+
   @doc "Top navigation shown in the docs header."
-  def nav do
+  def tabs do
     [
-      %{text: "Explore", href: "/docs", external: false},
-      %{text: "Reference", href: "/docs/reference", external: false},
-      %{text: "Releases", href: "https://github.com/tuist/struo/releases", external: true},
-      %{text: "GitHub", href: "https://github.com/tuist/struo", external: true}
+      %{id: :guides, text: "Users", href: "/docs/guide"},
+      %{id: :providers, text: "Providers", href: @provider_guide},
+      %{id: :examples, text: "Examples", href: "/docs/examples"},
+      %{id: :reference, text: "Reference", href: "/docs/reference"}
     ]
   end
+
+  def groups, do: Enum.flat_map(tabs(), &tree_for_tab(&1.id))
 
   @doc "Footer text."
   def footer do
@@ -72,41 +74,47 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   end
 
   @doc "Which tab (and therefore tree) a slug belongs to."
-  def tab_for_slug(slug) when slug in ["/docs/guide/getting-started", "/docs/guide/concepts"],
-    do: :reference
-
+  def tab_for_slug("/docs/examples"), do: :examples
+  def tab_for_slug("/docs/examples/" <> _), do: :examples
+  def tab_for_slug(@provider_guide), do: :providers
   def tab_for_slug("/docs/reference"), do: :reference
   def tab_for_slug("/docs/reference/" <> _), do: :reference
   def tab_for_slug(_), do: :guides
 
   def tree_for_tab(:reference), do: reference_tree()
-  def tree_for_tab(_), do: guide_tree()
+
+  def tree_for_tab(:examples) do
+    [
+      %Group{
+        label: "Examples",
+        icon: "bulb",
+        slug: "/docs/examples",
+        items: [
+          %Item{label: "Restore a cached file", slug: "/docs/examples/restore-a-file"},
+          %Item{label: "Trace a script dependency", slug: "/docs/examples/script-dependency"},
+          %Item{label: "Preview affected tests", slug: "/docs/examples/affected-tests"}
+        ]
+      }
+    ]
+  end
+
+  def tree_for_tab(:guides), do: guide_tree()
+
+  def tree_for_tab(:providers) do
+    [
+      %Group{
+        label: "Providers",
+        icon: "server",
+        items: [%Item{label: "Building a provider", slug: @provider_guide}]
+      }
+    ]
+  end
 
   def item_active?(%Item{slug: slug}, current_slug) when is_binary(slug), do: slug == current_slug
   def item_active?(%Item{}, _current_slug), do: false
 
   def item_or_children_active?(%Item{slug: slug, items: items}, current_slug) do
     slug == current_slug or Enum.any?(items, &item_or_children_active?(&1, current_slug))
-  end
-
-  @doc "Adjacent pages in reading order, excluding navigation-only groups."
-  def adjacent_pages(slug) do
-    pages =
-      slug
-      |> tab_for_slug()
-      |> tree_for_tab()
-      |> Enum.flat_map(&pages/1)
-
-    case Enum.find_index(pages, &(&1.slug == slug)) do
-      nil ->
-        %{previous: nil, next: nil}
-
-      index ->
-        %{
-          previous: if(index > 0, do: Enum.at(pages, index - 1)),
-          next: Enum.at(pages, index + 1)
-        }
-    end
   end
 
   @doc """
@@ -153,49 +161,66 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   def guide_tree do
     [
       %Group{
-        label: "Your project",
+        label: "Users",
+        icon: "book",
         slug: "/docs/guide",
         items: [
+          %Item{label: "Getting started", slug: "/docs/guide/getting-started"},
+          %Item{label: "Key concepts", slug: "/docs/guide/concepts"},
           %Item{label: "Connect your agent", slug: "/docs/guide/harness"},
           %Item{label: "Why Struo", slug: "/docs/guide/why"},
           %Item{label: "Bazel alternatives", slug: "/docs/guide/bazel-alternatives"}
         ]
       },
       %Group{
-        label: "Build performance",
+        label: "Build caching",
+        icon: "database",
         items: [
           %Item{
             label: "Incremental builds",
             slug: "/docs/guide/local-execution/incremental-builds"
           },
-          %Item{label: "Local build cache", slug: "/docs/guide/local-execution/local-cache"},
+          %Item{label: "Local cache", slug: "/docs/guide/local-execution/local-cache"},
           %Item{label: "CI build cache", slug: "/docs/guide/ci"},
-          %Item{label: "Explain a cache miss", slug: "/docs/guide/memory/evidence"},
-          %Item{label: "Remote execution", slug: "/docs/guide/infrastructure/remote-execution"},
-          %Item{label: "Limit memory use", slug: "/docs/guide/local-execution/memory-limits"}
+          %Item{label: "Cache misses", slug: "/docs/guide/memory/evidence"}
+        ]
+      },
+      %Group{
+        label: "Execution",
+        icon: "player_play",
+        items: [
+          %Item{label: "Memory limits", slug: "/docs/guide/local-execution/memory-limits"},
+          %Item{
+            label: "Terminal integration",
+            slug: "/docs/guide/local-execution/terminal-controls"
+          },
+          %Item{label: "Sound", slug: "/docs/guide/local-execution/sound"}
         ]
       },
       %Group{
         label: "Tests and checks",
+        icon: "circle_check",
         items: [
-          %Item{label: "Run affected tests", slug: "/docs/guide/graph/test-selection"},
-          %Item{label: "Split tests across jobs", slug: "/docs/guide/graph/test-sharding"},
-          %Item{label: "Run tests", slug: "/docs/guide/graph/testing"},
-          %Item{label: "Reuse lint checks", slug: "/docs/guide/graph/linting"}
+          %Item{label: "Testing", slug: "/docs/guide/graph/testing"},
+          %Item{label: "Test selection", slug: "/docs/guide/graph/test-selection"},
+          %Item{label: "Test sharding", slug: "/docs/guide/graph/test-sharding"},
+          %Item{label: "Linting", slug: "/docs/guide/graph/linting"}
         ]
       },
       %Group{
-        label: "Reuse script results",
+        label: "Scripts",
+        icon: "file_text",
         slug: "/docs/guide/scripted",
         items: [
-          %Item{label: "Track inputs and outputs", slug: "/docs/guide/scripted/caching"},
-          %Item{label: "Declare tools", slug: "/docs/guide/scripted/dependencies"},
-          %Item{label: "Connect scripts", slug: "/docs/guide/scripted/connecting"},
-          %Item{label: "Check for missing inputs", slug: "/docs/guide/scripted/verification"}
+          %Item{label: "Inputs and outputs", slug: "/docs/guide/scripted/caching"},
+          %Item{label: "Script tools", slug: "/docs/guide/scripted/dependencies"},
+          %Item{label: "Connecting scripts", slug: "/docs/guide/scripted/connecting"},
+          %Item{label: "Input verification", slug: "/docs/guide/scripted/verification"}
         ]
       },
       %Group{
-        label: "Use your existing build",
+        label: "Projects",
+        icon: "list_tree",
         items: [
           %Item{
             label: "Project types",
@@ -226,7 +251,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
               %Item{
                 label: "Bazel",
                 slug: "/docs/guide/graph/bazel",
-                icon: "bazel"
+                icon: "bazel",
+                status: :experimental
               },
               %Item{
                 label: "Blood",
@@ -285,35 +311,34 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 status: :experimental
               }
             ]
-          },
-          %Item{
-            label: "Build definitions",
-            slug: "/docs/guide/language",
-            items: [
-              %Item{
-                label: "Syntax",
-                slug: "/docs/guide/syntax",
-                items: [%Item{label: "Starlark", slug: "/docs/guide/graph/starlark"}]
-              },
-              %Item{
-                label: "Graph",
-                slug: "/docs/guide/graph",
-                items: [
-                  %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
-                  %Item{
-                    label: "System Dependencies",
-                    slug: "/docs/guide/graph/system-dependencies"
-                  }
-                ]
-              }
-            ]
           }
         ]
       },
       %Group{
-        label: "Automate workflows",
+        label: "Language",
+        icon: "language",
+        slug: "/docs/guide/language",
         items: [
+          %Item{
+            label: "Graph",
+            slug: "/docs/guide/graph",
+            items: [
+              %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
+              %Item{
+                label: "System Dependencies",
+                slug: "/docs/guide/graph/system-dependencies"
+              }
+            ]
+          },
           %Item{label: "Loops", slug: "/docs/guide/loops"},
+          %Item{label: "Syntax", slug: "/docs/guide/syntax"},
+          %Item{label: "Starlark", slug: "/docs/guide/graph/starlark"}
+        ]
+      },
+      %Group{
+        label: "CI workflows",
+        icon: "git_branch",
+        items: [
           %Item{
             label: "Triggers",
             slug: "/docs/guide/infrastructure/triggers",
@@ -338,14 +363,17 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       },
       %Group{
         label: "Infrastructure",
-        slug: "/docs/guide/infrastructure",
+        icon: "server",
         items: [
+          %Item{label: "Remote cache", slug: "/docs/guide/infrastructure"},
+          %Item{label: "Remote execution", slug: "/docs/guide/infrastructure/remote-execution"},
           %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
           %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"}
         ]
       },
       %Group{
-        label: "Infrastructure Providers",
+        label: "Integrations",
+        icon: "cloud_computing",
         items: [
           %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
           %Item{
@@ -361,17 +389,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
-        label: "Follow a build",
-        items: [
-          %Item{
-            label: "Terminal Integration",
-            slug: "/docs/guide/local-execution/terminal-controls"
-          },
-          %Item{label: "The Sound of Your Build", slug: "/docs/guide/local-execution/sound"}
-        ]
-      },
-      %Group{
         label: "Security",
+        icon: "lock",
         slug: "/docs/guide/security",
         items: [
           %Item{label: "Secrets", slug: "/docs/guide/security/secrets"},
@@ -381,6 +400,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       },
       %Group{
         label: "Coding Agents",
+        icon: "message_circle",
         items: [
           %Item{label: "What Agents Can Do", slug: "/docs/guide/agent-playbook"},
           %Item{
@@ -394,6 +414,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       },
       %Group{
         label: "SDKs",
+        icon: "package",
         slug: "/docs/guide/sdk",
         items: [
           %Item{label: "Rust", slug: "/docs/guide/sdk/rust", icon: "rust"},
@@ -407,34 +428,31 @@ defmodule StruoSiteWeb.Docs.Sidebar do
     ]
   end
 
+  def provider_contracts do
+    %Group{
+      label: "Provider contracts",
+      icon: "server",
+      slug: "/docs/reference/infrastructure",
+      items: [
+        %Item{label: "Cache contract", slug: "/docs/reference/infrastructure/cache"},
+        %Item{label: "Execution contract", slug: "/docs/reference/infrastructure/execution"},
+        %Item{
+          label: "Artifact service contract",
+          slug: "/docs/reference/infrastructure/artifacts"
+        },
+        %Item{label: "Live run event protocol", slug: "/docs/reference/events"}
+      ]
+    }
+  end
+
   def reference_tree do
     [
       %Group{
         label: "Reference",
+        icon: "books",
         slug: "/docs/reference",
         items: [
-          %Item{label: "Getting Started", slug: "/docs/guide/getting-started"},
-          %Item{label: "Key Concepts", slug: "/docs/guide/concepts"},
           %Item{label: "Manifest", slug: "/docs/reference/manifest"},
-          %Item{
-            label: "Infrastructure Providers",
-            slug: "/docs/reference/infrastructure",
-            items: [
-              %Item{label: "Cache Contract", slug: "/docs/reference/infrastructure/cache"},
-              %Item{
-                label: "Execution Contract",
-                slug: "/docs/reference/infrastructure/execution"
-              },
-              %Item{
-                label: "Artifact Service Contract",
-                slug: "/docs/reference/infrastructure/artifacts"
-              },
-              %Item{
-                label: "Become a Provider",
-                slug: "/docs/reference/infrastructure/providers"
-              }
-            ]
-          },
           %Item{
             label: "Modules",
             slug: "/docs/reference/modules",
@@ -446,37 +464,28 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ]
           },
           %Item{label: "Memory", slug: "/docs/reference/memory"},
-          %Item{label: "Cache CLI", slug: "/docs/reference/cache-cli"},
+          %Item{label: "Cache operations", slug: "/docs/reference/cache-cli"},
           %Item{label: "Checks", slug: "/docs/reference/checks"},
           %Item{label: "Progress File", slug: "/docs/reference/progress"},
           %Item{label: "SDKs", slug: "/docs/reference/sdk"}
         ]
       },
+      provider_contracts(),
+      %Group{
+        label: "Model Context Protocol",
+        icon: "webhook",
+        slug: "/docs/reference/mcp",
+        items: [%Item{label: "Tools", slug: "/docs/reference/mcp/tools"}]
+      },
       %Group{
         label: "Commands",
+        icon: "devices_code",
         slug: "/docs/reference/cli",
-        items: [
-          %Item{label: "artifact", slug: "/docs/reference/cli/artifact"},
-          %Item{label: "auth", slug: "/docs/reference/cli/auth"},
-          %Item{label: "build", slug: "/docs/reference/cli/build"},
-          %Item{label: "cache", slug: "/docs/reference/cli/cache"},
-          %Item{label: "connect", slug: "/docs/reference/cli/connect"},
-          %Item{label: "edit", slug: "/docs/reference/cli/edit"},
-          %Item{label: "evidence", slug: "/docs/reference/cli/evidence"},
-          %Item{label: "exec", slug: "/docs/reference/cli/exec"},
-          %Item{label: "lint", slug: "/docs/reference/cli/lint"},
-          %Item{label: "lock", slug: "/docs/reference/cli/lock"},
-          %Item{label: "loop", slug: "/docs/reference/cli/loop"},
-          %Item{label: "mcp", slug: "/docs/reference/cli/mcp"},
-          %Item{label: "query", slug: "/docs/reference/cli/query"},
-          %Item{label: "run", slug: "/docs/reference/cli/run"},
-          %Item{label: "runtime", slug: "/docs/reference/cli/runtime"},
-          %Item{label: "test", slug: "/docs/reference/cli/test"},
-          %Item{label: "toolchain", slug: "/docs/reference/cli/toolchain"}
-        ]
+        items: commands("/docs/reference/cli")
       },
       %Group{
         label: "Target Kinds",
+        icon: "stack_2",
         slug: "/docs/reference/prelude",
         items: [
           target_group(
@@ -569,19 +578,23 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 zig_configure_binary zig_configure_test)
           )
         ]
-      },
-      %Group{
-        label: "Model Context Protocol",
-        slug: "/docs/reference/mcp",
-        items: [
-          %Item{label: "Tools", slug: "/docs/reference/mcp/tools"}
-        ]
-      },
-      %Group{
-        label: "Live Run Event Protocol",
-        slug: "/docs/reference/events"
       }
     ]
+  end
+
+  defp commands("/docs/" <> path = slug) do
+    root = Path.join(StruoSiteWeb.Docs.root(), path)
+
+    for file <- Path.wildcard(Path.join(root, "*.md")), Path.basename(file) != "index.md" do
+      name = Path.basename(file, ".md")
+      child = slug <> "/" <> name
+
+      %Item{
+        label: name,
+        slug: child,
+        items: if(File.dir?(Path.rootname(file)), do: commands(child), else: [])
+      }
+    end
   end
 
   defp target_group(label, kinds) do

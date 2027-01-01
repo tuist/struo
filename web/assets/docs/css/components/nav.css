@@ -1,5 +1,3 @@
-/* The bar of the marketing pages, with the documentation's two parts in
-   place of the site links. */
 #docs-nav {
   display: flex;
   position: sticky;
@@ -191,9 +189,42 @@
   }
 }
 
-/* The bar has no room for the social links beside the brand and the tabs. */
-@media (max-width: 480px) {
+@media (max-width: 780px) {
+  #docs-nav,
+  #docs-nav > [data-part="header"],
+  #docs-nav > [data-part="header"] > [data-part="tabs"] {
+    gap: 12px;
+  }
+
+  #docs-nav [data-part="logo-text"],
   #docs-nav > [data-part="socials"] > [data-part="social-link"] {
     display: none;
+  }
+}
+
+@media (max-width: 410px) {
+  #docs-nav {
+    padding-inline: 8px;
+  }
+
+  #docs-nav > [data-part="header"] > [data-part="tabs"] {
+    gap: 8px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 360px) {
+  #docs-nav > [data-part="header"] > [data-part="logo-link"] > [data-part="logo"] {
+    height: 18px;
+  }
+
+  #docs-nav,
+  #docs-nav > [data-part="header"] {
+    gap: 4px;
+  }
+
+  #docs-nav > [data-part="header"] > [data-part="tabs"] {
+    font-size: 12px;
+    gap: 6px;
   }
 }

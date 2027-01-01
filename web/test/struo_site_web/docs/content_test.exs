@@ -2,12 +2,11 @@ defmodule StruoSiteWeb.Docs.ContentTest do
   use ExUnit.Case, async: true
 
   alias StruoSiteWeb.Docs
-  alias StruoSiteWeb.Docs.Markdown
   alias StruoSiteWeb.Docs.Sidebar
 
-  test "sidebar pages resolve and all guides and target kinds are discoverable" do
+  test "every documentation page appears in exactly one sidebar" do
     slugs =
-      (Sidebar.guide_tree() ++ Sidebar.reference_tree())
+      Sidebar.groups()
       |> Enum.flat_map(&Sidebar.pages/1)
       |> Enum.map(& &1.slug)
 
@@ -20,17 +19,19 @@ defmodule StruoSiteWeb.Docs.ContentTest do
     for file <- Path.wildcard(Path.join(Docs.root(), "**/*.md")) do
       slug = page_slug(file)
 
-      if !String.starts_with?(slug, "/docs/reference/cli/") do
-        assert slug in slugs, "published page is absent from navigation: #{slug}"
-      end
+      assert slug in slugs, "published page is absent from navigation: #{slug}"
     end
   end
 
   test "documentation links resolve to pages and existing anchors" do
     pages =
       Map.new(Path.wildcard(Path.join(Docs.root(), "**/*.md")), fn file ->
-        page = file |> File.read!() |> Markdown.render()
+        {:ok, page} = Docs.get_page(segments(page_slug(file)))
         tree = Floki.parse_fragment!(page.html)
+        assert [_] = Floki.find(tree, "h2#read-next")
+        related = Floki.attribute(tree, "#read-next ~ ul a", "href")
+        assert length(Enum.uniq(related)) >= 2, file
+        refute page_slug(file) in related, file
 
         {file,
          %{

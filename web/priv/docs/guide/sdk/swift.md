@@ -227,17 +227,23 @@ you cancel the task that runs it.
 ## Run a command
 
 `StruoCompute` runs one command on an execution provider and caches its result. The command receives
-only the inputs you pass by digest and returns only the outputs you declare:
+only the inputs you pass by digest and returns only the outputs you declare.
+
+By default, `make` runs at the action root, so it needs both `Makefile` and `src/`
+there. Configure an execution provider with Make and your compiler on the worker.
+Set `workspaceURL` to the workspace root and `outputURL` to the local destination
+for the binary. The `app` rule must write `out/app`.
 
 ```swift
 let cache = StruoCache(workspaceRoot: workspaceURL)
+let makefile = try await cache.putTree(at: workspaceURL.appendingPathComponent("Makefile"))
 let source = try await cache.putTree(at: workspaceURL.appendingPathComponent("src"))
 
 let run = try await StruoCompute().run(
     StruoAction(
         ["make", "-j8", "app"],
         env: ["PATH": "/usr/local/bin:/usr/bin:/bin"],
-        inputs: ["src": source],
+        inputs: ["Makefile": makefile, "src": source],
         outputs: ["out/app"],
         timeout: 600
     ),

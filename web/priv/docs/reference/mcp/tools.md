@@ -20,7 +20,8 @@ Matches `struo query artifacts <target>`. Returns verb support, provider declara
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -57,7 +58,8 @@ Requires `struo mcp --allow-run`. Matches `struo artifact export <target>`. Pack
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -97,7 +99,8 @@ Requires `struo mcp --allow-run` and authorization to publish to the selected in
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -127,7 +130,8 @@ Enter a question or keywords (up to 256 characters) to find features, commands, 
   },
   "required": [
     "query"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -156,7 +160,8 @@ Pass an id from `struo_search_docs`, including its #heading for a single section
   },
   "required": [
     "page"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -177,7 +182,8 @@ Call this first when filesystem tools and the Struo server may have different wo
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
@@ -290,7 +296,8 @@ Reads data-only root manifest metadata and activation state without loading the 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
@@ -433,7 +440,8 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, v
   },
   "required": [
     "trigger"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -750,7 +758,8 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
   },
   "required": [
     "operations"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -779,7 +788,8 @@ Requires `struo mcp --allow-run`. Replaces the activated snapshot separately fro
   },
   "required": [
     "revision"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -842,7 +852,8 @@ Matches the event and ref against the activated declaration's event and ref patt
   "required": [
     "id",
     "event"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -905,7 +916,8 @@ Requires `struo mcp --allow-run`. Executes the activated exact configured invoca
   "required": [
     "id",
     "event"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -935,7 +947,8 @@ Returns the same record shape as `struo query targets --format json`: one entry 
       "type": "string",
       "description": "Restrict results to a target kind discovered through `struo_list_target_kinds`."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -972,7 +985,8 @@ Returns the same record `struo query verbs <target> --format json` emits: the ta
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1010,7 +1024,8 @@ Returns the target kind schema (the typed contract a target of that kind must ma
   },
   "required": [
     "kind"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1065,7 +1080,8 @@ Returns the same record as `struo query example <kind> <slug> --format json`: th
   "required": [
     "kind",
     "slug"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1098,7 +1114,8 @@ Lightweight discovery entry point. Returns matching target kinds with documentat
       "type": "string",
       "description": "Short ecosystem, target-kind family, or intent text copied from the user's request."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1132,7 +1149,8 @@ Use this when no discovered target kind covers an external rule or plugin. The r
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
@@ -1189,7 +1207,8 @@ Fetches an authoritative external rule, plugin, registry record, or build-system
   },
   "required": [
     "url"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1225,7 +1244,8 @@ Reads one workspace-relative module file, evaluates it with the public Struo dec
   },
   "required": [
     "path"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1246,7 +1266,7 @@ Reads one workspace-relative module file, evaluates it with the public Struo dec
 
 Return one resolved target with its sources, dependency roles, typed attributes, verbs, and providers.
 
-Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one target id. Includes default dependencies in `deps`, named roles in `dependency_edges`, typed attribute values, exposed verbs, emitted providers, and manifest diagnostics. Use this before editing a target to learn its current shape.
+Pass the `id` from a `struo_query_targets` summary. The full target has its ID in `label.id`, default dependencies in `deps`, named roles in `dependency_edges`, and typed values in `attrs`. Inspect these before editing the target.
 
 **Input schema**
 
@@ -1261,7 +1281,8 @@ Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1292,7 +1313,8 @@ Returns every target with a `test` verb, including its target kind, dependencies
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
@@ -1330,7 +1352,8 @@ Maps changed paths to test targets using graph relationships, declared inputs, a
       },
       "description": "Workspace-relative changed paths. An empty list returns every test target."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1405,6 +1428,8 @@ Returns a `struo.portable_test_plan.v1` document with selection reasons, stable 
 
 Run test targets by id, or run tests affected by changed workspace paths.
 
+Requires `struo mcp --allow-run`.
+
 Schedules selected test scopes through a shared local queue. Batches with longer historical uncached durations are queued first, and idle workers dynamically take the next batch. Explicit `target` or `targets` produce an exact plan; otherwise `changed_paths` drive conservative graph selection. With exactly one target, `test_unit` runs a stable unit returned by `struo_query_test_manifest` when the target kind declares filtering support. With exactly one target, `test_batch` reruns one batch ID from the target's current plan without splitting its fixture scope. It conflicts with `test_unit` and changed paths. Unknown or obsolete IDs fail before execution and suggest current batches. The matching command is `struo test <target> --test-batch <id> --format json`. `jobs` caps workers without changing plan or batch identity. Set `summary_only` for compact normalized totals without case-level records. The result's `plan` is the work that just executed. Its `next_plan` is recomputed after complete runs refresh discovery, so use that field to assess file or case batching for the next run. The result also includes actual schedule attempts and normalized test results. Failed tests are returned as normal tool content with `success: false` rather than a tool protocol error, so agents can inspect failures and iterate. The matching command-line operations are `struo test --changed-path <path> --jobs <count> --format json` and `struo test <target> --test-unit <unit> --format json`.
 
 **Input schema**
@@ -1449,7 +1474,8 @@ Schedules selected test scopes through a shared local queue. Batches with longer
       "type": "boolean",
       "description": "Replace case-level normalized results with compact struo.test_results_summary.v1 totals."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1514,7 +1540,8 @@ Reads retained normalized results without graph evaluation, discovery updates, o
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1551,7 +1578,8 @@ Returns an immutable `struo.test_manifest.v1` projection of the target's current
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1593,7 +1621,8 @@ Returns actual schedule attempts recorded by `struo_run_tests` or `struo test --
       "default": 20,
       "description": "Newest matching attempts to return."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1634,7 +1663,8 @@ Returns the same struo.verification.v1 record as `struo query verification <id> 
   },
   "required": [
     "id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1710,7 +1740,8 @@ Returns the same record shape as `struo query evidence --format json`: durable a
       "default": false,
       "description": "List every findings record with its freshness instead of grouping."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1773,7 +1804,8 @@ Returns the runs of `loop` targets that `struo run <loop>` started here. Each ru
       "default": 20,
       "description": "Newest runs to return."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1818,7 +1850,8 @@ Returns the access records of one loop run: each secret a step read and each out
   },
   "required": [
     "run"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -1861,7 +1894,8 @@ Returns the same record as `struo query graph-fingerprint --format json`: a sing
       "default": true,
       "description": "Fold the root `struo.star` manifest into the digest."
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1892,7 +1926,8 @@ Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
@@ -1931,7 +1966,8 @@ Matches `struo query toolchain-facts [instance]`. Reads the root `toolchain(...)
     "instance": {
       "type": "string"
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -1969,7 +2005,8 @@ Matches `struo query check-toolchain-facts [instance] [--executor NAME]...`. Mea
       },
       "maxItems": 2
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -2016,7 +2053,8 @@ Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [i
     "prune_sets": {
       "type": "boolean"
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -2050,7 +2088,8 @@ Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[
         "type": "string"
       }
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -2114,7 +2153,8 @@ Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fie
   },
   "required": [
     "instance"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2143,7 +2183,8 @@ Reads a workspace-relative script, validates its shebang and `struo` directives,
   },
   "required": [
     "path"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2197,7 +2238,8 @@ Opt-in tool exposed only when the Model Context Protocol server starts with `str
   },
   "required": [
     "path"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2244,7 +2286,8 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2286,7 +2329,8 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2339,7 +2383,8 @@ Runs the same declared action analysis used by the graph, bypasses the action ca
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2379,7 +2424,8 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2421,7 +2467,8 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2442,6 +2489,8 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 
 Return the latest persisted status for a runtime session.
 
+Requires `struo mcp --allow-run`.
+
 Reads `.struo/runtime/<session_id>/session.json` and returns the latest status. Status values include `starting`, `running`, `stopping`, `stopped`, `exited`, and `failed`.
 
 **Input schema**
@@ -2457,7 +2506,8 @@ Reads `.struo/runtime/<session_id>/session.json` and returns the latest status. 
   },
   "required": [
     "session_id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2475,6 +2525,8 @@ Reads `.struo/runtime/<session_id>/session.json` and returns the latest status. 
 ## `struo_runtime_logs`
 
 Read standard output or standard error records for a runtime session.
+
+Requires `struo mcp --allow-run`.
 
 Reads persisted line-oriented standard output and standard error records from a runtime session. Pass `source` to restrict the result to `stdout` or `stderr`, and pass a previous `cursor` to read only newer records.
 
@@ -2507,7 +2559,8 @@ Reads persisted line-oriented standard output and standard error records from a 
   },
   "required": [
     "session_id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2526,6 +2579,8 @@ Reads persisted line-oriented standard output and standard error records from a 
 
 Request that a runtime session stop.
 
+Requires `struo mcp --allow-run`.
+
 Requests that the process stop and updates the session status as the request is handled.
 
 **Input schema**
@@ -2541,7 +2596,8 @@ Requests that the process stop and updates the session status as the request is 
   },
   "required": [
     "session_id"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2566,7 +2622,8 @@ Loads every manifest and target kind schema, then checks target attributes, targ
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {},
+  "additionalProperties": false
 }
 ```
 
@@ -2607,7 +2664,8 @@ Schema-only validation: checks that the target declares a known target kind, eve
   },
   "required": [
     "target"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 
@@ -2630,6 +2688,8 @@ Schema-only validation: checks that the target declares a known target kind, eve
 ## `struo_apply_edit`
 
 Apply a batch of `create` / `update` / `delete` operations to the targets of one directory atomically.
+
+Requires `struo mcp --allow-run`.
 
 Edits what the root `struo.star` declares in `package` and applies the operations only if every operation succeeds. A directory without targets gets a function and the `directory(...)` call that names it. Only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in untouched arguments stay; a target declared by a macro or loop is refused with `declared_indirectly`, and the caller edits the file directly. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.
 
@@ -2654,7 +2714,8 @@ Edits what the root `struo.star` declares in `package` and applies the operation
   "required": [
     "package",
     "operations"
-  ]
+  ],
+  "additionalProperties": false
 }
 ```
 

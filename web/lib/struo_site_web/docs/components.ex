@@ -18,7 +18,10 @@ defmodule StruoSiteWeb.Docs.Components do
   slot :inner_block, required: true
 
   def layout(assigns) do
-    assigns = assign(assigns, :tree, Sidebar.tree_for_tab(assigns.tab))
+    tree = Sidebar.tree_for_tab(assigns.tab)
+    tree = if assigns.tab == :providers, do: tree ++ [Sidebar.provider_contracts()], else: tree
+
+    assigns = assign(assigns, :tree, tree)
     page_layout(assigns)
   end
 

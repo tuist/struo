@@ -258,7 +258,11 @@ To [stop](/reference/sdk#stop-a-build) a build, drop its future.
 ## Run a command
 
 `Compute` runs one command on an execution provider and caches its result. The command receives only
-the inputs you pass by digest and returns only the outputs you declare:
+the inputs you pass by digest and returns only the outputs you declare.
+
+By default, `make` runs at the action root, so it needs both `Makefile` and `src/`
+there. Configure an execution provider with Make and your compiler on the worker.
+Run this example from the workspace root. The `app` rule must write `out/app`.
 
 ```rust
 use std::time::Duration;
@@ -271,6 +275,7 @@ async fn main() -> struo::Result<()> {
 
     let action = RemoteAction::new(["make", "-j8", "app"])
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .input("Makefile", cache.put_tree("Makefile").await?)
         .input("src", cache.put_tree("src").await?)
         .output("out/app")
         .timeout(Duration::from_secs(10 * 60));
@@ -369,7 +374,8 @@ available, use `put_produced` instead.
 
 ## Handle errors
 
-Every method returns `struo::Error`. Match on it, and on the [kind](/reference/sdk#error-kinds) inside:
+Fallible SDK operations return `struo::Result<T>`. To decide how to handle a failure,
+match on the `struo::Error` in `Err(error)` and its [kind](/reference/sdk#error-kinds):
 
 | Error | Meaning |
 | --- | --- |

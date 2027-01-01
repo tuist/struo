@@ -14,13 +14,15 @@ Steps that use secrets run locally. Keep the token out of files the script write
 
 ## Give a secret to a script
 
-Say `scripts/publish.sh` uploads a release and needs a token:
+Say `scripts/publish.sh` needs a token to upload `build/site.tar.gz`. Other programs
+can see command arguments, so use the shell's built-in `printf` to send the
+authorization header to `curl` through standard input:
 
 ```sh
 #!/bin/sh
 set -eu
-curl --fail --header "Authorization: Bearer $REGISTRY_TOKEN" \
-  --upload-file build/site.tar.gz https://registry.example.com/site.tar.gz
+printf 'Authorization: Bearer %s\n' "$REGISTRY_TOKEN" |
+  curl --fail --header @- --upload-file build/site.tar.gz https://registry.example.com/site.tar.gz
 ```
 
 `# struo` headers in a script can't ask for a secret. Run the script from a
@@ -33,7 +35,7 @@ registry = secret("registry", source = secret_from_env("CI_REGISTRY_TOKEN"))
 def _publish_impl(ctx):
     run_action(
         argv = ["bash", ctx["attr"]["script"]],
-        inputs = [ctx["attr"]["script"]],
+        inputs = [ctx["attr"]["script"], "build/site.tar.gz"],
         secrets = {"REGISTRY_TOKEN": registry},
         cacheable = False,
     )
@@ -59,10 +61,13 @@ load("release/publish.star", "publish_script")
 publish_script(name = "publish", script = "scripts/publish.sh")
 ```
 
-Run it:
+Before publishing, create `build/site.tar.gz` under the workspace root and replace
+the example URL with your registry's upload URL. To keep the token out of shell
+history, set `CI_REGISTRY_TOKEN` through your credential manager or CI secret
+settings. Then run:
 
 ```sh
-CI_REGISTRY_TOKEN=your-token struo run publish
+struo run publish
 ```
 
 ```text

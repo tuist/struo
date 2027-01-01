@@ -213,7 +213,7 @@ cat report.txt
 The second run restores `Found libc.a`. Change the message and run again:
 the script reruns, but the library stays cached. To run the script every
 time, add `# struo uncached` below the first line. See
-[Script Dependencies](/guide/scripted/dependencies).
+[Script Tools](/guide/scripted/dependencies).
 
 ## Cargo
 

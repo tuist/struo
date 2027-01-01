@@ -1,15 +1,21 @@
 # Incremental Builds
 
-You changed one library in an app that uses two. With an incremental build, you can rebuild the library and app while reusing the other library from the [cache](/guide/concepts#cache).
+An incremental build reuses previous results so you don't have to rebuild the whole project after an edit. If you change only the app, Struo can reuse its libraries from the [build cache](/guide/concepts#cache).
 
-You can reuse results across copies of the project on your computer. To share them across machines, use a [remote cache](/guide/infrastructure/) and matching tools and settings.
+::: illustration incremental-builds
+With an empty cache, Struo builds both libraries and the app. Edit only the app and Struo rebuilds it, reusing both libraries.
+:::
 
-::: cards
-- checkup_list [Check what an edit rebuilds](/reference/cli/build): Change one file in a disposable copy and compare builds before and after the edit.
+Undo an edit or switch branches and Struo can reuse an earlier result if the inputs still match. A [shared cache](/guide/ci#share-a-cache) lets you reuse results from CI, too.
 
-  Show which parts of a local build Struo reuses in this project. Read https://struo.run/docs-markdown/guide/local-execution/incremental-builds for exact steps and cache controls.
+::: cards prompt
+- checkup_list [Build command reference](/reference/cli/build): Compare builds before and after a source edit.
 
-  Choose a safe build target with dependencies and inspect its actions before running. Run it twice unchanged and report built and cached targets. In a disposable copy, make one small source edit and build again; compare observed invalidation with the dependencies. Restore only that experiment's edit and check whether earlier results are reused. Show exact commands and summaries; explain any missing inputs or unavailable cache results.
+  Show me what Struo rebuilds when I change one file in this project. Work in a disposable copy so my files stay untouched.
+
+  Choose a safe local target with dependencies and inspect its actions before running them. Build it twice without changes, edit one source file and build again. Undo only your edit and repeat the build. Show the commands and which targets were built or cached on each run. Explain any unexpected rebuilds or results you couldn't verify.
+
+  Read https://struo.run/docs-markdown/guide/local-execution/incremental-builds for the steps and cache controls.
 
   Keep the experiment local. Do not delete caches, change shared infrastructure, run deployment actions, overwrite my edits, or commit.
 :::
@@ -18,8 +24,13 @@ You can reuse results across copies of the project on your computer. To share th
 
 ## What runs after an edit
 
-Say `app` uses two libraries, `greeting` and `report`. You have built it once, and
-now you change a line in `greeting`:
+In a disposable copy of a [supported project](/guide/graph/ecosystems), run
+`struo build` twice from the project root. Change one source file and build
+again. Undo just that edit and repeat the build. Compare the `built` and
+`cached` lines to see which results Struo reused on each run.
+
+In the example above, `app` uses two libraries, `greeting` and `report`.
+This time, change `greeting` instead of `app`:
 
 ```sh
 struo build app
@@ -36,10 +47,10 @@ Done  2 built, 1 cached
 Struo builds `greeting` again because its source changed, and `app` because it
 uses `greeting`. Nothing that `report` reads has changed, so Struo reuses it.
 
-Struo decides this for each [action](/guide/concepts#action), one command with the
-files it reads. An action runs again when its command, its settings, or a file it
-reads has changed. That includes files that other actions write, which is how an
-edit reaches everything that depends on it.
+Struo checks the command, settings and input files for each [action](/guide/concepts#action).
+If any of those change, Struo looks for a result that matches the new inputs.
+If it can't find one, it runs the action. Some steps always run, such as Xcode
+script phases that declare a dependency file.
 
 | What you do | What Struo does |
 | --- | --- |
@@ -65,7 +76,7 @@ tools and settings. [Use Struo in CI](/guide/ci) shows how to set it up.
 
 ## When nothing changed
 
-Build again without an edit, and Struo sees that the whole target is up to date:
+Build the same example again without an edit and Struo can reuse the whole target:
 
 ```text
 ✓ app         cached
@@ -137,6 +148,7 @@ give the same one. If a script or a target of your own is missing an input,
 
 ## Next steps
 
+- [Restore a cached file](/examples/restore-a-file): remove an output and check that Struo restores it without running the script.
 - [Local Cache](/guide/local-execution/local-cache): see and limit the space used by
   saved results.
 - [Test Selection](/guide/graph/test-selection): run only the tests a change can

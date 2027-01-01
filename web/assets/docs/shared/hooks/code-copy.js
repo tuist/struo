@@ -24,7 +24,7 @@ function flashCopyCheck(button) {
   clearTimeout(button.copyResetTimer);
   button.copyResetTimer = setTimeout(() => {
     button.removeAttribute("data-copied");
-    button.setAttribute("aria-label", "Copy code");
+    button.setAttribute("aria-label", button.dataset.copyLabel ?? "Copy code");
   }, 2000);
 }
 
@@ -36,7 +36,8 @@ function setupCodeCopy(el) {
   el.querySelectorAll('[data-part="code-window"] [data-part="copy"]').forEach((button) => {
     button.setAttribute("role", "button");
     button.setAttribute("tabindex", "0");
-    button.setAttribute("aria-label", "Copy code");
+    button.dataset.copyLabel ??= button.getAttribute("aria-label") ?? "Copy code";
+    button.setAttribute("aria-label", button.dataset.copyLabel);
 
     button.addEventListener("click", () => {
       const codeWindow = button.closest('[data-part="code-window"]');

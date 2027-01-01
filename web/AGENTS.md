@@ -1,5 +1,11 @@
 This is a Phoenix application that serves the Struo marketing site and the documentation (under `/docs`).
 
+## Documentation Evals
+
+- Run evals and retests on the same subscription as the parent thread. If you can't verify the route, ask before starting the eval.
+- Whenever you change a documentation page, give a fresh agent the rendered prompt and a representative disposable project. If there is no prompt, give it the page and a reader's task. Use the preview for links to unpublished changes. Don't supply the solution.
+- Check the agent's commands, results and diff against what the page promises. Include a case where it should stop or ask for approval when applicable. Fix misleading instructions and rerun failed cases with a fresh agent. Report what worked, where the agent stopped and what remains unverified.
+
 ## CSS And Styling
 
 - Use `data-part` attributes as CSS selectors instead of classes.
@@ -9,11 +15,11 @@ This is a Phoenix application that serves the Struo marketing site and the docum
 
 ## Infrastructure Providers
 
-- Ship each new provider with its guide and an entry in the Infrastructure Providers sidebar: Tuist first, then the other providers in alphabetical order. Follow the guide's Capabilities, Prerequisites, Configuration, Usage, and Cleanup structure, and state a limit at the step it affects instead of in a section of its own; distinguish execution from cache support and unverified live behavior.
+- List provider setup guides under Users > Integrations, Tuist first and the rest alphabetically. Put walkthroughs for service authors under Providers and contracts under Reference > Provider contracts. Follow the setup guide's Capabilities, Prerequisites, Configuration, Usage, and Cleanup structure, and state a limit at the step it affects instead of in a section of its own; distinguish execution from cache support and unverified live behavior.
 - Start each provider guide's Capabilities section with a table covering at least shared cache, remote execution, artifact publication, project setup, and authentication. Provider-specific flows such as `struo connect` belong in that provider's guide, not in provider-neutral pages.
 - Give each provider's sidebar entry a single-color Noora outline icon, such as `brand_tuist`, or a generic one that names what it is, such as `server` or `database`. Do not vendor its official logo or favicon.
 - Document a Struo feature in its own guide under a neutral name, even when only one provider supports it. Say in the guide that it needs a provider and which ones support it, and link there from the provider's page.
-- Protocols that many services implement, such as the Bazel Remote APIs, are not providers. List their guides under Infrastructure, not Infrastructure Providers.
+- List shared protocols such as the Bazel Remote APIs under Infrastructure.
 - Mark an experimental or beta page with `status:` on its sidebar item, which shows the badge in the sidebar and the notice under the page title. Do not put the status in the label.
 
 ## Links To Tuist

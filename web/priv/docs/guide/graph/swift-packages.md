@@ -9,6 +9,8 @@ SwiftPM can be faster on a clean build or after a local edit. Compare both on yo
 
   Help me try Struo on a Swift package. Read https://struo.run/docs-markdown/guide/graph/swift-packages for the exact steps and experimental limits. Check Xcode and swift-tools-version compatibility first.
 
+  Build-tool plugins run without a sandbox and can read my environment variables. Ask before downloading dependencies. Review plugins in the package and its dependencies and get my approval before running them, including through a build or test. If you can't inspect a plugin, stop and tell me why.
+
   Build and run the package's own tests. Use the documented graph inventory to get target names rather than assuming query targets works for Swift packages. Repeat the build and report cache reuse, test totals, and executable bundle paths if present. Compare with the existing Swift workflow where safe.
 
   Keep changes local and preserve Package.swift and dependency pins. Do not update packages, publish, deploy, push, or change shared infrastructure without approval. Show any diff and verification gaps.
@@ -32,15 +34,17 @@ Struo builds packages for Apple platforms, macOS unless you
 
 ### Build and test
 
-From the directory that holds `Package.swift`:
+The first build downloads dependencies and can run their [build-tool plugins](#build-tool-plugins)
+with access to your environment variables. Check that you trust the plugins in
+your package and its dependencies before you build. From the directory that
+holds `Package.swift`, run:
 
 ```sh
 struo build
 struo test
 ```
 
-The first build downloads your dependencies. Run it again without changing
-anything and Struo reports cache hits.
+Run the build again to see which steps Struo can reuse.
 
 `struo test` runs your package's own tests. Add `--all` to include the tests of
 your dependencies.

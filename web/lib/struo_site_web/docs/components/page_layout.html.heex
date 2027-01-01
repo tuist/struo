@@ -5,16 +5,14 @@
       <span data-part="logo-text">Struo</span>
     </.link>
     <div data-part="tabs" id="docs-nav-tabs">
-      <a
-        href="/docs"
-        data-tab="guides"
-        aria-current={@tab == :guides && "true"}
+      <.link
+        :for={tab <- Sidebar.tabs()}
+        navigate={tab.href}
+        data-tab={tab.id}
+        aria-current={@current_slug != "/docs" && @tab == tab.id && "true"}
       >
-        Explore
-      </a>
-      <a href="/docs/reference" data-tab="reference" aria-current={@tab == :reference && "true"}>
-        Reference
-      </a>
+        {tab.text}
+      </.link>
     </div>
   </div>
   <div data-part="socials">
@@ -47,7 +45,12 @@
     </a>
   </div>
 </nav>
-<div id="docs-mobile-menu-bar" role="toolbar" aria-label="Page navigation">
+<div
+  :if={@current_slug != "/docs"}
+  id="docs-mobile-menu-bar"
+  role="toolbar"
+  aria-label="Page navigation"
+>
   <button
     type="button"
     data-part="mobile-menu-btn"
@@ -58,6 +61,7 @@
       JS.toggle_attribute({"data-sidebar-open", ""}, to: "body")
       |> JS.toggle_attribute({"data-mobile-open", ""}, to: "#docs-sidebar")
       |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#docs-mobile-menu-trigger")
+      |> JS.dispatch("docs:menu-toggled")
     }
   >
     <.icon name="menu_3" />
@@ -80,6 +84,7 @@
   </button>
 </div>
 <div
+  :if={@current_slug != "/docs"}
   id="docs-mobile-sidebar-overlay"
   role="presentation"
   phx-click={close_mobile_navigation()}
@@ -114,7 +119,7 @@
     </a>
   </div>
   <div id="docs-layout">
-    <nav id="docs-sidebar" aria-label="Documentation navigation">
+    <nav :if={@current_slug != "/docs"} id="docs-sidebar" aria-label="Documentation navigation">
       <div data-part="search-trigger">
         <.text_input
           id="docs-search-trigger"
@@ -132,14 +137,14 @@
         </.text_input>
       </div>
       <div data-part="sidebar-scroll">
-        <div :if={@tab == :guides} data-part="nav-section">
+        <div data-part="nav-section">
           <.link
-            patch="/docs"
+            navigate="/docs"
             data-part="nav-link"
             data-selected={@current_slug == "/docs"}
             phx-click={close_mobile_navigation()}
           >
-            <span data-part="label">Overview</span>
+            <span data-part="label">Documentation home</span>
           </.link>
         </div>
         <div :for={group <- @tree} data-part="nav-section">
@@ -150,10 +155,12 @@
             data-selected={group.slug == @current_slug}
             phx-click={close_mobile_navigation()}
           >
-            <span>{group.label}</span>
+            <span data-part="section-icon" aria-hidden="true"><.icon name={group.icon} /></span>
+            <span>{if group.slug == "/docs/guide", do: "Start here", else: group.label}</span>
             <.chevron_right />
           </.link>
           <div :if={!group.slug} data-part="group-label">
+            <span data-part="section-icon" aria-hidden="true"><.icon name={group.icon} /></span>
             <span>{group.label}</span>
           </div>
           <div :if={group.items != []} data-part="nav-items">

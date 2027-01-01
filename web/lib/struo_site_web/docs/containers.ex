@@ -55,8 +55,8 @@ defmodule StruoSiteWeb.Docs.Containers do
       trimmed == "::: code-group" ->
         walk(rest, {:code_group, []}, out)
 
-      trimmed in ["::: cards", "::: cards setup"] ->
-        walk(rest, {:cards, trimmed == "::: cards setup", []}, out)
+      trimmed in ["::: cards", "::: cards setup", "::: cards prompt"] ->
+        walk(rest, {:cards, trimmed, []}, out)
 
       trimmed == "::: actions" ->
         walk(rest, {:actions, []}, out)
@@ -94,11 +94,11 @@ defmodule StruoSiteWeb.Docs.Containers do
     end
   end
 
-  defp walk([line | rest], {:cards, setup, acc}, out) do
+  defp walk([line | rest], {:cards, style, acc}, out) do
     if String.trim_trailing(line) == ":::" do
-      walk(rest, :normal, [render_cards(Enum.reverse(acc), setup) | out])
+      walk(rest, :normal, [render_cards(Enum.reverse(acc), style) | out])
     else
-      walk(rest, {:cards, setup, [line | acc]}, out)
+      walk(rest, {:cards, style, [line | acc]}, out)
     end
   end
 
@@ -123,16 +123,43 @@ defmodule StruoSiteWeb.Docs.Containers do
 
   Pass `heading_level` when the titles should be headings of the page.
   """
+  def cards(%{style: "::: cards", cards: [%{prompt: prompt}]} = assigns) when is_binary(prompt) do
+    cards(%{assigns | style: "::: cards prompt"})
+  end
+
+  def cards(%{style: style} = assigns) when style in ["::: cards setup", "::: cards prompt"] do
+    label = if style == "::: cards setup", do: "Setup prompt", else: "Agent prompt"
+    assigns = Map.put(assigns, :label, label)
+
+    ~H"""
+    <div :for={card <- @cards} data-part="prompt-preview">
+      <div data-part="code-window">
+        <div data-part="bar">
+          <div data-part="language">{@label}</div>
+          <button
+            type="button"
+            class="noora-ghost-button"
+            data-part="copy"
+            data-variant="secondary"
+            data-size="large"
+            aria-label={"Copy " <> String.downcase(@label)}
+          >
+            <span data-part="copy-icon"><Noora.Icon.icon name="copy" /></span>
+            <span data-part="copy-check-icon"><Noora.Icon.icon name="check" /></span>
+          </button>
+        </div>
+        <div data-part="code">{prompt_source(card.prompt, true)}</div>
+        <details data-part="prompt-expansion">
+          <summary><span>Show full prompt</span><span>Show less</span></summary>
+        </details>
+      </div>
+      <.link {destination(card.href)}>{card.title}</.link>
+    </div>
+    """
+  end
+
   def cards(assigns) do
     assigns = Map.put_new(assigns, :heading_level, nil)
-    assigns = Map.put_new(assigns, :setup, false)
-
-    assigns =
-      Map.put(
-        assigns,
-        :copy_label,
-        if(assigns.setup, do: "Copy setup prompt", else: "Copy prompt")
-      )
 
     ~H"""
     <div data-part="feature-cards">
@@ -152,16 +179,16 @@ defmodule StruoSiteWeb.Docs.Containers do
         </.link>
         <details :if={card[:prompt]} data-part="prompt-preview">
           <summary>Preview prompt</summary>
-          <div data-part="prompt-text">{prompt_source(card.prompt)}</div>
+          <div data-part="prompt-text">{prompt_source(card.prompt, false)}</div>
         </details>
         <Noora.Button.button
           :if={card[:prompt]}
           type="button"
-          label={@copy_label}
-          variant={if @setup, do: "primary", else: "secondary"}
+          label="Copy prompt"
+          variant="secondary"
           size="large"
           data-part="copy-prompt"
-          aria-label={@copy_label <> ": " <> card.title}
+          aria-label={"Copy prompt: " <> card.title}
         >
           <:icon_left><Noora.Icon.icon name="copy" /></:icon_left>
         </Noora.Button.button>
@@ -174,14 +201,18 @@ defmodule StruoSiteWeb.Docs.Containers do
   defp destination(href), do: [href: href]
 
   # Line breaks as entities, so the prompt doesn't end the HTML block early.
-  defp prompt_source(prompt) do
+  defp prompt_source(prompt, task_first) do
     rule =
       "Stop and ask me before downloading or installing tools or dependencies. If setup fails, wait for my approval before trying another installer."
 
     source =
-      "If struo_read_docs is available, use it for Struo links below. Pass the path after /docs-markdown/ as page. Otherwise use the links."
+      "If struo_read_docs is available, use it for Struo links. Pass the path after /docs-markdown/ as page. Otherwise use the links."
 
-    (source <> "\n\n" <> String.trim(prompt) <> "\n\n" <> rule)
+    prompt = String.trim(prompt)
+    paragraphs = if task_first, do: [prompt, source, rule], else: [source, prompt, rule]
+
+    paragraphs
+    |> Enum.join("\n\n")
     |> escape()
     |> String.replace("\n", "&#10;")
     |> Phoenix.HTML.raw()
@@ -189,11 +220,11 @@ defmodule StruoSiteWeb.Docs.Containers do
 
   # Development builds add comments and line breaks that would end the HTML
   # block early in Markdown.
-  defp render_cards(lines, setup) do
+  defp render_cards(lines, style) do
     cards = lines |> Enum.reduce([], &parse_card_line/2) |> Enum.reverse()
 
     html =
-      %{cards: cards, setup: setup, __changed__: nil}
+      %{cards: cards, style: style, __changed__: nil}
       |> cards()
       |> Phoenix.HTML.Safe.to_iodata()
       |> IO.iodata_to_binary()

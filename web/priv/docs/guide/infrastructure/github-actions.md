@@ -7,7 +7,7 @@ Triggers are experimental. Their runs don't use a shared cache.
 ::: cards
 - checkup_list [Review a trigger workflow](/reference/cli/run): Check event selection and failure handling without starting CI.
 
-  Read https://struo.run/docs-markdown/guide/infrastructure/github-actions for the exact steps. Draft a local workflow for my existing triggers and inspect its event mapping, approved definition revision, runner selection, and final required check. Keep changes local and reversible. Use synthetic events, no real secrets, remote writes, provisioning, pushes, workflow dispatches, or repository-settings changes. Verify locally that pull requests use the target branch and merge base, an unsupported platform fails planning, and a failed trigger cannot produce a successful combined check. Stub external commands where needed and distinguish static checks from executed checks. Report what still requires a real CI run.
+  Read https://struo.run/docs-markdown/guide/infrastructure/github-actions and draft a local workflow for my existing triggers. List which tests each event and branch would run. Flag gaps before suggesting a required check. Use synthetic events to verify the approved definition, pull request target and merge base, and runner selection. Show that an unsupported platform, no matching trigger, and a failing test each fail the check. Include a passing control. Keep changes local and reversible. Don't use secrets, provision resources, push, dispatch workflows or change repository settings. Report what you ran, what you stubbed and what needs real CI.
 :::
 
 <!-- reference -->
@@ -42,8 +42,9 @@ Add `.struo/` to `.gitignore`, because a trigger runs only in a clean checkout.
 
 ## Configuration
 
-Save this file as `.github/workflows/struo.yml`. It finds the triggers that match
-a GitHub event and runs each one as a job:
+Save this file as `.github/workflows/struo.yml`. It runs one job per matching
+trigger. The example listens only for pull requests targeting `main`. Add other
+events under `on` only when you have matching triggers in `struo.star`.
 
 Add your team's approved installation step before each `Check Struo` step, or use runners with Struo already installed. Pin the same Struo release on every runner. The version check below does not install it.
 
@@ -51,11 +52,8 @@ Add your team's approved installation step before each `Check Struo` step, or us
 name: Struo
 
 on:
-  push:
   pull_request:
-  workflow_dispatch:
-  schedule:
-    - cron: "0 4 * * *"
+    branches: [main]
 
 permissions:
   contents: read
@@ -206,14 +204,14 @@ jobs:
           TRIGGERS: ${{ needs.plan.outputs.triggers }}
         run: |
           test "$PLAN" = success || { echo "::error::Struo could not match triggers"; exit 1; }
-          if [ "$TRIGGERS" = '[]' ]; then echo "::notice::No Struo trigger matches this event"; exit 0; fi
+          if [ -z "$TRIGGERS" ] || [ "$TRIGGERS" = '[]' ]; then echo "::error::No Struo trigger matches this event"; exit 1; fi
           test "$RUN" = success || { echo "::error::A Struo trigger failed"; exit 1; }
 ```
 
 You may want to change:
 
 - The installation steps, to use your team's fixed Struo release.
-- `cron`, to choose when scheduled triggers run.
+- `branches`, to match the target branches in your trigger.
 - `RUNNERS`, to use your own runners. The workflow covers Linux on x86-64 and ARM,
   and macOS on ARM.
 
@@ -238,10 +236,12 @@ Open a pull request against `main`. The summary of the `plan` job lists the
 matching triggers, each trigger runs as its own job, and the `struo` job reports
 the combined result.
 
-Make `struo` the required status check. It fails when any trigger fails or the
-workflow can't select them, and it passes when no trigger matches.
+Before you require `struo` on `main`, try a change that breaks a test and check
+that the job fails. The combined check also fails if planning fails or no trigger
+matches. A matching trigger can still select zero affected tests. Check the job
+output to see which tests ran.
 
-GitHub events start these Struo events:
+If you add more events, the workflow maps them as follows:
 
 | GitHub event | Struo event | `ref` | `base` |
 | --- | --- | --- | --- |

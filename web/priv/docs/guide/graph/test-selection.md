@@ -9,7 +9,7 @@ Struo can miss a test if it doesn't know about a file the test reads. Compare th
 
   Help me inspect affected-test selection for a local change. Read https://struo.run/docs-markdown/guide/graph/test-selection for the exact steps. Start with graph-based selection and use the complete changed-file list, including uncommitted edits.
 
-  Generate a test plan without running tests and explain why its targets were selected, including any conservative fallback. Review selected tests for side effects before running them. Report selected targets, executed test totals, and the exit status. Identify where a full test run remains necessary; don't claim selection proves all tests pass.
+  First preview the test plan and explain why Struo selected each target, including any conservative fallback. Then inspect the selected tests for side effects. If they're safe to run locally, run them with the same changed paths. Otherwise explain why you stopped. Report selected targets, executed test totals, and the exit status. Identify where a full test run remains necessary; don't claim selection proves all tests pass.
 
   Keep changes local. Do not commit just to enable coverage selection or configure a provider. Do not push, publish, deploy, or change shared infrastructure. Report unavailable coverage checks rather than substituting unsupported commands.
 :::
@@ -27,25 +27,36 @@ every test that depends on them:
 struo query test-plan --changed-path src/library.rs
 ```
 
-This lists the tests without running them. To run them:
+This lists the tests without running them. Add `--format json` to see why Struo selected each target and whether it fell back to a wider run. To run the selected tests:
 
 ```sh
 struo test --changed-path src/library.rs
 ```
 
-Repeat `--changed-path` for more files. In a pull request, take the list from
-Git:
+Repeat `--changed-path` for each file. Without any paths, `struo test` runs the
+default suite. This Bash script stops if Git fails and skips the run if the pull
+request has no changes. It keeps names with spaces intact and includes both
+paths of a renamed file.
 
-```sh
-struo test $(git diff --name-only origin/main...HEAD | sed 's/^/--changed-path=/')
+```bash
+files=$(mktemp) || exit 1
+trap 'rm -f "$files"' EXIT
+git diff --name-only --no-renames -z origin/main...HEAD > "$files" || exit 1
+args=()
+while IFS= read -r -d '' path; do
+    args+=("--changed-path=$path")
+done < "$files"
+if ((${#args[@]})); then
+    struo test "${args[@]}"
+fi
 ```
 
-File names with spaces need a safer way to build the list.
+Run the script at the repository root. Replace `origin/main` with the pull
+request's base branch. This comparison covers committed changes only. For local
+work, include staged, unstaged and untracked files too.
 
-If Struo can't tell what a file affects, it runs the tests rather than skipping
-them. You may see more tests than you expected, but not fewer. That depends on
-your targets listing the files they read, so keep a full `struo test --all` on a
-schedule or on your main branch.
+Struo can select extra tests when it can't tell what a file affects. To catch
+tests it misses, run `struo test --all` on a schedule or on your main branch.
 
 ## Coverage-assisted selection
 
@@ -145,6 +156,7 @@ direct command. To run its parts in several jobs, see
 
 ## Next steps
 
+- [Preview two test plans](/examples/affected-tests): see how a change to a shared file affects selection.
 - [Test Sharding](/guide/graph/test-sharding): divide the selected
   tests between jobs.
 - [Use Struo in CI](/guide/ci): the workflow these commands go in.

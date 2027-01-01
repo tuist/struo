@@ -72,14 +72,21 @@ defmodule StruoSiteWeb.Docs.HTML do
   @doc "Give headings a hover `#` anchor link."
   def add_heading_anchors(html) do
     Regex.replace(@heading_regex, html, fn _full, level, id, text ->
-      ~s(<h#{level} id="#{id}"><a class="heading-anchor" href="##{id}">) <>
+      bookmark = if id == "read-next", do: ~s(<span id="next-steps"></span>), else: ""
+
+      bookmark <>
+        ~s(<h#{level} id="#{id}"><a class="heading-anchor" href="##{id}">) <>
         ~s(<span data-part="heading-text">#{text}</span><span data-part="hash">#</span></a></h#{level}>)
     end)
   end
 
-  @doc "Rewrite internal `/guide` and `/reference` links under `/docs`."
+  @doc "Rewrite internal documentation links under `/docs`."
   def rewrite_links(html) do
-    Regex.replace(~r/href="(\/(?:guide|reference)(?:\/[^"]*)?)"/, html, ~s(href="/docs\\1"))
+    Regex.replace(
+      ~r/href="(\/(?:guide|examples|reference)(?:[\/#][^"]*)?)"/,
+      html,
+      ~s(href="/docs\\1")
+    )
   end
 
   @doc "Wrap `<table>` nodes with the NooraTable scroll structure (Floki, code protected)."

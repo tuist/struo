@@ -1,11 +1,11 @@
 # Connect your agent
 
-Find out which parts of your project Struo recognizes before you change your build. Open the project in your coding agent and paste the setup prompt below.
+Ask your coding agent what Struo recognizes in your project without running a build.
 
-Your app may ask you to approve the Struo server before its tools appear. Check that the command runs `struo mcp` without `--allow-run` before you approve it.
+For read-only access, check that the command is `struo mcp` without `--allow-run` before you approve it.
 
 ::: cards setup
-- message_circle [Connect with read-only access](/reference/mcp/): Your agent checks the project folder and reports what Struo found without running a build.
+- message_circle [MCP reference](/reference/mcp/): Connect with read-only access.
 
   Connect this project to Struo through MCP. If Struo isn't connected, configure `struo mcp` without a project path or `--allow-run`. Start the server in the project root. Ask which client I use if unclear. Preserve existing servers and approvals. Ask before changing global settings. For client setup see https://struo.run/docs-markdown/guide/harness and for installation see https://struo.run/docs-markdown/guide/getting-started#installation.
 
@@ -64,17 +64,14 @@ Agents tend to fall back on commands they know, such as `npm test`. Add a few li
 to your `AGENTS.md` or `CLAUDE.md`:
 
 ```md
-Build and test with Struo: `struo test <target>` runs one target and skips it when
-nothing changed. Use `struo query targets` to find names.
+Build and test with Struo. Some projects need a first build before `struo query targets` lists their targets. Use `struo test <target>` to check one target or `struo test --changed-path <path>` to select affected tests. Repeat `--changed-path` for each changed file. Check the cache status before reporting reuse. Some tests run every time.
 
 To add a target, find its kind and the kind's examples with
 `struo query target-kinds --query <tool>`. Read `struo query schema <kind>` and
 `struo query example <kind> <example>`. Then edit `struo.star` for the files this
-project has. The names and paths in an example are samples. Break something the
-target should catch to confirm that it covers the right files, then undo it.
+project has. The names and paths in an example are samples. To confirm the target catches a failure, introduce it only in a disposable copy and run the check there.
 
-Struo has no kinds for linters. For one, or when no kind fits, write a kind in this
-project, starting from `struo query module-contract`.
+Before adding a linter, check `struo query targets` for a target that supports `lint`. Run it with `struo lint <target>`. If no existing kind fits, start with `struo query module-contract` to write a project-specific kind.
 ```
 
 [What Agents Can Do](/guide/agent-playbook) has example requests and the steps an
@@ -115,4 +112,3 @@ of the repository. For agents on different computers, set up a
 - [Evidence](/guide/memory/evidence): check what an agent ran.
 - [Memory Limits](/guide/local-execution/memory-limits): keep several agents from
   overloading one computer.
-- [MCP reference](/reference/mcp/): every tool and its result.

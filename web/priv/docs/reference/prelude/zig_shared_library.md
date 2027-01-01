@@ -72,7 +72,7 @@ unknown keys fail validation.
 
 | Edge | Accepts | Description |
 | --- | --- | --- |
-| `deps` | `zig_module`, `c_provider` | Zig modules and C provider dependencies consumed by the library |
+| `deps` | `zig_module`, `zig_dependency_set`, `c_provider`, `llvm_ir_provider` | Zig modules, Zig dependency sets, C libraries and headers, and LLVM IR inputs |
 
 ## Providers
 

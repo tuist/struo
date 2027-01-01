@@ -1,23 +1,26 @@
 # Remote Execution
 
-Move heavy builds off your laptop or use an operating system you don't have. With a remote computer (a worker) configured, add `--remote` to your build command, for example `struo build --remote your_target`.
+Remote execution runs build steps, tests or scripts on another computer, called a worker. Use it when a step needs more resources than your laptop has or requires a different operating system.
 
-Check which files and tools the build needs first. The worker receives only the inputs you declare. If a remote step fails, the build fails without retrying that step on your laptop.
+For example, from Linux you can ask a Mac worker to compile an app and get the binary back. A [shared cache](/guide/ci) can save you the compilation next time, but it can't run the compiler for you.
 
-::: cards
-- checkup_list [Check remote readiness locally](/reference/infrastructure/execution): Review inputs, worker tools, and repeatability before uploading anything.
+::: cards prompt
+- checkup_list [Remote build options](/reference/cli/build): Check what a worker needs before sending files.
 
-  Read https://struo.run/docs-markdown/guide/infrastructure/remote-execution for the exact steps. Ask which target or script I want to prepare, then inspect its declared inputs, outputs, tools, environment, timeout, and side effects. Draft only local, reversible changes with placeholder infrastructure names. Use no real secrets, remote writes, provisioning, remote execution, or orchestrator commands. Verify every project file the action reads is declared and that the intended worker can supply the required tools. Run a local check only if it cannot publish, access secrets, or change external state. Report evidence, repeatability concerns, and checks that still require an authorized worker.
+  Could this step run on a remote worker? Ask which target or script I mean if I haven't named one. Compare the files it reads and writes with its declarations. Check the tools, platform, environment and timeout it needs. Flag anything unsafe to repeat or send to another machine.
+
+  Show the smallest local diff for missing declarations. Separate what you verified from what still needs a worker. Don't run project code, read secrets, upload files, provision machines or start remote work.
+
+  Read https://struo.run/docs-markdown/guide/infrastructure/remote-execution for the worker and file transfer rules.
 :::
 
 <!-- reference -->
 
-An [infrastructure provider](/guide/infrastructure/#available-providers) supplies the computers, called workers. You keep using the same commands and add `--remote`.
-
 ## Select a provider for execution
 
-Describe the provider in the `struo.star` at the root of your repository, then
-select it for both the shared cache and execution. This example uses a server that
+Choose an [infrastructure provider](/guide/infrastructure/#available-providers) that supplies workers with the tools your commands need. Choose steps that are safe to repeat, since a worker service may run a command more than once.
+
+In `struo.star` at the root of your repository, select the provider for both the shared cache and execution. This example uses a server that
 speaks the [Bazel Remote Execution API](/guide/infrastructure/reapi):
 
 ```starlark
@@ -35,9 +38,7 @@ use_infrastructure(
 )
 ```
 
-`workers` is a name you choose. Workers read their input files from the cache, so
-use the same provider for both. Each provider's page lists its own settings and
-how to sign in.
+`workers` is a name you choose. With this protocol, workers read their inputs from the cache, so use the same server for both. Supply `REMOTE_TOKEN` through your environment.
 
 ## Run graph actions remotely
 
@@ -61,12 +62,9 @@ doesn't run the action on your computer instead. Run the command without
 
 ## Choose a machine for each target
 
-One build can use several operating systems. Say what a target needs with
-`exec_properties`, and a [Tuist](/guide/infrastructure/tuist) or
-[REAPI](/guide/infrastructure/reapi) provider runs its commands on a machine that
-has it. Other providers have one kind of machine, so a target that sets
-`exec_properties` fails there.
-This Mac target reads a file that Linux wrote, and Linux reads what it builds:
+Use `exec_properties` to choose a worker for a target. This needs a provider that supports selecting workers by platform.
+
+Here Linux generates a source file, a Mac compiles it, and Linux computes a checksum of the binary:
 
 ```starlark
 genrule(
@@ -118,61 +116,40 @@ Run one command on a worker:
 struo exec --remote -- node --version
 ```
 
-A script with `struo` headers names its provider in a `remote` line. This one
-installs packages with [npm](https://www.npmjs.com/):
+A script can request a worker even without `--remote`. Save this example as `sort.sh` next to `names.txt`. The `remote` header selects the provider named `workers`:
 
 ```sh
 #!/usr/bin/env -S struo exec -- sh
-# struo input "../package.json"
-# struo input "../package-lock.json"
-# struo output "../node_modules"
-# struo cwd ".."
+# struo input "names.txt"
+# struo output "sorted.txt"
 # struo remote "workers"
 
-npm clean-install --no-audit --no-fund
+LC_ALL=C sort names.txt > sorted.txt
 ```
 
-A worker receives only the files a script declares as `input`, so a file you
-forgot to list is missing there.
-
-Put slow setup in its own script. The test script below needs the install script
-and uses its output:
+Inspect the declarations first:
 
 ```sh
-#!/usr/bin/env -S struo exec -- sh
-# struo needs "./install.sh"
-# struo input "../src"
-# struo input "../tests"
-# struo output "../reports"
-# struo cwd ".."
-# struo remote "workers"
-
-./node_modules/.bin/vitest run \
-  --reporter=json \
-  --outputFile=reports/vitest.json
+struo query script sort.sh
 ```
 
-Changing a test now reruns only the tests. Changing the lockfile also reruns the
-installation.
+When you're ready to send the input, run `struo exec -- sh sort.sh`. The worker needs `sh` and `sort`. It receives `names.txt` and returns `sorted.txt`. If you leave a file out of the [declared inputs](/guide/scripted/caching), the worker won't have it.
 
 ## Choose where to run per invocation
 
-Without `--remote`, `struo build`, `struo test`, and `struo exec` run on your
-computer. To use a different provider from your `struo.star` for one command, name
-it:
+To override the configured worker provider for one invocation, name another provider from `struo.star`:
 
 ```sh
 struo build --remote --compute other-workers your_target
 ```
 
-Struo caches results separately for each provider, so the first run on a new one
-does all the work again.
+Changing providers can cause a [cache miss](/guide/memory/evidence). To run a script locally, check its `remote` header as well as the command line.
 
 ## What happens to each action
 
 For every remote action that isn't cached, Struo:
 
-1. Uploads the declared input files. The worker services listed below skip larger files that the shared cache already has.
+1. Uploads the declared inputs, including any outputs it needs from earlier steps.
 2. Runs the command on a worker with the declared working directory, environment
    variables, and timeout. Your provider credentials are not passed to it.
 3. Downloads the declared outputs after the command succeeds.
@@ -180,39 +157,9 @@ For every remote action that isn't cached, Struo:
 A command can stay quiet for as long as its timeout allows. An upload or download
 that makes no progress for 30 seconds fails.
 
-| Worker service | Reuses larger inputs already in the cache |
-| --- | --- |
-| [Tuist Linux workers](/guide/infrastructure/tuist#run-actions-on-tuist-workers) | Yes |
-| [Remote Execution API servers](/guide/infrastructure/reapi) | Yes |
-
-Remote actions use little memory on your computer.
-[Memory limits](/guide/local-execution/memory-limits) cover the actions that run
-locally.
-
 ## Latency
 
-Struo schedules every action from the computer that runs it, so an action that
-reads another action's output waits for the network between Struo and the
-service. On the worker services listed above, a small
-uncached action in such a chain takes about three round trips: one to upload
-its inputs while Struo looks for a cached result, one to run it, and one to
-read its outputs. Actions that do not depend on each other share that wait.
-
-Outputs also travel through the computer that runs Struo, once to download and
-once to publish. The worker keeps them, so an action that reads them uploads
-nothing again.
-
-Within one target, Struo starts the next actions while the outputs they read
-are still downloading, because the service names those outputs as soon as an
-action finishes. This applies to cacheable commands that need no local
-toolchain, secrets, or inherited environment, and only while the service has a
-free execution slot. If the files that arrive lead to a different action, Struo
-runs that one instead, and the early run costs an extra execution.
-
-Run Struo in the same region or network as the service when builds have long
-chains of short actions or large intermediate outputs. The distance matters
-little when each action runs for much longer than a few round trips. The next
-section does this from your own computer.
+Sending files to a worker can take longer than running a short command locally. For builds with many short steps that depend on each other, run Struo close to the workers. Independent steps can overlap while they wait for the network.
 
 ## Run Struo next to the workers
 
@@ -273,12 +220,13 @@ command can't read from your terminal.
 struo exec --orchestrator -- ./integration-test.sh
 ```
 
-Files it creates stay on the orchestrator. Name the ones you want back, relative to
-the project root. To send a file that Struo held back, name it too:
+Files it creates stay on the orchestrator. Name the ones you want back, relative to the project root:
 
 ```sh
-struo exec --orchestrator --send .env --copy-back reports -- ./integration-test.sh
+struo exec --orchestrator --copy-back reports -- ./integration-test.sh
 ```
+
+Use [`--send`](/reference/cli/exec) only after checking the contents of any file Struo held back.
 
 Add `--delete-orchestrator` to delete the machine when the command ends.
 

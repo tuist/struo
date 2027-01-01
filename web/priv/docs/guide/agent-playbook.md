@@ -25,7 +25,9 @@ page shows. Each tool has a matching command, so you can repeat what an agent di
 1. `struo_query_targets` lists the names to use.
 2. `struo_run_tests` with a target runs its tests. The result names each failed
    test and its message.
-3. After a change, the same call runs only what the change affects.
+3. To verify the fix, repeat the call with the same target. Struo can reuse
+   cacheable results when the inputs match. To select tests affected by a
+   change instead, pass `changed_paths` without a target.
 
 An agent should trust a result only when `success` is `true`. If a query says a
 target's details aren't known until it is built, build it once and ask again.
@@ -116,11 +118,12 @@ STRUO_PROGRESS=/tmp/progress.jsonl struo test
 
 ## Use project memory safely
 
-Struo records each action it runs. `struo_query_evidence` returns those records,
-so an agent can see what ran before, including what other agents ran.
+To see what ran before, use `struo_query_evidence` to read the records from
+this checkout, including work by other agents. Struo can reuse a whole target
+without adding a record, so check the run summary for that build.
 
-A record describes the code as it was then. To know whether the code works now,
-run the test again. If nothing changed, the answer comes from the cache.
+A record describes the code as it was then. To check the current code, run
+the test again and check whether Struo reused a result.
 
 [Review findings](/guide/memory/reviews) are opinions, not test results. An agent
 can read them and can't write them through MCP. It must not create any to get
@@ -136,6 +139,7 @@ past a check.
 ## Next steps
 
 - [MCP tools](/reference/mcp/tools): inputs and results of every tool.
+- [Project memory](/guide/memory/): look up past runs and reviews before repeating work.
 - [Loops](/guide/loops): let Struo decide what an agent does next.
 - [Starlark](/guide/graph/starlark): the format to use when targets
   repeat.

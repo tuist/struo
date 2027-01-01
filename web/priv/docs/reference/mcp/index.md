@@ -177,7 +177,7 @@ Add an entry to your `claude_desktop_config.json` under `mcpServers`:
   "mcpServers": {
     "struo": {
       "command": "struo",
-      "args": ["--workspace", "/absolute/path/to/your/project", "mcp"]
+      "args": ["mcp", "--workspace", "/absolute/path/to/your/project"]
     }
   }
 }

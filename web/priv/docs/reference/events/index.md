@@ -6,7 +6,7 @@ The client publishes ordered batches and the service acknowledges the contiguous
 
 ## service `LoopRunService`
 
-Every call carries the bearer token in the `authorization` metadata. Clients also send the opaque project id, the same value as `RunStarted.project_id`, in the optional `once-project-id` metadata, because a reconnect does not always resend `RunStarted`. See RFC 0008, "Identity and redaction". Runs loops on the server. Every call carries the same `authorization` and `once-project-id` metadata as RunEventService. See RFC 0032.
+Runs loops on the server. Every call carries the same `authorization` and `once-project-id` metadata as RunEventService.
 
 | Name | Type | Number | Description |
 | --- | --- | ---: | --- |
@@ -19,6 +19,8 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `rpc PublishLoopActivation(PublishLoopActivationRequest) returns (PublishLoopActivationResponse)` | call | |  |
 
 ## service `RunEventService`
+
+Every call carries a bearer token in the `authorization` metadata. Clients also send `RunStarted.project_id` in the optional `once-project-id` metadata because a reconnect does not always resend `RunStarted`.
 
 | Name | Type | Number | Description |
 | --- | --- | ---: | --- |

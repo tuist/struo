@@ -5,30 +5,15 @@ materialized as a Struo graph target.
 
 ## Description
 
-`bazel_target` is created by the
-[`bazel_workspace`](/reference/prelude/bazel_workspace) resolver for every
-rule whose class does not end in `_test` or `_binary`. Direct authoring of
-`bazel_target` in `struo.star` is rejected: the resolver must materialize it
-so the `bazel_label` and `bazel_rule_kind` attributes stay tied to real
-Bazel state.
+[`bazel_workspace`](/reference/prelude/bazel_workspace) creates these targets
+for build rules such as `cc_library`. Do not declare `bazel_target` in
+`struo.star`.
 
-`bazel_target` uses the pinned selected-graph analysis bridge to obtain the
-default, hidden, and validation output closure for its label. Struo supplies
-demanded repository producers and executes supported actions without native
-dependency selection. Owned spawns have explicit environments and declared
-inputs and outputs. Spawn caching additionally requires complete
-`toolchain_inputs`. File writes and supported aliases use cacheable Struo
-primitives. Required runfiles-tree
-actions remain unsupported.
-
-Before a spawn executes on a cache miss, Struo removes its declared outputs,
-matching Bazel's clean-output contract. Warm hits restore those outputs instead
-of rerunning the command.
-
-Unknown required action contracts fail explicitly. Graph-owned execution
-does not fall back to `bazel build` or reuse a native output base as a dependency
-source. Native analysis remains uncached and requires the prerequisites in the
-[Bazel page](/guide/graph/bazel).
+By default, you can build supported rules without installing Bazel. You can
+also use `native_tool` to analyze a `MODULE.bazel` workspace with Bazel. In
+either case, Struo runs the build steps itself. If a required step is
+unsupported, the build fails instead of falling back to `bazel build`.
+See the [Bazel guide](/guide/graph/bazel) for prerequisites and limits.
 
 ## Attributes
 
@@ -37,8 +22,8 @@ source. Native analysis remains uncached and requires the prerequisites in the
 | `bazel_label` | string | yes |  | Fully qualified Bazel label of the underlying rule, for example `//src:kura_lib`. Set by the resolver. |
 | `bazel_rule_kind` | string | yes |  | Bazel rule class reported by `bazel query --output=label_kind`, for example `rust_library`. Set by the resolver. |
 | `bazel` | string | no | `bazel` | Bazel executable forwarded from the workspace seed. |
-| `env` | map&lt;string,string&gt; | no | `{}` | Declared environment forwarded from the workspace seed. Empty values override inherited host variables; native `aquery` action environments take precedence. |
-| `toolchain_inputs` | list&lt;string&gt; | no | `[]` | Complete implicit host toolchain inputs, forwarded from the workspace seed. Required for spawn caching. |
+| `env` | map&lt;string,string&gt; | no | `{}` | Environment variables from the workspace. |
+| `toolchain_inputs` | list&lt;string&gt; | no | `[]` | Host toolchain paths from the workspace. With `native_tool`, list all implicit toolchain inputs to cache build commands. |
 | `test_env` | map&lt;string,string&gt; | no | `{}` | Test runtime environment forwarded from the workspace seed. |
 
 ## Providers and verbs
@@ -49,14 +34,13 @@ The target emits `bazel_target` and exposes only the `build` verb. Use
 
 ## Direct use
 
-`bazel_target` is discovered through its workspace seed. Query the initial
-graph, which may contain only the seed and deferred promises:
+List the targets Struo has discovered:
 
 ```sh
 struo query targets
 ```
 
-Build one label without leaving the Struo command surface:
+Build `//src:kura_lib` by its Struo target name:
 
 ```sh
 struo build bz_src_kura_lib

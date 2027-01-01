@@ -2,7 +2,7 @@
 
 Before you copy your project's build rules into `struo.star`, check what Struo can read from your [existing project files](/guide/graph/ecosystems). You may only need to describe what happens after the build.
 
-For example, a test depends on a library. That relationship belongs in the [graph](/guide/graph/), the map of what depends on what. A decision to ask for approval after the test passes belongs in a [loop](/guide/loops). You can write both in [Starlark](/guide/syntax), a language that resembles Python.
+For example, a test depends on a library. That relationship belongs in the [graph](/guide/graph/), the map of what depends on what. A decision to ask for approval after the test passes belongs in a [loop](/guide/loops). You write both in [Starlark](/guide/graph/starlark), a language that resembles Python. See [Syntax](/guide/syntax) for how to organize your `struo.star` file.
 
 ::: cards
 - file_text [Find what your manifest needs](/reference/manifest): Check what Struo already knows before you add rules.

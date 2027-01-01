@@ -260,7 +260,7 @@ team, add the folder to the URL.
 Anyone who can write to the cache decides what others restore from it, and all
 branches share it. Give jobs that run untrusted code, such as pull requests from
 forks, read-only credentials when the service supports them. Also set
-`read_only = true` or `STRUO_CACHE_READ_ONLY=1`, so Struo doesn't publish.
+`read_only = True` in `struo.star` or `STRUO_CACHE_READ_ONLY=1` in the environment, so Struo doesn't publish.
 
 Remote execution still uploads the files an action reads, even with these
 settings. Don't let untrusted jobs run actions on a shared server.

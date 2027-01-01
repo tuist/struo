@@ -7,7 +7,9 @@ Try one build or script without an account or a change to CI. [Install Struo](#i
 ::: cards
 - player_track_next [Build an existing project](/guide/graph/ecosystems): See what Struo can reuse after you edit a file.
 
-  Show me what Struo can reuse in this project. Check https://struo.run/docs-markdown/guide/graph/ecosystems for project support and https://struo.run/docs-markdown/reference/cli/build for build options. If Struo is missing, show me the installation steps from https://struo.run/docs-markdown/guide/getting-started. Inspect the build for side effects. In a disposable copy, run `struo build` before `struo query targets`. Some projects only reveal their targets after the first build. Build again unchanged, edit one source file and rebuild. Compare what ran each time. If there's a safe local test target, run it twice and report whether the second run reused the result. Stop if the project needs new configuration or a build or test fails, and explain why.
+  Show me what Struo can reuse in this project. Check https://struo.run/docs-markdown/guide/graph/ecosystems for project support and https://struo.run/docs-markdown/reference/cli/build for build options. If Struo is missing, show me the installation steps from https://struo.run/docs-markdown/guide/getting-started.
+
+  Inspect the build for side effects. Work only in a disposable copy and confirm its path before running any project command. Run `struo build` before `struo query targets`. Some projects only reveal their targets after the first build. Build again unchanged, then change a source file so the output should differ and rebuild. Compare what ran each time. If there's a safe local test target, run it twice and report whether the second run reused the result. Stop if the project needs new configuration or a build or test fails, and explain why.
 
 - file_text [Cache a script](/guide/scripted/): Restore files the script already produced instead of running it again.
 
@@ -15,7 +17,7 @@ Try one build or script without an account or a change to CI. [Install Struo](#i
 
 - users [Share results with CI](/guide/ci): Reuse work from a trusted build on a different computer.
 
-  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/ci. Ask which infrastructure provider to use. Draft local changes so trusted builds publish results and pull requests only read them. Use secret names, never values. Show me how to verify reuse on a fresh machine. Don't provision resources, push changes or start CI.
+  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/ci. Ask which infrastructure provider to use and wait for my answer before drafting changes. Confirm the CI service if the project doesn't specify one. Draft local changes so trusted builds publish results and pull requests only read them. Use secret names, never values. Show me how to verify reuse on a fresh machine. Don't provision resources, push changes or start CI.
 
 - checkup_list [Select tests for a change](/guide/graph/test-selection): See which tests depend on the files you edited.
 
@@ -23,7 +25,7 @@ Try one build or script without an account or a change to CI. [Install Struo](#i
 
 - message_circle [Connect a coding agent](/guide/harness): Give your agent access to the same project information you use.
 
-  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/harness. Show me the read-only configuration for connecting this agent to Struo in this project. Ask before changing settings or granting execution access. After connection, list targets through Struo's MCP tools to verify access. If a restart is required, explain how to resume.
+  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/harness. Show me how to start `struo mcp` in this project's root without a project path or `--allow-run`. Ask before changing settings or granting execution access. After connection, call `struo_query_workspace` through MCP. If the root differs, stop and show both paths. Otherwise list targets through MCP. If a restart is required, explain how to resume.
 
 - reload [Automate a workflow](/guide/loops): Decide which steps to repeat and when to stop.
 
@@ -42,10 +44,14 @@ directory on your `PATH`. Ask before changing a shared installation.
 
 ## Check the result
 
-Run `struo build` twice from the project root. Compare the work that ran on each
-build, then change one input in a disposable copy and check which work runs
-again. For tests, choose a target from `struo test` and compare the `cache`
-field from two runs of `struo --format json test <target>`.
+Some projects reveal their targets only after the first build. In a disposable
+copy, run `struo build` twice from the project root. Compare the work that ran
+on each build, then change one input and check which work runs again.
+
+To find a test without running the suite, use `struo query targets` and choose
+a target that lists `test`. Run `struo --format json test <target>` twice and
+compare the `cache` field. A `hit` means Struo reused a result. A `bypass`
+means the test ran without using the cache.
 
 To check shared caching, compare the first build of the same commit on two
 machines with empty local caches. Look for work that ran on the first machine

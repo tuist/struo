@@ -19,7 +19,7 @@ defmodule StruoSiteWeb.DocsMarkdownController do
       {:ok, file} ->
         conn
         |> put_resp_content_type("text/markdown")
-        |> send_resp(200, file |> File.read!() |> Markdown.portable(Endpoint.url()))
+        |> send_resp(200, file |> Docs.Reading.source() |> Markdown.portable(Endpoint.url()))
 
       :error ->
         conn

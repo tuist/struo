@@ -1,4 +1,4 @@
-# Verification
+# Script Input Verification
 
 A script can pass on your computer because it finds a configuration file you forgot to list. Run it with just the files you listed to catch missing inputs before sharing the result.
 

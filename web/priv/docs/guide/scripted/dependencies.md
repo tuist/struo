@@ -1,4 +1,4 @@
-# Script Dependencies
+# Script Tools
 
 If a script works on your computer but a teammate gets “command not found,” declare the missing tool in the script. Struo can get the same version for both of you.
 

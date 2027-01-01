@@ -47,6 +47,22 @@ window.liveSocket = liveSocket;
 
 setupCopyPage();
 
+function revealCurrentPage() {
+  requestAnimationFrame(() => {
+    const list = document.querySelector('#docs-sidebar [data-part="sidebar-scroll"]');
+    const selected = list?.querySelector("a[data-selected]");
+    if (!selected || !list.clientHeight) return;
+    const bounds = list.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.top < bounds.top || item.bottom > bounds.bottom) {
+      list.scrollTop += item.top - bounds.top - (bounds.height - item.height) / 2;
+    }
+  });
+}
+
+window.addEventListener("docs:page-shown", revealCurrentPage);
+window.addEventListener("docs:menu-toggled", revealCurrentPage);
+
 // The search shortcut is written for the keyboard in use: see search.css.
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.documentElement.setAttribute("data-control-key", "");
 
@@ -113,12 +129,6 @@ function setupTocScrollSpy() {
   window.addEventListener("resize", request);
   window.addEventListener("docs:page-shown", () => {
     const id = headingId(window.location.hash);
-    const heading = document.getElementById(id);
-    const reference = heading?.closest('details[data-part="technical-reference"]');
-    if (reference) {
-      reference.open = true;
-      heading.scrollIntoView();
-    }
     pin(id);
   });
   document.addEventListener("toggle", request, true);

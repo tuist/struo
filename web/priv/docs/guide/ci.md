@@ -1,13 +1,17 @@
-# Share a Build Cache Between Local Development and CI
+# CI Build Cache
 
-When a continuous integration (CI) job starts on a fresh machine, it can download results from your laptop or an earlier job. A shared build cache works in both directions, so you can also reuse what CI built.
+A shared build cache lets a continuous integration (CI) job reuse work from earlier builds, even on a fresh machine. Your laptop can also reuse results that CI saved.
 
-The inputs and platform must match. [Check for a cache hit](#check-that-sharing-works) on a second machine before giving more jobs permission to publish results.
+For example, if you change only the app, CI can download its unchanged libraries and build the app on the CI machine. To move that work to another machine too, use [remote execution](/guide/infrastructure/remote-execution).
 
-::: cards
-- checkup_list [Prepare CI cache sharing](/reference/infrastructure/cache): Draft a workflow and check which jobs can save results without starting a CI run.
+::: cards prompt
+- checkup_list [Cache provider reference](/reference/infrastructure/cache): Check which jobs can share results.
 
-  Read https://struo.run/docs-markdown/guide/ci for the exact steps. Inspect this project's existing CI workflow and draft local, reversible changes to run its Struo build and tests with shared caching. Use placeholder endpoints and credential variable names only. Use no real secrets, remote writes, provisioning, pushes, CI dispatches, or settings changes. Verify the workflow uses the intended pinned Struo version, installs required project tools, and gives untrusted jobs read-only cache policy without exposing credentials to forks. Run local syntax checks where available, but do not execute project code until you have checked for publishing or other side effects. Report the diff and the two-machine cache-hit check that remains for an authorized operator.
+  Help CI reuse builds from earlier jobs. Inspect this project's workflow and Struo settings. Draft a local diff that keeps the existing build and test checks. Reuse the pinned installer and tool setup. If you can't verify them, ask me instead of guessing.
+
+  Only trusted jobs may publish results. Use placeholders for the endpoint and secret names. Keep write credentials out of pull requests and all secrets out of fork jobs. Check the workflow syntax locally and explain how I'd verify reuse on a fresh runner. Don't run project code, access secrets, contact a cache, change CI settings, push or start a job.
+
+  Read https://struo.run/docs-markdown/guide/ci for the setup and permissions.
 :::
 
 <!-- reference -->
@@ -22,21 +26,7 @@ struo build
 struo test
 ```
 
-Choose your CI service's push and pull-request events, and replace the build and test commands with your own when needed. An npm project that builds and
-tests with [scripts](/guide/scripted/) installs its packages first:
-
-```sh
-npm ci
-./scripts/build.sh
-./scripts/test.sh
-```
-
-Your project's compiler or runtime must be installed too, for example with your CI
-service's own setup step. Tools that you
-[declare in `struo.star`](/guide/graph/system-dependencies) need no step here, because
-Struo downloads them.
-
-This works, but every job starts with an empty cache and does all the work.
+Keep the commands that already check your project, including any [scripts](/guide/scripted/). The runner needs the same tools as your development machine. Use your existing setup steps for tools the project doesn't [declare in Struo](/guide/graph/system-dependencies).
 
 ## Share a cache
 
@@ -59,34 +49,27 @@ one selects it. You can also use a [storage bucket](/guide/infrastructure/object
 [the providers](/guide/infrastructure/#available-providers) and what each needs
 to sign in.
 
-Commit the file. From now on, a computer that doesn't have a result checks the
-shared cache before doing the work, and uploads what it finishes.
+When a result isn't in the [local cache](/guide/local-execution/local-cache), Struo checks the shared cache before running the step. Jobs with write access can save new results for other machines.
 
 ## Give CI access
 
-Pass credentials from the CI service's secret store to the job as environment variables. For this server, map the stored token to `BUILD_CACHE_TOKEN`. Set this variable for untrusted jobs:
+Anyone who can write to the cache can influence what other builds restore. Give the write token only to trusted jobs, such as builds of your protected main branch. For this example, pass it from the CI secret store as `BUILD_CACHE_TOKEN`.
+
+For pull requests, use a separate token that the server restricts to reads, and tell Struo to skip uploads:
 
 ```sh
 export STRUO_CACHE_READ_ONLY=1
 ```
 
-Anyone who can write to a shared cache decides what others restore from it. The
-setting therefore lets pull requests read results without publishing any. Select it from the CI service's authenticated event metadata. For
-stronger protection, also give pull requests a key that can only read.
+The variable controls Struo, but code in the job can unset it. If the server only issues write tokens, keep them out of pull requests. Decide which jobs get credentials using the CI service's event and branch information.
 
-Pull requests from forks get no secrets. Struo warns that it has no credential
-for the shared cache and uses only the local one, so those jobs still build and
-test, just without shared results.
+Give fork jobs no secrets. With the HTTP setup above, Struo warns when `BUILD_CACHE_TOKEN` is missing and uses only the local cache.
 
 ## Check that sharing works
 
-Run a build on one computer, then on a second one that has never built the same
-commit. The second one should report cache hits.
+Build a cacheable target in a trusted job. Run the same command at the same commit on a fresh runner with an empty local cache, the same platform and tools, and read access to the same server. Look for `cached` on the second run and check that the output matches. Repeating the build on the first runner can give you a local hit even if sharing doesn't work.
 
-If a script misses instead, compare what differs between the two computers, such as
-the version of a tool that a `fingerprint` line prints.
-[Share results between computers](/guide/scripted/caching#share-results-between-computers)
-explains what Struo compares.
+If the second runner builds the target again, check for authentication warnings and [compare the inputs](/guide/memory/evidence). For a script, check the [tool versions it records](/guide/scripted/caching#share-results-between-computers).
 
 ## Run only the affected tests
 

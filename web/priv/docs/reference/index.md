@@ -1,18 +1,22 @@
 # Reference
 
-Look up a command or setting here, or search the docs that came with your installed version of Struo. Both commands work offline, even outside a project:
+Look up [commands](/reference/cli/), [manifest settings](/reference/manifest), [target kinds](/reference/prelude/) or [MCP tools](/reference/mcp/tools). For a walkthrough, start with the [guides](/guide) or [runnable examples](/examples).
+
+## Search offline
+
+Use [`struo query docs`](/reference/cli/query/docs) to search the documentation that came with your version of Struo, even outside a project:
 
 ```sh
-struo query docs "remote cache"
-struo query docs --page guide/infrastructure
+struo query docs "CI build cache"
+struo query docs --page guide/ci
 ```
 
 Use a result's ID with `--page`. Keep the `#heading` to read one section, or leave it out to read the whole page. [Connect your agent](/guide/harness) to let it [search the same docs](/reference/mcp/#search-the-docs) or browse the [Markdown index](https://struo.run/llms.txt).
 
+## Commands and configuration
+
 | Page | What it lists |
 | --- | --- |
-| [Getting Started](/guide/getting-started#installation) | How to install Struo and check the result. |
-| [Key Concepts](/guide/concepts) | How Struo decides which work to repeat. |
 | [Commands](/reference/cli/) | Every `struo` command, with its options. |
 | [Global options](#global-options) | Settings you can pass before a command. |
 | [Script headers](/reference/prelude/script_file#script-headers) | How to declare files, tools and other scripts in comments. |

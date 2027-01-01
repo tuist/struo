@@ -189,7 +189,11 @@ interrupted, for example by `Timeout` or `Thread#kill`.
 ## Run a command
 
 `Struo::Compute` runs one command on an execution provider and caches its result. The command receives
-only the inputs you pass by digest and returns only the outputs you declare:
+only the inputs you pass by digest and returns only the outputs you declare.
+
+By default, `make` runs at the action root, so it needs both `Makefile` and `src/`
+there. Configure an execution provider with Make and your compiler on the worker.
+Run this example from the workspace root. The `app` rule must write `out/app`.
 
 ```ruby
 cache = Struo::Cache.new(workspace_root: ".")
@@ -198,7 +202,10 @@ run = Struo::Compute.new.run(
   cache,
   ["make", "-j8", "app"],
   env: { "PATH" => "/usr/local/bin:/usr/bin:/bin" },
-  inputs: { "src" => cache.put_tree("src") },
+  inputs: {
+    "Makefile" => cache.put_tree("Makefile"),
+    "src" => cache.put_tree("src"),
+  },
   outputs: ["out/app"],
   timeout: 600,
 )

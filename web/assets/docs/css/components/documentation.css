@@ -1,16 +1,32 @@
-[data-part="technical-reference"] {
-  margin-top: var(--noora-spacing-7);
-  border-top: 1px solid var(--noora-surface-border-primary);
+[data-part="prompt-preview"] > [data-part="code-window"] {
+  margin-bottom: var(--noora-spacing-6);
 
-  & > summary {
-    cursor: pointer;
-    padding: var(--noora-spacing-6) 0;
-    font: var(--noora-font-weight-semibold) 1rem/1.5rem var(--noora-font-heading);
-    color: var(--noora-surface-label-primary);
+  & > [data-part="code"] {
+    margin-top: var(--noora-spacing-5);
+    padding-block: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: var(--noora-font-body-medium);
+    line-height: 1.6;
   }
 
-  & > summary::marker {
+  &:has([data-part="prompt-expansion"]:not([open])) > [data-part="code"] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+  }
+
+  & summary {
+    cursor: pointer;
+    padding: var(--noora-spacing-5) var(--noora-spacing-6);
     color: var(--struo-primary);
+    font: var(--noora-font-body-medium);
+  }
+
+  & details:not([open]) span:last-child,
+  & details[open] span:first-child {
+    display: none;
   }
 }
 

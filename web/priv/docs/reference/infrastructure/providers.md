@@ -1,16 +1,18 @@
-# Become an Infrastructure Provider
+# Building a Provider
 
-Integrate your shared-cache service with Struo: define the service, agree on
-access and limits, build the adapter, validate reuse, and hand off to customers.
+If you operate a cache, you can let teams reuse builds across machines without
+changing their build scripts. Start by checking whether Struo already speaks
+[your service's protocol](/reference/infrastructure#integration-status).
+
+If it does, follow the [setup guide](/guide/infrastructure#available-providers).
+If it doesn't, you'll need an adapter, the part of Struo that translates cache
+requests into calls to your service. This guide walks you through that work
+and shows how to verify that a second machine can reuse a result.
 
 Use the [cache provider contract](/reference/infrastructure/cache) for the
 exact operations, formats, and acceptance checks, and the
 [execution provider contract](/reference/infrastructure/execution) if your
 service runs actions.
-
-**Integration requirement:** a new provider currently needs an adapter in
-Struo. Adding a service URL or a new `kind` to `struo.star` does not register a
-provider. Plan for changes in Struo alongside your service implementation.
 
 ## Define the cache service
 
@@ -59,8 +61,7 @@ Preserve these behaviors in the adapter:
 - Preserve the distinction between missing data and failures so Struo can
   apply its cache policy.
 
-The existing Tuist adapter uses a Bazel-compatible cache protocol (REAPI).
-If you reuse this transport, preserve its digest mappings and Struo result
+If you use the Bazel Remote Execution API (REAPI), preserve its digest mappings and Struo result
 metadata, along with authentication, endpoint discovery, and tenant scoping. See the
 [wire contract](/reference/infrastructure/cache#existing-reapi-transport).
 Other transports must preserve the same provider-neutral behavior.

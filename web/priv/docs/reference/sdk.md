@@ -27,7 +27,8 @@ Statistics cover the local cache only.
 
 ## Graphs in a program
 
-A [graph](/guide/graph/) is a set of targets and what each depends on. An SDK can build two kinds:
+A [graph](/guide/graph/) is a set of targets and what each depends on. Browsers can't build graphs.
+Outside the browser, each SDK can build two kinds:
 
 - **A graph you describe in your program.** Each target takes the kind and arguments you would write
   in `struo.star`, such as [`genrule`](/reference/prelude/genrule).
@@ -46,8 +47,8 @@ and the other way around, when both use the same cache.
 
 ### Stop a build
 
-Every SDK can stop a build. Commands on your machine are killed. A provider starts no further commands
-for the build, but may finish the ones it is already running.
+Every SDK that supports graph builds can stop them. Struo kills commands on your machine.
+A provider starts no further commands for the build, but may finish the ones it is already running.
 
 ### Memory for builds
 

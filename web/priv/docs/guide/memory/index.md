@@ -39,7 +39,7 @@ directory deletes them.
 
 ## Next steps
 
-- [Query Action Evidence](/guide/memory/evidence): compare two runs and find out what
+- [Explain a Build Cache Miss](/guide/memory/evidence): compare two runs and find out what
   changed between them.
 - [Know Whether a Review Still Applies](/guide/memory/reviews): record a review and
   see when a later change makes it out of date.

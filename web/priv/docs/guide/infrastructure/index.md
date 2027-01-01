@@ -1,4 +1,4 @@
-# Remote Cache and Remote Execution
+# Remote Cache
 
 If CI built the code you just checked out, download the result from a [remote cache](#share-results-across-machines) instead of building it again. Both machines need matching inputs, operating systems and architectures.
 
@@ -7,7 +7,7 @@ or [publish files for others to download](/guide/infrastructure/artifacts).
 [Compare providers](#available-providers) to see which services you need.
 
 ::: cards
-- checkup_list [Plan shared infrastructure](/reference/infrastructure/providers): Choose a cache, workers, or publication without creating resources.
+- checkup_list [Plan shared infrastructure](/guide/infrastructure/#available-providers): Choose a cache, workers, or publication without creating resources.
 
   Read https://struo.run/docs-markdown/guide/infrastructure for the exact steps. Inspect this project's build setup and recommend whether to start with shared caching, remote execution, or artifact publication. Draft only the necessary local configuration using placeholder endpoints and credential variable names. Keep changes local and reversible; use no real secrets, remote writes, provisioning, sign-ins, or connection commands. Verify that each selected capability exists in the documented contract and that the example configuration selects the intended named infrastructure. Report platform compatibility limits and a concrete future verification procedure, without claiming an unrun remote check passed.
 :::

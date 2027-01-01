@@ -202,7 +202,12 @@ a [`failure`](#handle-errors).
 ## Run a command
 
 `struo_compute_submit_json` runs one command on an execution provider and caches its result. The command
-receives only the inputs you pass by digest and returns only the outputs you declare:
+receives only the inputs you pass by digest and returns only the outputs you declare.
+
+By default, `make` runs at the action root, so it needs both `Makefile` and `src/`
+there. Configure an execution provider with Make and your compiler on the worker.
+From the workspace root, call `struo_cache_put_tree_json` once for each input and
+use the two returned digests below. The `app` rule must write `out/app`.
 
 ```json
 {
@@ -210,7 +215,10 @@ receives only the inputs you pass by digest and returns only the outputs you dec
   "action": {
     "argv": ["make", "-j8", "app"],
     "env": { "PATH": "/usr/local/bin:/usr/bin:/bin" },
-    "inputs": { "src": "<digest from struo_cache_put_tree_json>" },
+    "inputs": {
+      "Makefile": "<digest of Makefile>",
+      "src": "<digest of src/>"
+    },
     "outputs": ["out/app"],
     "timeout_ms": 600000
   }

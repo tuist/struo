@@ -25,8 +25,9 @@ directory("crates/greeting", greeting)
 the same path add to the same directory. [Settings](#settings) cannot be declared inside
 one.
 
-Struo reads `struo.star` and the files it [loads](/guide/graph/starlark#reuse-declarations-with-macros),
-and nothing else. It ignores a `struo.star` in a subdirectory.
+Struo reads the root `struo.star` and the files it
+[loads](/guide/graph/starlark#reuse-declarations-with-macros). It ignores a
+`struo.star` in a subdirectory, but can still discover [native projects](#native-projects) there.
 
 ## Native projects
 
@@ -177,6 +178,8 @@ group's worker had. An action that no group covers fails before it is placed. Th
 inside another root, such as a directory inside an application bundle, follow
 the root they are in.
 
+### Local cache
+
 `local_cache(max_size = ...)` sets the size the local cache is kept under. It takes
 a byte count or a size such as `"50GB"` or `"8GiB"` (KB, MB, GB, and TB are
 powers of 1000; KiB, MiB, GiB, and TiB are powers of 1024), and `0` turns
@@ -236,13 +239,16 @@ fingerprint for the same value only when they share the key:
 secret_fingerprints(key_env = "STRUO_SECRET_FINGERPRINT_KEY")
 ```
 
-`key_env` names an environment variable holding at least 32 bytes. Where it
-is set, fingerprints are shared, and identity-keyed results can reach the
-shared cache. Where it isn't, or without this call, Struo creates a key for
-the machine under its state directory, and fingerprints and identity-keyed
-results stay on that machine. Treat the key as a secret: anyone holding it
-and the records can test a guessed value. See
-[Access Records](/guide/security/access-records#fingerprints).
+`key_env` names an environment variable holding at least 32 bytes. Machines
+that share the key can compare fingerprints and share identity-keyed results.
+Without this call or when the variable is unset, Struo creates a key in the
+machine's state directory. The key and identity-keyed results stay local.
+You can compare fingerprints only across runs on that machine.
+
+In either case, live run reports can include fingerprints when the provider
+supports [access records](/guide/security/access-records#where-records-go).
+Treat the [fingerprint key](/guide/security/access-records#fingerprints) as a
+secret: anyone holding it and the records can test a guessed value.
 
 ## Local execution state
 
@@ -316,6 +322,8 @@ reporting(argv_privacy = "workspace")
 Use `argv_privacy = "strict"` to keep the default. This setting does not make
 arbitrary command arguments readable.
 
+## Target configuration
+
 The target configuration defaults to the host. Set it explicitly when
 analysis and dependency selection should describe another platform:
 
@@ -375,6 +383,8 @@ other token, so it wins in a `select`. Flag, config setting, and platform names
 use letters, digits, `_`, `-`, and `.`; a flag cannot be named `os`, `arch`,
 `token`, or `platform`.
 
+## Infrastructure
+
 Tuist provides both execution and shared caching. Bind each capability
 independently, naming the same infrastructure for both:
 
@@ -392,8 +402,8 @@ use_infrastructure(
 )
 ```
 
-Any Bazel Remote Execution API service provides the same two capabilities with
-`kind = "reapi"`:
+Use `kind = "reapi"` for a Bazel Remote Execution API service. You can bind
+it for caching alone or also for execution if the service supports it:
 
 ```starlark
 infrastructure(
@@ -479,7 +489,7 @@ A target is a call to its kind:
 rust_binary(
     name = "hello",
     srcs = ["src/**/*.rs"],
-    deps = ["../greeting/greeting"],
+    deps = ["crates/greeting/greeting"],
     crate_root = "src/main.rs",
     edition = "2024",
 )

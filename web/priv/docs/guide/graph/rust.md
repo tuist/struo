@@ -177,9 +177,9 @@ Branches that change different crates touch different files, so they do not
 conflict in Git. A crate pinned at two versions has both in its file. A Cargo
 workspace in `tools/cli` keeps its own pins in `struo.lock/crates/tools/cli/`.
 
-The first run imports the versions in `Cargo.lock`. From then on Struo ignores
-`Cargo.lock` for that workspace, so delete it once nobody runs Cargo directly.
-If you keep both files, `cargo` commands can pick different versions than Struo.
+The first run imports the versions in `Cargo.lock`. After that, Struo reads
+`struo.lock` for that workspace. Keep `Cargo.lock` if you still use Cargo.
+The two tools can choose different versions.
 
 A build uses only pinned versions and never writes them. When you add a
 crate or change a requirement that the pins no longer satisfy, the build stops
@@ -197,8 +197,9 @@ Every command prints the versions it moved. When two branches move
 the same crate, Git reports a conflict in that crate's file: keep the versions
 from both sides and run `struo lock`, which removes the ones you do not need.
 
-Bots that update `Cargo.lock` do not update `struo.lock`, so
-`struo lock --check` fails on their changes until someone runs `struo lock`.
+If a bot changes only `Cargo.lock`, `struo lock --check` won't flag the
+difference. To update a crate in Struo too, run `struo lock --update serde`,
+replacing `serde` with the crate's name.
 
 Keep using `Cargo.lock` if your workspace sets `metadata_file` or `vendor_dir`,
 or takes one crate version from two sources. `struo lock` can't pin those. A
@@ -206,15 +207,16 @@ or takes one crate version from two sources. `struo lock` can't pin those. A
 
 ## Build with the release profile
 
-`--config token=release` does what `cargo build --release` does:
+To build an optimized program, use `--config token=release`. Struo applies the
+settings it supports from Cargo's `release` profile:
 
 ```sh
 struo build --config token=release
 struo run --config token=release cargo_wordcount_bin_wordcount
 ```
 
-Development and release results are kept apart, so switching between them doesn't
-rebuild anything.
+Struo keeps development and release results separate, so it can reuse earlier
+builds when you switch back.
 
 ### Profiles and native build parallelism
 
@@ -222,9 +224,10 @@ Struo reads the `dev`, `test`, and `release` profiles, with their per-package
 overrides. It applies `opt-level`, `debug`, `debug-assertions`,
 `overflow-checks`, `codegen-units`, and `strip`.
 
-Check your `Cargo.toml` before you ship a program built this way. Struo ignores
-custom profiles, `lto`, and `panic`, without a warning. If your release needs
-one of them, build it with `cargo build --release`.
+Struo doesn't apply custom profiles or the `panic` setting. Setting `lto`
+can change what the compiler saves, but doesn't enable Cargo's link-time
+optimization. If you need those settings, use `cargo build --release` or
+`cargo build --profile <name>` for a custom profile.
 
 `build-override` applies to procedural macros and the crates they use, not to
 build scripts.

@@ -119,17 +119,17 @@ import inference and should not be authored manually.
 | `xcode_developer_dir` | string | no | active Xcode | Xcode developer directory used to resolve build tools |
 | `product_name` | string | no | target name | Test bundle product name (not configurable) |
 | `bundle_id` | string | no | `dev.struo.tests.<product_name>` | Test bundle identifier (not configurable) |
-| `test_host` | target | no |  | Application target hosting the test bundle |
+| `test_host` | target | no |  | Unsupported. Add the host `apple_application` to `deps` instead. |
 | `resources` | list&lt;string&gt; | no | `[]` | Resource glob patterns bundled into the test bundle |
 | `structured_resources` | list&lt;string&gt; | no | `[]` | Resource directory roots whose own basename is preserved inside the test bundle |
 | `asset_catalogs` | list&lt;string&gt; | no | `[]` | Asset catalog paths compiled into the test bundle |
 | `info_plist` | string | no |  | Info.plist template path |
 | `info_plist_substitutions` | map&lt;string,string&gt; | no | `{}` | Build-setting values substituted into property-list placeholders |
-| `entitlements` | string | no |  | Entitlements plist path |
-| `destination` | string | no |  | Simulator, device, or local destination selector |
+| `entitlements` | string | no |  | Unsupported. Omit the entitlements plist path. |
+| `destination` | string | no |  | Unsupported. Choose a simulator with `device_type` and `os_version` instead. |
 | `device_type` | string | no |  | Simulator device type to run on, as listed by `xcrun simctl list devicetypes`, such as `iPad Air 11-inch (M2)`; defaults per platform, see [Simulator](#simulator) |
 | `os_version` | string | no |  | Simulator runtime version to run on, as listed by `xcrun simctl list runtimes`, such as `18.2`; defaults to the runtime matching the build SDK |
-| `test_plan` | string | no |  | XCTest plan path |
+| `test_plan` | string | no |  | Unsupported. Set `test_env`, `test_arguments`, and `skipped_tests` directly instead of supplying an XCTest plan. |
 | `test_env` | map&lt;string,string&gt; | no | `{}` | Environment variables passed to the test runner |
 | `test_arguments` | list&lt;string&gt; | no | `[]` | Arguments passed to the test process |
 | `skipped_tests` | list&lt;string&gt; | no | `[]` | Suite or case identifiers excluded from the test run |
@@ -154,11 +154,7 @@ import inference and should not be authored manually.
 | `ui_testing` | bool | no | `false` | Package the bundle inside the platform test runner and launch an application under test |
 | `labels` | list&lt;string&gt; | no | `[]` | Agent-readable labels used for filtering or policy |
 
-Accepted but unsupported attributes: `test_host`, `entitlements`, `destination`,
-and `test_plan`. Setting one fails the build. To host tests in an application, add
-the application to `deps`. Choose a simulator with `device_type` and
-`os_version`, and use `test_env`, `test_arguments`, and `skipped_tests` in place
-of a test plan.
+Setting an unsupported attribute fails the build.
 
 The `prepackage_actions` attribute accepts an ordered `list<string>` of
 serialized script records, defaulting to `[]`. These run after linking and

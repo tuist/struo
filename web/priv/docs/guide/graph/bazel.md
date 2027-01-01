@@ -7,7 +7,9 @@ Try one build without rewriting your `BUILD` files or installing Bazel. Struo us
 
   Assess one Bazel build and test target with Struo. Read https://struo.run/docs-markdown/guide/graph/bazel for the exact steps and compatibility limits. Inspect MODULE.bazel or WORKSPACE, BUILD files, .bzl files, and .bazelrc without translating them.
 
-  Choose safe local targets, check the compilers, and record the build and test results. Compare the produced output with Bazel if it is installed; otherwise state that comparison is unverified. Repeat the Struo build and report cache reuse or failures.
+  Choose safe local targets, check the compilers, and record the build and test results. Repeat the Struo build and report cache reuse or failures.
+
+  Compare outputs only if you can run an installed Bazel binary offline. Inspect the executable path before running it. If it points to Bazelisk or another launcher, skip the comparison and tell me why. Even a version check can download Bazel.
 
   Keep changes local and preserve the Bazel workflow. Do not push, publish, deploy, or change shared infrastructure. Report unsupported settings rather than removing them to make the trial pass.
 :::

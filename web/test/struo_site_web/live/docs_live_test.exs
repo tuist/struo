@@ -4,13 +4,40 @@ defmodule StruoSiteWeb.DocsLiveTest do
   import Phoenix.LiveViewTest
 
   test "GET /docs renders the landing page", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/docs")
+    {:ok, view, html} = live(conn, ~p"/docs")
 
     assert html =~ "id=\"docs-layout\""
+    refute has_element?(view, "#docs-sidebar")
+    refute has_element?(view, "#docs-mobile-menu-trigger")
+    assert has_element?(view, "#docs-overview [aria-label='Copy agent prompt']")
+
+    assert has_element?(
+             view,
+             "#docs-overview a[href='/docs/guide/graph/test-selection']",
+             "Run affected tests"
+           )
+
     assert html =~ ~s(data-part="feature-card")
     assert html =~ ~s(property="og:image:width" content="1920")
     assert html =~ ~s(property="og:image:height" content="1080")
     assert html =~ ~s(name="twitter:image:alt" content="Documentation")
+  end
+
+  test "the header separates service setup from provider implementation", %{conn: conn} do
+    {:ok, users, _} = live(conn, ~p"/docs/guide")
+    assert has_element?(users, "#docs-nav-tabs a[aria-current]", "Users")
+
+    assert has_element?(
+             users,
+             "#docs-nav-tabs a[href='/docs/reference/infrastructure/providers']",
+             "Providers"
+           )
+
+    refute has_element?(users, "#docs-sidebar", "Building a provider")
+
+    {:ok, providers, _} = live(conn, ~p"/docs/reference/infrastructure/providers")
+    assert has_element?(providers, "#docs-nav-tabs a[aria-current]", "Providers")
+    assert has_element?(providers, "#docs-sidebar a[href='/docs/reference/events']")
   end
 
   test "renders a guide page with the docs layout and prose", %{conn: conn} do
@@ -72,7 +99,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
   test "serves infrastructure provider guides and contracts", %{conn: conn} do
     providers =
       StruoSiteWeb.Docs.Sidebar.guide_tree()
-      |> Enum.find(&(&1.label == "Infrastructure Providers"))
+      |> Enum.find(&(&1.label == "Integrations"))
 
     for provider <- providers.items do
       {:ok, view, _html} = live(conn, provider.slug)
@@ -102,7 +129,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
     end
 
     for {path, title} <- [
-          {"/docs/reference/infrastructure/providers", "Become an Infrastructure Provider"},
+          {"/docs/reference/infrastructure/providers", "Building a Provider"},
           {"/docs/guide/infrastructure/http-cache", "HTTP Build Cache"},
           {"/docs/reference/infrastructure", "Infrastructure Provider Contracts"},
           {"/docs/reference/infrastructure/cache", "Cache Provider Contract"},
@@ -141,12 +168,10 @@ defmodule StruoSiteWeb.DocsLiveTest do
     assert has_element?(view, "[data-part='markdown-link']")
   end
 
-  test "guide pages offer a next step and a way back", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/docs/guide/getting-started")
-
-    assert has_element?(view, "nav[aria-label='Adjacent documentation pages']")
-    assert has_element?(view, "a[data-part='previous-page'][href='/docs/reference']")
-    assert has_element?(view, "a[data-part='next-page'][href='/docs/guide/concepts']")
+  test "command references link back to related tasks", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/docs/reference/cli/build")
+    assert has_element?(view, "article h2", "Read next")
+    assert has_element?(view, "article a[href='/docs/guide/local-execution/incremental-builds']")
   end
 
   test "answers unknown pages with a 404 and a not-found message", %{conn: conn} do

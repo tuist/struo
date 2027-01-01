@@ -1,0 +1,21 @@
+<svg viewBox="0 0 360 164">
+  <text x="84" y="14">Empty cache</text>
+  <text x="276" y="14">Edit only the app</text>
+  <path data-part="edge" d="M180 0V164" opacity=".35"/>
+  <path data-part="edge" d="M40 62V76H128V62M84 76V90M232 62V76H320V62M276 76V90"/>
+  <path data-part="arrow" d="M80 85H88L84 91ZM272 85H280L276 91Z"/>
+  <rect data-accent="" x="2" y="30" width="76" height="32" rx="5"/>
+  <rect data-accent="" x="90" y="30" width="76" height="32" rx="5"/>
+  <rect data-accent="" x="46" y="92" width="76" height="32" rx="5"/>
+  <text x="40" y="50">greeting</text>
+  <text x="128" y="50">report</text>
+  <text x="84" y="112">app</text>
+  <rect x="194" y="30" width="76" height="32" rx="5"/>
+  <rect x="282" y="30" width="76" height="32" rx="5"/>
+  <rect data-accent="" x="238" y="92" width="76" height="32" rx="5"/>
+  <text x="232" y="50">greeting</text>
+  <text x="320" y="50">report</text>
+  <text x="276" y="112">app</text>
+  <text data-part="key" x="84" y="155">Build everything</text>
+  <text data-part="key" x="276" y="155">Reuse libraries</text>
+</svg>

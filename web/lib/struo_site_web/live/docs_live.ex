@@ -50,7 +50,6 @@ defmodule StruoSiteWeb.DocsLive do
          socket
          |> assign(
            page: page,
-           adjacent_pages: Sidebar.adjacent_pages(current_slug),
            status_item: Sidebar.status_item(current_slug),
            edit_href: edit_href(segments),
            slug_id: Enum.join(segments, "-"),
@@ -95,27 +94,56 @@ defmodule StruoSiteWeb.DocsLive do
 
   @impl true
   def render(%{live_action: :index} = assigns) do
+    prompt = """
+    Where could this project save build time? Inspect its build and CI files and show me one step we could skip or reuse. Explain what would make it run again.
+
+    Use https://struo.run/docs-markdown/guide/graph/ecosystems to check project support. If Struo MCP is connected, use struo_query_workspace and confirm the project path matches. Distinguish what you verified from what you'd need to measure. Don't run builds, change files or access secrets.
+    """
+
+    assigns = assign(assigns, :prompt, prompt)
+
     ~H"""
     <.layout current_slug="/docs" tab={:guides} headings={[]} markdown="">
-      <div id="docs-overview">
+      <div id="docs-overview" phx-hook="DocsContent">
         <section data-part="hero">
-          <h1>Explore Struo</h1>
-          <p>
-            A one-line change shouldn't mean a full rebuild. Struo can reuse a build step's
-            result when its inputs and settings match an earlier run.
-          </p>
-          <p>
-            Ask your coding agent where you could save time, or choose a task below.
-          </p>
-          <div>
-            <Noora.Button.button
-              label="Connect your agent"
-              variant="primary"
-              navigate="/docs/guide/harness"
+          <div data-part="intro">
+            <h1>Struo documentation</h1>
+            <p>
+              A one-line change shouldn't mean a full rebuild. Find out which steps your
+              project can skip, which tests need to run and what you can reuse from CI.
+            </p>
+            <div data-part="actions">
+              <Noora.Button.button
+                label="Connect your agent"
+                variant="primary"
+                navigate="/docs/guide/harness"
+              />
+              <.link navigate="/docs/guide/getting-started#installation">Install Struo →</.link>
+            </div>
+          </div>
+          <div data-prose>
+            <Containers.cards
+              style="::: cards prompt"
+              cards={[
+                %{
+                  title: "How Struo reads your project",
+                  href: "/docs/guide",
+                  prompt: @prompt
+                }
+              ]}
             />
           </div>
         </section>
-        <Containers.cards cards={overview_cards()} heading_level={2} />
+        <h2>What do you want to do?</h2>
+        <Containers.cards cards={overview_cards()} heading_level={3} />
+        <nav data-part="topics" aria-label="Browse documentation">
+          <.link navigate="/docs/guide/graph/ecosystems">Project types</.link>
+          <.link navigate="/docs/guide/language">Language</.link>
+          <.link navigate="/docs/guide/infrastructure">Infrastructure</.link>
+          <.link navigate="/docs/guide/security">Security</.link>
+          <.link navigate="/docs/guide/sdk">SDKs</.link>
+          <.link navigate="/docs/examples">Try an example →</.link>
+        </nav>
       </div>
     </.layout>
     """
@@ -152,24 +180,6 @@ defmodule StruoSiteWeb.DocsLive do
         <% end %>
       </article>
       <footer id="docs-page-footer">
-        <nav data-part="page-navigation" aria-label="Adjacent documentation pages">
-          <.link
-            :if={@adjacent_pages.previous}
-            navigate={@adjacent_pages.previous.slug}
-            data-part="previous-page"
-          >
-            <span>Previous</span>
-            <strong>{@adjacent_pages.previous.label}</strong>
-          </.link>
-          <.link
-            :if={@adjacent_pages.next}
-            navigate={@adjacent_pages.next.slug}
-            data-part="next-page"
-          >
-            <span>Next</span>
-            <strong>{@adjacent_pages.next.label}</strong>
-          </.link>
-        </nav>
         <div data-part="markdown-link">
           <span>View</span>
           <.link_button

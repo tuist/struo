@@ -50,10 +50,10 @@ An app can be built and run, while a library can only be built.
 You ask for the app again, but you haven't changed anything since the last time. The
 result will be the same, so waiting for it is wasted time.
 
-Struo avoids that wait by keeping the result of each action in a cache. To find a result
-again, it gives every action a **fingerprint**: a code worked out from everything that can
-affect the result, such as the command and the contents of the files it reads. If nothing
-changes, the fingerprint stays the same. If anything does, you get a different one.
+To find a saved result, Struo computes a **fingerprint** from the command and
+the inputs it tracks. If a script reads a file you forgot to declare, editing
+that file can leave the fingerprint unchanged. Struo might then reuse an
+outdated result.
 
 ::: illustration cache
 - Compile the same files: the fingerprint is still `9f2c41`, and the cache has compiled
@@ -62,11 +62,8 @@ changes, the fingerprint stays the same. If anything does, you get a different o
   it yet. That is a cache miss, so Struo runs the action and saves the result.
 :::
 
-Before it runs an action, Struo looks up its fingerprint. If the cache has a result for
-it, you get that result right away, which is called a **cache hit**. If you have edited a
-file, the fingerprint is new and there is nothing to find. That is a **cache miss**, so
-Struo runs the action and saves the result for next time. You don't have to remember what
-changed or clean anything up.
+Editing a tracked file changes the fingerprint. If you undo the edit, Struo
+can find the earlier result again as long as it's still in the cache.
 
 Because each action is saved separately, often only some of them run again. If you change
 only how the app is packaged, Struo reuses the compiled code and packages it once more.

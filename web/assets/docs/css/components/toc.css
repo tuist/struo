@@ -34,12 +34,10 @@
         display: block;
         transition: color 0.15s;
         padding: 5px 0;
-        overflow: hidden;
+        overflow-wrap: anywhere;
         color: var(--docs-label-muted);
         font: var(--noora-font-weight-regular) var(--noora-font-body-medium);
         text-decoration: none;
-        text-overflow: ellipsis;
-        white-space: nowrap;
 
         &:hover {
           color: var(--noora-surface-label-primary);

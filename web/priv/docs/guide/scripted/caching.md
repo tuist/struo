@@ -26,11 +26,14 @@ send there, and the outputs are the files to bring back.
 
 ## Describe every relevant input
 
-Use one `input` line per file, directory, or pattern:
+Changing the `build` command in `package.json` can change the output even when
+the source files stay the same. Include that file along with the sources and
+lockfile. Use one `input` line per file, directory, or pattern:
 
 ```sh
 #!/usr/bin/env -S struo exec -- bash
 # struo input "../src/**/*.ts"
+# struo input "../package.json"
 # struo input "../package-lock.json"
 # struo output "../dist/"
 # struo env "NODE_ENV"
@@ -93,40 +96,49 @@ On Windows, a script you run directly always compares `HOME` when it is set.
 
 ## Run scripts in other languages
 
-The interpreter reads and runs your script. For example, `python3` runs a
-Python script. Put the interpreter after `struo exec --` in the first line:
+You can cache the same task in different languages. Each script below reads
+`names.txt` and writes an alphabetical list to `sorted.txt`. Save one beside
+`names.txt`, with one name per line. The first line tells Struo which
+interpreter to use.
 
 ::: code-group
 ```python [Python]
 #!/usr/bin/env -S struo exec -- python3
-# struo input "../src/**/*.py"
-# struo output "../dist/"
+# struo input "names.txt"
+# struo output "sorted.txt"
 
-print("build")
+from pathlib import Path
+
+names = Path("names.txt").read_text().splitlines()
+Path("sorted.txt").write_text("".join(name + "\n" for name in sorted(names)))
 ```
 
 ```js [Node.js]
 #!/usr/bin/env -S struo exec -- node
-// struo input "../src/**/*.js"
-// struo output "../dist/"
+// struo input "names.txt"
+// struo output "sorted.txt"
 
-console.log("build");
+const fs = require("node:fs");
+const names = fs.readFileSync("names.txt", "utf8").trimEnd().split(/\r?\n/);
+fs.writeFileSync("sorted.txt", names.sort().join("\n") + "\n");
 ```
 
 ```ruby [Ruby]
 #!/usr/bin/env -S struo exec -- ruby
-# struo input "../lib/**/*.rb"
-# struo output "../dist/"
+# struo input "names.txt"
+# struo output "sorted.txt"
 
-puts "build"
+names = File.readlines("names.txt", chomp: true)
+File.open("sorted.txt", "w") { |file| file.puts(names.sort) }
 ```
 
 ```elixir [Elixir]
 #!/usr/bin/env -S struo exec -- elixir
-# struo input "../lib/**/*.ex"
-# struo output "../dist/"
+# struo input "names.txt"
+# struo output "sorted.txt"
 
-IO.puts("build")
+names = File.read!("names.txt") |> String.split("\n", trim: true)
+File.write!("sorted.txt", Enum.map(Enum.sort(names), &[&1, "\n"]))
 ```
 :::
 
@@ -136,7 +148,7 @@ language uses for comments.
 To leave a script's first line as it is, name the interpreter when you call it:
 
 ```sh
-struo exec -- python3 scripts/build.py
+struo exec -- python3 sort.py
 ```
 
 ## Run a script every time

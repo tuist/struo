@@ -1,6 +1,6 @@
 # Memory Limits
 
-If builds slow down your computer, leave room for other programs by limiting how much work starts at once.
+If builds slow down your computer, leave room for other programs by limiting how much work starts at once. By default, Struo budgets two thirds of the memory visible to your computer or container.
 
 For example, `struo --memory-limit 2GiB build app` gives the build a 2 GiB budget. Struo uses memory estimates to decide which steps can run together. They can use more than the budget, so set a hard limit through your operating system or container if you need one.
 

@@ -1,6 +1,6 @@
 # Run Tests
 
-If you closed the terminal before reading a failure, you can look up the last results without running the suite again. For a test target named `tests`, run `struo query test-results tests`.
+Struo runs your existing test suite and saves the results so you can inspect failures later. For a test target named `tests`, run `struo test tests`. To read the last report without running the suite again, use `struo query test-results tests`.
 
 ::: cards
 - checkup_list [Run and inspect one test target](/reference/cli/test): Read the saved report and check whether your runner can rerun a single test.

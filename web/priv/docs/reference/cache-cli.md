@@ -44,15 +44,24 @@ present.
 The action cache derives its key from ordered input declarations. This
 [Bash](https://www.gnu.org/software/bash/) script runs tests with the
 [npm package manager](https://www.npmjs.com/) and uses the same inputs for the
-lookup and the write:
+lookup and the write. Run it from the project root with dependencies installed
+from `package-lock.json`. The first input distinguishes this test command from
+other commands that read the same files. Add any other files or environment
+variables that affect your tests.
 
 ```sh
 #!/usr/bin/env bash
 set -eu
 
+node_version=$(node --version)
+npm_version=$(npm --version)
 inputs=(
+  --input value:example.npm-test.v1
+  --input "value:node=$node_version"
+  --input "value:npm=$npm_version"
   --input src
   --input test
+  --input package.json
   --input package-lock.json
 )
 

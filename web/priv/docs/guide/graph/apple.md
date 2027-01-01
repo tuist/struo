@@ -1,11 +1,11 @@
 # Apple Apps and Libraries
 
-You can build a small SwiftUI app without creating an Xcode project. Describe the app in `struo.star` and reuse unchanged parts on later builds. You'll need a Mac with Xcode to run or test the app.
+Build Apple apps and libraries on a Mac with Xcode and reuse unchanged parts on later builds. Struo can read an existing [Xcode project or workspace](/guide/graph/apple/xcode) or [Swift package](/guide/graph/swift-packages). You can also describe your app in `struo.star` without creating an Xcode project.
 
 ::: cards
-- checkup_list [Build a small Apple app](/reference/prelude/apple_application): Check whether Struo can use your existing project before adding a build description.
+- checkup_list [Build an Apple app](/reference/prelude/apple_application): Check whether Struo can use your existing project before adding a build description.
 
-  Help me declare and build a small Apple app with Struo. Read https://struo.run/docs-markdown/guide/graph/apple for the exact steps. If this project already has an Xcode project or Swift package, explain the existing-project option before adding declarations.
+  Help me build an Apple app with Struo. Read https://struo.run/docs-markdown/guide/graph/apple for the exact steps. If this project already has an Xcode project or Swift package, explain the existing-project option before adding declarations.
 
   Use a local sample or existing sources and check the host prerequisites. Build one app target twice, show its bundle path and cache results, and run its tests only on a supported host. Report anything you couldn't verify.
 
@@ -16,12 +16,7 @@ You can build a small SwiftUI app without creating an Xcode project. Describe th
 
 ## Start from an existing project
 
-If you already have a project, Struo can read it as it is. Use one of these
-pages instead:
-
-- [Xcode Projects](/guide/graph/apple/xcode) for an `.xcodeproj` or
-  `.xcworkspace`.
-- [Swift Packages](/guide/graph/swift-packages) for a `Package.swift`.
+If you have an `.xcodeproj`, `.xcworkspace` or `Package.swift`, you can try Struo without writing a `struo.star`. The example below starts from Swift source files instead.
 
 ## Prerequisites
 

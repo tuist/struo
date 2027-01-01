@@ -27,7 +27,7 @@
     & > [data-part="sidebar-scroll"] {
       display: flex;
       flex-direction: column;
-      gap: var(--noora-spacing-9);
+      gap: var(--noora-spacing-7);
       padding: 0 0 var(--noora-spacing-13);
       min-height: 0;
       overflow-anchor: none;
@@ -37,10 +37,14 @@
   }
 
   /* A group: its label, then its pages */
-  & [data-part="nav-section"] {
+  & #docs-sidebar [data-part="nav-section"] {
     display: flex;
     flex-direction: column;
     gap: var(--noora-spacing-4);
+
+    &:has(a[data-selected]) [data-part="section-icon"] {
+      color: var(--struo-primary);
+    }
   }
 
   /* A label that is a link opens the page that introduces its group. */
@@ -51,7 +55,19 @@
     padding: var(--noora-spacing-2) 0;
     text-decoration: none;
 
-    & svg {
+    & [data-part="section-icon"] {
+      display: inline-flex;
+      flex-shrink: 0;
+      margin-right: var(--noora-spacing-3);
+      color: var(--docs-label-muted);
+
+      & svg {
+        width: 16px;
+        height: 16px;
+      }
+    }
+
+    & > svg {
       flex-shrink: 0;
       width: 14px;
       height: 14px;

@@ -10,8 +10,8 @@ it can reuse.
 ```
 
 Add this line to a script that removes duplicate names from a sorted list.
-If you rearrange the original names, the sort runs again. The sorted list stays
-the same, so Struo can skip the second script.
+If you rearrange the original names, the input to `sort.sh` changes. The sorted list stays
+the same, so Struo can skip the second script. [Try it in a temporary directory](/examples/script-dependency).
 
 ::: cards
 - reload [Connect two scripts](/reference/prelude/script): Run the last script and let Struo handle the order.
@@ -49,9 +49,10 @@ The second script, `unique.sh`, names `sort.sh` in a `needs` line. Struo treats
 LC_ALL=C uniq sorted.txt > unique.txt
 ```
 
-Run `./unique.sh`. Struo runs `sort.sh` first or restores `sorted.txt` from the
+Make both scripts executable with `chmod +x sort.sh unique.sh`, then run
+`./unique.sh`. Struo runs `sort.sh` first or restores `sorted.txt` from the
 cache. Try rearranging the lines in `names.txt` and running `./unique.sh` again.
-The sort runs again, but the sorted list stays the same, so Struo can reuse
+Whether Struo runs `sort.sh` or restores its output, the sorted list stays the same, so Struo can reuse
 `unique.txt`.
 
 ## Inspect the graph
@@ -94,5 +95,6 @@ declares a `remote` provider, use `struo build --remote` to build it remotely.
 
 ## Next steps
 
+- [Trace a script dependency](/examples/script-dependency): see when changing the first script's input leaves the second script's result usable.
 - [Verification](/guide/scripted/verification): check for missing inputs and inconsistent results.
 - [Graph](/guide/graph/): connect other targets in your project.

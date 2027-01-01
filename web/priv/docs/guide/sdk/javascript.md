@@ -212,7 +212,11 @@ The build [stops](/reference/sdk#stop-a-build) when the function throws, or when
 ## Run a command
 
 `Compute` runs one command on an execution provider and caches its result. The command receives only the
-inputs you pass by digest and returns only the outputs you declare:
+inputs you pass by digest and returns only the outputs you declare.
+
+By default, `make` runs at the action root, so it needs both `Makefile` and `src/`
+there. Configure an execution provider with Make and your compiler on the worker.
+Run this example from the workspace root. The `app` rule must write `out/app`.
 
 ```js
 import { Cache, Compute } from "@tuist/struo";
@@ -222,7 +226,10 @@ const cache = new Cache({ workspaceRoot: "." });
 const run = await new Compute().run(cache, {
   argv: ["make", "-j8", "app"],
   env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
-  inputs: { src: await cache.putTree("src") },
+  inputs: {
+    Makefile: await cache.putTree("Makefile"),
+    src: await cache.putTree("src"),
+  },
   outputs: ["out/app"],
   timeoutMs: 10 * 60 * 1000,
 });

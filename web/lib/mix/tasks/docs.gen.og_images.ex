@@ -109,7 +109,7 @@ defmodule Mix.Tasks.Docs.Gen.OgImages do
   end
 
   defp category_map do
-    (Sidebar.guide_tree() ++ Sidebar.reference_tree())
+    Sidebar.groups()
     |> Enum.flat_map(fn group ->
       Enum.map(Sidebar.pages(group), &{&1.slug, group.label})
     end)

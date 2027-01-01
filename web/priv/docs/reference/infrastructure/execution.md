@@ -12,8 +12,7 @@ not an HTTP schema. Tuist and generic `kind = "reapi"` services use the REAPI
 
 ## Prepared Command
 
-The internal [`PreparedCommand`](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote.rs)
-passes these values to an execution adapter:
+Struo passes these values to an execution adapter:
 
 - **`argv`:** argument vector with a program and separate arguments. Preserve
   boundaries, including spaces, quotes, empty arguments, and metacharacters.
@@ -49,14 +48,12 @@ Other orchestrator platforms return an unsupported-platform error rather than
 falling back to unsafe path traversal. This applies to all archive-backed
 remote adapters.
 
-The resolved [`RemoteExecution`](https://github.com/tuist/struo/blob/main/crates/struo-core/src/action.rs)
-separately identifies the named provider, executor adapter, environment
+Struo separately identifies the named provider, executor adapter, environment
 reference, and optional account/project requirements. Those requirements must
 be enforced or rejected, never silently ignored.
 
-Use Struo's
-[`resolve_execution_argv` and `resolve_execution_env`](https://github.com/tuist/struo/blob/main/crates/struo-core/src/execution_path.rs)
-to resolve workspace placeholders at the guest root. Preserve argv semantics
+Resolve workspace placeholders in `argv` and `env` against the guest's
+workspace root. Preserve argument boundaries
 even if a provider API only accepts a command string. A service that only
 accepts a command string is not a reason to require a shell for every action.
 
@@ -99,23 +96,18 @@ all future providers.
 
 Inputs may include files, directories, executable modes, and safe symbolic
 links, such as package-manager executable links. Do not flatten directories,
-dereference arbitrary links, or upload undeclared host paths. See the
-[input archive planner and builder](https://github.com/tuist/struo/tree/main/crates/struo-core/src/remote/archive/input)
-and [path validation](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/path.rs).
+dereference arbitrary links, or upload undeclared host paths.
 
 On an accepted exit, retrieve only declared outputs. A missing declared output
 is a failure. Reject traversal, absolute paths, undeclared entries, unsafe
 links, and unsupported archive entry types. Do not extract remote archives
 directly into the customer's workspace. Stage and validate first, then install
-with rollback if a multi-output installation fails. Reuse the
-[output archive validator](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/archive/output.rs)
-and [`OutputStaging`](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/output_install.rs).
+with rollback if a multi-output installation fails.
 
 On an unaccepted exit, return the original exit status and captured streams;
 do not publish successful outputs. Separate command failure from transport,
 policy, validation, timeout, and cleanup failures. The existing adapters return
-an [`ActionResult`](https://github.com/tuist/struo/blob/main/crates/struo-cas/src/model.rs)
-for the status and stream digests; the surrounding Struo runner captures
+the status and stream digests. Struo captures
 installed output values and publishes cache results.
 
 ## Environment and Policy Enforcement
@@ -138,9 +130,8 @@ installed output values and publishes cache results.
 - Executor failure must not implicitly fall back to another executor. Cache
   unavailability policy is separate from execution placement.
 
-[`Executor::resolve`](https://github.com/tuist/struo/blob/main/crates/struo-core/src/executor/selection.rs)
-owns current policy checks. Adding a service includes wiring its selection and
-resource domain, not just adding an HTTP client.
+When adding a service, specify how Struo selects it, which policies it can
+enforce, and which resource budget it uses.
 
 ## Resource and Transfer Budgets
 
@@ -150,13 +141,12 @@ host memory for packaging, transfers, capture, and validation. Aliases share
 the scheduler's remote request quota; another name does not create more
 capacity. The service must enforce physical machine and tenant quotas itself.
 
-Use [`ExecutorResources` and `ExecutionPermit`](https://github.com/tuist/struo/blob/main/crates/struo-core/src/executor/admission.rs)
-and the shared staging/capture pools. Do not create an unbounded transfer or
+Use Struo's admission permits and shared staging and capture pools.
+Do not create an unbounded transfer or
 machine fan-out outside admission. Keep permits alive through background work
 and cancellation cleanup.
 
-[`RemoteIoLimits`](https://github.com/tuist/struo/blob/main/crates/struo-core/src/executor/io.rs)
-bounds response/frame bytes, archives, entries, metadata, capture, staging,
+Struo limits response and frame sizes, archives, entries, metadata, capture, staging,
 and transfer progress. Stream large data through bounded buffers and temporary
 files. These client limits are not guest memory enforcement or a bound on the
 whole client's resident memory.
@@ -178,8 +168,8 @@ foreground action has already timed out.
 
 ## Ownership, Cancellation, and Cleanup
 
-The shared [hosted lifecycle](https://github.com/tuist/struo/blob/main/crates/struo-sandboxes/src/lifecycle.rs)
-provides the ownership journal, creation ownership, reconciliation, and
+Struo's shared lifecycle for hosted machines provides the ownership journal,
+creation ownership, reconciliation, and
 deletion retries. Integrate it instead of relying only on a `finally` block.
 
 1. Persist a creation intent before sending the create request. Include the
@@ -221,31 +211,24 @@ essential scenarios against your real service. Force cache misses so a cache
 hit cannot bypass the executor being tested.
 
 1. **Dependency tree with executable files and safe links:** exact declared
-   input tree and modes available at the requested cwd. See the
-   [input archive tests](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/archive/input/tests.rs).
+   input tree and modes available at the requested cwd.
 2. **Arguments containing spaces, quotes, empty strings, and metacharacters:**
    same argv and selected environment, without accidental shell evaluation.
 3. **Accepted nonzero exit versus unaccepted exit:** outputs returned only for
-   accepted codes, preserving status and streams. See
-   [`PreparedCommand` acceptance and adapters](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote.rs).
+   accepted codes, preserving status and streams.
 4. **Missing, malicious, or partially installable outputs:** failure without
-   unsafe publication; failed installation rolls back earlier outputs. See
-   the [output validation tests](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/archive/output.rs)
-   and [rollback tests](https://github.com/tuist/struo/blob/main/crates/struo-core/src/remote/output_install/tests.rs).
+   unsafe publication; failed installation rolls back earlier outputs.
 5. **Oversized/stalled transfer or excessive capture:** bounded failure and
    cleanup, without unbounded memory or staging growth.
 6. **Upload, startup, execution, deadline, or deletion failure:** cleanup is
    attempted and awaited without hiding the original failure.
 7. **Lost create response, cancellation, credential rotation, or foreign marker:**
    no duplicate create or foreign deletion; ownership records retained and
-   permits held through cleanup. See the
-   [hosted ownership tests](https://github.com/tuist/struo/blob/main/crates/struo-sandboxes/src/lifecycle/tests.rs).
+   permits held through cleanup.
 8. **Unsupported policy or tenant requirement:** refusal before allocation,
-   never silent weakening. See the
-   [executor selection tests](https://github.com/tuist/struo/blob/main/crates/struo-core/src/executor/selection.rs).
+   never silent weakening.
 
-These references are examples to extend for your adapter, not a claim of
-service certification. Inspect the provider's inventory after failure and
+Inspect the provider's inventory after failure and
 cancellation scenarios and verify that the service's lifetime safety net
 handles client disappearance. See the [handoff checklist](/reference/infrastructure/providers#handoff-checklist)
 before enabling customers.

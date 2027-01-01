@@ -6,8 +6,8 @@ and the verbs it exposes. Its reference page also lists known
 limitations and a copyable declaration when one is available.
 
 Use [`struo query schema`](/reference/cli/query/schema) to inspect the same
-contract from the command line. See [Ecosystems](/guide/graph/ecosystems) for
-help choosing between typed target kinds and scripted automation.
+contract from the command line. [Find your project type](/guide/graph/ecosystems)
+or [print a starter](/examples#find-an-example-for-your-project) before writing a declaration.
 
 Each schema reports whether an attribute is required, configurable, and
 implemented, plus any fixed set of allowed values. An attribute marked as not
@@ -16,8 +16,9 @@ with a focused repair before analysis. Tool requirements list the executable
 alternatives Struo can use, so an agent can discover missing setup without
 reading prose documentation.
 
-Every target kind includes at least one complete example, which
-`struo query example` prints. Repository contributors can run
+Run `struo query schema <KIND>` to find an example slug. Then run
+[`struo query example <KIND> <SLUG>`](/reference/cli/query/example) to print
+the example files. Repository contributors can run
 `mise run examples:verify-portable` to run the portable ones. Platform-specific
 examples are covered by their dedicated toolchain setup and action tests.
 
@@ -104,8 +105,10 @@ through the generic test verb with normalized results.
 
 ## Core target kinds
 
+- Group files with [`filegroup`](/reference/prelude/filegroup), tests with [`test_suite`](/reference/prelude/test_suite), or give a target another name with [`alias`](/reference/prelude/alias).
+- Generate files with [`genrule`](/reference/prelude/genrule) or unpack an archive with [`archive_extract`](/reference/prelude/archive_extract).
 - [`script`](/reference/prelude/script): a name for a script with `# struo` lines.
-- [`script_environment`](/reference/prelude/script_environment): programs on a script's private search path.
+- [`script_environment`](/reference/prelude/script_environment): command-line tools on a script's private search path.
 - [`script_file`](/reference/prelude/script_file): the target behind a script's path.
 - [`archive_download`](/reference/prelude/archive_download): checksum-pinned
   compressed archive materialized as a cacheable directory
@@ -113,6 +116,14 @@ through the generic test verb with normalized results.
   a GitHub release, pinned for each platform
 - [`loop`](/reference/prelude/loop): agent loop whose steps change code, check
   it, and act on the result once checks and approvals pass
+
+## System dependencies
+
+Use [`system_dependency`](/reference/prelude/system_dependency) to declare a tool or library. Sources include [HTTP releases](/reference/prelude/http_release), [Nix closures](/reference/prelude/nix_closure) and [Nix store derivations](/reference/prelude/nix_store_derivation).
+
+## Bazel target kinds
+
+Start with a [workspace](/reference/prelude/bazel_workspace). Inspect a [target](/reference/prelude/bazel_target), [binary](/reference/prelude/bazel_binary) or [test](/reference/prelude/bazel_test).
 
 ## Xcode target kinds
 
@@ -139,6 +150,8 @@ you already have.
 
 ## Swift target kinds
 
+For build tools, see [Swift package plugins](/reference/prelude/swift_package_plugin) and [build tools](/reference/prelude/swift_package_build_tools).
+
 - [`swift_package_workspace`](/reference/prelude/swift_package_workspace):
   native Swift Package Manager workspace lowered into first-party Apple targets
 - [`swift_package_dependencies`](/reference/prelude/swift_package_dependencies):
@@ -150,6 +163,8 @@ you already have.
   native-library providers
 
 ## Kotlin target kinds
+
+For Gradle resolution, see [dependencies](/reference/prelude/gradle_dependencies), [Maven artifacts](/reference/prelude/maven_artifact), [metadata responses](/reference/prelude/gradle_metadata_response), [classpaths](/reference/prelude/gradle_classpath) and [lock updates](/reference/prelude/gradle_lock_update).
 
 - [`gradle_workspace`](/reference/prelude/gradle_workspace): native main Java
   compilation discovery with graph-owned Maven resolution
@@ -188,6 +203,8 @@ you already have.
 
 ## GitHub Actions target kinds
 
+Follow a [job instance](/reference/prelude/github_job_instance) to its [steps](/reference/prelude/github_step), [actions](/reference/prelude/github_action) and [action revisions](/reference/prelude/github_action_revision).
+
 - [`github_workflows`](/reference/prelude/github_workflows): native
   integration seed that finds the workflows in `.github/workflows` and runs
   the ones an event starts
@@ -208,7 +225,15 @@ you already have.
 - [`minitest_test`](/reference/prelude/minitest_test): Minitest files exposed
   as independently scheduled units
 
+## Nx and Turborepo target kinds
+
+- Nx: [workspace](/reference/prelude/nx_workspace), [task](/reference/prelude/nx_task), [test](/reference/prelude/nx_test).
+- Turborepo: [workspace](/reference/prelude/turbo_workspace), [task](/reference/prelude/turbo_task), [test](/reference/prelude/turbo_test).
+
 ## JavaScript target kinds
+
+- Packages: [package](/reference/prelude/javascript_package), [package build](/reference/prelude/javascript_package_build), [Yarn Berry package](/reference/prelude/javascript_berry_package).
+- Resolution: [lockfile](/reference/prelude/javascript_lockfile), [node_modules](/reference/prelude/javascript_node_modules), [registry metadata](/reference/prelude/javascript_registry_metadata), [runtime metadata](/reference/prelude/javascript_runtime_metadata).
 
 - [`javascript_dependencies`](/reference/prelude/javascript_dependencies):
   frozen package-manager installations for JavaScript builds
@@ -226,6 +251,7 @@ you already have.
 
 ## React Native target kinds
 
+- [`react_native_workspace`](/reference/prelude/react_native_workspace): an existing React Native project.
 - [`react_native_dependencies`](/reference/prelude/react_native_dependencies):
   locked JavaScript dependency graph and native-module identities
 - [`react_native_module`](/reference/prelude/react_native_module): one
@@ -335,6 +361,8 @@ A `workspace.blood` or `package.blood` needs no declaration. See the
   logical CMake target metadata
 
 ## Zig target kinds
+
+For package resolution, see [package sources](/reference/prelude/zig_package_source), [package probes](/reference/prelude/zig_package_probe), [dependency updates](/reference/prelude/zig_dependency_update) and [manifest proposals](/reference/prelude/zig_manifest_proposal). For generated code, see [generated libraries](/reference/prelude/zig_generated_library).
 
 Compiled Zig targets select LLVM by default and require a compiler with LLVM
 support for the chosen target. Explicit `-fno-llvm` options are preserved but
