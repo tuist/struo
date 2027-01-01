@@ -697,6 +697,14 @@ worker.
 A computer or infrastructure provider that cannot block the network refuses the
 action.
 
+Declare every file a command reads. When a dependency comes from the cache, its
+outputs stay there until something needs them. Before a command runs, Struo
+restores the inputs it declares, and every output of a dependency at or under a
+`.struo/out/` path in `argv`, an argument file or `env`. So a compiler that gets
+`-I` with a dependency's directory finds the headers in it, even the ones the
+action forgot. Struo can't see a path that is only written inside another file, and
+an undeclared file never changes the cache key.
+
 To find undeclared files, run `struo query validate-actions`. It runs the actions
 without the cache and reports paths they create, change or delete without
 declaring them. On Linux (x86-64 and arm64) and macOS it also reports workspace

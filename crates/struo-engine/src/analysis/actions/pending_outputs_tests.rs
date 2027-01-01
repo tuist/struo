@@ -568,3 +568,58 @@ async fn miss_overwriting_cached_output_cannot_be_replaced_by_late_replay() {
         b"fresh"
     );
 }
+
+#[test]
+fn a_command_reads_the_outputs_behind_the_paths_it_names() {
+    let available = [
+        (".struo/out/lib/a.h", false),
+        (".struo/out/lib/b.h", false),
+        (".struo/out/library/c.h", false),
+        (".struo/out/My App/d.h", false),
+        (".struo/out/tree", false),
+        (".struo/out/own/e.h", true),
+        (".struo/out/last/f.h", false),
+    ]
+    .map(|(path, same_target)| {
+        let input = AvailableInput {
+            blob_digest: struo_cas::Digest::of_bytes(path.as_bytes()),
+            same_target,
+            materialized: false,
+        };
+        (path.to_string(), input)
+    })
+    .into();
+    let read = |arg: &str, sandbox: Option<&str>| {
+        let mut action = write("out", b"", false);
+        action.operation = None;
+        action.argv = vec!["cc".to_string(), arg.to_string()].into();
+        action.sandbox = sandbox.map(str::to_string);
+        super::outputs_read_by(&action, &available)
+            .into_keys()
+            .map(|path| path.trim_start_matches(".struo/out/").to_string())
+            .collect::<Vec<_>>()
+    };
+    for (arg, expected) in [
+        (".struo/out/lib", vec!["lib/a.h", "lib/b.h"]),
+        ("-I.struo/out/lib/", vec!["lib/a.h", "lib/b.h"]),
+        ("/work/.struo/out/lib/b.h", vec!["lib/b.h"]),
+        ("-I.struo/out/My App", vec!["My App/d.h"]),
+        (
+            "cat .struo/out/lib/a.h;ls .struo/out/library",
+            vec!["lib/a.h", "library/c.h"],
+        ),
+        ("dependency=.struo/out/tree/deep", vec!["tree"]),
+        ("(cat <.struo/out/lib/a.h)>log", vec!["lib/a.h"]),
+        (
+            ".struo/out/li:.struo/out/a:.struo/out/b:.struo/out/c:.struo/out/d:\
+             .struo/out/e:.struo/out/f:.struo/out/g:.struo/out/h:.struo/out/last",
+            vec!["last/f.h"],
+        ),
+        (".struo/out/own", vec![]),
+        (".struo/out/li", vec![]),
+        (".struo/out/", vec![]),
+    ] {
+        assert_eq!(read(arg, None), expected, "{arg}");
+        assert!(read(arg, Some("inputs")).is_empty(), "{arg}");
+    }
+}

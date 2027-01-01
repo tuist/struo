@@ -1648,6 +1648,11 @@ fn record_producer(
                 .map(|(path, input)| (path.clone(), input.blob_digest)),
         );
     }
+    inputs.extend(
+        pending_outputs::outputs_read_by(declared, context.available_inputs)
+            .into_iter()
+            .map(|(path, input)| (path.clone(), input.blob_digest)),
+    );
     if declared.depends_on_prior_actions {
         inputs.extend(
             context
