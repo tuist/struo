@@ -1441,16 +1441,12 @@ async fn run_edit_command(
             executors,
             verify,
             force,
-            add_set,
-            prune_sets,
         }) => {
             let options = commands::toolchain_facts::RefreshOptions {
                 instances,
                 executors,
                 verify,
                 force,
-                add_set,
-                prune_sets,
             };
             let value = commands::toolchain_facts::refresh_value(workspace, &options)?;
             commands::toolchain_facts::write(output, &value).await

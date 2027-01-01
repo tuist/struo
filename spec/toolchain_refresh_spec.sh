@@ -46,4 +46,29 @@ STAR
     The stdout should include 'after'
   End
 
+  Parameters
+    --add-set add_set
+    --prune-sets prune_sets
+  End
+  It "rejects removed $1 before writing facts"
+    prepare_family
+    When call struo edit refresh-toolchain-facts "$1"
+    The status should be failure
+    The stderr should include "$1"
+    The path "$WORKSPACE/compiler.json" should not be exist
+  End
+
+  removed_mcp_argument() {
+    struo mcp --allow-run <<EOF
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_refresh_toolchain_facts","arguments":{"$1":true}}}
+EOF
+  }
+
+  It "names the removed MCP argument $2"
+    prepare_family
+    When call removed_mcp_argument "$2"
+    The status should be success
+    The stdout should include "unknown field \`$2\`"
+    The path "$WORKSPACE/compiler.json" should not be exist
+  End
 End
