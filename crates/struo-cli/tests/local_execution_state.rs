@@ -1354,6 +1354,7 @@ fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
 /// With the source `daemon`, it leaves a process outside its group that also waits.
 /// A source that starts with `large` makes the output large, and one that starts
 /// with `large-random` makes it different each time.
+/// With the source `fail`, it says whether it found an output and writes none.
 /// With the source `late`, a build interrupts the warm-up as the compiler exits.
 const WARM_MODULE: &str = r#"
 def _impl(ctx):
@@ -1364,6 +1365,10 @@ def _impl(ctx):
     script = """
 source=$(cat "$1"); out="$2"; state="$3"
 touch "$out.temporary"; rm "$out.temporary"
+if [ "$source" = fail ]; then
+    [ -e "$out" ] && echo present > before || echo absent > before
+    exit 1
+fi
 if [ -n "$state" ]; then
     history=empty; [ ! -f "$state/history" ] || history=$(cat "$state/history")
     echo "$$" > pid
@@ -1389,6 +1394,7 @@ fi
         argv = ["/bin/sh", "-c", script, "sh", "source", dir + "/value"],
         inputs = ["source"], outputs = [dir + "/value"], create_dirs = [dir],
         local_state = state, local_args = [state["path"]] if state else [],
+        depends_on_prior_actions = False,
     )
     return {}
 
@@ -1581,6 +1587,51 @@ fn a_large_output_is_stored_after_the_build() {
         build("large-off"),
         ("large-lost/large-off".to_owned(), false)
     );
+}
+
+/// Replacing a large file can be much slower than creating one, so the compiler
+/// writes elsewhere first. An edit that fails or is killed must not cost the
+/// last output that worked.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_large_output_stays_until_the_new_one_is_complete() {
+    let fixture = WarmFixture::new("A");
+    let off = [("STRUO_WARM_UP", "0")];
+    fixture.build(&off);
+    fixture.write("source", "large");
+    let large = fixture.build(&off);
+    assert!(large.starts_with("empty/large"));
+
+    fixture.write("source", "fail");
+    let mut build = command(fixture.root.path(), fixture.home.path(), "app");
+    assert!(!build.envs(off).output().unwrap().status.success());
+    let before = std::fs::read_to_string(fixture.root.path().join("before")).unwrap();
+    assert_eq!(before, "absent\n");
+    assert!(fixture.value() == large, "the failed edit cost the output");
+
+    std::fs::remove_file(fixture.root.path().join("pid")).unwrap();
+    fixture.write("source", "slow");
+    let mut build = command(fixture.root.path(), fixture.home.path(), "app");
+    let mut build = build.envs(off).spawn().unwrap();
+    fixture.wait_until("the compiler runs", |root| root.join("pid").exists());
+    assert!(
+        fixture.value() == large,
+        "the output left before its successor came"
+    );
+    build.kill().unwrap();
+    build.wait().unwrap();
+    assert!(fixture.value() == large, "the killed edit cost the output");
+
+    fixture.write("released", "");
+    let staged = || {
+        let state = fixture.root.path().join(".struo/local-execution-state");
+        std::fs::read_dir(state.join("staged")).unwrap().count()
+    };
+    assert!(fixture.build(&off).ends_with("/slow"));
+    assert_eq!(staged(), 1, "the old output");
+    fixture.write("source", "B");
+    fixture.build(&off);
+    assert_eq!(staged(), 0);
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
