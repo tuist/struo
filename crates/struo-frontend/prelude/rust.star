@@ -2207,11 +2207,15 @@ def _rust_local_state_args(state, output, metadata):
     return args
 
 # Where the outputs go, or None when flags make the compiler write files that
-# the link would not move. macOS programs refer to object files beside them.
+# the link would not move. macOS programs refer to object files beside them, and
+# an rpath is relative to the directory the link leads to.
 def _rust_local_state_output_dir(flags, crate_type, output):
     if crate_type == "bin" and host_os() == "macos":
         return None
     for flag in flags:
+        option = flag.removeprefix("--codegen").removeprefix("-C").strip().removeprefix("=")
+        if option.split("=", 1)[0].strip() == "rpath":
+            return None
         if "save-temps" in flag or "save_temps" in flag or flag.startswith("--emit") or flag.startswith("-o") or flag.startswith("--out-dir"):
             return None
     return _parent_dir(output) or None

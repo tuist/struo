@@ -162,13 +162,21 @@ fn rust_local_state_keeps_the_shareable_command_and_adds_incremental_apart() {
     assert_eq!(state.args, incremental(state));
     assert_eq!(managed.inputs, plain.inputs);
     assert_eq!(managed.outputs, plain.outputs);
-    // The link would not move files that other flags ask for.
-    let mut extra_files = attrs.clone();
-    extra_files["rustc_flags"] = serde_json::json!(["-Csave-temps"]);
-    let extra_files = compile(workspace.path(), true, extra_files, "rlib").unwrap();
-    let extra_files = extra_files.local_state.unwrap();
-    assert!(extra_files.output_dir.is_none());
-    assert_eq!(extra_files.args, incremental(state)[..2]);
+    // The link would not move files that other flags ask for, and would change
+    // the library paths that `rpath` derives from the output's directory.
+    for (flags, linked) in [
+        (serde_json::json!(["-Csave-temps"]), false),
+        (serde_json::json!(["-C", "rpath"]), false),
+        (serde_json::json!(["--codegen=rpath=yes"]), false),
+        (serde_json::json!(["-Clink-arg=-Wl,-rpath,/opt/lib"]), true),
+    ] {
+        let mut attrs = attrs.clone();
+        attrs["rustc_flags"] = flags.clone();
+        let action = compile(workspace.path(), true, attrs, "rlib").unwrap();
+        let own = action.local_state.unwrap();
+        assert_eq!(own.output_dir.is_some(), linked, "{flags}");
+        assert_eq!(own.args.len(), if linked { 3 } else { 2 }, "{flags}");
+    }
     let response = compile(workspace.path(), true, attrs.clone(), "windows").unwrap();
     assert_eq!(response.arg_files.len(), 1);
     assert!(!response.arg_files[0]

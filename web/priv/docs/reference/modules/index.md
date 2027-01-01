@@ -1341,7 +1341,9 @@ On Linux, a command that uses its state may also find no earlier files at
 Struo points the link at an empty directory, because creating a large file can be
 faster than replacing one. Directories inside `output_dir` stay reachable. Once the
 command succeeds, Struo swaps its files with the old ones. After an error or an
-interrupted build, the old ones stay. This doesn't apply to an action with
+interrupted build, the old ones stay. An output must therefore not record the
+directory that `output_link` leads to, as a library path relative to the program
+would. This doesn't apply to an action with
 `depends_on_prior_actions`, or when an output in that directory is also an input or
 a ready output.
 
