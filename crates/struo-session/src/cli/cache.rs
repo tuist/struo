@@ -154,9 +154,8 @@ pub enum CacheActionCmd {
         #[usage(conflicts = "inputs")]
         action: Option<Digest>,
 
-        /// Input spec (see `cache hash` for the grammar). Repeatable;
-        /// inputs are hashed in order and combined into the action
-        /// digest.
+        /// A path, path:PATH, value:TEXT, env:NAME, or - for stdin.
+        /// Repeat to hash multiple inputs in order.
         #[usage(long = "input", value_name = "SPEC", conflicts = "action")]
         inputs: Vec<String>,
 
@@ -176,7 +175,8 @@ pub enum CacheActionCmd {
         #[usage(conflicts = "inputs")]
         action: Option<Digest>,
 
-        /// Input spec (see `cache hash` for the grammar). Repeatable.
+        /// A path, path:PATH, value:TEXT, env:NAME, or - for stdin.
+        /// Repeat to hash multiple inputs in order.
         #[usage(long = "input", value_name = "SPEC", conflicts = "action")]
         inputs: Vec<String>,
 
