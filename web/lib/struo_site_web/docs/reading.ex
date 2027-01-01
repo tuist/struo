@@ -32,10 +32,8 @@ defmodule StruoSiteWeb.Docs.Reading do
     affected:
       "[Preview affected tests](/examples/affected-tests): compare two changes without running the tests.",
     selection: "[Test selection](/guide/graph/test-selection): choose tests from changed paths.",
-    agent: "[Connect your agent](/guide/harness): verify the project directory and permissions.",
+    agent: "[Connect your agent](/guide/harness): let a coding agent use these tools.",
     tools: "[MCP tools](/reference/mcp/tools): look up arguments and example results.",
-    playbook:
-      "[What agents can do](/guide/agent-playbook): follow a task from inspection to verification.",
     secrets: "[Secrets](/guide/security/secrets): grant a step access to a credential.",
     access:
       "[Access records](/guide/security/access-records): check which steps requested a secret.",
@@ -84,14 +82,14 @@ defmodule StruoSiteWeb.Docs.Reading do
   defp related("guide/sdk"), do: [:graph, :remote]
   defp related("reference/sdk"), do: [:sdk, :shared]
   defp related("reference/manifest"), do: [:graph, :loops]
-  defp related("reference/memory"), do: [:miss, :playbook]
+  defp related("reference/memory"), do: [:miss, :agent]
   defp related("reference/events"), do: [:access, :progress]
   defp related("reference/infrastructure"), do: [:walkthrough, :shared]
   defp related("reference/infrastructure/cache"), do: [:walkthrough, :shared]
   defp related("reference/infrastructure/execution"), do: [:remote, :provider]
   defp related("reference/infrastructure/artifacts"), do: [:artifacts, :provider]
   defp related("reference/mcp"), do: [:agent, :tools]
-  defp related("reference/mcp/tools"), do: [:playbook, :agent]
+  defp related("reference/mcp/tools"), do: [:agent, :loops]
   defp related("reference/modules/linting"), do: [:lint, :modules]
   defp related("reference/modules"), do: [:schema, :kinds]
   defp related("reference/prelude/artifact"), do: [:artifacts, :ci]
@@ -111,12 +109,12 @@ defmodule StruoSiteWeb.Docs.Reading do
 
   defp related("reference/cli/" <> command) do
     case String.split(command, "/") do
-      ["query", "docs"] -> [:tools, :playbook]
+      ["query", "docs"] -> [:tools, :agent]
       ["query", "example"] -> [:kinds, :schema]
       ["query", "schema"] -> [:kinds, :example]
       ["query", "verification"] -> [:checks, :scripts]
       ["query", "script"] -> [:scripts, :chain]
-      ["query", "evidence"] -> [:miss, :playbook]
+      ["query", "evidence"] -> [:miss, :agent]
       ["query", "loop" <> _] -> [:loops, :triggers]
       ["query", "test" <> _] -> [:tests, :affected]
       [_, "trigger" <> _] -> [:triggers, :loops]
@@ -125,7 +123,7 @@ defmodule StruoSiteWeb.Docs.Reading do
       ["query", "workflows"] -> [:triggers, :loops]
       ["query" | _] -> [:graph, :project]
       ["cache" | _] -> [:cache, :restore]
-      ["evidence" | _] -> [:miss, :playbook]
+      ["evidence" | _] -> [:miss, :agent]
       ["loop" | _] -> [:loops, :triggers]
       ["runtime" | _] -> [:progress, :tools]
       ["test"] -> [:tests, :affected]

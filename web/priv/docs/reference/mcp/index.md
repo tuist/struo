@@ -2,14 +2,14 @@
 
 [`struo mcp`](/reference/cli/mcp) runs a
 [Model Context Protocol](https://modelcontextprotocol.io/) server over standard
-input and output. A coding agent can inspect the build graph, query
+input and output. A coding agent can inspect the graph, query
 project memory, and optionally run graph verbs through the same
 [JavaScript Object Notation (JSON)](https://www.json.org/json-en.html) shapes
 emitted by [`struo query`](/reference/cli/query) and the command-line execution
 commands.
 
-This page covers transport, handshake, error model, an example
-session, and Claude Desktop configuration. The
+This page covers transport, handshake, error model, and an example
+session. To set up the server, see [Connect your agent](/guide/harness). The
 [Tools](/reference/mcp/tools) page documents each tool's input schema and
 return shape.
 
@@ -55,7 +55,7 @@ versions back through `2024-11-05`. The expected sequence:
 { "jsonrpc": "2.0", "id": 0, "method": "initialize",
   "params": { "protocolVersion": "2025-11-25",
               "capabilities": {},
-              "clientInfo": { "name": "claude-desktop", "version": "1.0" } } }
+              "clientInfo": { "name": "my-agent", "version": "1.0" } } }
 ```
 
 Server reply:
@@ -167,22 +167,3 @@ Some hosts probe optional resource, resource-template, or prompt catalogs even
 when a server does not advertise them. Struo returns valid empty catalogs for
 those probes and responds to the standard liveness request. Workflow guidance
 comes from the initialization instructions and live tool catalog.
-
-## Wiring into Claude Desktop
-
-Add an entry to your `claude_desktop_config.json` under `mcpServers`:
-
-```json
-{
-  "mcpServers": {
-    "struo": {
-      "command": "struo",
-      "args": ["mcp", "--workspace", "/absolute/path/to/your/project"]
-    }
-  }
-}
-```
-
-Restart Claude Desktop. The read-only tools appear under the `struo`
-server in the connectors list and Claude can call them directly when
-planning against the graph and project memory.

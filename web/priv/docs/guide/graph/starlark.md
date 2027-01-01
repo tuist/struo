@@ -376,7 +376,7 @@ most once. An empty `struo.star` is valid. Declare the
 
 ## Edit the file from a tool
 
-`struo edit apply` and its [MCP tool](/guide/agent-playbook#create-and-run-a-typed-graph)
+`struo edit apply` and its [MCP tool](/reference/mcp/tools#struo_apply_edit)
 add, change, and remove targets in `struo.star`. They keep your comments and
 rewrite only what changes. You edit a target by hand when code creates it, such
 as a macro.

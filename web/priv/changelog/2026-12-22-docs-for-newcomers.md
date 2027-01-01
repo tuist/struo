@@ -15,7 +15,7 @@ New pages cover what people looked for and couldn't find:
   Yarn, and Bun projects.
 - [Check a Script or Build](/docs/reference/checks) finds an input you
   forgot.
-- [What Agents Can Do](/docs/guide/agent-playbook) lists tasks to give a coding
+- [What Agents Can Do](/docs/guide/harness) lists tasks to give a coding
   agent.
 
 Links to pages that moved still work.

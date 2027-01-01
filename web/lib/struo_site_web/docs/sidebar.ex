@@ -192,7 +192,9 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   end
 
   # Follows what Struo is: a language, the projects it reads, the commands that
-  # validate a change, and the infrastructure underneath.
+  # validate a change, and where the work runs. Each group holds one kind of
+  # thing: Infrastructure lists capabilities, Integrations the services that
+  # provide them.
   def guide_tree do
     [
       %Group{
@@ -203,11 +205,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Why Struo", slug: "/docs/guide/why"},
           %Item{label: "Getting started", slug: "/docs/guide/getting-started"},
           %Item{label: "Key concepts", slug: "/docs/guide/concepts"},
-          %Item{
-            label: "Connect your agent",
-            slug: "/docs/guide/harness",
-            items: [%Item{label: "What agents can do", slug: "/docs/guide/agent-playbook"}]
-          }
+          %Item{label: "Connect your agent", slug: "/docs/guide/harness"}
         ]
       },
       %Group{
@@ -257,98 +255,93 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
-        label: "Your project",
+        label: "Project types",
         icon: "list_tree",
+        slug: "/docs/guide/graph/ecosystems",
         items: [
           %Item{
-            label: "Project types",
-            slug: "/docs/guide/graph/ecosystems",
+            label: "Android",
+            slug: "/docs/guide/graph/android",
+            icon: "android",
+            status: :experimental
+          },
+          %Item{
+            label: "Apple",
+            slug: "/docs/guide/graph/apple",
+            icon: "apple",
             items: [
+              %Item{label: "Xcode Projects", slug: "/docs/guide/graph/apple/xcode"},
               %Item{
-                label: "Android",
-                slug: "/docs/guide/graph/android",
-                icon: "android",
-                status: :experimental
+                label: "Build on Linux",
+                slug: "/docs/guide/graph/apple/linux"
               },
               %Item{
-                label: "Apple",
-                slug: "/docs/guide/graph/apple",
-                icon: "apple",
-                items: [
-                  %Item{label: "Xcode Projects", slug: "/docs/guide/graph/apple/xcode"},
-                  %Item{
-                    label: "Build on Linux",
-                    slug: "/docs/guide/graph/apple/linux"
-                  },
-                  %Item{
-                    label: "Swift Packages",
-                    slug: "/docs/guide/graph/swift-packages"
-                  }
-                ]
-              },
-              %Item{
-                label: "Bazel",
-                slug: "/docs/guide/graph/bazel",
-                icon: "bazel",
-                status: :experimental
-              },
-              %Item{
-                label: "Blood",
-                slug: "/docs/guide/graph/blood",
-                icon: "blood",
-                status: :experimental
-              },
-              %Item{
-                label: "C and C++",
-                slug: "/docs/guide/graph/c",
-                icon: "cplusplus"
-              },
-              %Item{
-                label: "CMake",
-                slug: "/docs/guide/graph/cmake",
-                icon: "cplusplus"
-              },
-              %Item{
-                label: "Container Images",
-                slug: "/docs/guide/graph/containers",
-                icon: "containers"
-              },
-              %Item{
-                label: "Elixir",
-                slug: "/docs/guide/graph/elixir",
-                icon: "elixir"
-              },
-              %Item{label: "Go", slug: "/docs/guide/graph/go", icon: "go"},
-              %Item{
-                label: "JavaScript",
-                slug: "/docs/guide/graph/javascript",
-                icon: "javascript"
-              },
-              %Item{
-                label: "Kotlin",
-                slug: "/docs/guide/graph/kotlin",
-                icon: "kotlin"
-              },
-              %Item{label: "Nx", slug: "/docs/guide/graph/nx", icon: "nx"},
-              %Item{
-                label: "React Native",
-                slug: "/docs/guide/graph/react-native",
-                icon: "react-native",
-                status: :experimental
-              },
-              %Item{label: "Rust", slug: "/docs/guide/graph/rust", icon: "rust"},
-              %Item{
-                label: "Turborepo",
-                slug: "/docs/guide/graph/turborepo",
-                icon: "turborepo"
-              },
-              %Item{
-                label: "Zig",
-                slug: "/docs/guide/graph/zig",
-                icon: "zig",
-                status: :experimental
+                label: "Swift Packages",
+                slug: "/docs/guide/graph/swift-packages"
               }
             ]
+          },
+          %Item{
+            label: "Bazel",
+            slug: "/docs/guide/graph/bazel",
+            icon: "bazel",
+            status: :experimental
+          },
+          %Item{
+            label: "Blood",
+            slug: "/docs/guide/graph/blood",
+            icon: "blood",
+            status: :experimental
+          },
+          %Item{
+            label: "C and C++",
+            slug: "/docs/guide/graph/c",
+            icon: "cplusplus"
+          },
+          %Item{
+            label: "CMake",
+            slug: "/docs/guide/graph/cmake",
+            icon: "cplusplus"
+          },
+          %Item{
+            label: "Container Images",
+            slug: "/docs/guide/graph/containers",
+            icon: "containers"
+          },
+          %Item{
+            label: "Elixir",
+            slug: "/docs/guide/graph/elixir",
+            icon: "elixir"
+          },
+          %Item{label: "Go", slug: "/docs/guide/graph/go", icon: "go"},
+          %Item{
+            label: "JavaScript",
+            slug: "/docs/guide/graph/javascript",
+            icon: "javascript"
+          },
+          %Item{
+            label: "Kotlin",
+            slug: "/docs/guide/graph/kotlin",
+            icon: "kotlin"
+          },
+          %Item{label: "Nx", slug: "/docs/guide/graph/nx", icon: "nx"},
+          %Item{
+            label: "React Native",
+            slug: "/docs/guide/graph/react-native",
+            icon: "react-native",
+            status: :experimental
+          },
+          %Item{label: "Rust", slug: "/docs/guide/graph/rust", icon: "rust"},
+          %Item{
+            label: "Turborepo",
+            slug: "/docs/guide/graph/turborepo",
+            icon: "turborepo"
+          },
+          %Item{
+            label: "Zig",
+            slug: "/docs/guide/graph/zig",
+            icon: "zig",
+            status: :experimental
           }
         ]
       },
@@ -369,60 +362,63 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
+        label: "Your computer",
+        icon: "device_desktop",
+        items: [
+          %Item{label: "Local cache", slug: "/docs/guide/local-execution/local-cache"},
+          %Item{label: "Memory limits", slug: "/docs/guide/local-execution/memory-limits"},
+          %Item{
+            label: "Terminal integration",
+            slug: "/docs/guide/local-execution/terminal-controls"
+          },
+          %Item{label: "Sound", slug: "/docs/guide/local-execution/sound"}
+        ]
+      },
+      %Group{
         label: "Infrastructure",
         icon: "server",
         items: [
-          %Item{
-            label: "Your computer",
-            items: [
-              %Item{label: "Local cache", slug: "/docs/guide/local-execution/local-cache"},
-              %Item{label: "Memory limits", slug: "/docs/guide/local-execution/memory-limits"},
-              %Item{
-                label: "Terminal integration",
-                slug: "/docs/guide/local-execution/terminal-controls"
-              },
-              %Item{label: "Sound", slug: "/docs/guide/local-execution/sound"}
-            ]
-          },
-          %Item{
-            label: "CI",
-            slug: "/docs/guide/ci",
-            items: [
-              %Item{
-                label: "GitHub Actions",
-                slug: "/docs/guide/infrastructure/github-actions",
-                icon: "github"
-              },
-              %Item{
-                label: "Buildkite",
-                slug: "/docs/guide/infrastructure/buildkite",
-                icon: "buildkite"
-              }
-            ]
-          },
           %Item{label: "Remote cache", slug: "/docs/guide/infrastructure"},
           %Item{label: "Remote execution", slug: "/docs/guide/infrastructure/remote-execution"},
-          %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
+          %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"}
+        ]
+      },
+      %Group{
+        label: "CI",
+        icon: "webhook",
+        slug: "/docs/guide/ci",
+        items: [
           %Item{
-            label: "Integrations",
-            items: [
-              %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
-              %Item{
-                label: "Bazel Remote APIs",
-                slug: "/docs/guide/infrastructure/reapi",
-                icon: "server"
-              },
-              %Item{
-                label: "HTTP Cache",
-                slug: "/docs/guide/infrastructure/http-cache",
-                icon: "server"
-              },
-              %Item{
-                label: "Object Storage",
-                slug: "/docs/guide/infrastructure/object-storage",
-                icon: "database"
-              }
-            ]
+            label: "GitHub Actions",
+            slug: "/docs/guide/infrastructure/github-actions",
+            icon: "github"
+          },
+          %Item{
+            label: "Buildkite",
+            slug: "/docs/guide/infrastructure/buildkite",
+            icon: "buildkite"
+          }
+        ]
+      },
+      %Group{
+        label: "Integrations",
+        icon: "cloud_computing",
+        items: [
+          %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
+          %Item{
+            label: "Bazel Remote APIs",
+            slug: "/docs/guide/infrastructure/reapi",
+            icon: "server"
+          },
+          %Item{
+            label: "HTTP Cache",
+            slug: "/docs/guide/infrastructure/http-cache",
+            icon: "server"
+          },
+          %Item{
+            label: "Object Storage",
+            slug: "/docs/guide/infrastructure/object-storage",
+            icon: "database"
           }
         ]
       },

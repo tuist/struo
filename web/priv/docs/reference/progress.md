@@ -35,7 +35,6 @@ a new snapshot sequence for each target in the same file.
 
 ## Next steps
 
-- [What Agents Can Do](/guide/agent-playbook#follow-build-and-test-progress): use
-  the file from an agent.
+- [Connect your agent](/guide/harness): let an agent run builds and tests.
 - [Live Run Event Protocol](/reference/events): send every event of a run to a
   server.

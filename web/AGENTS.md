@@ -15,11 +15,11 @@ This is a Phoenix application that serves the Struo marketing site and the docum
 
 ## Infrastructure Providers
 
-- List provider setup guides under Users > Infrastructure > Integrations, Tuist first and the rest alphabetically. Put walkthroughs for service authors under Providers and contracts under Reference > Provider contracts. Follow the setup guide's Capabilities, Prerequisites, Configuration, Usage, and Cleanup structure, and state a limit at the step it affects instead of in a section of its own; distinguish execution from cache support and unverified live behavior.
+- Keep one kind of thing in each sidebar group. Infrastructure lists capabilities; provider setup guides go under Users > Integrations, Tuist first and the rest alphabetically. Don't hide a group's only entry behind a dropdown. Put walkthroughs for service authors under Providers and contracts under Reference > Provider contracts. Follow the setup guide's Capabilities, Prerequisites, Configuration, Usage, and Cleanup structure, and state a limit at the step it affects instead of in a section of its own; distinguish execution from cache support and unverified live behavior.
 - Start each provider guide's Capabilities section with a table covering at least shared cache, remote execution, artifact publication, project setup, and authentication. Provider-specific flows such as `struo connect` belong in that provider's guide, not in provider-neutral pages.
 - Give each provider's sidebar entry a single-color Noora outline icon, such as `brand_tuist`, or a generic one that names what it is, such as `server` or `database`. Do not vendor its official logo or favicon.
 - Document a Struo feature in its own guide under a neutral name, even when only one provider supports it. Say in the guide that it needs a provider and which ones support it, and link there from the provider's page.
-- List shared protocols such as the Bazel Remote APIs under Infrastructure > Integrations.
+- List shared protocols such as the Bazel Remote APIs under Integrations.
 - Mark an experimental or beta page with `status:` on its sidebar item, which shows the badge in the sidebar and the notice under the page title. Do not put the status in the label.
 
 ## Links To Tuist

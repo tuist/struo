@@ -90,9 +90,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
 
   test "serves infrastructure provider guides and contracts", %{conn: conn} do
     providers =
-      StruoSiteWeb.Docs.Sidebar.guide_tree()
-      |> Enum.flat_map(& &1.items)
-      |> Enum.find(&(&1.label == "Integrations"))
+      Enum.find(StruoSiteWeb.Docs.Sidebar.guide_tree(), &(&1.label == "Integrations"))
 
     for provider <- providers.items do
       {:ok, view, _html} = live(conn, provider.slug)

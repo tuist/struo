@@ -57,29 +57,19 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     refute Sidebar.item_or_children_active?(parent, "/docs/reference/prelude/other")
   end
 
-  test "infrastructure providers are their own group: Tuist, then the rest by name" do
-    infrastructure = Enum.find(Sidebar.guide_tree(), &(&1.label == "Infrastructure"))
-    providers = Enum.find(infrastructure.items, &(&1.label == "Integrations"))
-
-    assert Enum.map(providers.items, & &1.label) == [
-             "Tuist",
-             "Bazel Remote APIs",
-             "HTTP Cache",
-             "Object Storage"
-           ]
-
-    assert Enum.all?(providers.items, &is_binary(&1.icon))
-
-    for provider <- providers.items do
-      assert File.exists?(
-               "priv/docs" <> String.replace_prefix(provider.slug, "/docs", "") <> ".md"
-             )
+  test "infrastructure lists capabilities, and integrations the services" do
+    labels = fn group ->
+      Sidebar.guide_tree()
+      |> Enum.find(&(&1.label == group))
+      |> Map.fetch!(:items)
+      |> Enum.map(& &1.label)
     end
 
-    refute Enum.any?(
-             infrastructure.items,
-             &(&1.slug in Enum.map(providers.items, fn item -> item.slug end))
-           )
+    assert labels.("Infrastructure") == ["Remote cache", "Remote execution", "Artifacts"]
+    assert labels.("CI") == ["GitHub Actions", "Buildkite"]
+
+    assert labels.("Integrations") ==
+             ["Tuist", "Bazel Remote APIs", "HTTP Cache", "Object Storage"]
   end
 
   test "test selection and sharding are guides of their own, not a provider's" do
@@ -97,9 +87,8 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     assert Sidebar.status_item("/docs/guide/infrastructure/triggers").status == :experimental
   end
 
-  test "project types have their own expandable list with logos" do
-    items = Enum.flat_map(Sidebar.guide_tree(), & &1.items)
-    toolchains = Enum.find(items, &(&1.slug == "/docs/guide/graph/ecosystems"))
+  test "project types are listed in their own group with logos" do
+    toolchains = Enum.find(Sidebar.guide_tree(), &(&1.slug == "/docs/guide/graph/ecosystems"))
     language = Enum.find(Sidebar.guide_tree(), &(&1.slug == "/docs/guide/language"))
 
     labels = Enum.map(toolchains.items, & &1.label)

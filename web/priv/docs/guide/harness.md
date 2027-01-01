@@ -1,110 +1,64 @@
 # Connect your agent
 
-Ask your coding agent what Struo recognizes in your project without running a build.
+A coding agent changes your code, then has to find out whether the change is good. If it can ask Struo, it doesn't have to guess which commands your project uses or read through a log to see what failed. It gets the same targets, tests and saved results you have.
 
-For read-only access, check that the command is `struo mcp` without `--allow-run` before you approve it.
+Struo speaks the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP), which most coding agents use to reach other tools. Paste this prompt and your agent does the setup:
 
 ::: prompt [MCP reference](/reference/mcp/)
-Connect this project to Struo through MCP. If Struo isn't connected, configure `struo mcp` without a project path or `--allow-run`. Start the server in the project root. Ask which client I use if unclear. Preserve existing servers and approvals. Ask before changing global settings. For client setup see https://struo.run/docs-markdown/guide/harness and for installation see https://struo.run/docs-markdown/guide/getting-started#installation.
+Connect this project to Struo through MCP. If Struo isn't connected, configure `struo mcp` without a project path or `--allow-run`. Start the server in the project root. Preserve existing servers and approvals. Ask before changing global settings. Use the setup your own harness documents for a local MCP server. For installation see https://struo.run/docs-markdown/guide/getting-started#installation.
 
 If my app needs approval before it shows Struo's tools, show me the server command and where to approve it. Wait for me to approve it, then check that the tools appear.
 
 Call `struo_query_workspace` through MCP. If the root differs from this project, stop and tell me both paths. Ask before pinning a path with `--workspace` in project-local settings. If I need to restart my client, tell me how to resume the check. Once the root matches, tell me what Struo recognized and report any loading errors. Don't build, test, or edit project files beyond the local connection settings.
 :::
 
-## Connect Struo
+## Set it up yourself
 
-The Model Context Protocol (MCP) lets your agent ask Struo about your project. By default, `struo mcp` uses the directory where your client starts the server. If the client starts a server in each project root, you can use the same configuration across projects.
+With [Struo installed](/guide/getting-started#installation), add a local MCP server to your agent, in the way its own documentation describes. The command is:
 
-If needed, [install Struo](/guide/getting-started#installation). The Codex command adds a server to your user settings, so other projects can see it too.
-
-::: code-group
-```sh [Claude Code]
-claude mcp add --scope local struo -- struo mcp
+```sh
+struo mcp
 ```
 
-```sh [Codex]
-codex mcp add struo -- struo mcp
-```
+It has to start in the root of your project, because that directory is the project it answers questions about. If your agent starts it somewhere else, give it the path with `struo mcp --workspace /path/to/project`.
 
-```json [Configuration file]
-{
-  "mcpServers": {
-    "struo": {
-      "command": "struo",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-:::
+To check the connection, ask your agent which project Struo sees. It should call `struo_query_workspace` and name the right directory.
 
-Make sure `struo` and the tool versions your project expects are available in the
-agent's environment. Use the absolute path to `struo` if it isn't on that agent's
-`PATH`.
+## Decide what it may do
 
-Ask your agent to call `struo_query_workspace` and check the project path. The server keeps that directory until it exits. If the path is wrong, restart the server from the project root. If your client always starts it elsewhere, use `struo mcp --workspace /path/to/project` in that project's settings with the full path to the project.
+As set up above, the agent can look and can't touch. It sees your targets, the settings behind them and what ran before.
 
-## Decide what the agent may do
+To let it edit `struo.star` and build, test and run targets, start the server with `struo mcp --allow-run`. Your agent may still ask you before each call, depending on its own settings.
 
-With `--allow-run`, the agent can edit `struo.star`, and build,
-test, and run targets. Leave it out for an agent that should only look. It then
-sees the project's targets, settings, and past results, and has no tools to
-change or run anything.
+## Ask it for something
 
-Your agent also has its own approval settings and may ask you before each call.
+The server tells the agent how to use its tools, so ask in your own words:
 
-## Tell the agent when to use it
+- "Which tests does this change affect?"
+- "Fix the failing parser test, and check it with Struo."
+- "Run our pytest and Vitest suites through Struo."
+- "Cache our code generation script."
+- "Why did the app build again?"
 
-Agents tend to fall back on commands they know, such as `npm test`. Add a few lines
-to your `AGENTS.md` or `CLAUDE.md`:
+The first and last work with read-only access. The others need `--allow-run`.
+
+When the agent says it's done, look for the result of a test or build that ran after its last edit. An older record describes older code, and [what ran](/guide/memory/evidence) shows you which is which.
+
+## Make it a habit
+
+Agents fall back on commands they know, such as `npm test`. If yours does, add a few lines to the instructions file it reads, such as `AGENTS.md`:
 
 ```md
-Build and test with Struo. Some projects need a first build before `struo query targets` lists their targets. Use `struo test <target>` to check one target or `struo test --changed-path <path>` to select affected tests. Repeat `--changed-path` for each changed file. Check the cache status before reporting reuse. Some tests run every time.
-
-To add a target, find its kind and the kind's examples with
-`struo query target-kinds --query <tool>`. Read `struo query schema <kind>` and
-`struo query example <kind> <example>`. Then edit `struo.star` for the files this
-project has. The names and paths in an example are samples. To confirm the target catches a failure, introduce it only in a disposable copy and run the check there.
-
-Before adding a linter, check `struo query targets` for a target that supports `lint`. Run it with `struo lint <target>`. If no existing kind fits, start with `struo query module-contract` to write a project-specific kind.
+Build and test with Struo. `struo query targets` lists the targets; some projects
+need a first `struo build` before it is complete. Test one target with
+`struo test <target>`, or what a change affects with
+`struo test --changed-path <path>`, repeated for each changed file.
 ```
 
-[What Agents Can Do](/guide/agent-playbook) has example requests and the steps an
-agent follows for each. The agent can read that page too.
+These are commands for the terminal, so they also work for an agent without MCP.
 
-## Run headlessly with Codex and Claude
+## Read next
 
-For an unattended connection check, allow the workspace query in your client's permission settings. Keep other approvals in place.
-
-::: code-group
-```sh [Claude Code]
-claude -p \
-  --mcp-config ./struo-server.json \
-  --strict-mcp-config \
-  'Call struo_query_workspace and report the project path and any loading errors.'
-```
-
-```sh [Codex]
-codex exec \
-  -C /path/to/project \
-  -c 'mcp_servers.struo.command="struo"' \
-  -c 'mcp_servers.struo.args=["mcp"]' \
-  'Call struo_query_workspace and report the project path and any loading errors.'
-```
-:::
-
-`struo-server.json` holds the configuration file shown above.
-
-## Share results between agents
-
-Agents on one computer already share a cache, even when each works in its own copy
-of the repository. For agents on different computers, set up a
-[shared cache](/guide/ci#share-a-cache).
-
-## Next steps
-
-- [What Agents Can Do](/guide/agent-playbook): tasks to give an agent.
-- [Evidence](/guide/memory/evidence): check what an agent ran.
-- [Memory Limits](/guide/local-execution/memory-limits): keep several agents from
-  overloading one computer.
+- [Loops](/guide/loops): have Struo run the agent, test its work and decide whether it tries again.
+- [CI build cache](/guide/ci#share-a-cache): let agents on different computers reuse each other's results.
+- [MCP reference](/reference/mcp): the protocol, the errors and [every tool](/reference/mcp/tools).
