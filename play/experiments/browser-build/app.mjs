@@ -18,7 +18,7 @@ const manifest = $("#manifest");
 let cards = [];
 const button = $("button");
 const status = $("output");
-$("#host").textContent = remote ? "Executor: orb server" : "Executor: local Web Worker";
+if (remote) $("#host").textContent = "Executor: orb server";
 $("#note").textContent = remote ? "Lists go to the demo server. Use sample data only." : "Files stay in this browser.";
 
 const discover = !native && location.search === "?discover";
@@ -26,19 +26,33 @@ if (discover) {
   $("h1").textContent = "Discover work during a build";
   $("p").textContent = "The worker reports which lists contain items. Starlark adds a sort for each, and a merge only when both have items. Clear a list and rebuild.";
   manifest.value = `genrule(name = "scan", srcs = glob(["data/*.txt"]), cmd = "scan $(SRCS) > $@", outs = ["scan.json"])`;
-  $("details").hidden = true;
+  $("#editor details").hidden = true;
 }
-if (!remote && window !== window.top) {
+const channel = !remote && window !== window.top;
+const catalog = !remote && !discover && !channel;
+if (remote || discover) {
+  $(".controls").before($("#editor"));
+  $("#editor").open = !channel;
+  $("label[for=result]").textContent = "Last declared target";
+}
+if (channel) {
   document.documentElement.classList.add("channel");
-  const editor = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.textContent = "Edit Starlark";
-  const rules = $("details");
-  manifest.parentElement.before(editor);
-  editor.append(summary, manifest.parentElement, rules);
+  $("#editor summary").textContent = "Edit Starlark";
   if (!discover) {
     $("h1").textContent = "Browser builds";
     $("p").textContent = "Build twice, then edit one list. Which actions run again?";
+  }
+}
+if (catalog) {
+  $("#editor").append($("#memory"));
+  $("#graph").textContent = "Reading the build rules…";
+  $("#result").textContent = "Press Build list to see the result.";
+  for (const field of [...fields, manifest, $("#rules")]) {
+    field.oninput = () => {
+      if (button.disabled) return;
+      status.textContent = builds ? "Changed since the last build. Rebuild to update the result." : "Ready to build";
+      if (field === manifest || field === $("#rules")) $("#graph").textContent = "Build to load the edited rules.";
+    };
   }
 }
 let evaluationBytes = 0;
@@ -139,7 +153,7 @@ if (native) {
   }
   button.textContent = "Build program";
   if (library) {
-    $("details").hidden = true;
+    $("#editor details").hidden = true;
     $("h1").textContent = "Build a C library";
     $("p").textContent = "Struo’s c_library rule compiles against a generated header, then archives the object with the worker’s toolchain.";
     $("#note").textContent = library.machine.probes['["/usr/bin/cc","--version"]'].split("\n")[0];
@@ -168,6 +182,29 @@ function state(index, value) {
   cards[index].lastElementChild.textContent = value;
 }
 
+function showSteps(plan, initial) {
+  for (const node of plan) {
+    const card = document.createElement("article");
+    const title = document.createElement("span");
+    const inputs = Object.values(node.inputs).map(ref => Number.isInteger(ref) ? plan[ref].file : ref);
+    if (catalog) {
+      const labels = { sort: `Sort ${inputs[0].split("/").pop()}`, merge: "Merge sorted lists", unique: "Remove duplicates" };
+      title.textContent = labels[node.argv[0]] ?? node.name;
+      card.title = `${node.name}: ${inputs.join(", ")} → ${node.file}`;
+    } else {
+      title.textContent = node.name;
+      const paths = document.createElement("small");
+      paths.textContent = inputs.join(", ");
+      title.append(paths);
+    }
+    card.append(title, document.createElement("small"));
+    cards.push(card);
+    state(cards.length - 1, initial);
+  }
+  $("#graph").replaceChildren(...cards);
+  $("label[for=result]").textContent = plan.at(-1).file.split("/").at(-1);
+}
+
 let active;
 let builds = 0;
 async function build() {
@@ -189,19 +226,7 @@ async function build() {
     const outputs = [];
     const offset = cards.length;
     const edges = plan.map(node => [node.name, Object.values(node.inputs).filter(Number.isInteger).map(i => plan[i].name)]);
-    cards.push(...plan.map(node => {
-      const card = document.createElement("article");
-      const title = document.createElement("span");
-      title.textContent = node.name;
-      const inputs = document.createElement("small");
-      inputs.textContent = Object.values(node.inputs).map(ref => Number.isInteger(ref) ? plan[ref].file : ref).join(", ");
-      title.append(inputs);
-      card.append(title, document.createElement("small"));
-      return card;
-    }));
-    $("#graph").replaceChildren(...cards);
-    $("label[for=result]").textContent = plan.at(-1).file.split("/").at(-1);
-    plan.forEach((_, i) => state(offset + i, "Waiting"));
+    showSteps(plan, "Waiting");
     await schedule(JSON.stringify(edges), async index => {
       signal.throwIfAborted();
       const node = plan[index];
@@ -253,7 +278,10 @@ async function build() {
       download.download = plan.at(-1).file.split("/").at(-1);
       download.hidden = false;
     } else $("#result").textContent = new TextDecoder().decode(bytes) || "(empty file)";
-    status.textContent = `Build ${builds} · ${cards.length - hits} ran · ${hits} cached`;
+    if (catalog) {
+      status.textContent = hits === cards.length ? `Reused all ${hits} steps from cache.`
+        : `Ran ${cards.length - hits} of ${cards.length} steps.` + (hits ? ` Reused ${hits} from cache.` : " Rebuild to reuse them.");
+    } else status.textContent = `Build ${builds} · ${cards.length - hits} ran · ${hits} cached`;
   } catch (error) {
     const cancelled = signal.aborted;
     active.abort();
@@ -271,12 +299,18 @@ async function build() {
     measure();
   }
 }
-const module = await WebAssembly.compileStreaming(fetch(new URL("./browser_build_bg.wasm", import.meta.url)))
-  .catch(error => { status.textContent = String(error); throw error; });
+const module = await WebAssembly.compileStreaming(fetch(new URL("./browser_build_bg.wasm", import.meta.url)));
 const wasm = await init({ module_or_path: module });
 function measure() {
   $("#memory").textContent = `Wasm: ${wasm.memory.buffer.byteLength / 1024} KiB in tab` +
     (evaluationBytes ? ` · ${evaluationBytes / 1024} KiB in last evaluation worker` : "");
+}
+if (catalog) {
+  try {
+    showSteps(await loadPlan(new AbortController().signal), "Ready");
+  } catch (error) {
+    $("#graph").textContent = String(error);
+  }
 }
 measure();
 button.onclick = build;

@@ -43,9 +43,10 @@ button{border:none;border-radius:7px;font:600 16px system-ui;padding:13px 25px;b
   .channel footer{margin-top:.6rem}.channel #memory{display:none}
 }
 </style>
-<header><strong>struo / play</strong><span id="host"></span></header>
-<h1>Build a catalog with Starlark</h1>
-<p>Build twice to see cache hits. Set <code>deduplicate</code> to <code>False</code> to keep both pears. The tab runs Struo’s filegroup and genrule rules.</p>
+<header><strong>struo / play</strong><span id="host">Runs in your browser</span></header>
+<h1>Build one list from two files</h1>
+<p>Struo sorts both lists, merges them and removes duplicates. Change one file and rebuild to see which steps Struo skips.</p>
+<details id="editor"><summary>View or edit the Starlark rules</summary>
 <label>struo.star<textarea id="manifest" maxlength="8192" spellcheck="false">load("rules/build.star", "sort_files")
 deduplicate = True
 parts = sort_files(glob(["data/*.txt"]))
@@ -60,7 +61,8 @@ if deduplicate:
         genrule(name = name, srcs = [path], cmd = "sort $&lt; > $@", outs = [name + ".sorted"])
         parts.append("./" + name)
     return parts</textarea></details>
-<div class="controls"><button disabled>Build catalog</button><output aria-live="polite">Loading Starlark…</output><a id="account" hidden href="/login">Local test sign-in</a></div>
+</details>
+<div class="controls"><button disabled>Build list</button><output aria-live="polite">To build, enable JavaScript in a current browser with WebAssembly and Web Workers.</output><a id="account" hidden href="/login">Local test sign-in</a></div>
 <main>
   <section class="inputs"><h2>Input files</h2>
     <label>data/north.txt<textarea maxlength="4096" spellcheck="false">Pear
@@ -70,9 +72,20 @@ Plum</textarea></label>
 Pear
 Fig</textarea></label>
   </section>
-  <section><h2>Action graph</h2><section id="graph">Build to evaluate struo.star</section></section>
-  <section><h2>Output file</h2><label for="result">Last declared target</label><pre id="result">No build yet</pre><a id="download" hidden>Download executable</a></section>
+  <section><h2>Build steps</h2><section id="graph">No steps run yet</section></section>
+  <section><h2>Output file</h2><label for="result">catalog.txt</label><pre id="result">No build yet</pre><a id="download" hidden>Download executable</a></section>
 </main>
 <footer><span id="memory"></span><span id="note"></span></footer>
-<script type="module" src="./app.mjs"></script>
+<script type="module">
+  const message = document.querySelector('output');
+  if (window === window.top) document.querySelector('main').after(document.querySelector('#editor'));
+  if (!window.isSecureContext) {
+    message.textContent = 'Open this page over HTTPS to build.';
+  } else if (window.WebAssembly?.compileStreaming && window.Worker && crypto.randomUUID) {
+    message.textContent = 'Loading Starlark…';
+    import('./app.mjs').catch(() => {
+      message.textContent = 'Struo could not start. Check your connection and WebAssembly permissions, then reload.';
+    });
+  }
+</script>
 </html>

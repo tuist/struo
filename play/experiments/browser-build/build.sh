@@ -20,6 +20,6 @@ if [[ $(wasm-bindgen --version 2>/dev/null || true) != 'wasm-bindgen 0.2.130' ]]
   export PATH="$tools/$archive:$PATH"
 fi
 cargo build --locked --release --target wasm32-unknown-unknown
-wasm-bindgen --target web --no-typescript --out-dir "$OUT_DIR" \
+wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$OUT_DIR" \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/browser_build.wasm"
 cp index.html app.mjs commands.mjs worker.mjs planner.mjs ../../../packages/js/lib/{compute,protobuf,reapi,reapi-executor,error}.mjs "$OUT_DIR/"

@@ -6,6 +6,11 @@ so use relative links for assets. The index picks up each folder automatically.
 Optional `title.txt` and `description.txt` beside `public/` supply plain text for the
 listing. Add `public/preview.png` for a thumbnail.
 
+Play adds the site navigation, fonts and dark theme to standalone pages. Keep
+the TV view free of site navigation. Scope custom standalone styles to
+`body[data-playground="your-experiment-name"]` in `playground.css`. If you set
+a content security policy, allow scripts, styles, fonts and images from `self`.
+
 For a custom build, put `build.sh` beside `public/` instead of relying on the static
 copy. Bash runs it with `-e` in the experiment directory on Ubuntu, with a 20-minute
 timeout. Install any dependencies there and write only public files to the empty

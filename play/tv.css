@@ -53,18 +53,20 @@ h1 { position: relative; margin: 0; font: 500 10.8cqw/1.4 Pixel, monospace; back
 h1 span, h2 { color: #ffa45e; text-shadow: 0 0 1.8cqw #ff782850 }
 h2 { margin: 5cqw 0 2.4cqw; font: 500 3cqw Geist, monospace; letter-spacing: .15em; text-transform: uppercase }
 ol { list-style: none; margin: 0; padding: 0; overflow: auto; scrollbar-color: #ffa45e #202220; scrollbar-width: thin }
+li { display: grid; grid-template-columns: minmax(0,1fr) max(44px,11cqw) }
 li a { display: flex; align-items: center; gap: 3cqw; padding: 2.8cqw 3cqw; font-size: 4cqw; border-top: 1px solid #ffffff42 }
+.open-page { justify-content: center; min-height: 44px; padding: 0; border-left: 1px solid #ffffff42; color: #ffac66 }
+.open-page svg { width: max(18px,4.2cqw) }
 li span { flex: 1; overflow-wrap: anywhere }
 li img { width: 6cqw; height: 6cqw; object-fit: cover }
-li p { margin: 2.5cqw 0; font-size: max(12px, 2.85cqw); line-height: 1.4; color: #d1d9cf; overflow-wrap: anywhere }
+li p { grid-column: 1/-1; margin: 2.5cqw 0; font-size: max(12px, 2.85cqw); line-height: 1.4; color: #d1d9cf; overflow-wrap: anywhere }
 li p:empty { display: none }
 li:last-child p { margin-bottom: 0 }
 @container (max-width: 310px) { .test-card { height: 39% } }
 #guide:has(li:nth-child(2)) .test-card { height: 30% }
 li b { font-weight: 500; color: #ffac66 }
 li i { font: 3cqw sans-serif }
-li:first-child a, ol:has(a:is(:hover,:focus-visible)) a:is(:hover,:focus-visible) { background: #ffa45e; color: #201708 }
-ol:has(li:not(:first-child) a:is(:hover,:focus-visible)) li:first-child a { background: none; color: inherit }
+ol:not(:has(a:is(:hover,:focus-visible))) li:first-child a[data-screen], li a:is(:hover,:focus-visible) { background: #ffa45e; color: #201708 }
 li:first-child b, li a:is(:hover,:focus-visible) b { color: inherit }
 li a:focus-visible { outline: 2px solid white; outline-offset: -3px }
 .controls {

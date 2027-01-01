@@ -3,7 +3,7 @@ const guide = document.querySelector('#guide');
 const dial = document.querySelector('#dial');
 const power = document.querySelector('#power');
 const link = document.querySelector('#open');
-const channels = [null, ...guide.querySelectorAll('li a')];
+const channels = [null, ...guide.querySelectorAll('a[data-screen]')];
 const noise = screenBox.querySelector('canvas');
 const context = noise.getContext('2d');
 let channel = 0;
@@ -78,7 +78,7 @@ function shortcuts(event) {
   event.preventDefault();
 }
 
-guide.querySelectorAll('li a').forEach((entry, index) => {
+channels.slice(1).forEach((entry, index) => {
   entry.onclick = event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
