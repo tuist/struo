@@ -268,7 +268,7 @@ fn validate_target_view<'a, V: AttrLike + 'a>(
 
     validate_dependency_roles(target, schema, diagnostics);
     validate_dependency_counts(target, schema, diagnostics);
-    validate_required_attrs(target, &has_attr, schema, diagnostics);
+    validate_required_attrs(target.target_id, &has_attr, schema, diagnostics);
 
     for (attr_name, attr_value) in attrs {
         if let Some(attr_schema) = declared_attr(target.target_id, attr_name, schema, diagnostics) {
@@ -432,13 +432,16 @@ fn dependency_unit(count: usize) -> &'static str {
     }
 }
 
-fn validate_required_attrs(
-    target: &TargetView<'_>,
+pub(crate) fn validate_required_attrs(
+    target_id: &str,
     has_attr: &dyn Fn(&str) -> bool,
     schema: &TargetKindSchema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for attr_schema in &schema.attrs {
+        if !attr_schema.required && attr_schema.required_unless.is_none() {
+            continue;
+        }
         if has_attr(&attr_schema.name) {
             continue;
         }
@@ -452,7 +455,7 @@ fn validate_required_attrs(
                             schema.kind, attr_schema.name
                         ),
                     )
-                    .with_target(target.target_id)
+                    .with_target(target_id)
                     .with_attribute(attr_schema.name.as_str())
                     .with_repair(format!("Set `{}` or `{other}`", attr_schema.name)),
                 );
@@ -466,7 +469,7 @@ fn validate_required_attrs(
                         schema.kind, attr_schema.name
                     ),
                 )
-                .with_target(target.target_id)
+                .with_target(target_id)
                 .with_attribute(attr_schema.name.as_str())
                 .with_repair(format!(
                     "Set `target.attrs.{}` to a value of type `{}`",
