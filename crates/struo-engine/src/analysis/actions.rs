@@ -87,6 +87,7 @@ enum ResolvePhase {
 #[derive(Clone)]
 struct DeclaredActionRun<'a> {
     phase: ResolvePhase,
+    observations: &'a struo_frontend::analysis::AnalysisObservations,
     workspace: &'a Path,
     cache: &'a CacheProvider,
     module_source_digest: Digest,
@@ -1010,13 +1011,22 @@ async fn run_declared_action<'a>(
     mut run: DeclaredActionRun<'a>,
 ) -> Result<Option<DeclaredActionOutcome>> {
     let reads_private = run.producers.reads_private(run.target_id, &run.declared);
+    anyhow::ensure!(
+        run.declared.sandbox.as_deref() != Some("read-only-workspace")
+            || run.declared.local_state.is_none(),
+        "read-only-workspace cannot use managed local state"
+    );
     let Some(state) = run
         .declared
         .local_state
         .clone()
         .filter(|state| !state.args.is_empty())
     else {
-        let private = reads_private || run.declared.local_state.is_some();
+        // The original workspace is visible beyond the declared inputs. Keep
+        // captures on this machine, even when a shared cache is configured.
+        let private = reads_private
+            || run.declared.local_state.is_some()
+            || run.declared.is_workspace_capture();
         return Box::pin(run_planned_action(run, private)).await;
     };
     let producers = run.producers;
@@ -1088,6 +1098,7 @@ async fn run_planned_action(
 ) -> Result<Option<DeclaredActionOutcome>> {
     let DeclaredActionRun {
         phase,
+        observations,
         workspace,
         cache,
         module_source_digest,
@@ -1215,6 +1226,11 @@ async fn run_planned_action(
         sandbox,
     )
     .with_context(|| format!("building action {index} for {target_id} ({identifier_for_error})"))?;
+    let stale_capture = declared.is_workspace_capture() && !observations.capture_inputs_hold();
+    if stale_capture && phase == ResolvePhase::Lookup {
+        return Ok(None);
+    }
+    let cacheable = cacheable && !stale_capture;
     let mut action = prepared.action;
     // A remote worker pins its own roots when the action is placed, so only
     // a local run hashes this host's installations, under the preparation
@@ -2126,8 +2142,9 @@ async fn execute_declared_cache_miss(
         .filter(|_| !local_reuse::requires_state(declared))
         .map(|discovery| discovered_inputs::keyed(declared, discovery));
     let validated = keyed.as_ref().unwrap_or(declared);
-    let validation = context
-        .private
+    // Stateless captures use SourceCheck below: edits bypass publication
+    // without invalidating any managed state or failing the build.
+    let validation = (context.private && !declared.is_workspace_capture())
         .then(|| local_reuse::before_execution(context, validated))
         .transpose()?;
     let inputs_ms = started.elapsed().as_millis() - setup_ms;

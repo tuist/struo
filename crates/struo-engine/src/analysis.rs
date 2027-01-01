@@ -2673,14 +2673,25 @@ async fn build_one(
     })
     .await
     .context("joining graph analysis task")??;
-    let observations = std::mem::take(&mut analysis.observations);
+    let capture = analysis
+        .actions
+        .iter()
+        .any(struo_frontend::analysis::DeclaredAction::is_workspace_capture);
+    let observations = if capture {
+        analysis.observations.clone()
+    } else {
+        std::mem::take(&mut analysis.observations)
+    };
     // A result found by a secret's fingerprint must be looked up again with
     // the current credential, so the target's outcome can't stand in for it.
-    let requires_action_replay = analysis.actions.iter().any(|action| {
-        action.inherit_parent_env
-            || (!action.secrets.is_empty()
-                && action.secrets.caching == struo_frontend::analysis::SecretCaching::Identity)
-            || matches!(
+    let requires_action_replay =
+        capture
+            || analysis.actions.iter().any(|action| {
+                action.inherit_parent_env
+                    || (!action.secrets.is_empty()
+                        && action.secrets.caching
+                            == struo_frontend::analysis::SecretCaching::Identity)
+                    || matches!(
                 action.operation,
                 Some(
                     struo_frontend::analysis::DeclaredActionOperation::ExpandActions { .. }
@@ -2688,7 +2699,7 @@ async fn build_one(
                         | struo_frontend::analysis::DeclaredActionOperation::ExtractZip { .. }
                 )
             )
-    });
+            });
     if let Some(replay) = &replay {
         replay.observe(&target_id, &observations, &analysis.actions);
     }

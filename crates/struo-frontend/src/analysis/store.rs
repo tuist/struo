@@ -511,6 +511,13 @@ pub enum DeclaredArgFileFormat {
     LineDelimited,
 }
 
+impl DeclaredAction {
+    #[must_use]
+    pub fn is_workspace_capture(&self) -> bool {
+        self.cacheable && self.sandbox.as_deref() == Some("read-only-workspace")
+    }
+}
+
 fn default_cacheable() -> bool {
     true
 }

@@ -13,7 +13,41 @@ fn bind_permission_requires_confined_discovery() {
 }
 
 #[test]
-fn original_path_read_only_actions_require_uncached_owned_outputs() {
+fn read_only_stdout_caching_requires_explicit_bounded_capture() {
+    let tmp = TempDir::new().unwrap();
+    let capture = r#"run_action(argv = ["tool"], sandbox = "read-only-workspace", network = "deny", cacheable = True, inputs = ["src"], toolchain_identity = "v1", stdout = ".struo/out/result", outputs = [".struo/out/result"])"#;
+    for (from, to) in [
+        ("cacheable = True, ", ""),
+        ("deny", "bind-only"),
+        ("[\"src\"]", "[]"),
+        ("v1", ""),
+        ("argv", "track_reads = True, argv"),
+        ("argv", "rewritten_inputs = [\"src\"], argv"),
+        (
+            "[\".struo/out/result\"]",
+            "[\".struo/out/result\", \".struo/out/other\"]",
+        ),
+    ] {
+        let (_, result) =
+            with_active_store(
+                store_for(tmp.path(), ""),
+                || run(&capture.replace(from, to)),
+            );
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("read-only-workspace"),
+            "{from}"
+        );
+    }
+    let (store, result) = with_active_store(store_for(tmp.path(), ""), || run(capture));
+    result.unwrap();
+    assert!(store.actions[0].cacheable);
+}
+
+#[test]
+fn original_path_read_only_actions_require_owned_outputs() {
     let tmp = TempDir::new().unwrap();
     for policy in ["deny", "bind-only"] {
         let store = store_for(tmp.path(), "package");

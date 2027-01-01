@@ -143,7 +143,7 @@ SH
     printf 'module example.test/policy\n\ngo 1.24\n' > "$WORKSPACE/go.mod"
     printf 'package policy\nconst Value = 1\n' > "$WORKSPACE/main.go"
     if struo --quiet build --sandbox read-only-workspace --all > "$SPEC_ROOT/policy.log" 2>&1; then return 1; fi
-    grep -q 'read-only-workspace requires an uncached local command without setup' "$SPEC_ROOT/policy.log" || { cat "$SPEC_ROOT/policy.log"; return 1; }
+    grep -q 'read-only-workspace requires an uncached command or deterministic stdout capture without setup' "$SPEC_ROOT/policy.log" || { cat "$SPEC_ROOT/policy.log"; return 1; }
     printf 'incompatible sandbox diagnosed\n'
   }
 

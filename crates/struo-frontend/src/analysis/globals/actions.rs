@@ -388,6 +388,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             &env,
             &outputs,
         )?;
+        let explicit_cache = cacheable == Some(true);
         let cacheable = cacheable.unwrap_or(true);
         let inherit_parent_env = inherit_parent_env.unwrap_or(false);
         let secrets = crate::analysis::ActionSecrets {
@@ -459,8 +460,18 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             "bind-only requires read-only-workspace"
         );
         if sandbox.as_deref() == Some("read-only-workspace") {
+            let capture = explicit_cache
+                && network.as_deref() == Some("deny")
+                && local_state.is_none_or(Value::is_none)
+                && !inputs.is_empty()
+                && toolchain_identity
+                    .as_deref()
+                    .is_some_and(|id| !id.is_empty())
+                && stdout.is_some()
+                && outputs.as_slice() == stdout.as_slice()
+                && !track_reads.unwrap_or(false);
             anyhow::ensure!(
-                !cacheable && !inherit_parent_env && !intermediate.unwrap_or(false)
+                (!cacheable || capture) && !inherit_parent_env && !intermediate.unwrap_or(false)
                     && matches!(network.as_deref(), Some("deny" | "bind-only"))
                     && clean_paths.is_empty() && create_dirs.is_empty()
                     && argv.arg_files.is_empty()
@@ -472,7 +483,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                                 || std::path::Path::new(pipe).starts_with(output)))
                     })
                     && outputs.iter().all(|path| path.starts_with(".struo/out/")),
-                "read-only-workspace requires cacheable = False, network = \"deny\" or \"bind-only\", explicit environment, outputs under .struo/out/, and no filesystem setup or intermediate outputs"
+                "read-only-workspace requires cacheable = False unless explicitly caching deterministic stdout with inputs, toolchain identity and denied network; use explicit environment, denied or bind-only network, outputs under .struo/out/, and no filesystem setup or intermediate outputs"
             );
         }
         let track_reads = track_reads.unwrap_or(false);
@@ -499,6 +510,10 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             .transpose()?
             .unwrap_or_default();
         if !rewritten_inputs.is_empty() {
+            anyhow::ensure!(
+                !cacheable || sandbox.as_deref() != Some("read-only-workspace"),
+                "cacheable read-only-workspace commands cannot exempt rewritten_inputs from change checks"
+            );
             anyhow::ensure!(
                 local_state.is_none(),
                 "rewritten_inputs cannot be used with local_state, whose command must leave its inputs unchanged"

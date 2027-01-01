@@ -502,6 +502,10 @@ impl Producers {
         lock(&self.inner.private_targets).contains(target)
     }
 
+    pub(in crate::analysis) fn has_private_targets(&self) -> bool {
+        !lock(&self.inner.private_targets).is_empty()
+    }
+
     fn private_output(&self, path: &str) -> bool {
         let outputs = lock(&self.inner.private_outputs);
         within(&outputs, path)
