@@ -93,6 +93,21 @@ pub(crate) fn plan(
     plan_from_selection_with_graph(workspace, graph, without_incompatible(graph, selection))
 }
 
+pub(crate) fn plan_for_execution(
+    workspace: &Path,
+    graph: &[GraphTarget],
+    changed_paths: &[String],
+) -> Result<TestPlan> {
+    let selection = selection::selection_report(workspace, graph, changed_paths)?;
+    let had_affected_tests = !selection.changed_paths.is_empty() && !selection.tests.is_empty();
+    let selection = without_incompatible(graph, selection);
+    ensure!(
+        !had_affected_tests || !selection.tests.is_empty(),
+        "no tests to run: all affected tests are incompatible with this configuration"
+    );
+    plan_from_selection_with_graph(workspace, graph, selection)
+}
+
 pub(crate) fn default_plan(
     workspace: &Path,
     graph: &[GraphTarget],

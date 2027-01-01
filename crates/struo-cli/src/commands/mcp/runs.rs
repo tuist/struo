@@ -70,7 +70,11 @@ pub(super) fn run_test_plan_args(
 
     let plan = crate::commands::query::test_plan_for_paths(workspace, &args.changed_paths)?;
     if plan.batches.is_empty() {
-        anyhow::bail!("no test targets matched the requested inputs");
+        anyhow::ensure!(
+            !plan.selection.changed_paths.is_empty(),
+            "no test targets matched the requested inputs"
+        );
+        return Ok(plan);
     }
     let targets = plan
         .batches
