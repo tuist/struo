@@ -1098,12 +1098,14 @@ _JAVA_RUNTIME_TOOL = tool("java", ["java"])
 # javac executable off the classpath of targets that only need the runtime.
 _JAVA_COMPILER_TOOL = tool("java", ["javac"])
 
+_KOTLIN_JVM_RESOURCE_DIRS = attr("resource_dirs", "list<string>", default = "[]", docs = "Package-relative resource directories whose contents are copied to the JAR root.", configurable = False)
+
 kotlin_jvm_library = target_kind(
     docs = "Compiles Kotlin, Java, or mixed sources into a Java archive with typed compile, friend, exported, provided, and runtime dependency roles.",
     attrs = _KOTLIN_JVM_COMMON_ATTRS + [
         attr("manifest", "string", docs = "Optional package-relative JAR manifest. Packages a declared classes tree with JDK 17 or newer jar and fixed timestamps.", configurable = False),
         attr("jar", "string", docs = "Override the JDK jar executable used when a manifest, resources, or versioned Java sources are declared.", configurable = False),
-        attr("resource_dirs", "list<string>", default = "[]", docs = "Package-relative resource directories whose contents are copied to the JAR root.", configurable = False),
+        _KOTLIN_JVM_RESOURCE_DIRS,
         attr("versioned_java_sources", "map<string, list<string>>", default = "{}", docs = "Java release numbers (9 and newer) to package-relative Java source patterns. Each group compiles against the base classes and is packaged under META-INF/versions.", configurable = False),
         attr("java_module_name", "string", docs = "Name declared by a versioned module-info.java. For that source group, base classes are patched into the named module and java_module_deps plus the Kotlin standard library go on the module path.", configurable = False),
     ],
@@ -1125,6 +1127,7 @@ kotlin_jvm_library = target_kind(
 kotlin_jvm_binary = target_kind(
     docs = "Compiles Kotlin, Java, or mixed sources into a Java archive and runs its main class through the host Java runtime.",
     attrs = _KOTLIN_JVM_COMMON_ATTRS + [
+        _KOTLIN_JVM_RESOURCE_DIRS,
         attr("main_class", "string", required = True, docs = "Fully qualified Kotlin main class, such as dev.struo.hello.MainKt.", configurable = False),
         attr("args", "list<string>", default = "[]", docs = "Arguments passed to the main class during struo run.", configurable = False),
         attr("jvm_flags", "list<string>", default = "[]", docs = "Flags passed to the Java virtual machine before the classpath.", configurable = False),
