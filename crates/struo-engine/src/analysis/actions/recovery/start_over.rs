@@ -71,6 +71,8 @@ impl Producers {
         lock(&self.inner.verified_outputs).clear();
         lock(&self.inner.uncached).clear();
         lock(&self.inner.written).clear();
+        // A command whose result came from another machine may run here now.
+        self.restored().clear();
         // Every action whose result was not stored runs again, and a source
         // that changed under the first run may hold still for the next.
         lock(&self.inner.unkeyed).clear();
