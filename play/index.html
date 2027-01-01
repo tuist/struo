@@ -4,50 +4,43 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <title>Struo Play · Experiments</title>
-  <style>
-    @font-face { font-family: Geist; src: url(/GeistMono-latin.woff2) }
-    @font-face { font-family: Pixel; src: url(/GeistPixel-Line.woff2) }
-    :root { color-scheme: dark; --orange: #ff9b50; --line: #383633 }
-    body {
-      margin: auto; padding: 0 6vw; max-width: 960px; min-height: 100vh;
-      font: 15px/1.65 Geist, monospace; color: #faf8f5;
-      background: repeating-linear-gradient(transparent 0 2px, #fff05b04 2px 3px), #100f0e;
-    }
-    a { color: inherit; text-decoration: none }
-    header, header a, li a { display: flex; align-items: center }
-    header { justify-content: space-between; padding: 20px 0; border-bottom: 1px solid var(--line) }
-    header a { gap: 10px; font-size: 14px }
-    header a:first-child { font: 24px Pixel }
-    header img { height: 26px; width: auto }
-    h1, h2 { font: 500 clamp(40px, 7vw, 72px)/1.1 Pixel, monospace }
-    h1 { margin: clamp(40px, 9vh, 96px) 0 32px }
-    h2 { margin: 0; font-size: clamp(28px, 5vw, 42px) }
-    span, strong, header a:hover { color: var(--orange) }
-    ul { padding: 0; list-style: none; margin-bottom: 64px }
-    li a {
-      gap: 6%; padding: 5%; margin-bottom: 24px; border: 1px solid var(--line); border-radius: 8px;
-      background: linear-gradient(150deg, #211f1d, #171615);
-    }
-    li a:hover, li a:focus-visible { border-color: var(--orange) }
-    li img { width: 36%; border-radius: 8px }
-    p { max-width: 48ch; color: #bfbab5; margin: 18px 0 28px }
-    strong { font-weight: 500 }
-    @media (max-width: 660px) {
-      li a { flex-direction: column; align-items: start; gap: 24px; padding: 7% }
-      li img { align-self: center; width: min(100%, 260px) }
-      p { font-size: 14px; margin: 12px 0 20px }
-    }
-  </style>
+  <title>Struo Play · Channel guide</title>
+  <link rel="stylesheet" href="/tv.css">
+  <script src="/channels.js" defer></script>
 </head>
 <body>
-  <header>
-    <a href="/"><img src="/struo-mark.webp" width="213" height="208" alt="">Struo <span>Play</span></a>
-    <a href="https://struo.run">struo.run ↗</a>
-  </header>
   <main>
-    <h1>Experiments</h1>
-    <ul><!-- experiments --></ul>
+    <section id="tv" aria-label="Struo Play television">
+      <div class="bezel">
+        <div id="screen">
+          <div id="guide">
+            <div class="test-card">
+              <div class="bars"></div>
+              <h1>Struo <span>Play</span></h1>
+            </div>
+            <h2>Channel guide</h2>
+            <ol><!-- experiments --></ol>
+          </div>
+          <canvas width="240" height="240" hidden aria-hidden="true"></canvas>
+        </div>
+      </div>
+      <div class="controls">
+        <a class="badge" href="https://struo.run" aria-label="Struo home"><img src="/struo-mark.webp" alt="">Struo</a>
+        <output aria-live="polite">CH 00</output>
+        <div class="scale"><button id="dial" aria-label="Turn dial to next channel" title="Next channel"></button></div>
+        <div class="keys">
+          <button id="prev" aria-label="Previous channel">−</button>
+          <button id="next" aria-label="Next channel">+</button>
+        </div>
+        <button id="home">Guide</button>
+        <div class="speaker"></div>
+        <button id="power" aria-label="Power" aria-pressed="true">⏻</button>
+      </div>
+    </section>
+    <footer>
+      <span id="hint">← → Switch channels</span>
+      <a id="open" href="https://struo.run">struo.run ↗</a>
+    </footer>
   </main>
 </body>
 </html>

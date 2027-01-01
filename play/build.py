@@ -156,11 +156,13 @@ def assemble(root, origin=None):
                 for route in (f"/{name}", f"/{name}/*"):
                     rules.append(route)
                     rules.extend(f"  {k}: {v}" for k, v in info["headers"].items())
-            image = "/tv.png" if name == LEGACY else f"/{name}/preview.png"
-            preview = f'<img alt="" src="{image}">' if (dist / image[1:]).exists() else ""
+            channel = len(entries) + 1
+            screen = "/player" if name == LEGACY else f"/{name}/"
+            preview = f'<img alt="" src="/{name}/preview.png">' if (dist / name / "preview.png").exists() else ""
             entries.append(
-                f'<li><a href="/{name}">{preview}<div><h2>{html.escape(info["title"])}</h2>'
-                f"<p>{html.escape(info['description'])}</p><strong>Open experiment →</strong></div></a></li>"
+                f'<li><a href="/{name}" data-screen="{screen}"><b>{channel:02}</b>'
+                f'{preview}<span>{html.escape(info["title"])}</span><i aria-hidden="true">▶</i></a>'
+                f'<p>{html.escape(info["description"])}</p></li>'
             )
 
     if LEGACY not in manifest:
@@ -174,6 +176,8 @@ def assemble(root, origin=None):
         "fonts/GeistPixel-Line.woff2",
     ):
         shutil.copy(STATIC / file, dist)
+    for file in ("tv.css", "channels.js"):
+        shutil.copy(ROOT / file, dist)
     (dist / "index.html").write_text(
         (ROOT / "index.html").read_text().replace("<!-- experiments -->", "\n".join(entries))
     )
