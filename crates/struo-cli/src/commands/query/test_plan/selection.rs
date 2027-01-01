@@ -36,6 +36,7 @@ pub(super) fn selection_report(
 
     let graph_inputs = workspace_graph_input_patterns(workspace)?;
     let target_patterns = target_input_patterns(workspace, graph);
+    let complete_inputs = !target_patterns.values().any(TargetInputs::is_partial);
     let reverse_dependencies = reverse_dependencies(graph);
     let targets = graph
         .iter()
@@ -74,7 +75,7 @@ pub(super) fn selection_report(
             continue;
         }
 
-        add_provider_selections(
+        let entry_selected = add_provider_selections(
             path,
             &target_patterns,
             &targets,
@@ -110,6 +111,11 @@ pub(super) fn selection_report(
         else {
             continue;
         };
+        // Deleted files may have disappeared from other providers' expanded globs.
+        if owners.is_empty() && entry_selected && complete_inputs && workspace.join(path).is_file()
+        {
+            continue;
+        }
         let selected = settled_tests(
             path,
             &owners,
@@ -444,19 +450,23 @@ fn add_owner_tests(
 }
 
 /// Selects the targets whose metadata provider reports `path` among the files
-/// their runs read, in addition to the owners `selection_report` finds.
+/// their runs read. Returns whether the path is a selected test's entry file.
 fn add_provider_selections(
     path: &str,
     target_patterns: &BTreeMap<String, TargetInputs>,
     targets: &BTreeMap<&str, &GraphTarget>,
     reverse_dependencies: &BTreeMap<String, Vec<&str>>,
     reasons: &mut BTreeMap<String, BTreeSet<String>>,
-) {
+) -> bool {
+    let mut entry_selected = false;
     for (target_id, inputs) in target_patterns {
         if inputs.provider_matches(path) {
             add_affected_tests(path, target_id, targets, reverse_dependencies, reasons);
+            entry_selected |=
+                inputs.is_test_entry(path) && has_verb(targets[target_id.as_str()], "test");
         }
     }
+    entry_selected
 }
 
 /// The targets whose tests a change to `path` selects, before the whole-scope

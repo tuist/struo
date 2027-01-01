@@ -1376,6 +1376,7 @@ These fields have a meaning to Struo or to several kinds:
 | `test_info` | A test run; see [Script-backed Test Target Kinds](#script-backed-test-target-kinds) |
 | `lint_info` | An analyzer run; see [Lint Target Kinds](#lint-target-kinds) |
 | `affected_inputs`, `affected_input_patterns` | Extra workspace-relative files or directories, and globs, that select this target's tests when they change. Globs also match deleted files |
+| `affected_test_entry` | One literal workspace-relative test entry file. A change selects this test and any other consumers. When the file exists and input information is complete, the entry counts as an owner for the whole-suite fallback. Extra inputs alone do not |
 | `action_completion_outputs` | Outputs to release early; see [Start before dependencies finish](#start-before-dependencies-finish) |
 | `materialize_before_dependent_analysis` | `True` restores this target's outputs from the cache before its dependents are analyzed. Use it when they read the files during analysis. Cannot be combined with early outputs |
 | `user_command` | `True` says that the target runs a command its author wrote. When the result came from the shared cache and a target that depends on it fails, Struo names it in a hint, because files it wrote outside its outputs are missing |
@@ -2285,7 +2286,7 @@ file can name a path relative to the workspace, to the directory where the glob
 starts, or to a directory above that one.
 
 To compute the answer in code, declare `verb("affected-inputs", [])` and return
-`affected_inputs`, `affected_input_patterns` or `{}`. This replaces what the
+`affected_inputs`, `affected_input_patterns`, `affected_test_entry` or `{}`. This replaces what the
 `metadata` verb says about affected tests, and declares no actions.
 
 ### Resolvers can report selected dependencies

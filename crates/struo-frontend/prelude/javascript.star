@@ -896,11 +896,9 @@ def _node_test_impl(ctx):
     info["filtering"] = {"case_filtering": "unsupported"}
     info["sharding"] = {"supported": False, "granularity": "target"}
     info["execution"]["cacheable"] = False
-    # The affected-input matcher interprets metacharacters as globs.
-    source_pattern = _glob_literal(source)
     pattern_ctx = {"label": {"package": _glob_literal(package)}}
     affected_patterns = [_package_relative(pattern_ctx, pattern[2:] if pattern.startswith("./") else pattern) for pattern in patterns]
-    provider = {"label_id": target, "target_kind": "node_test", "affected_input_patterns": [source_pattern] + affected_patterns, "test_info": info}
+    provider = {"label_id": target, "target_kind": "node_test", "affected_test_entry": source, "affected_input_patterns": affected_patterns, "test_info": info}
     argv = [node, adapter, target, source, package or ".", results, log, report]
     if ctx["attr"].get("tsx", False):
         argv.append("tsx")
