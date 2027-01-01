@@ -23,7 +23,7 @@ mod select;
 pub(crate) mod modules {
     pub const MANIFEST_HELPER_SOURCES: &[&str] = &[];
     pub fn built_in_target_kind_names() -> impl Iterator<Item = &'static str> {
-        ["genrule", "filegroup", "alias"].into_iter()
+        ["genrule", "filegroup", "alias", "c_library"].into_iter()
     }
 }
 
@@ -160,10 +160,16 @@ pub fn evaluate(
             return Err(format!("Invalid snapshot path: {path}").into());
         }
         for (i, _) in path.match_indices('/') {
+            if path[..i]
+                .split('/')
+                .any(|p| p.starts_with(".struo-scratch-"))
+            {
+                break;
+            }
             dirs.insert(path[..i].to_owned());
         }
     }
-    paths.retain(|p| !p.ends_with('/'));
+    paths.retain(|p| !p.ends_with('/') && !p.split('/').any(|s| s.starts_with(".struo-scratch-")));
     if paths.iter().any(|p| dirs.contains(p)) {
         return Err("Conflicting file and directory".into());
     }
@@ -181,11 +187,32 @@ pub fn evaluate(
     )?;
     let mut packages = recorder.0.into_inner().packages;
     let mut root = packages.remove("").ok_or("No targets declared")?;
-    let targets = root
+    let mut targets = root
         .remove("target")
         .ok_or("Declare a genrule in struo.star")?;
     if !packages.is_empty() || !root.is_empty() {
         return Err("Only root targets are supported in this demo".into());
+    }
+    for target in targets.as_array_mut().into_iter().flatten() {
+        if let Some(srcs) = target.get_mut("srcs").and_then(toml::Value::as_array_mut) {
+            let mut expanded = Vec::new();
+            for item in srcs.drain(..) {
+                match item.as_str() {
+                    Some(pattern) if pattern.contains(['*', '?', '[']) => {
+                        let files = analysis::expand_globs_with_excludes(
+                            std::path::Path::new(""),
+                            "",
+                            &[pattern.to_owned()],
+                            &[],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        expanded.extend(files.into_iter().map(toml::Value::String));
+                    }
+                    _ => expanded.push(item),
+                }
+            }
+            *srcs = expanded;
+        }
     }
     Ok(serde_json::to_string(&targets).map_err(|e| e.to_string())?)
 }
@@ -201,11 +228,18 @@ pub fn analyze(request: String) -> Result<String, JsValue> {
         "\n",
         include_str!("../../../crates/struo-frontend/prelude/general.star"),
         "\n",
+        include_str!("../../../crates/struo-frontend/prelude/llvm_ir.star"),
+        "\n",
+        include_str!("../../../crates/struo-frontend/prelude/c.star"),
+        "\n",
         "analyze(json.decode(request))\n",
     );
     let ast = AstModule::parse("rules.star", source.to_owned(), &Dialect::Standard)
         .map_err(|e| e.to_string())?;
-    let globals = GlobalsBuilder::extended_by(&[LibraryExtension::Json]).build();
+    let mut globals =
+        GlobalsBuilder::extended_by(&[LibraryExtension::Json, LibraryExtension::StructType]);
+    depset::globals(&mut globals);
+    let globals = globals.build();
     Module::with_temp_heap(|module| {
         module.set("request", module.heap().alloc(request));
         let mut eval = Evaluator::new(&module);

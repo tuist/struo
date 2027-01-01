@@ -29,6 +29,7 @@ use crate::{AttrValue, Target};
 mod deferred_graph;
 mod expansion;
 mod loading;
+mod planner;
 
 pub use deferred_graph::ExpandedGraph;
 

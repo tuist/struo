@@ -6,21 +6,18 @@ action_history_key = unavailable
 content_sha256 = unavailable
 copy_path = unavailable
 defer_graph = unavailable
+expand_actions = unavailable
 execution_context = unavailable
 execution_path = unavailable
 glob_matches = unavailable
 host_cached_command = unavailable
-host_command = unavailable
 host_directory_exists = unavailable
 host_env = unavailable
 host_file_exists = unavailable
 host_file_read = unavailable
 host_path_canonicalize = unavailable
 host_symlink_target = unavailable
-host_which = unavailable
-host_which_optional = unavailable
 prepare_path = unavailable
-transitive_set = unavailable
 workspace_root = unavailable
 write_path = unavailable
 json_encode = json.encode
@@ -30,7 +27,32 @@ def execution_platform():
     return _current["platform"]
 
 def host_os():
-    return "wasm"
+    return execution_platform()["os"]
+
+def host_arch():
+    return execution_platform()["arch"]
+
+def host_which(name):
+    return host_which_optional(name) or fail("No remote tool: " + name)
+
+def host_which_optional(name):
+    return execution_platform().get("tools", {"bash": "/bin/bash", "sh": "/bin/sh"}).get(name)
+
+def host_command(argv):
+    return execution_platform()["probes"][json.encode(argv)]
+
+def transitive_set(direct, transitive):
+    children = [item.items for item in transitive if item != None]
+    items = depset(direct, transitive = children)
+    return struct(items = items, to_list = lambda order = "default": depset(direct, order = order, transitive = children).to_list())
+
+def cmd_args(values, format = "{}", before_each = None):
+    args = []
+    for value in values if type(values) == "list" else values.to_list():
+        if before_each:
+            args.append(before_each)
+        args.append(format.format(value))
+    return args
 
 _current = {}
 
@@ -42,10 +64,13 @@ def glob(patterns):
     return patterns
 
 def run_action(**action):
+    action["argv"] = [arg for item in action["argv"] for arg in (item if type(item) == "list" else [item])]
+    if type(action["inputs"]) != "list":
+        action["inputs"] = action["inputs"].to_list()
     _current["actions"].append(action)
 
 def analyze(request):
-    kinds = {"genrule": genrule, "filegroup": filegroup, "alias": alias}
+    kinds = {"genrule": genrule, "filegroup": filegroup, "alias": alias, "c_library": c_library}
     _current["platform"] = request["platform"]
     providers = {}
     result = []
@@ -71,9 +96,10 @@ def analyze(request):
             "attr": target.get("attrs", {}),
             "build_dir": _current["dir"],
             "deps_by_role": roles,
+            "deps": [],
             "srcs": sources,
         }
         provider = kinds[target["kind"]]["impl"](ctx)
         providers[name] = provider
-        result.append({"name": name, "actions": _current["actions"], "files": provider["files"]})
+        result.append({"name": name, "actions": _current["actions"], "files": provider.get("files") or [provider.get("default_output")]})
     return result

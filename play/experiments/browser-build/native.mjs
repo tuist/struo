@@ -93,6 +93,8 @@ export async function forward(req, res, path, dial = connect) {
     }
     if (!res.writableEnded && !res.destroyed) res.end(frame([], { "grpc-status": status?.["grpc-status"] ?? "2",
       "grpc-message": status?.["grpc-message"] ?? "" }));
+  } catch (error) {
+    if (!lifetime.signal.aborted || error.name !== "AbortError") throw error;
   } finally {
     clearTimeout(timer);
     res.off("close", stop);

@@ -12,7 +12,7 @@ PORT=8080 node serve.mjs
 
 Open `http://localhost:8080/`. The page schedules actions in Wasm and sends
 gRPC-web requests to a separate Node process. The preview accepts only the
-three sample commands. Use sample data on a trusted loopback connection.
+four sample operations: scan, sort, merge and unique. Use sample data only.
 The executor keeps blobs and action results in memory for up to 15 minutes
 per page. Reload to start fresh. Do not deploy the preview server.
 
@@ -39,9 +39,31 @@ should contain Fig, Lemon, Mango and Pear, one per line.
 
 The tab and CLI compile the same fixed-graph scheduling loop, critical-path
 ranking and dependency release logic. The browser driver awaits JavaScript
-promises instead of Tokio tasks. Deferred expansion, early outputs, local
+promises instead of Tokio tasks. Deferred target graphs, early outputs, local
 resource accounting and target outcome reuse still require the native engine.
 JavaScript builds the action requests, hashes inputs and handles cache lookups.
+
+Open `/?discover` to start with a scan. The browser verifies its result,
+then passes up to 128 bytes to a fixed Starlark planner. Wasm and the CLI
+share the artifact checks, planner invocation and promised-output checks.
+Clear one list to remove a sort and the merge. The browser schedules the
+resulting actions as a second batch. It cannot expand arbitrary target kinds.
+
+## Restricted Linux preview
+
+After building the static files, run `bash linenoise/prepare.sh` with the
+same `OUT_DIR`, then `PINNED_LINENOISE=1 PORT=8082 node serve.mjs`.
+The script prints the path of a temporary CLI project. It adds our manifest
+to upstream Linenoise 1.0. Remove that directory after comparing results.
+
+The server runs only fixed recipes with server-owned files in fresh
+directories. It verifies input bytes against the pinned sources and its own
+earlier outputs, ignores client environment variables and never passes a
+browser command to a shell. This preview is not a general code sandbox.
+The `/?library` page uses Struo's unchanged generated-header example and
+the built-in `c_library` implementation with the worker's compiler metadata.
+The adapter covers a private generated header, compilation and archiving,
+not arbitrary attributes, public headers or cross-compilation.
 
 ## Local NativeLink test
 

@@ -29,15 +29,7 @@ impl AnalysisEngine {
         else {
             anyhow::bail!("expected an action expansion");
         };
-        anyhow::ensure!(
-            artifacts.len() == read_artifacts.len()
-                && artifacts.iter().all(|(path, (_, text))| {
-                    read_artifacts
-                        .get(path)
-                        .is_some_and(|limit| text.len() <= *limit as usize)
-                }),
-            "action planner artifacts do not match declared paths and limits"
-        );
+        planner::check_artifacts(read_artifacts, artifacts)?;
         let mut store = AnalysisStore::with_host_cache(
             workspace.to_path_buf(),
             target.label.package.clone(),
@@ -56,7 +48,7 @@ impl AnalysisEngine {
                     .with_context(|| format!("reading action planner `{implementation}`"))?;
                 let callback = module.heap().access_owned_frozen_value(&callback);
                 let mut eval = Evaluator::new(&module);
-                let mut context = serde_json::json!({
+                let context = serde_json::json!({
                     "args": args,
                     "inputs": action.inputs.to_vec(),
                     "outputs": action.outputs,
@@ -64,15 +56,11 @@ impl AnalysisEngine {
                     "label": {"id": target.label.id, "package": target.label.package},
                     "execution": execution,
                 });
-                if !artifacts.is_empty() {
-                    context["artifacts"] = artifact_context(artifacts);
-                }
-                let context = json_to_value(eval.heap(), &context);
-                let returned = eval
-                    .eval_function(callback, &[context], &[])
-                    .map_err(|error| {
-                        analysis_failure(target, "implementation", &error.to_string())
-                    })?;
+                let returned =
+                    planner::invoke(&mut eval, callback, context, artifacts, json_to_value)
+                        .map_err(|error| {
+                            analysis_failure(target, "implementation", &error.to_string())
+                        })?;
                 if !returned.is_none() {
                     let diagnostic: Diagnostic = serde_json::from_value(value_to_json(returned))
                         .context("action planner must return None or a structured diagnostic")?;
@@ -83,25 +71,18 @@ impl AnalysisEngine {
         });
         result?;
         super::super::local_state::validate_actions(&store)?;
-        if store.actions.iter().any(|action| {
+        let nested = store.actions.iter().any(|action| {
             matches!(
                 action.operation,
                 Some(super::super::DeclaredActionOperation::ExpandActions { .. })
             )
-        }) {
-            anyhow::bail!("action planners cannot recursively expand actions");
-        }
-        for output in &action.outputs {
-            if !store
+        });
+        planner::check_outputs(implementation, &action.outputs, nested, |output| {
+            store
                 .actions
                 .iter()
                 .any(|action| action.outputs.contains(output))
-            {
-                anyhow::bail!(
-                    "action planner `{implementation}` did not declare promised output `{output}`"
-                );
-            }
-        }
+        })?;
         for expanded in &mut store.actions {
             if expanded.presentation.is_none() {
                 expanded.presentation = action.presentation.clone().and_then(|mut inherited| {
@@ -117,18 +98,4 @@ impl AnalysisEngine {
             observations: store.observations,
         })
     }
-}
-
-fn artifact_context(artifacts: &BTreeMap<String, (String, String)>) -> JsonValue {
-    JsonValue::Object(
-        artifacts
-            .iter()
-            .map(|(path, (digest, text))| {
-                (
-                    path.clone(),
-                    serde_json::json!({"digest": digest, "text": text}),
-                )
-            })
-            .collect(),
-    )
 }

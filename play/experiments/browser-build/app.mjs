@@ -1,10 +1,12 @@
-import init, { schedule } from "./browser_build.js";
+import init, { expand, schedule } from "./browser_build.js";
 import { Compute, workerFetch } from "./compute.mjs";
 import { digestOf } from "./reapi.mjs";
 
-const native = document.documentElement.hasAttribute("data-native");
+const pinned = document.documentElement.hasAttribute("data-pinned");
+const native = pinned || document.documentElement.hasAttribute("data-native");
 const remote = native || document.documentElement.hasAttribute("data-remote");
-const session = native && await fetch("/session").then(r => r.ok && r.json());
+const library = native && location.search === "?library" && await fetch("./library.json").then(r => r.json());
+const session = native && !pinned && await fetch("/session").then(r => r.ok && r.json());
 const headers = session ? { "x-csrf-token": session.csrf, "x-project": session.project } : {};
 const compute = new Compute(remote ? { headers, url: new URL(`./executor/${crypto.randomUUID()}`, location.href).href }
   : { url: "https://worker.invalid", fetch: workerFetch(new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" })) });
@@ -17,6 +19,13 @@ const status = $("output");
 $("#host").textContent = remote ? "Executor: orb server" : "Executor: local Web Worker";
 $("#note").textContent = remote ? "Lists go to the demo server. Use sample data only." : "Files stay in this browser.";
 
+const discover = !native && location.search === "?discover";
+if (discover) {
+  $("h1").textContent = "Discover work during a build";
+  $("p").textContent = "The worker reports which lists contain items. Starlark adds a sort for each, and a merge only when both have items. Clear a list and rebuild.";
+  manifest.value = `genrule(name = "scan", srcs = glob(["data/*.txt"]), cmd = "scan $(SRCS) > $@", outs = ["scan.json"])`;
+  $("details").hidden = true;
+}
 let evaluationBytes = 0;
 function loadPlan(signal) {
   const worker = new Worker(new URL("./planner.mjs", import.meta.url), { type: "module" });
@@ -31,14 +40,14 @@ function loadPlan(signal) {
       resolve(data.plan);
     };
     worker.postMessage({ module, source: manifest.value, paths: sources, native,
-      modules: { "rules/build.star": $("#rules").value }, platform: { os: "linux" } });
+      modules: library || discover ? {} : { "rules/build.star": $("#rules").value }, platform: library.machine ?? { os: "linux" } });
   }).finally(() => { clearTimeout(timeout); worker.terminate(); });
 }
-const sources = native ? ["src/example.c", "src/linenoise.c", "src/linenoise.h"] : ["data/north.txt", "data/south.txt"];
+const sources = library ? ["src/answer.c", "config.h.in"] : native ? ["src/example.c", "src/linenoise.c", "src/linenoise.h"] : ["data/north.txt", "data/south.txt"];
 const download = $("#download");
 if (native) {
   const account = $("#account");
-  account.hidden = false;
+  account.hidden = pinned;
   if (session) {
     account.textContent = `Sign out · ${session.project}`;
     account.onclick = async event => {
@@ -53,10 +62,12 @@ if (native) {
   $("h1").textContent = "Build Linenoise 1.0";
   $("p").textContent = "Wasm shares the CLI’s fixed-graph scheduling loop. JavaScript hashes inputs and queries NativeLink’s cache.";
   $("#note").textContent = "Local worker only. Cancellation stops the tab, not necessarily the process.";
-  const { default: fixture } = await import("./fixture.mjs");
-  const extra = fields[0].parentElement.cloneNode(true);
-  $(".inputs").append(extra);
-  fields.push(extra.querySelector("textarea"));
+  const fixture = library.files ?? (await import("./fixture.mjs")).default;
+  if (!library) {
+    const extra = fields[0].parentElement.cloneNode(true);
+    $(".inputs").append(extra);
+    fields.push(extra.querySelector("textarea"));
+  }
   fields.forEach((field, i) => {
     field.parentElement.firstChild.textContent = sources[i];
     field.maxLength = 45000;
@@ -64,7 +75,27 @@ if (native) {
   });
   manifest.value = fixture["struo.star"];
   $("#rules").value = fixture["rules/build.star"];
+  if (pinned) {
+    $("#host").textContent = "Executor: restricted Linux worker";
+    $("p").textContent = "Your tab runs Starlark and schedules two compiles, a link and a strip. Rebuild to see cache hits.";
+    $("#note").textContent = "Fixed Linenoise sources and commands. No sign-in required.";
+    fields.forEach(field => field.readOnly = true);
+  }
   button.textContent = "Build program";
+  if (library) {
+    $("details").hidden = true;
+    $("h1").textContent = "Build a C library";
+    $("p").textContent = "Struo’s c_library rule compiles against a generated header, then archives the object with the worker’s toolchain.";
+    $("#note").textContent = library.machine.probes['["/usr/bin/cc","--version"]'].split("\n")[0];
+    button.textContent = "Build library";
+    download.textContent = "Download archive";
+  }
+  if (pinned) {
+    const link = document.createElement("a");
+    link.href = library ? "./" : "?library";
+    link.textContent = library ? "Try Linenoise" : "Try c_library";
+    $("header").append(link);
+  }
 }
 function state(index, value) {
   cards[index].dataset.state = value;
@@ -80,7 +111,6 @@ async function build() {
   const files = new Map(sources.map((name, i) => [name, new Blob([fields[i].value])]));
   if (!download.hidden) URL.revokeObjectURL(download.href);
   download.hidden = true;
-  const outputs = [];
   let hits = 0;
   button.textContent = "Cancel";
   [...fields, manifest, $("#rules")].forEach(field => field.readOnly = true);
@@ -89,14 +119,11 @@ async function build() {
   $("label[for=result]").textContent = "Last declared target";
   $("#result").textContent = "Building…";
   status.textContent = `Build ${++builds} in progress`;
-  try {
-    const plan = await loadPlan(signal);
-    if (native && location.search === "?slow") {
-      plan[0].argv.unshift("/usr/bin/python3", "-c", "import time,os,sys; time.sleep(12); os.execv(sys.argv[1],sys.argv[1:])");
-      plan[0].cachePolicy = "off";
-    }
+  async function runBatch(plan) {
+    const outputs = [];
+    const offset = cards.length;
     const edges = plan.map(node => [node.name, Object.values(node.inputs).filter(Number.isInteger).map(i => plan[i].name)]);
-    cards = plan.map(node => {
+    cards.push(...plan.map(node => {
       const card = document.createElement("article");
       const title = document.createElement("span");
       title.textContent = node.name;
@@ -105,14 +132,14 @@ async function build() {
       title.append(inputs);
       card.append(title, document.createElement("small"));
       return card;
-    });
+    }));
     $("#graph").replaceChildren(...cards);
     $("label[for=result]").textContent = plan.at(-1).file.split("/").at(-1);
-    cards.forEach((_, i) => state(i, "Waiting"));
+    plan.forEach((_, i) => state(offset + i, "Waiting"));
     await schedule(JSON.stringify(edges), async index => {
       signal.throwIfAborted();
       const node = plan[index];
-      state(index, "Running");
+      state(offset + index, "Running");
       const inputs = Object.fromEntries(await Promise.all(Object.entries(node.inputs).map(async ([path, ref]) =>
         [path, Number.isInteger(ref) ? outputs[ref] : new Uint8Array(await files.get(ref).arrayBuffer())])));
       const { cached, result } = await compute.run({ argv: node.argv, inputs, outputs: [node.output],
@@ -120,28 +147,47 @@ async function build() {
       }, { signal });
       signal.throwIfAborted();
       if (result.exitCode !== 0) {
-        state(index, "Failed");
+        state(offset + index, "Failed");
         if (result.stderr) $("#result").textContent = new TextDecoder().decode(await compute.getBlob(result.stderr, { signal }));
         return result.exitCode;
       }
       outputs[index] = result.outputs[node.output];
       if (!outputs[index]) throw new Error(`Missing ${node.output}`);
       if (cached) hits++;
-      state(index, cached ? "Cached" : "Ran");
+      state(offset + index, cached ? "Cached" : "Ran");
       return 0;
     });
     const digest = outputs.at(-1);
+    if (plan.at(-1).argv[0] === "scan" && digest.sizeBytes > 128) throw Error("Scan exceeded 128 bytes");
     const bytes = await compute.getBlob(digest, { signal });
     if (bytes.length !== digest.sizeBytes || (await digestOf(bytes)).hash !== digest.hash) throw new Error("Output digest mismatch");
     signal.throwIfAborted();
+    return { digest, bytes };
+  }
+  try {
+    const plan = await loadPlan(signal);
+    if (native && !pinned && location.search === "?slow") {
+      plan[0].argv.unshift("/usr/bin/python3", "-c", "import time,os,sys; time.sleep(12); os.execv(sys.argv[1],sys.argv[1:])");
+      plan[0].cachePolicy = "off";
+    }
+    let { digest, bytes } = await runBatch(plan);
+    if (plan.at(-1).argv[0] === "scan") {
+      const children = JSON.parse(expand(digest.hash, new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+      const refs = new Map(children.map((node, i) => [node.outputs[0], i]));
+      ({ digest, bytes } = await runBatch(children.map(({ name, argv, inputs, outputs: [file] }) => ({
+        name, argv, file, output: argv[0] === "sort" ? "sorted" : file,
+        inputs: Object.fromEntries(Object.entries(inputs).map(([slot, ref]) => [slot, refs.get(ref) ?? ref])),
+      }))));
+    }
     if (native) {
-      if (new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) !== 0x7f454c46) throw new Error("Expected an ELF executable");
-      $("#result").textContent = `ELF executable\n${bytes.length} bytes\n\nSHA-256\n${digest.hash}`;
+      const type = library ? "Static archive" : "ELF executable";
+      if (new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) !== (library ? 0x213c6172 : 0x7f454c46)) throw new Error(`Expected ${type}`);
+      $("#result").textContent = `${type}\n${bytes.length} bytes\n\nSHA-256\n${digest.hash}`;
       download.href = URL.createObjectURL(new Blob([bytes]));
       download.download = plan.at(-1).file.split("/").at(-1);
       download.hidden = false;
     } else $("#result").textContent = new TextDecoder().decode(bytes) || "(empty file)";
-    status.textContent = `Build ${builds} · ${plan.length - hits} ran · ${hits} cached`;
+    status.textContent = `Build ${builds} · ${cards.length - hits} ran · ${hits} cached`;
   } catch (error) {
     const cancelled = signal.aborted;
     active.abort();
@@ -154,7 +200,7 @@ async function build() {
     });
   } finally {
     active = null;
-    [...fields, manifest, $("#rules")].forEach(field => field.readOnly = false);
+    [...fields, manifest, $("#rules")].forEach(field => field.readOnly = pinned && fields.includes(field));
     button.textContent = "Rebuild";
     measure();
   }
@@ -168,5 +214,5 @@ function measure() {
 }
 measure();
 button.onclick = build;
-button.disabled = native && !session;
+button.disabled = native && !pinned && !session;
 status.textContent = button.disabled ? "Sign in with the test account to build" : "Ready to build";

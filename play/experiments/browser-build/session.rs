@@ -7,6 +7,7 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
+mod expand;
 mod manifest;
 use manifest::{analysis, modules};
 

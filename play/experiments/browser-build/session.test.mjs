@@ -5,7 +5,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 const dir = resolve(process.env.OUT_DIR);
-const { default: init, schedule, evaluate, analyze: analyzeRules } = await import(pathToFileURL(`${dir}/browser_build.js`));
+const { default: init, schedule, evaluate, expand, analyze: analyzeRules } = await import(pathToFileURL(`${dir}/browser_build.js`));
 await init({ module_or_path: await readFile(`${dir}/browser_build_bg.wasm`) });
 const analyze = targets => analyzeRules(JSON.stringify({ targets: JSON.parse(targets), platform: { os: "linux" } }));
 
@@ -18,14 +18,37 @@ test("hosted imports and directory matches are scoped to the current snapshot", 
   const read = paths => JSON.parse(evaluate(source, paths, JSON.stringify(modules)))[0].srcs;
   assert.deepEqual(read(["data/sub/a.txt", "data/empty/", "data/a.txt"]), ["data/a.txt", "data/empty", "data/sub"]);
   assert.deepEqual(read(["data/b.txt"]), ["data/b.txt"]);
+  assert.deepEqual(read(["data/.struo-scratch-a/", "data/.struo-scratch-b/sub/x", "data/.other/x"]), ["data/.other"]);
   modules["defs.star"] = 'pattern = "data/**/*.txt"';
   assert.deepEqual(read(["data/sub/a.txt", "data/b.c"]), ["data/sub/a.txt"]);
+  assert.deepEqual(read(["data/.struo-scratch-b/sub/x.txt", "data/.other/x.txt"]), ["data/.other/x.txt"]);
   modules["defs.star"] = 'load("rules/entry.star", "files")';
   assert.throws(() => read([]), /load cycle/);
   delete modules["defs.star"];
   assert.throws(() => read([]), /Missing module: defs.star/);
   assert.throws(() => evaluate('load("../escape.star", "x")', []), /leaves the workspace/);
   assert.throws(() => evaluate(source, [".struo/state"]), /Invalid snapshot path/);
+});
+
+test("the remote scan controls the expanded actions and is bounded before evaluation", () => {
+  const children = text => JSON.parse(expand("digest", text)).map(child => child.name);
+  assert.deepEqual(children('["north","south"]'), ["north", "south", "merge", "catalog"]);
+  assert.deepEqual(children('["south"]'), ["south", "catalog"]);
+  assert.throws(() => children('[]'), /at least one item/);
+  assert.throws(() => children(' '.repeat(129)), /declared paths and limits/);
+});
+
+test("the preview rejects modified inputs, commands and unproduced object bytes", async () => {
+  const { pinnedCommands } = await import("./pinned.mjs");
+  const run = pinnedCommands({ "config.h.in": "#define ANSWER @ANSWER@" })["/bin/bash"];
+  const argv = ["/bin/bash", "-c", "sed 's/@ANSWER@/42/' config.h.in > .struo/out/config_header/config.h"];
+  const files = new Map([["config.h.in", Buffer.from("#define ANSWER @ANSWER@")]]);
+  assert.equal((await run({ argv: [...argv, "extra"], files })).exitCode, 1);
+  files.set("config.h.in", Buffer.from("changed"));
+  assert.equal((await run({ argv, files })).exitCode, 1);
+  const object = ".struo/out/answer/objects/src/answer.c.o";
+  assert.equal((await run({ argv: ["/usr/bin/ar", "crs", ".struo/out/answer/libanswer.a", object],
+    files: new Map([[object, Buffer.from("object")]]) })).exitCode, 1);
 });
 
 test("genrule expands a filegroup provider and rejects an ambiguous single source", () => {
