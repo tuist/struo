@@ -1,0 +1,94 @@
+{
+  "project": "Laravel Rust",
+  "results": [
+    "benchmarks/head-start/laravel/runs/2027-01-01-535006c2-release",
+    "benchmarks/head-start/laravel/runs/2027-01-01-535006c2-both-caches"
+  ],
+  "struo": "main",
+  "scenes": [
+    {
+      "file": "2027-01-01-535006c2-both-caches/summary",
+      "edit": "leaf",
+      "title": "Fresh clone, one small edit",
+      "subtitle": "Caches already filled. Best kind of edit for Struo.",
+      "lanes": [
+        {
+          "tool": "cargo",
+          "name": "Cargo, no cache"
+        },
+        {
+          "tool": "sccache-deps",
+          "name": "Cargo, with cache",
+          "detail": "Restored deps + sccache"
+        },
+        {
+          "tool": "main",
+          "name": "Struo, with cache",
+          "detail": "Remote cache"
+        }
+      ],
+      "note": "Next edit: Cargo is faster."
+    },
+    {
+      "file": "summary",
+      "edit": "same",
+      "title": "Fresh clone, nothing changed",
+      "subtitle": "Caches already filled. Restored deps not measured.",
+      "lanes": [
+        {
+          "tool": "cargo",
+          "name": "Cargo, no cache"
+        },
+        {
+          "tool": "sccache",
+          "name": "Cargo, with cache",
+          "detail": "sccache only"
+        },
+        {
+          "tool": "main",
+          "name": "Struo, with cache",
+          "detail": "Remote cache"
+        }
+      ],
+      "note": "Next edit: Cargo is much faster."
+    },
+    {
+      "file": "shared-summary",
+      "edit": "core",
+      "title": "Fresh clone, core crate edited",
+      "subtitle": "Caches already filled.",
+      "lanes": [
+        {
+          "tool": "cargo",
+          "name": "Cargo, no cache"
+        },
+        {
+          "tool": "cargo-deps",
+          "name": "Cargo, with cache",
+          "detail": "Restored deps"
+        },
+        {
+          "tool": "main",
+          "name": "Struo, with cache",
+          "detail": "Remote cache"
+        }
+      ],
+      "note": "Cargo with a cache wins both builds."
+    }
+  ],
+  "end": {
+    "title": "Try Struo on your Rust project",
+    "lines": [
+      "Without a cache: no clear difference from default Cargo",
+      "Tell us what breaks: discord.gg/fTpB5e3rRp",
+      "How we measured, and the limits: link in the post"
+    ]
+  },
+  "poster": 8,
+  "video": {
+    "speed": 8,
+    "hold": 4,
+    "end": 5,
+    "fps": 30
+  }
+}

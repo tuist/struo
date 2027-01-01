@@ -1,0 +1,115 @@
+<!doctype html>
+<!--
+  Cache race video for X and LinkedIn (16:9): first builds after a fresh clone,
+  racing a tool without a cache, the same tool with caches, and Struo. The edit
+  after that build is shown in the same scene. ../render.sh injects window.CARD
+  with the run's JSON files as CARD.data and drives window.frame(seconds).
+  See ../AGENTS.md and AGENTS.md.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../.cache/noora-tokens.css">
+<style>
+  @font-face { font-family: "Geist Mono"; src: url("../../web/priv/static/fonts/GeistMono-latin.woff2") format("woff2"); font-weight: 100 900; }
+  :root {
+    color-scheme: dark;
+    --struo-brand: oklch(0.665 0.181 48);
+    --bg: var(--noora-surface-background-primary);
+    --border: var(--noora-surface-border-primary);
+    --label: var(--noora-surface-label-primary);
+    --label-2: var(--noora-surface-label-secondary);
+    --label-3: var(--noora-surface-label-tertiary);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1000px; height: 562px; overflow: hidden; }
+  body { background: var(--bg); color: var(--label); font-family: "Geist Mono", ui-monospace, monospace; }
+  header { height: 52px; padding: 0 52px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 500; letter-spacing: -0.02em; }
+  .brand img { width: 22px; height: 22px; }
+  #crumbs { font-size: 16px; color: var(--label-2); }
+  main { height: 446px; padding: 28px 52px 0; }
+  h1 { font-size: 38px; font-weight: 600; letter-spacing: -0.045em; line-height: 1.2; }
+  h1 + p { margin-top: 8px; font-size: 20px; color: var(--label-2); }
+  .heads, .lane { display: grid; grid-template-columns: 250px 1fr 112px; column-gap: 16px; align-items: center; }
+  .heads { margin-top: 22px; padding-bottom: 8px; font-size: 16px; color: var(--label-2); border-bottom: 1px solid var(--border); }
+  .heads span:last-child, .next { text-align: right; }
+  .lane { height: 72px; border-bottom: 1px solid var(--border); font-size: 21px; font-weight: 500; letter-spacing: -0.02em; }
+  .lane small { display: block; margin-top: 2px; font-size: 15px; font-weight: 400; color: var(--label-2); white-space: nowrap; }
+  .track { position: relative; height: 26px; }
+  .fill { height: 26px; border-radius: 4px; background: color-mix(in oklch, var(--label) 28%, transparent); }
+  .clock { position: absolute; top: 50%; translate: 0 -50%; padding-left: 10px; font-size: 23px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--label-2); }
+  .done .clock { color: var(--label); }
+  .next { font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .struo .fill { background: var(--struo-brand); }
+  .struo.done .clock { color: var(--struo-brand); }
+  #note { margin-top: 16px; font-size: 20px; }
+  #end { padding-top: 110px; }
+  #end p { margin-top: 20px; font-size: 21px; color: var(--label-2); }
+  footer { height: 64px; margin: 0 52px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 16px; color: var(--label-2); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="../../web/priv/static/images/struo-mark.webp" alt="">Struo</div>
+  <div id="crumbs"></div>
+</header>
+<main>
+  <div id="race">
+    <h1 id="title"></h1><p id="subtitle"></p>
+    <div class="heads"><span></span><span>First build</span><span>Next edit</span></div>
+    <div id="lanes"></div>
+    <div id="note"></div>
+  </div>
+  <div id="end"></div>
+</main>
+<footer id="footer"></footer>
+<script>
+  const d = window.CARD;
+  const $ = (id) => document.getElementById(id);
+  const fmt = (s) => (s < 1 ? s.toFixed(2) : s.toFixed(1)) + " s";
+  const cell = (file, name, step) => {
+    const found = d.data[file].summary.find((s) => s.case === name && s.step === step);
+    if (!found) throw new Error(`${file} has no ${name} ${step}`);
+    return found;
+  };
+  const run = d.data.summary.runs[0];
+  const scenes = d.scenes.map((s) => {
+    const lanes = s.lanes.map((l) => {
+      const first = cell(s.file, `${l.tool}:${s.edit}`, "first build");
+      return { ...l, n: first.n, first: first.median_ms / 1000, next: cell(s.file, `${l.tool}:${s.edit}`, "next edit").median_ms / 1000 };
+    });
+    const longest = Math.max(...lanes.map((l) => l.first));
+    return { ...s, lanes, longest, length: longest / d.video.speed + d.video.hold };
+  });
+  const longest = Math.max(...scenes.map((s) => s.longest));
+  $("footer").textContent = `${run.struo[d.struo].version.replace(/^struo/, "Struo")} · ${run.cpus.length} vCPUs · simulated cache connection: ${run.network.rtt_ms} ms, ${run.network.mbit} Mbit/s`;
+  $("end").innerHTML = `<h1>${d.end.title}</h1>` + d.end.lines.map((l) => `<p>${l}</p>`).join("");
+  window.DURATION = scenes.reduce((a, s) => a + s.length, 0) + d.video.end;
+  window.frame = (time) => {
+    let start = 0;
+    const scene = scenes.find((s) => time < start + s.length || ((start += s.length), false));
+    $("race").hidden = !scene;
+    $("end").hidden = !!scene;
+    if (!scene) {
+      $("crumbs").textContent = d.project;
+      return;
+    }
+    const t = (time - start) * d.video.speed;
+    const over = t >= scene.longest;
+    $("title").textContent = scene.title;
+    $("subtitle").textContent = scene.subtitle;
+    $("crumbs").textContent = `${d.project} · ${d.video.speed}× speed · medians`;
+    $("lanes").innerHTML = scene.lanes.map((l) => {
+      const now = Math.min(t, l.first), width = (now / longest) * 82;
+      return `<div class="lane${l.tool === d.struo ? " struo" : ""}${t >= l.first ? " done" : ""}"><div>${l.name}${l.detail ? `<small>${l.detail}</small>` : ""}</div>
+        <div class="track"><div class="fill" style="width:${width}%"></div><span class="clock" style="left:${width}%">${fmt(now)}</span></div>
+        <div class="next">${over ? fmt(l.next) : ""}</div></div>`;
+    }).join("");
+    $("note").textContent = over ? scene.note : "";
+  };
+  window.frame(d.poster ?? 0);
+</script>
+</body>
+</html>

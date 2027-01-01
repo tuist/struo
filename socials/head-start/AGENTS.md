@@ -47,16 +47,16 @@ labels on the heat map; shorten labels that overlap.
 
 ## 2. Write the posts
 
-X, lowercase, under 280 characters, tagging the project's account when it has
+X, normal capitals, under 280 characters, tagging the project's account when it has
 one (check the handle on the project's site, don't guess):
 
 ```text
-head start: @<project>
+Head Start: @<project>
 
-a fresh clone, cache <n> ms away: <x>s vs <y>s with <tool>
-<what the history shows, e.g. 55% of the last 500 commits rebuild nothing>
+A fresh clone, cache <n> ms away: <x>s vs <y>s with <tool>
+<What the history shows, e.g. 55% of the last 500 commits rebuild nothing>
 
-method, raw results and how to rerun: <link to benchmarks/head-start/<project>>
+Method, results and how to rerun: <link to benchmarks/head-start/<project>>
 ```
 
 LinkedIn, on the Struo page: the same facts in sentence case, a few short
