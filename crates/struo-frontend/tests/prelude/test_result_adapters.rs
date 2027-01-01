@@ -11,6 +11,50 @@ use std::process::{Command, Output};
 use super::{all_prelude_source, eval_prelude_string_function_in, write_executable};
 
 #[test]
+fn pytest_uses_locked_packages_for_execution_and_discovery_without_host_pytest() {
+    let dir = tempfile::TempDir::new().unwrap();
+    for (verb, id) in [
+        ("test", "tests:pytest"),
+        ("test-discovery", "tests:pytest-discovery"),
+    ] {
+        let source = format!(
+            r#"{}
+def host_command(argv, merge_stderr = False):
+    if argv[1:] != ["--version"]:
+        fail("only tool versions are available on the host")
+    return "1.0"
+ctx = {{
+    "label": {{"id": "tests", "name": "tests", "package": ""}},
+    "attr": {{"packages": "deps"}},
+    "deps_by_role": {{"packages": [{{"python_dependency_set": True, "python": "/bin/python3",
+              "packages": "out/deps/packages", "identity": "locked",
+              "names": ["pytest"],
+              "affected_inputs": ["struo.lock/pypi/pytest.toml"]}}]}},
+    "srcs": [], "build_dir": "out/tests", "verb": "{verb}",
+}}
+result = _json_encode(_python_pytest_impl(ctx)["test_discovery_inputs"])
+"#,
+            all_prelude_source(),
+        );
+        let store =
+            super::AnalysisStore::new(dir.path().to_path_buf(), String::new(), "out".into());
+        let (store, result) =
+            super::with_active_store(store, || super::eval_prelude_source_to_repr(source));
+        assert_eq!(result.unwrap(), r#"["struo.lock/pypi/pytest.toml"]"#);
+        let action = super::action_by_identifier(&store, id);
+        assert!(action
+            .inputs
+            .contains(&"struo.lock/pypi/pytest.toml".to_string()));
+        assert!(action.inputs.contains(&"out/deps/packages".to_string()));
+        assert_eq!(&action.argv[..2], ["/bin/python3", "-S"]);
+        assert!(action
+            .inputs
+            .iter()
+            .any(|input| input.ends_with("/project.json")));
+    }
+}
+
+#[test]
 fn dynamic_runner_home_resolves_at_execution_and_preserves_overrides() {
     let prelude = all_prelude_source();
     for kind in [
@@ -566,10 +610,17 @@ def hookimpl(**kwargs):
 def main(args, plugins):
     plugin = plugins[0]
     plugin.pytest_collection_finish(Session())
+    class SubTestReport(Report):
+        context = object()
+    class SubtestReport(Report):
+        context = object()
+    for report in (SubTestReport, SubtestReport):
+        plugin.pytest_runtest_logreport(report("tests/test_math.py::test_adds", "call", "skipped", 0.01))
     for when, duration in (("setup", 0.001), ("call", 0.0204), ("teardown", 0.0012)):
         plugin.pytest_runtest_logreport(Report("tests/test_math.py::test_adds", when, "passed", duration))
     plugin.pytest_runtest_logreport(Report("tests/test_math.py::test_divides", "setup", "passed", 0.001))
-    plugin.pytest_runtest_logreport(Report("tests/test_math.py::test_divides", "call", "failed", 0.004, "assert 3 == 2"))
+    plugin.pytest_runtest_logreport(SubTestReport("tests/test_math.py::test_divides", "call", "failed", 0.003, "assert 3 == 2"))
+    plugin.pytest_runtest_logreport(Report("tests/test_math.py::test_divides", "call", "passed", 0.004))
     plugin.pytest_runtest_logreport(Report("tests/test_math.py::test_divides", "teardown", "passed", 0.001))
     plugin.pytest_runtest_logreport(Report("tests/test_math.py::test_later", "setup", "skipped", 0.0, "skipped"))
     return 1
@@ -613,6 +664,11 @@ def main(args, plugins):
 #[test]
 fn pytest_adapter_preserves_native_ignores_source_boundaries_and_exact_selection() {
     let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("native.py"),
+        runner_source("_python_native_runner"),
+    )
+    .unwrap();
     std::fs::write(
         dir.path().join("adapter.py"),
         runner_source("_python_pytest_adapter"),
@@ -710,6 +766,49 @@ def test_package_configuration():
         assert result.returncode == 0, result.stdout + result.stderr
         report = json.load(open('out/package.json'))
         assert [case['name'] for case in report['cases']] == ['test_import']
+
+def test_staged_project():
+    from pathlib import Path
+    import os, pytest
+    Path('nested').mkdir()
+    Path('nested/data.txt').write_text('fixture')
+    Path('nested/test_cli.py').write_text('''from pathlib import Path
+import subprocess, sys, pytest
+def test_data():
+    assert Path('data.txt').read_text() == 'fixture'
+def test_cli():
+    output = subprocess.check_output(['pytest', '--version'], text=True)
+    assert pytest.__version__ in output
+''')
+    Path('project.json').write_text(json.dumps(dict(root='nested', build=False, links={}, files=['nested/data.txt', 'nested/test_cli.py'], packages=str(Path(pytest.__file__).parent.parent))))
+    command = [sys.executable, 'native.py', '', 'project.json', 'adapter.py', '--struo-target', 'nested/tests', '--struo-source', 'nested/test_cli.py', '--struo-results', 'out/nested.json', '--struo-native-results', 'out/native.json']
+    for selection in [[], ['--struo-test-unit', 'nested/tests::test_cli.py::test_data']]:
+        result = subprocess.run(command + selection, env=dict(os.environ, PATH=os.defpath), capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        report = json.load(open('out/nested.json'))
+        assert report['summary']['passed'] == (1 if selection else 2)
+
+    Path('nested/check_extra.py').write_text('def test_extra(): assert False\n')
+    project = json.load(open('project.json'))
+    project['files'].extend(['nested/check_extra.py', 'nested/pytest.ini'])
+    for config in ['[pytest]\npython_files = test_*.py check_*.py\n', '[pytest]\ntestpaths = unit check_extra.py\n']:
+        Path('nested/pytest.ini').write_text(config)
+        if 'testpaths' in config:
+            Path('nested/unit').mkdir()
+            Path('nested/unit/test_ok.py').write_text('def test_ok(): pass\n')
+            project['files'].append('nested/unit/test_ok.py')
+        Path('project.json').write_text(json.dumps(project))
+        result = subprocess.run(command, capture_output=True, text=True)
+        assert result.returncode == 1, result.stdout + result.stderr
+        report = json.load(open('out/nested.json'))
+        assert report['summary']['failed'] == 1
+        assert report['summary']['passed'] == (1 if 'testpaths' in config else 2)
+
+    project.update(root=None, files=[])
+    Path('nested/pytest.ini').unlink()
+    Path('project.json').write_text(json.dumps(project))
+    result = subprocess.run(command + ['--struo-test-unit', 'nested/tests::nested/test_cli.py::test_cli'], env=dict(os.environ, PATH=os.defpath), capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
 ").unwrap();
     let output = run(Command::new("pytest")
         .args(["-q", "check_collection.py"])

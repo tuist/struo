@@ -574,6 +574,7 @@ fn select_on_non_configurable_attribute_emits_a_diagnostic() {
         resolver_metadata_only: false,
         lock: None,
         lock_per_target: false,
+        lock_name_fold: None,
         has_impl: false,
         accepts_ready_dependencies: false,
         attrs: vec![attr(

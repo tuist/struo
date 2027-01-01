@@ -520,7 +520,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           target_group("LLVM", ~w(llvm_binary)),
           target_group("Nx", ~w(nx_workspace nx_task nx_test)),
           target_group("pnpm", ~w(pnpm_workspace pnpm_build pnpm_test)),
-          target_group("Python", ~w(pytest_test)),
+          target_group("Python", ~w(python_dependencies pytest_test)),
           target_group(
             "React Native",
             ~w(react_native_workspace react_native_dependencies react_native_module

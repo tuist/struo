@@ -1163,6 +1163,13 @@ fn list_target_kinds_filters_by_ecosystem_intent() {
         .collect::<Vec<_>>();
 
     assert_eq!(kinds, vec!["elixir_library", "elixir_test"]);
+
+    let value = tool_list_target_kinds(tmp.path(), &json!({ "query": "Python" })).unwrap();
+    let kinds = value.as_array().unwrap();
+    assert!(kinds.iter().any(|entry| entry["kind"] == "pytest_test"));
+    assert!(kinds
+        .iter()
+        .any(|entry| entry["kind"] == "python_dependencies"));
 }
 
 #[test]

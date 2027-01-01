@@ -14,14 +14,19 @@ struo query tests
 struo test
 ```
 
-Otherwise, declare them. This `struo.star` covers a project tested with pytest:
+If your [`pyproject.toml`](/reference/prelude/python_dependencies) declares pytest,
+run `struo lock` before the first test run. Struo discovers the suite as `tests`.
+
+You can also declare suites yourself. This `struo.star` uses an installed pytest:
 
 ```starlark
 pytest_test(name = "tests", srcs = ["src/**/*.py", "tests/**/*.py"])
 ```
 
-`srcs` lists the tests and the code they load. The kind depends on your test
-runner, which must already be installed in the project:
+`srcs` lists the tests and the code they load. This example uses an installed
+pytest. To let Struo install it with uv, declare
+[`python_dependencies`](/reference/prelude/python_dependencies) and run
+`struo lock`. Choose the target kind that matches your runner:
 
 | Runner | Target kind |
 | --- | --- |

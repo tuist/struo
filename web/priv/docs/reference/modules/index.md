@@ -131,6 +131,7 @@ kind. `rule(...)` is another name for it and takes the same options.
 | `resolver_metadata_only` | bool | `False` | The resolver only returns `attrs`; see [below](#a-resolver-that-only-returns-attributes) |
 | `lock` | string | `None` | Directory name under `struo.lock` for the pins of this kind's resolver, such as `"crates"`; see [below](#pin-dependencies-with-struo-lock) |
 | `lock_per_target` | bool | `False` | Give each target its own pin file, so several can share a directory. Needs `lock` |
+| `lock_name_fold` | string | `None` | For `lock --update`, lowercase ASCII package names and replace each run of these separators with the first separator. Needs `lock`. By default names match exactly |
 | `accepts_ready_dependencies` | bool | `False` | Start before dependencies have finished; see [below](#start-before-dependencies-finish) |
 
 Modules written before `verb` existed keep working: `capabilities`,
@@ -2404,7 +2405,11 @@ With `lock_per_target = True`, a target may only write `<its name>.toml`, and
 
 In `struo_lock_files`, name a table by its version, or `member` for a package of
 the workspace itself. The fields are `source` and `sha256`, which are strings, and
-`uses`, a list of strings. A version whose files differ by platform has `platforms`
+`uses`, a list of strings. A resolver can record several acceptable SHA-256
+digests in `hashes` and the condition that selects a version in `marker`. For
+example, [`python_dependencies`](/reference/prelude/python_dependencies) uses
+these fields for distribution hashes and Python environment markers.
+A version whose files differ by platform has `platforms`
 instead: a dictionary by platform name with `asset`, `url`, `sha256`,
 `strip_components` and `executables`. While building, a resolver must use only these pins, and
 call `struo_lock_stale` when they don't satisfy the manifests.
@@ -2412,7 +2417,23 @@ call `struo_lock_stale` when they don't satisfy the manifests.
 ## Native Project Discovery Contract
 
 `native_project(...)` recognizes a project by its own files, so people do not need a
-`struo.star`. Struo looks in the workspace root, and in the directories that
+`struo.star`. For example, `pyproject.toml` creates a [`python_dependencies`](/reference/prelude/python_dependencies)
+seed whose resolver expands local extras and adds a test suite for an active
+pytest requirement or explicit unittest commands in `tox.ini`. Pytest collects
+tests using its own configuration. Struo runs each unittest command in a separate
+interpreter with its discovery arguments, even when pytest is active. Mixed
+suites prefix unittest case names with `unittest::` for exact selection.
+Each runner gets its own staged project and temporary home directory with
+locked console scripts on `PATH`.
+Requirements can also come from test requirements files and unconditional
+`[testenv]` dependencies. By default pytest skips Git submodules during
+collection but can still read their fixtures.
+Generated suites track project data files as well as Python sources, apply
+`.gitignore` only to untracked files, preserve file symlinks between staged inputs and use the locked
+build backend when declared.
+Explicit `pytest_test` targets also track pytest configuration and `conftest.py`
+in each source directory and its ancestors up to the workspace root.
+Struo looks in the workspace root, and in the directories that
 [`workspace(projects = [...])`](/reference/manifest#native-projects) names. Each match creates one target, the seed, whose resolver adds the
 rest:
 

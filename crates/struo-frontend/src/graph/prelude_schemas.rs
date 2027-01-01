@@ -258,6 +258,7 @@ pub(super) fn target_kind_schema_from_value(
             .and_then(Value::unpack_bool)
             .unwrap_or(false),
         lock: optional_non_empty_field_string(value, path, "lock")?,
+        lock_name_fold: optional_non_empty_field_string(value, path, "lock_name_fold")?,
         lock_per_target: DictRef::from_value(value)
             .and_then(|dict| dict.get_str("lock_per_target"))
             .and_then(Value::unpack_bool)

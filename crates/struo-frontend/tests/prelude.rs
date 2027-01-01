@@ -162,6 +162,9 @@ mod llvm_ir;
 #[path = "prelude/test_result_adapters.rs"]
 mod test_result_adapters;
 
+#[path = "prelude/python_resolution.rs"]
+mod python_resolution;
+
 #[path = "prelude/go_coverage.rs"]
 mod go_coverage;
 

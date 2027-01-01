@@ -63,6 +63,7 @@ struct Project {
     /// The one file this target owns in `path`, or `None` for all of them.
     file: Option<String>,
     ecosystem: String,
+    name_fold: Option<String>,
     previous: Files,
 }
 
@@ -99,7 +100,7 @@ pub(crate) async fn run(
         Vec::new()
     };
     if projects.is_empty() && abandoned.is_empty() {
-        bail!("nothing here has versions that `struo lock` can pin; it pins the crates of Cargo workspaces and the tools that `struo.star` declares");
+        bail!("nothing here has versions that `struo lock` can pin; declare a project or tool with a lock-enabled target kind in `struo.star`");
     }
     let selected = select(&mut projects, request)?;
     resolved.native_targets = Some(
@@ -181,12 +182,17 @@ fn projects(
 ) -> Result<(Vec<Project>, struo_frontend::LoadingInputs)> {
     let ecosystems = struo_frontend::target_kind_schemas_for_workspace(workspace)?
         .into_iter()
-        .filter_map(|schema| Some((schema.kind, (schema.lock?, schema.lock_per_target))))
+        .filter_map(|schema| {
+            Some((
+                schema.kind,
+                (schema.lock?, schema.lock_per_target, schema.lock_name_fold),
+            ))
+        })
         .collect::<BTreeMap<_, _>>();
     let (targets, loading) = resolved.workspace_targets_recorded(workspace)?;
     let mut projects = Vec::<Project>::new();
     for target in targets {
-        let Some((ecosystem, per_target)) = ecosystems.get(&target.kind) else {
+        let Some((ecosystem, per_target, name_fold)) = ecosystems.get(&target.kind) else {
             continue;
         };
         let path = [LOCK_DIRECTORY, ecosystem, &target.package]
@@ -212,6 +218,7 @@ fn projects(
             path,
             file,
             ecosystem: ecosystem.clone(),
+            name_fold: name_fold.clone(),
             previous,
         });
     }
@@ -269,9 +276,28 @@ fn select(projects: &mut [Project], request: &LockRequest) -> Result<Vec<usize>>
                 .collect::<BTreeSet<_>>();
             for package in &request.packages {
                 let (name, version) = split_version(package);
-                if let Some(package_path) = pinned.iter().find(|package_path| {
-                    *package_path == name || package_name(package_path) == name
-                }) {
+                let bare = name
+                    .strip_prefix(&format!("{}/", project.ecosystem))
+                    .unwrap_or(name);
+                let folded = project.name_fold.as_ref().map(|separators| {
+                    let mut key = String::new();
+                    let mut previous_separator = false;
+                    for c in bare.chars() {
+                        let separator = separators.contains(c);
+                        if !separator {
+                            key.push(c.to_ascii_lowercase());
+                        } else if !previous_separator {
+                            key.push(separators.chars().next().unwrap_or(c));
+                        }
+                        previous_separator = separator;
+                    }
+                    key
+                });
+                let key = folded.as_deref().unwrap_or(bare);
+                if let Some(package_path) = pinned
+                    .iter()
+                    .find(|path| package_name(path) == key || package_name(path) == name)
+                {
                     unknown.remove(package);
                     update.push(match version {
                         Some(version) => format!("{}@{version}", package_name(package_path)),
@@ -543,4 +569,34 @@ fn render(report: &Report, check: bool) -> String {
         lines.extend(project.notes.iter().map(|note| format!("  {note}")));
     }
     lines.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updates_use_the_resolvers_canonical_package_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("pyproject.toml"), "[project]\nname='demo'\n").unwrap();
+        let pins = root.join("struo.lock/pypi");
+        std::fs::create_dir_all(&pins).unwrap();
+        std::fs::write(pins.join("my-lib.toml"), "['1.0']\n").unwrap();
+        let resolved = configuration::resolve(root, &ConfigurationOverrides::default()).unwrap();
+        let (mut projects, _) = projects(root, &resolved).unwrap();
+        for name in ["My_Lib", "pypi/My..Lib"] {
+            let request = LockRequest {
+                update: true,
+                packages: vec![format!("{name}@2.0")],
+                ..Default::default()
+            };
+            assert_eq!(select(&mut projects, &request).unwrap(), [0]);
+            let attrs = &projects[0].target.typed_attrs[REQUEST_ATTRIBUTE];
+            assert_eq!(
+                serde_json::to_value(attrs).unwrap()["update"][0],
+                "my-lib@2.0"
+            );
+        }
+    }
 }

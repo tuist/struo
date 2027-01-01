@@ -198,6 +198,8 @@ you already have.
 
 ## Python target kinds
 
+- [`python_dependencies`](/reference/prelude/python_dependencies): Python packages
+  pinned by `struo lock` and installed with uv
 - [`pytest_test`](/reference/prelude/pytest_test): pytest suites with exact
   case execution and automatic file or case batching
 

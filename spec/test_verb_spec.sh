@@ -835,6 +835,383 @@ STAR
     The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'test/string_test.rb'
   End
 
+  It 'discovers pytest from pyproject.toml and reuses equivalent Struo pins without Python or uv'
+    cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/python-dependencies/." "$WORKSPACE/"
+    rm "$WORKSPACE/struo.star"
+    cat > "$WORKSPACE/pyproject.toml" <<'TOML'
+[dependency-groups]
+dev = [{include-group = "checks"}]
+checks = ["pytest==8.4.2"]
+TOML
+    mkdir "$SPEC_ROOT/empty"
+    When call bash -ec '
+      export PATH="$3/empty"
+      "$1" -C "$2" lock --check
+      "$1" -C "$2" query targets
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should include 'python (python_dependencies)'
+    The stdout should include 'tests (pytest_test)'
+    The stderr should include 'Resolving dependencies'
+  End
+
+  It 'checks Python pins offline and rejects missing transitive pins before testing'
+    cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/python-dependencies/." "$WORKSPACE/"
+    mkdir "$SPEC_ROOT/bin"
+    printf '#!/bin/sh\nexit 1\n' > "$SPEC_ROOT/bin/uv"
+    chmod +x "$SPEC_ROOT/bin/uv"
+    export PATH="$SPEC_ROOT/bin:$PATH"
+    When call bash -ec '
+      "$1" -C "$2" lock --check --format json > /dev/null
+      test ! -e "$2/uv.lock"
+      grep -q sys_platform "$2/struo.lock/pypi/colorama.toml"
+      rm "$2/struo.lock/pypi/colorama.toml"
+      if "$1" -C "$2" test tests > "$3/error" 2>&1; then exit 1; fi
+      grep -q "Run .*struo lock" "$3/error"
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The contents of file "$WORKSPACE/struo.lock/pypi/pytest.toml" should include '["8.4.2"]'
+  End
+
+  It 'discovers test requirements and unconditional tox dependencies without installing Python packages'
+    printf '[project]\nname = "money"\n' > "$WORKSPACE/pyproject.toml"
+    When call bash -ec '
+      for file in test-requirements.in test-requirements.txt dev-requirements.txt; do
+        printf "file:.#egg=money\npytest\n" > "$2/$file"
+        "$1" -C "$2" query targets | grep -F "tests (pytest_test)"
+        rm "$2/$file"
+      done
+      printf "[testenv]\ndeps =\n    pytest\n    py39: unsupported @ file:other\n" > "$2/tox.ini"
+      "$1" -C "$2" query targets | grep -F "tests (pytest_test)"
+    ' bash "$STRUO_BIN" "$WORKSPACE"
+    The status should be success
+    The stdout should include 'tests (pytest_test)'
+  End
+
+  It 'only discovers pytest when its marker selects the current interpreter'
+    cat > "$WORKSPACE/pyproject.toml" <<'TOML'
+[dependency-groups]
+test = ["pytest; sys_platform == 'not-an-os'", "pytest; python_full_version == '3.99.*'", "pytest; python_version ~= '3.99'", "pytest; 'not-an-os' in sys_platform"]
+TOML
+    When call struo query targets
+    The status should be success
+    The stdout should include 'python (python_dependencies)'
+    The stdout should not include 'tests (pytest_test)'
+  End
+
+  It 'builds without stale pins when only an excluded minor satisfies the conjunction'
+    cat > "$WORKSPACE/pyproject.toml" <<'TOML'
+[project]
+name = "suite"
+requires-python = "!=3.12.*"
+dependencies = ["idna==3.8; python_version >= '3.12' and python_version < '3.13'"]
+TOML
+    When call bash -ec '
+      "$1" -C "$2" lock --check --format json
+      "$1" -C "$2" build python --format json
+    ' bash "$STRUO_BIN" "$WORKSPACE"
+    The status should be success
+    The stdout should include 'python'
+  End
+
+  It 'falls back to unittest when pytest is inactive'
+    cat > "$WORKSPACE/pyproject.toml" <<'TOML'
+[dependency-groups]
+test = ["pytest; sys_platform == 'not-an-os'"]
+TOML
+    printf '[testenv]\ncommands = python -m unittest\n' > "$WORKSPACE/tox.ini"
+    When call struo query target tests --format json
+    The status should be success
+    The stdout should include 'python -m unittest'
+  End
+
+  create_locked_pytest_workspace() {
+    cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/python-dependencies/." "$WORKSPACE/"
+    rm "$WORKSPACE/struo.star"
+    printf '[dependency-groups]\ntest = ["pytest==8.4.2"]\n' > "$WORKSPACE/pyproject.toml"
+    # Supply the suite's pytest installation without accessing the package index.
+    pytest_python="$(dirname "$(realpath "$(command -v pytest)")")/python"
+    site="$("$pytest_python" -c 'import pathlib, pytest; print(pathlib.Path(pytest.__file__).parents[1])')"
+    mkdir "$SPEC_ROOT/bin"
+    cat > "$SPEC_ROOT/bin/uv" <<SH
+#!/bin/sh
+if [ "\$1" = --version ]; then echo fixture; exit; fi
+while [ "\$#" -gt 0 ] && [ "\$1" != --target ]; do shift; done
+cp -R "$site" "\$2"
+SH
+    chmod +x "$SPEC_ROOT/bin/uv"
+    export PATH="$SPEC_ROOT/bin:$PATH"
+  }
+
+  It 'excludes submodules when pytest falls back to implicit collection'
+    create_locked_pytest_workspace
+    git init -q "$WORKSPACE"
+    git init -q "$SPEC_ROOT/upstream"
+    printf 'test_bad.py\n' > "$SPEC_ROOT/upstream/.gitignore"
+    printf 'def test_bad(): assert False\n' > "$SPEC_ROOT/upstream/test_bad.py"
+    git -C "$SPEC_ROOT/upstream" add -f .gitignore test_bad.py
+    git -C "$SPEC_ROOT/upstream" -c user.name=Test -c user.email=test@example.org commit -qm fixture
+    git -C "$WORKSPACE" -c protocol.file.allow=always submodule add -q "$SPEC_ROOT/upstream" suite
+    printf '[submodule "suite"]\n    path = "suite"\n    url = ../upstream\n' > "$WORKSPACE/.gitmodules"
+    When call bash -ec '
+      "$1" -C "$2" test tests --format json
+      printf "[tool.pytest.ini_options]\ntestpaths = [\"../outside\"]\n" >> "$2/pyproject.toml"
+      printf "[pytest]\ntestpaths = test_money.py\n" > "$2/pytest.ini"
+      "$1" -C "$2" test tests --format json
+      printf "[pytest]\ntestpaths = missing/*.py\n" > "$2/pytest.ini"
+      "$1" -C "$2" test tests --format json
+      printf "[pytest]\ntestpaths = .\n" > "$2/pytest.ini"
+      printf "def test_bad(): pass\n" > "$2/suite/test_bad.py"
+      "$1" -C "$2" test tests --format json
+      git -C "$2" config submodule.suite.active false
+      printf "def test_bad(): assert False\n" > "$2/suite/test_bad.py"
+      if "$1" -C "$2" test tests > "$3/error" 2>&1; then exit 1; fi
+      grep -q test_bad "$3/error"
+      rm "$2/pytest.ini"
+      if "$1" -C "$2" test tests > "$3/error" 2>&1; then exit 1; fi
+      grep -q "outside staged project" "$3/error"
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should include '"status":"completed"'
+  End
+
+  It 'runs explicit tox unittest commands alongside pytest and selects either runner exactly'
+    create_locked_pytest_workspace
+    printf '[testenv]\ncommands = python -m unittest checks\n' > "$WORKSPACE/tox.ini"
+    printf 'import unittest\nclass A(unittest.TestCase):\n    def test_check(self): self.fail("tox failed")\n' > "$WORKSPACE/checks.py"
+    When call bash -ec '
+      run() { "$cli" -C "$app" test tests --format json "$@"; }
+      cli=$1 app=$2 results=$2/.struo/out/tests/test/test_results.json
+      if run > "$3/error" 2>&1; then exit 1; fi
+      jq -e ".summary.failed == 1 and .summary.passed == 2 and any(.cases[]; .id == \"tests::unittest::checks.A.test_check\" and .status == \"failed\")" "$results"
+      printf "import unittest\nclass A(unittest.TestCase):\n    def test_check(self): pass\n" > "$app/checks.py"
+      run
+      jq -e ".summary.passed == 3" "$results"
+      run | grep -q "\"cache\":\"hit\""
+      for id in tests::unittest::checks.A.test_check tests::test_money.py::test_two; do
+        run --test-unit "$id"
+        jq -e ".summary.total == 1 and .cases[0].id == \"$id\"" "$results"
+      done
+      printf "import unittest, pathlib\nclass A(unittest.TestCase):\n    def test_check(self): pathlib.Path(\"test_money.py\").unlink(missing_ok=True)\n" > "$app/checks.py"
+      printf "def test_bad(): assert False\n" > "$app/test_money.py"
+      if run > "$3/error" 2>&1; then exit 1; fi
+      jq -e ".summary.failed == 1 and .summary.passed == 1" "$results"
+      rm "$app/test_money.py"
+      run
+      jq -e ".summary.total == 1 and .summary.passed == 1" "$results"
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should include '"status":"completed"'
+  End
+
+  It 'invalidates cached native tests when Git starts tracking an ignored test'
+    git -C "$WORKSPACE" init -q
+    printf '[project]\nname = "suite"\n' > "$WORKSPACE/pyproject.toml"
+    printf '[testenv]\ncommands = python -m unittest\n' > "$WORKSPACE/tox.ini"
+    printf 'test_hidden.py\nprivate.txt\n' > "$WORKSPACE/.gitignore"
+    touch "$WORKSPACE/private.txt"
+    printf 'import os, unittest\nclass Visible(unittest.TestCase):\n    def test_ok(self): self.assertFalse(os.path.exists("private.txt"))\n' > "$WORKSPACE/test_visible.py"
+    printf 'import unittest\nclass Hidden(unittest.TestCase):\n    def test_bad(self): self.fail("tracked failure")\n' > "$WORKSPACE/test_hidden.py"
+    When call bash -ec '
+      run() { "$1" -C "$2" test tests --format json; }
+      run "$1" "$2"
+      git -C "$2" add -f test_hidden.py
+      if run "$1" "$2" > "$3/error" 2>&1; then exit 1; fi
+      grep -q "tracked failure" "$3/error"
+      git -C "$2" rm -q --cached test_hidden.py
+      run "$1" "$2"
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should include '"cache":"hit"'
+  End
+
+  It 'uses the nested project Git index for tracked ignored inputs'
+    declare_projects pkg
+    git -C "$WORKSPACE" init -q
+    git init -q "$WORKSPACE/pkg"
+    printf '[project]\nname="suite"\n' > "$WORKSPACE/pkg/pyproject.toml"
+    printf '[testenv]\ncommands = python -m unittest\n' > "$WORKSPACE/pkg/tox.ini"
+    printf 'test_hidden.py\n' > "$WORKSPACE/pkg/.gitignore"
+    printf 'pkg/test_outer.py\n' > "$WORKSPACE/.gitignore"
+    printf 'import unittest\nclass A(unittest.TestCase):\n    def test_ok(self): pass\n' > "$WORKSPACE/pkg/test_visible.py"
+    printf 'import unittest\nclass B(unittest.TestCase):\n    def test_bad(self): self.fail("nested failure")\n' > "$WORKSPACE/pkg/test_hidden.py"
+    printf 'import unittest\nclass C(unittest.TestCase):\n    def test_outer(self): self.fail("outer failure")\n' > "$WORKSPACE/pkg/test_outer.py"
+    git -C "$WORKSPACE/pkg" add -f test_hidden.py test_outer.py
+    When call struo test pkg/tests
+    The status should be failure
+    The stderr should include 'nested failure'
+    The stderr should include 'outer failure'
+  End
+
+  It 'keeps the Python test home out of subsequent runs and cached results'
+    printf '[project]\nname="suite"\n' > "$WORKSPACE/pyproject.toml"
+    printf '[testenv]\ncommands = python -m unittest\n' > "$WORKSPACE/tox.ini"
+    printf 'import unittest, pathlib\nclass A(unittest.TestCase):\n    def test_home(self): (pathlib.Path.home()/"flag").touch(exist_ok=False)\n' > "$WORKSPACE/test_home.py"
+    When call bash -ec '
+      "$1" -C "$2" test tests --format json
+      echo change > "$2/data.txt"
+      "$1" -C "$2" test tests --format json
+      "$1" -C "$2" test tests --format json
+    ' bash "$STRUO_BIN" "$WORKSPACE"
+    The status should be success
+    The stdout should include '"cache":"hit"'
+    The file "$WORKSPACE/.struo/out/tests/test/home/flag" should not be exist
+  End
+
+  It 'probes the managed interpreter without importing project modules'
+    printf '[project]\nname="suite"\n' > "$WORKSPACE/pyproject.toml"
+    printf '[testenv]\ncommands = python -m unittest\n' > "$WORKSPACE/tox.ini"
+    printf 'raise RuntimeError("imported project platform")\n' > "$WORKSPACE/platform.py"
+    When call bash -ec 'cd "$2"; "$1" build python --format json' bash "$STRUO_BIN" "$WORKSPACE"
+    The status should be success
+    The stdout should include 'python'
+  End
+
+  It 'runs every unittest command and selects a single case across commands'
+    printf '[project]\nname = "money"\n' > "$WORKSPACE/pyproject.toml"
+    printf '[testenv]\ncommands =\n    python -m unittest first\n    python -m unittest second\n' > "$WORKSPACE/tox.ini"
+    printf 'import unittest\nclass A(unittest.TestCase):\n    def test_bad(self): self.fail("first failed")\n' > "$WORKSPACE/first.py"
+    printf 'import os, unittest\nclass B(unittest.TestCase):\n    def test_ok(self): self.assertIsNone(os.getenv("FIRST_RAN"))\n' > "$WORKSPACE/second.py"
+    When call bash -ec '
+      report="$2/.struo/out/tests/test/test_results.json"
+      if "$1" -C "$2" test tests > "$3/failure" 2>&1; then exit 1; fi
+      jq -e ".summary.failed == 1 and .summary.passed == 1" "$report"
+      printf "import os, unittest\nclass A(unittest.TestCase):\n    def test_fixed(self): os.environ[\"FIRST_RAN\"] = \"yes\"\n" > "$2/first.py"
+      "$1" -C "$2" test tests --format json
+      jq -e ".summary.passed == 2" "$report"
+      "$1" -C "$2" test tests --test-unit tests::second.B.test_ok --format json
+      jq -e ".summary.total == 1 and .summary.passed == 1 and .cases[0].id == \"tests::second.B.test_ok\"" "$report"
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should include '"status":"completed"'
+  End
+
+  It 'honors unittest discovery arguments and class-level skips without staging ignored files'
+    printf '[project]\nname = "suite"\n' > "$WORKSPACE/pyproject.toml"
+    printf '[testenv]\ncommands = python -m unittest discover -s tests -p "check_*.py"\n' > "$WORKSPACE/tox.ini"
+    mkdir "$WORKSPACE/tests"
+    printf '/.env\nprivate.txt\n' > "$WORKSPACE/.gitignore"
+    touch "$WORKSPACE/.env" "$WORKSPACE/tests/private.txt"
+    printf 'fixture' > "$WORKSPACE/tests/.env"
+    printf '42' > "$WORKSPACE/real.txt"
+    ln -s real.txt "$WORKSPACE/fixture.txt"
+    ln -s tests/private.txt "$WORKSPACE/alias.txt"
+    cat > "$WORKSPACE/tests/check_money.py" <<'PY'
+import unittest
+from pathlib import Path
+
+class Hardware(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        raise unittest.SkipTest('no hardware')
+
+    def test_unrun(self):
+        self.fail()
+
+class Money(unittest.TestCase):
+    def test_inputs(self):
+        self.assertFalse(Path('.env').exists())
+        self.assertEqual(Path('tests/.env').read_text(), 'fixture')
+        self.assertFalse(Path('tests/private.txt').exists())
+        self.assertFalse(Path('alias.txt').is_symlink())
+        self.assertFalse(Path('alias.txt').exists())
+        self.assertTrue(Path('fixture.txt').is_symlink())
+        self.assertEqual(Path('fixture.txt').read_text(), '42')
+PY
+    When call bash -ec '
+      "$1" -C "$2" test tests --format json
+      jq -e ".summary.passed == 1 and .summary.skipped == 1 and any(.cases[]; .id == \"tests::check_money.Hardware.test_unrun\" and .status == \"skipped\")" "$2/.struo/out/tests/test/test_results.json"
+      printf changed > "$2/tests/private.txt"
+      "$1" -C "$2" test tests --format json
+    ' bash "$STRUO_BIN" "$WORKSPACE"
+    The status should be success
+    The stdout should include '"cache":"hit"'
+  End
+
+  It 'tracks native fixtures, isolates changes and reruns a load_tests case exactly'
+    printf '[project]\nname = "suite"\n' > "$WORKSPACE/pyproject.toml"
+    printf '[testenv]\ncommands = {envpython} -m unittest -v {posargs}\n' > "$WORKSPACE/tox.ini"
+    mkdir "$WORKSPACE/src"
+    printf 'value = 42\n' > "$WORKSPACE/src/money.py"
+    printf '42' > "$WORKSPACE/page.html"
+    cat > "$WORKSPACE/test_money.py" <<'PY'
+import os, subprocess, sys, unittest
+from pathlib import Path
+
+class Money(unittest.TestCase):
+    def test_default(self):
+        pass
+
+    def extra(self):
+        subprocess.run([sys.executable, '-c', 'import money; assert money.value == 42'],
+                       env=dict(os.environ, PYTHONPATH=''), check=True)
+        page = Path('page.html')
+        self.assertEqual(page.read_text(), '42')
+        page.write_text('changed')
+
+def load_tests(loader, tests, pattern):
+    tests.addTest(Money('extra'))
+    return tests
+PY
+    When call bash -ec '
+      run() { "$1" -C "$2" test tests --format json; }
+      run "$1" "$2"
+      run "$1" "$2" | grep -q "\"cache\":\"hit\""
+      test "$(cat "$2/page.html")" = 42
+      printf broken > "$2/page.html"
+      if run "$1" "$2" > "$3/failure" 2>&1; then exit 1; fi
+      grep -q broken "$3/failure"
+      jq -e ".summary.failed == 1 and any(.cases[]; .attempts[0].failure.message | strings | contains(\"broken\"))" "$2/.struo/out/tests/test/test_results.json"
+      printf 42 > "$2/page.html"
+      "$1" -C "$2" test tests --format json --test-unit tests::test_money.Money.extra
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should include '"status":"completed"'
+    The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'test_money.Money.extra'
+    The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should not include 'test_default'
+  End
+
+  It 'installs local metadata and generated modules from a staged build without fetching anything'
+    printf '[testenv]\ncommands = python -m unittest\n' > "$WORKSPACE/tox.ini"
+    printf 'describe-name: v1.0\n' > "$WORKSPACE/.git_archival.txt"
+    cat > "$WORKSPACE/pyproject.toml" <<'TOML'
+[project]
+name = "money"
+version = "1.0"
+[build-system]
+requires = []
+build-backend = "backend"
+backend-path = ["."]
+TOML
+    cat > "$WORKSPACE/backend.py" <<'PY'
+import os
+from pathlib import Path
+from zipfile import ZipFile
+
+def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    Path('generated.py').write_text('version = ' + repr(os.environ['SETUPTOOLS_SCM_PRETEND_VERSION']))
+    name = 'money-1.0-py3-none-any.whl'
+    with ZipFile(Path(wheel_directory) / name, 'w') as wheel:
+        wheel.write('generated.py')
+        wheel.writestr('money-1.0.dist-info/METADATA', 'Metadata-Version: 2.1\nName: money\nVersion: 1.0\n')
+        wheel.writestr('money-1.0.dist-info/WHEEL', 'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+        wheel.writestr('money-1.0.dist-info/RECORD', ''.join(f'{path},,\n' for path in wheel.namelist()))
+    return name
+PY
+    cat > "$WORKSPACE/test_metadata.py" <<'PY'
+import unittest, subprocess, sys
+
+class Metadata(unittest.TestCase):
+    def test_installed(self):
+        subprocess.run([sys.executable, '-I', '-c',
+                        'import generated, importlib.metadata as m; assert generated.version == m.version("money")'], check=True)
+PY
+    When call struo test tests --format json
+    The status should be success
+    The stdout should include '"status":"completed"'
+    The file "$WORKSPACE/generated.py" should not be exist
+  End
+
   It 'discovers and schedules pytest files as parallel batches'
     create_pytest_workspace
     struo --format json test --jobs 2 tests > "$WORKSPACE/first-run.json"
@@ -880,6 +1257,35 @@ STAR
     The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'test_quoted_path'
     The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'test_dash_path'
     The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'test_at_path'
+  End
+
+  It 'invalidates explicit pytest results when an ancestor fixture changes'
+    create_pytest_workspace
+    printf 'pytest_test(name = "tests", srcs = ["tests/unit/test_value.py"])\n' > "$WORKSPACE/struo.star"
+    mkdir "$WORKSPACE/tests/unit"
+    printf 'def test_value(value): assert value == 1\n' > "$WORKSPACE/tests/unit/test_value.py"
+    printf 'import pytest\n@pytest.fixture\ndef value(): return 1\n' > "$WORKSPACE/tests/conftest.py"
+    When call bash -ec '
+      "$1" -C "$2" test tests --format json > /dev/null
+      "$1" -C "$2" test tests --format json | jq -e ".cache == \"hit\""
+      printf "import pytest\n@pytest.fixture\ndef value(): return 2\n" > "$2/tests/conftest.py"
+      if "$1" -C "$2" test tests > "$3/failure" 2>&1; then exit 1; fi
+      jq -e ".summary.failed == 1" "$2/.struo/out/tests/test/test_results.json"
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should include 'true'
+  End
+
+  It 'reports only the actual pytest failure when maxfail stops the run'
+    create_pytest_workspace
+    printf 'pytest_test(name = "tests", srcs = ["tests/test_math.py"], args = ["--maxfail=1"])\n' > "$WORKSPACE/struo.star"
+    printf 'def test_first(): assert False\ndef test_second(): pass\n' > "$WORKSPACE/tests/test_math.py"
+    When call bash -ec '
+      if "$1" -C "$2" test tests > "$3/failure" 2>&1; then exit 1; fi
+      jq -e ".summary.failed == 1 and .summary.skipped == 1 and any(.cases[]; .name == \"test_second\" and .status == \"skipped\")" "$2/.struo/out/tests/test/test_results.json"
+    ' bash "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The stdout should equal 'true'
   End
 
   It 'restores pytest runner inputs when an edited suite must execute again'

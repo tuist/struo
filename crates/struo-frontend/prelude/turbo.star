@@ -920,25 +920,10 @@ def _turbo_rewritten_inputs(inputs, outputs):
 def _turbo_glob_literal(path):
     return "".join([("[" + character + "]") if character in "[]*?" else character for character in path.elems()])
 
-# Turbo hashes every tracked file, even one an ignore rule matches, while
-# `glob`'s `ignore_files` drops it. The tracked set does not change during a
-# run, so one listing serves every target, including a workspace nested in a
-# larger repository. Returns `None` when the workspace has a `.git` that git
-# cannot read, such as one with dubious ownership, so the caller keeps ignored
-# files rather than miss tracked ones.
 def _turbo_tracked_but_ignored(source_dirs, excluded):
-    unreadable = None if host_path_exists(workspace_root() + "/.git") else []
-    if not host_which_optional("git"):
-        return unreadable
-    probe = host_command(["git", "rev-parse", "--is-inside-work-tree"], cwd = workspace_root(), check = False)
-    if probe.strip() != "true":
-        return unreadable
-    listing = host_command(
-        ["git", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", "."],
-        cwd = workspace_root(),
-        max_output_bytes = 1 << 26,
-    )
-    paths = [path for path in listing.split("\0") if path]
+    paths = _git_tracked_files(workspace_root(), ignored_only = True)
+    if paths == None:
+        return None
     out = []
     for directory in source_dirs:
         inside = [_turbo_glob_literal(path) for path in paths if _turbo_path_within(path, directory)]

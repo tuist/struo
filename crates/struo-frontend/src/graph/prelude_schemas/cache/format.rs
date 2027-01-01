@@ -27,6 +27,8 @@ struct Schema {
     lock: Option<String>,
     #[serde(default)]
     lock_per_target: bool,
+    #[serde(default)]
+    lock_name_fold: Option<String>,
     has_impl: bool,
     #[serde(default)]
     accepts_ready_dependencies: bool,

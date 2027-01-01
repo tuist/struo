@@ -4,8 +4,42 @@ Python tests run with pytest.
 
 ## Start Here
 
-The selected `python` interpreter must be able to import pytest. When the
-attribute is omitted, Struo first uses the workspace virtual environment. It
+If you declare pytest in [`pyproject.toml`](/reference/prelude/python_dependencies),
+run `struo lock` and then `struo test tests`. Struo discovers the suite without
+a `struo.star`. To choose your own files, declare `pytest_test` with `packages = "python"`.
+
+With Python 3.11 or later and [uv](https://docs.astral.sh/uv/) on `PATH`,
+you can also declare both packages and tests in `struo.star`:
+
+```starlark
+python_dependencies(name = "packages", requirements = ["pytest==8.4.2"])
+
+pytest_test(
+    name = "tests",
+    srcs = ["money.py", "test_money.py"],
+    packages = "packages",
+)
+```
+
+Run `struo lock` once and commit `struo.lock/`. Anyone with the checkout can
+then run `struo test tests` without installing pytest. To rerun just `test_two`,
+use `struo test tests --test-unit 'tests::test_money.py::test_two'`.
+
+Struo reports subtests under their parent test. A failed subtest fails the
+parent. Skipping an individual subtest doesn't skip the whole test.
+If pytest stops early, for example with `--maxfail=1`, Struo reports the
+collected cases that never ran as skipped. The suite still fails.
+
+Several suites can share a [`python_dependencies`](/reference/prelude/python_dependencies)
+target. Set `python` there if you need a specific interpreter. Both generated
+and explicit suites use a temporary virtual environment with locked console
+scripts on `PATH`. Explicit targets still restrict collection to `srcs`.
+For `coverage_per_test`, use an installed environment instead.
+
+### Use an installed pytest
+
+Without `packages`, the selected interpreter must import pytest. If you omit
+`python`, Struo first uses the workspace virtual environment. It
 then finds the installed pytest command and uses the interpreter named by that
 command or a neighboring Python interpreter. You can also set an absolute or
 workspace-relative interpreter path explicitly. A common direct installation
@@ -53,10 +87,6 @@ pytest settings are preserved. Native ignore hooks run before Struo enforces
 the source boundary; returning `False` from a project hook cannot admit an
 undeclared test file.
 
-The target kind declares both Python and pytest as tool requirements. This
-lets schema discovery and toolchain setup explain the complete runtime
-requirement even when pytest is installed outside the workspace.
-
 Automatic batching uses one batch per test file by default. Set `batching` to
 `case` for one batch per discovered case, or `target` to keep one batch for the
 target. A missing or stale manifest runs the whole target once before Struo
@@ -66,8 +96,9 @@ uses smaller batches.
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `python` | string | no | automatic | Python interpreter name, absolute path, or workspace-relative path that can import pytest |
-| `config` | list&lt;string&gt; | no | `pyproject.toml`, `pytest.ini`, `conftest.py` | Configuration and collection inputs |
+| `python` | string | no | automatic | Python interpreter name, absolute path, or workspace-relative path |
+| `packages` | target | no | unset | A `python_dependencies` target that includes pytest. Cannot be combined with `python` or `coverage_per_test` |
+| `config` | list&lt;string&gt; | no | `pyproject.toml`, `pytest.ini`, `conftest.py` | Additional configuration inputs. Struo always tracks pytest configuration and `conftest.py` from each source directory up to the workspace root |
 | `data` | list&lt;string&gt; | no | `[]` | Runtime data inputs read by tests |
 | `args` | list&lt;string&gt; | no | `[]` | Additional pytest arguments |
 | `coverage_per_test` | bool | no | `false` | Run each current case in an isolated process using coverage.py |
