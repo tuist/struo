@@ -2060,8 +2060,7 @@ fn resolve_verb_targets(
                 .collect::<Vec<_>>();
             if let Some(first) = named.first() {
                 anyhow::bail!(
-                    "`struo {verb}` without a name leaves out targets that only `struo.star` or \
-                     `struo.star` declares: {}. \
+                    "`struo {verb}` without a name leaves out targets that only `struo.star` declares: {}. \
                      Name the ones you want, such as `struo {verb} {first}`, \
                      or run `struo {verb} --all`",
                     commands::suggest::quoted(
