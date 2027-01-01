@@ -15,7 +15,7 @@ system_dependency(
 ```
 
 A script uses it with a `# struo tool` line, and Cargo and Xcode targets name it in `bind`.
-[System dependencies](/guide/graph/system-dependencies/) has examples for scripts, Cargo, Xcode,
+[Tools](/guide/tools) has examples for scripts, Cargo, Xcode,
 and Starlark. For a program that its project publishes, use
 [`github_release`](/reference/prelude/github_release) or
 [`http_release`](/reference/prelude/http_release).

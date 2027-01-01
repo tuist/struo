@@ -7,7 +7,7 @@ adds targets from a lockfile or another native manifest. Built-in kinds and your
 own use the same functions, so you can add a kind without changing Struo.
 
 This page lists every function, field and option. To learn by building one, start
-with [Write your own target kind](/guide/graph/starlark#write-your-own-target-kind).
+with [Write your own target kind](/guide/syntax#write-your-own-target-kind).
 
 | To look up | Read |
 | --- | --- |
@@ -2125,7 +2125,7 @@ value when the command starts, at most once per run.
   in failure messages. It does not change files that the command writes, so do not
   write the value into an output.
 - Each use is recorded with the secret's name, the action, and the kind of source and
-  provider. See [Access Records](/guide/security/access-records).
+  provider. See [Access Records](/guide/security/secrets#see-which-steps-used-a-secret).
 
 ## Dependency Resolver Contract
 
@@ -3267,7 +3267,7 @@ signing identities still come from a compatible executor.
 Use workspace-relative target IDs for both bindings. Tool roots are declared
 action inputs and do not modify `PATH`. Event triggers use the dependency
 closure of each selected target, so no extra declaration is needed in a
-trigger. For scripts, use the [`tool` header](/guide/scripted/dependencies#use-a-github-release).
+trigger. For scripts, use the [`tool` header](/guide/tools#use-a-tool-in-a-script).
 
 ## Loops
 

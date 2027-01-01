@@ -23,11 +23,11 @@ defmodule StruoSiteWeb.Docs.Reading do
     remote:
       "[Remote execution](/guide/infrastructure/remote-execution): choose which work to send to a worker.",
     ci: "[CI build cache](/guide/ci): control which jobs can publish results.",
-    scripts:
-      "[Inputs and outputs](/guide/scripted/caching): tell Struo when a saved result is safe to reuse.",
+    scripts: "[Scripts](/guide/scripted): tell Struo when a saved result is safe to reuse.",
     chain:
       "[Trace a script dependency](/examples/script-dependency): change one input and see which scripts run.",
-    checks: "[Checks](/reference/checks): test a script with only its declared inputs.",
+    checks:
+      "[Find an input you forgot](/guide/scripted#find-an-input-you-forgot): test a script with only its declared inputs.",
     tests: "[Testing](/guide/graph/testing): run one test and inspect failures.",
     affected:
       "[Preview affected tests](/examples/affected-tests): compare two changes without running the tests.",
@@ -36,7 +36,7 @@ defmodule StruoSiteWeb.Docs.Reading do
     tools: "[MCP tools](/reference/mcp/tools): look up arguments and example results.",
     secrets: "[Secrets](/guide/security/secrets): grant a step access to a credential.",
     access:
-      "[Access records](/guide/security/access-records): check which steps requested a secret.",
+      "[Access records](/guide/security/secrets#see-which-steps-used-a-secret): check which steps requested a secret.",
     loops: "[Loops](/guide/loops): define steps, decisions and stopping conditions.",
     triggers:
       "[Triggers](/guide/infrastructure/triggers): choose which workflows respond to an event.",

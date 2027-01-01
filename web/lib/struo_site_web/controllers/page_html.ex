@@ -73,7 +73,7 @@ defmodule StruoSiteWeb.PageHTML do
       %{
         title: "Build struo",
         icon: @icon_package,
-        link: "/docs/guide/scripted/caching",
+        link: "/docs/guide/scripted#list-everything-that-changes-the-result",
         details:
           "Declare inputs, outputs, and environment. An action only runs again when one of them changes."
       },

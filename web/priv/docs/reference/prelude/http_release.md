@@ -31,7 +31,7 @@ genrule(
 ```
 
 Run `struo lock` after you add one, and commit the `struo.lock` directory. The
-[System Dependencies page](/guide/graph/system-dependencies#programs-from-other-sites)
+[Tools page](/guide/tools#get-a-program-from-another-site)
 shows a complete example.
 
 Print the complete starter, with its source files:

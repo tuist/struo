@@ -151,7 +151,7 @@ it.
 ## Next steps
 
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Starlark](/guide/graph/starlark): write new targets in a language
+- [Syntax](/guide/syntax): write new targets in a language
   close to your `BUILD` files.
 - [Bazel Alternatives](https://struo.run/compare/bazel-alternatives): decide whether to move away from
   Bazel.

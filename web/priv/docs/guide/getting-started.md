@@ -101,7 +101,7 @@ mv original.txt book.txt
 
 This one is a hit. Struo compares what's in the files, not when you saved them, and it still has the count for the original book. The same thing happens when you switch back to a branch you've already built.
 
-It can only compare the files you tell it about. If `words.sh` also read a list of words to ignore, and you forgot to name that file, editing the list would give you the old count. [Inputs and outputs](/guide/scripted/caching) explains how to catch that.
+It can only compare the files you tell it about. If `words.sh` also read a list of words to ignore, and you forgot to name that file, editing the list would give you the old count. [Scripts](/guide/scripted#find-an-input-you-forgot) shows how to catch that.
 
 ## Try your own project
 

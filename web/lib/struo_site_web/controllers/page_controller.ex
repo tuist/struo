@@ -41,15 +41,28 @@ defmodule StruoSiteWeb.PageController do
   @removed_lint_kinds ~w(ruff_lint eslint_lint golangci_lint swiftlint_lint detekt_lint
     credo_lint rubocop_lint sarif_lint)
 
+  # Pages that became part of another one, moved in both formats.
+  @merged_pages %{
+    "guide/graph/starlark" => "guide/syntax",
+    "guide/graph/system-dependencies" => "guide/tools",
+    "guide/scripted/caching" => "guide/scripted",
+    "guide/scripted/connecting" => "guide/scripted",
+    "guide/scripted/dependencies" => "guide/tools",
+    "guide/security/access-records" => "guide/security/secrets",
+    "guide/local-execution/terminal-controls" => "reference",
+    "guide/local-execution/sound" => "reference",
+    "reference/checks" => "guide/scripted"
+  }
+
   @moved_pages Map.merge(
                  %{
                    "/docs" => "/docs/guide",
                    "/docs-markdown" => "/docs-markdown/guide",
-                   "/docs/guide/scripted/verification" => "/docs/reference/checks",
+                   "/docs/guide/scripted/verification" => "/docs/guide/scripted",
                    "/docs/guide/security" => "/docs/guide/security/secrets",
                    "/docs/guide/memory" => "/docs/guide/memory/evidence",
                    "/docs-markdown/guide/scripted/verification" =>
-                     "/docs-markdown/reference/checks",
+                     "/docs-markdown/guide/scripted",
                    "/docs-markdown/guide/security" => "/docs-markdown/guide/security/secrets",
                    "/docs-markdown/guide/memory" => "/docs-markdown/guide/memory/evidence",
                    "/docs/guide/agent-playbook" => "/docs/guide/harness",
@@ -64,11 +77,11 @@ defmodule StruoSiteWeb.PageController do
                    "/docs/guide/infrastructure/tuist-tests" => "/docs/guide/graph/test-selection",
                    "/docs/guide/local-execution/unchanged-builds" =>
                      "/docs/guide/local-execution/incremental-builds",
-                   "/docs/guide/scripted/tools" => "/docs/guide/scripted/dependencies",
+                   "/docs/guide/scripted/tools" => "/docs/guide/tools",
                    "/docs/guide/scripted/runtime" => "/docs/reference/cache-cli",
                    "/docs-markdown/guide/scripted/runtime" =>
                      "/docs-markdown/reference/cache-cli",
-                   "/docs/guide/scripted/checks" => "/docs/reference/checks",
+                   "/docs/guide/scripted/checks" => "/docs/guide/scripted",
                    "/docs/guide/infrastructure/sprites" =>
                      "/docs/guide/infrastructure#available-providers"
                  },
@@ -76,6 +89,13 @@ defmodule StruoSiteWeb.PageController do
                    @removed_execution_providers,
                    &{"/docs/guide/infrastructure/#{&1}",
                     "/docs/guide/infrastructure/tuist#run-actions-on-tuist-workers"}
+                 )
+                 |> Map.merge(
+                   for prefix <- ["/docs", "/docs-markdown"],
+                       {from, to} <- @merged_pages,
+                       into: %{} do
+                     {"#{prefix}/#{from}", "#{prefix}/#{to}"}
+                   end
                  )
                  |> Map.merge(
                    Map.new(

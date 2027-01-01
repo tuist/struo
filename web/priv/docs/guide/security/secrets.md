@@ -19,7 +19,7 @@ printf 'Authorization: Bearer %s\n' "$REGISTRY_TOKEN" |
 ```
 
 `# struo` headers in a script can't ask for a secret. Run the script from a
-[target](/guide/concepts#target) instead, with a small [target kind](/guide/graph/starlark#write-your-own-target-kind)
+[target](/guide/concepts#target) instead, with a small [target kind](/guide/syntax#write-your-own-target-kind)
 that you copy once. Save this as `release/publish.star`:
 
 ```starlark
@@ -114,7 +114,7 @@ name means two credentials.
 - Struo replaces the value with `***` in everything the step prints, including common
   encodings such as base64. It can't do that in files the step writes, so don't
   write the value to a file you keep.
-- Struo [records](/guide/security/access-records) that the step used the secret.
+- Struo [records](#see-which-steps-used-a-secret) that the step used the secret.
 
 ## Reuse a step's result
 
@@ -139,7 +139,7 @@ run_action(
 
 With `"identity"`, Struo reads the secret on every run to check that it is the same.
 Results reach other machines only when your team sets a
-[shared fingerprint key](/guide/security/access-records#fingerprints).
+[shared fingerprint key](#fingerprints).
 
 ## Rules Struo enforces
 
@@ -154,11 +154,62 @@ Results reach other machines only when your team sets a
 If a job builds code you don't trust, such as a pull request from a fork, also stop it
 from [writing to your shared cache](/guide/ci#give-ci-access).
 
+## See which steps used a secret
+
+If a credential leaks, you need to know where it was used. Struo writes a record each time a
+step asks for a secret, and the log file of every command keeps them. On Linux the logs are in
+`~/.local/state/struo/logs`:
+
+```sh
+grep -h "secret requested" ~/.local/state/struo/logs/*.log
+```
+
+On macOS they are in `~/Library/Logs/Struo`, where Console.app also shows them.
+
+A record has the secret's name, the target and step that asked for it, and whether Struo
+granted the request, found no source or failed to read one. A granted request also names the
+kind of source and gives the value's fingerprint. The value itself is never written.
+
+A step whose result comes from the cache doesn't ask for its secret, so it leaves no record.
+Steps with `secret_caching = "identity"` are the exception, because they read it every time.
+
+Struo keeps the logs of the last 100 commands, up to 500 MB. To look further back, set
+`STRUO_LOG_RETAINED_SESSIONS` to a higher number or copy the logs elsewhere.
+
+### Fingerprints
+
+A fingerprint, such as `hmac-sha256:9f2c…`, identifies a value without revealing it. The same
+value gives the same fingerprint, so you can search for the runs that used the leaked one.
+
+Each computer makes fingerprints with its own key. To compare them across your team, give
+every computer the same key of at least 32 bytes and name the variable that holds it in
+`struo.star`:
+
+```starlark
+secret_fingerprints(key_env = "STRUO_SECRET_FINGERPRINT_KEY")
+```
+
+Protect that key like any other credential. Someone who has the key and the records can test
+guesses against them.
+
+### Versions
+
+HashiCorp Vault and AWS Secrets Manager number the values they store, and Struo adds that
+version to the record. A command or file that returns JSON can report one too, with
+[`version_json_path`](/guide/security/secret-sources#commands).
+
+### Where records go
+
+Records stay on the computer that made them, unless your
+[infrastructure provider](/guide/infrastructure/#available-providers) receives live run
+reports and supports access records. Then your team can search the records of every CI job
+and laptop in one place.
+
 ## Next steps
 
 - [Secret Sources](/guide/security/secret-sources): read the value from your
   password manager.
-- [Access Records](/guide/security/access-records): find out where a credential was
-  used.
+- [Run event protocol](/reference/events/#message-secretaccessed): the format of an access
+  record, if you operate a provider.
 - [Secrets in the modules reference](/reference/modules/#secrets): every option of
   `secret` and `run_action`.

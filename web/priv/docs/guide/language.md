@@ -64,7 +64,7 @@ A [trigger](/guide/infrastructure/triggers) connects an event, such as a push to
 
 ## It's Starlark
 
-`struo.star` is written in [Starlark](https://starlark-lang.org/), a small language that looks like Python. You can use variables, functions and conditions, and split a large file into several. [Syntax](/guide/syntax) shows how, and if no kind of target fits your work, you can [write your own](/guide/graph/starlark#write-your-own-target-kind).
+`struo.star` is written in [Starlark](https://starlark-lang.org/), a small language that looks like Python. You can use variables, functions and conditions, and split a large file into several. [Syntax](/guide/syntax) shows how, and if no kind of target fits your work, you can [write your own](/guide/syntax#write-your-own-target-kind).
 
 Struo can read a `struo.star` without running any of the work it describes. That's what lets you, or your agent, ask what a change affects before running anything.
 

@@ -14,7 +14,7 @@ struo build
 struo test
 ```
 
-Keep the commands that already check your project, including any [scripts](/guide/scripted/). The runner needs the same tools as your development machine. Use your existing setup steps for tools the project doesn't [declare in Struo](/guide/graph/system-dependencies).
+Keep the commands that already check your project, including any [scripts](/guide/scripted/). The runner needs the same tools as your development machine. Use your existing setup steps for tools the project doesn't [declare in Struo](/guide/tools).
 
 ## Share a cache
 
@@ -57,7 +57,7 @@ Give fork jobs no secrets. With the HTTP setup above, Struo warns when `BUILD_CA
 
 Build a cacheable target in a trusted job. Run the same command at the same commit on a fresh runner with an empty local cache, the same platform and tools, and read access to the same server. Look for `cached` on the second run and check that the output matches. Repeating the build on the first runner can give you a local hit even if sharing doesn't work.
 
-If the second runner builds the target again, check for authentication warnings and [compare the inputs](/guide/memory/evidence). For a script, check the [tool versions it records](/guide/scripted/caching#share-results-between-computers).
+If the second runner builds the target again, check for authentication warnings and [compare the inputs](/guide/memory/evidence). For a script, check the [tool versions it records](/guide/scripted#share-results-between-computers).
 
 ## Run only the affected tests
 

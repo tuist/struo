@@ -110,7 +110,7 @@ secret_from_command(
 ```
 
 The optional `version_json_path` names the field that holds the value's version, which
-then appears in [access records](/guide/security/access-records#versions).
+then appears in [access records](/guide/security/secrets#versions).
 
 ### Files
 
@@ -147,6 +147,6 @@ for any other secret it is an error.
 
 ## Next steps
 
-- [Access Records](/guide/security/access-records): see which source each step used.
+- [Access records](/guide/security/secrets#see-which-steps-used-a-secret): see which source each step used.
 - [Secrets in the modules reference](/reference/modules/#secrets): the exact rules of
   each source.

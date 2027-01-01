@@ -22,7 +22,7 @@ download. Starlark targets, annotated scripts, and Xcode shell phases can use
 the same dependency. Run `struo query schema system_dependency` to see which
 packages you can declare by name.
 
-On x86_64 Linux, you can also [build a Cargo workspace without installing Rust](/docs/guide/graph/system-dependencies#build-without-installing-rust).
+On x86_64 Linux, you can also [build a Cargo workspace without installing Rust](/docs/guide/graph/rust#build-without-installing-rust).
 Struo prepares Rust 1.82.0, Cargo and the linker for local builds. The toolchain
 applies to the workspace, while each crate chooses its own build script inputs.
 
@@ -32,5 +32,5 @@ packages from Nixpkgs without Nix or Mise on your machine. If a package needs
 compilation, Struo can schedule it and its missing prerequisites on a Linux
 worker with Nix and cache each result.
 
-Read the [system dependencies guide](/docs/guide/graph/system-dependencies)
+Read the [system dependencies guide](/docs/guide/tools)
 for Cargo, Xcode, Starlark, and shell script examples.

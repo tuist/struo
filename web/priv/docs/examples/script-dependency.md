@@ -1,6 +1,6 @@
 # Trace a script dependency
 
-When two [scripts are connected](/guide/scripted/connecting), the second one can reuse its result even if the first runs again. Here the first script sorts names and the second removes duplicates.
+When two [scripts are connected](/guide/scripted#connect-scripts), the second one can reuse its result even if the first runs again. Here the first script sorts names and the second removes duplicates.
 
 ## Run the last script
 

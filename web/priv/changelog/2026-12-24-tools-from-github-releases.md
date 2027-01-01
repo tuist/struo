@@ -28,7 +28,7 @@ For a program with download links on its own site, such as Terraform,
 them the same way. It can compare the files with the checksums that the project publishes.
 
 `genrule`, `oci_pull`, `oci_push`, scripts and your own target kinds can use these tools.
-[System Dependencies](/guide/graph/system-dependencies#programs-from-github-releases)
+[System Dependencies](/guide/tools#get-a-program-from-github)
 shows how, and the [reference](/reference/prelude/github_release) lists every option.
 
 ## Lint rules live in your repository

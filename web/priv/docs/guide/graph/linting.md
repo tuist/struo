@@ -328,7 +328,7 @@ For a linter that can't write SARIF, define a target kind that converts its repo
 
 ## Next steps
 
-- [System Dependencies](/guide/graph/system-dependencies): give other targets and
+- [Tools](/guide/tools): give other targets and
   scripts a pinned tool.
 - [`struo lint` reference](/reference/cli/lint): see every command option.
 - [Custom lint target kinds](/reference/modules/linting): convert the report of a

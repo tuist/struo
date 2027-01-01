@@ -13,7 +13,7 @@ New pages cover what people looked for and couldn't find:
 - [Use Struo in CI](/docs/guide/ci) sets up a workflow with a shared cache.
 - [JavaScript and TypeScript](/docs/guide/graph/javascript) covers npm, pnpm,
   Yarn, and Bun projects.
-- [Check a Script or Build](/docs/reference/checks) finds an input you
+- [Check a Script or Build](/docs/guide/scripted#find-an-input-you-forgot) finds an input you
   forgot.
 - [What Agents Can Do](/docs/guide/harness) lists tasks to give a coding
   agent.

@@ -181,7 +181,7 @@ When the image holds one program, that program is its entry point. The
 ### Add a downloaded tool
 
 A layer can also hold a program from another project, pinned as in
-[System dependencies](/guide/graph/system-dependencies):
+[Tools](/guide/tools):
 
 ```starlark
 github_release(name = "jq", repository = "jqlang/jq")

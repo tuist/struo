@@ -86,7 +86,7 @@ You can repeat these headers:
   [secrets](/guide/security/secrets).
 - `# struo fingerprint "node --version"` compares the command's output. A failed command stops
   the run.
-- `# struo needs "./sort.sh"` runs [another script](/guide/scripted/connecting) first and uses
+- `# struo needs "./sort.sh"` runs [another script](/guide/scripted#connect-scripts) first and uses
   its outputs as inputs.
 - `# struo use "node@22.24.0"` puts
   [Node.js or npm commands](/reference/prelude/script_environment) on the script's search path.
@@ -105,7 +105,7 @@ Use each of these at most once:
 
 With `use` or `tool`, start the script with `sh` or `bash`. The script can't look up ordinary
 host commands on `PATH`. Shell builtins still work. Linux requires Bubblewrap. See
-[Script Dependencies](/guide/scripted/dependencies) for examples.
+[Tools](/guide/tools) for examples.
 
 For `use`, declare one [supported Node.js version](/reference/prelude/script_environment) and
 optionally one `# struo use "npm:NAME"` per direct dependency in the root `package-lock.json`.

@@ -174,7 +174,7 @@ struo lint quality/python
 ### Compare two fresh builds
 
 `struo build --verify-reproducible <target>` builds a target twice and compares
-the results. See [Checks](/reference/checks#check-repeated-execution).
+the results. [Scripts](/guide/scripted#check-repeated-execution) explains how to read the report.
 
 ### Inspect the graph from a build
 
@@ -212,7 +212,7 @@ load("rules/stamp.star", "stamp")
 stamp(name = "version", text = "hello 0.1.0")
 ```
 
-[Write your own target kind](/guide/graph/starlark#write-your-own-target-kind)
+[Write your own target kind](/guide/syntax#write-your-own-target-kind)
 has a short example.
 
 ## Next steps
@@ -221,7 +221,7 @@ has a short example.
   Struo reads for your language or build tool.
 - [Configurations](/guide/graph/configuration): build for several platforms or
   modes.
-- [System Dependencies](/guide/graph/system-dependencies): give a target a tool
+- [Tools](/guide/tools): give a target a tool
   or library without installing it.
 - [Loops](/guide/loops): decide what happens after a build or test, such as
   trying again or asking a person.

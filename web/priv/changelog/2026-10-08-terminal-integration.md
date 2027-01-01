@@ -18,5 +18,4 @@ interactive human output. Machine-output formats, redirected stderr, dumb
 terminals, and CI do not receive these controls. Disable them explicitly with
 `--terminal-controls=never`, independently of your color settings.
 
-See [Terminal integration](/docs/guide/local-execution/terminal-controls) for
-quiet-mode behavior, cancellation, and output compatibility details.
+The [global options](/docs/reference#output-and-progress) list every setting.

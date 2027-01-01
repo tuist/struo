@@ -161,7 +161,7 @@ than replaying a cached result.
 
 Tests run offline. A test that runs `go mod download` or reaches the network
 fails. Run a test that needs a live service from a
-[script that always runs](/guide/scripted/caching#run-a-script-every-time).
+[script that always runs](/guide/scripted#run-a-script-every-time).
 
 ## Test selection
 

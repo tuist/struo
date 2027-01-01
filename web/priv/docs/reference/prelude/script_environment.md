@@ -1,7 +1,7 @@
 # `script_environment`
 
 A `script_environment` is a directory with the programs that a
-[script](/guide/scripted/dependencies) asks for in its `use` lines, built for the machine that
+[script](/guide/tools) asks for in its `use` lines, built for the machine that
 runs the script. Struo creates it for you. Declare one only when another target needs the same
 programs.
 

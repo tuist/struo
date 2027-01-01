@@ -44,7 +44,7 @@ Struo starts from what a repository already contains:
   Struo reuses its result. See [Scripts](/docs/guide/scripted/).
 - **Declared targets.** You can describe the rest in Starlark. See
   [Graph](/docs/guide/graph/). Declare targets in one
-  [`struo.star`](/docs/guide/graph/starlark), and write your own target kinds in Starlark.
+  [`struo.star`](/docs/guide/syntax), and write your own target kinds in Starlark.
 
 A [shared cache](/docs/guide/infrastructure/#share-results-across-machines) can be an
 HTTP server, your own storage bucket, or a hosted service.

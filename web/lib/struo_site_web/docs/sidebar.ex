@@ -214,25 +214,13 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         slug: "/docs/guide/language",
         items: [
           %Item{label: "Syntax", slug: "/docs/guide/syntax"},
-          %Item{
-            label: "Scripts",
-            slug: "/docs/guide/scripted",
-            items: [
-              %Item{label: "Inputs and outputs", slug: "/docs/guide/scripted/caching"},
-              %Item{label: "Script tools", slug: "/docs/guide/scripted/dependencies"},
-              %Item{label: "Connecting scripts", slug: "/docs/guide/scripted/connecting"}
-            ]
-          },
+          %Item{label: "Scripts", slug: "/docs/guide/scripted"},
+          %Item{label: "Tools", slug: "/docs/guide/tools"},
           %Item{
             label: "Graph",
             slug: "/docs/guide/graph",
             items: [
-              %Item{label: "Starlark", slug: "/docs/guide/graph/starlark"},
-              %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
-              %Item{
-                label: "System dependencies",
-                slug: "/docs/guide/graph/system-dependencies"
-              }
+              %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"}
             ]
           },
           %Item{label: "Loops", slug: "/docs/guide/loops"},
@@ -248,8 +236,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             label: "Secrets",
             slug: "/docs/guide/security/secrets",
             items: [
-              %Item{label: "Secret sources", slug: "/docs/guide/security/secret-sources"},
-              %Item{label: "Access records", slug: "/docs/guide/security/access-records"}
+              %Item{label: "Secret sources", slug: "/docs/guide/security/secret-sources"}
             ]
           }
         ]
@@ -366,12 +353,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         icon: "device_desktop",
         items: [
           %Item{label: "Local cache", slug: "/docs/guide/local-execution/local-cache"},
-          %Item{label: "Memory limits", slug: "/docs/guide/local-execution/memory-limits"},
-          %Item{
-            label: "Terminal integration",
-            slug: "/docs/guide/local-execution/terminal-controls"
-          },
-          %Item{label: "Sound", slug: "/docs/guide/local-execution/sound"}
+          %Item{label: "Memory limits", slug: "/docs/guide/local-execution/memory-limits"}
         ]
       },
       %Group{
@@ -475,7 +457,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           },
           %Item{label: "Memory", slug: "/docs/reference/memory"},
           %Item{label: "Cache operations", slug: "/docs/reference/cache-cli"},
-          %Item{label: "Checks", slug: "/docs/reference/checks"},
           %Item{label: "Progress File", slug: "/docs/reference/progress"},
           %Item{label: "SDKs", slug: "/docs/reference/sdk"}
         ]

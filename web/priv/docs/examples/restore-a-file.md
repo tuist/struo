@@ -39,4 +39,4 @@ struo exec -- sh sort.sh
 cat sorted.txt
 ```
 
-The result should now read `Ada`, `Bo`, `Zoe`, one per line. Struo can reuse a result for this longer list if you've run the example before. If `Bo` is missing, check the [declared inputs](/guide/scripted/caching).
+The result should now read `Ada`, `Bo`, `Zoe`, one per line. Struo can reuse a result for this longer list if you've run the example before. If `Bo` is missing, check the [declared inputs](/guide/scripted#list-everything-that-changes-the-result).

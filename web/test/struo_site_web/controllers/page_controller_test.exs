@@ -117,14 +117,17 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert redirected_to(conn, 301) == "/docs/guide/local-execution/incremental-builds"
   end
 
-  test "the pinned tool guide moved to script dependencies", %{conn: conn} do
-    conn = get(conn, "/docs/guide/scripted/tools")
-    assert redirected_to(conn, 301) == "/docs/guide/scripted/dependencies"
-  end
-
-  test "the script checks guide moved to the reference", %{conn: conn} do
-    conn = get(conn, "/docs/guide/scripted/checks")
-    assert redirected_to(conn, 301) == "/docs/reference/checks"
+  test "merged pages redirect to the page that holds them, in both formats", %{conn: conn} do
+    for prefix <- ["/docs", "/docs-markdown"],
+        {from, to} <- [
+          {"guide/graph/starlark", "guide/syntax"},
+          {"guide/graph/system-dependencies", "guide/tools"},
+          {"guide/scripted/connecting", "guide/scripted"},
+          {"reference/checks", "guide/scripted"},
+          {"guide/security/access-records", "guide/security/secrets"}
+        ] do
+      assert redirected_to(get(conn, "#{prefix}/#{from}"), 301) == "#{prefix}/#{to}"
+    end
   end
 
   test "Cache CLI redirects to the reference in both formats", %{conn: conn} do

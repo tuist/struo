@@ -107,7 +107,7 @@ starts again on every run.
 
 Name the target when you build. A plain `struo build` doesn't pick up targets like
 these, and `struo build --all` builds every one of them. A target you
-[declare for a subdirectory](/guide/syntax#give-each-directory-its-targets) has a
+[declare for a subdirectory](/guide/syntax#write-a-function-when-targets-look-alike) has a
 name that starts with it, as in `tools/hello/hello`.
 
 ### Run the test

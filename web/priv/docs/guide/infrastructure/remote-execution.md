@@ -121,7 +121,7 @@ Inspect the declarations first:
 struo query script sort.sh
 ```
 
-When you're ready to send the input, run `struo exec -- sh sort.sh`. The worker needs `sh` and `sort`. It receives `names.txt` and returns `sorted.txt`. If you leave a file out of the [declared inputs](/guide/scripted/caching), the worker won't have it.
+When you're ready to send the input, run `struo exec -- sh sort.sh`. The worker needs `sh` and `sort`. It receives `names.txt` and returns `sorted.txt`. If you leave a file out of the [declared inputs](/guide/scripted#list-everything-that-changes-the-result), the worker won't have it.
 
 ## Choose where to run per invocation
 
@@ -222,7 +222,7 @@ Add `--delete-orchestrator` to delete the machine when the command ends.
 
 - [Available providers](/guide/infrastructure/#available-providers): choose where
   your actions run.
-- [Script Inputs and Outputs](/guide/scripted/caching): declare every input a
+- [Scripts](/guide/scripted#list-everything-that-changes-the-result): declare every input a
   script needs before you send it to a worker.
 - [Use Struo in CI](/guide/ci): share results between CI and your team.
 - [Execution provider contract](/reference/infrastructure/execution): see what a

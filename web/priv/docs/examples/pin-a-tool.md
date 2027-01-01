@@ -38,5 +38,5 @@ Because the tool is part of what Struo compares, pinning a newer jq runs the scr
 
 ## Read next
 
-- [Script tools](/guide/scripted/dependencies): use Node.js, npm commands and tools from other sites.
-- [System dependencies](/guide/graph/system-dependencies): give the same pinned tool to a build.
+- [Tools](/guide/tools): use Node.js, npm commands and programs from other sites, and give the same pinned tool to a target.
+- [Find a missing input](/examples/missing-input): check that a script declares every file it reads.

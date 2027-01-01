@@ -47,9 +47,9 @@ struo exec -- sh greet.sh
 cat message.txt
 ```
 
-Now the message starts with `Hi`, and editing either file runs the script again. The check misses files opened by their full path and programs installed on your computer. [Checks](/reference/checks) covers what it can and can't see.
+Now the message starts with `Hi`, and editing either file runs the script again. The check misses files opened by their full path and programs installed on your computer. [Scripts](/guide/scripted#find-an-input-you-forgot) covers what it can and can't see.
 
 ## Read next
 
-- [Inputs and outputs](/guide/scripted/caching): the other lines a script can declare.
+- [Scripts](/guide/scripted#list-everything-that-changes-the-result): what else a script can declare.
 - [Pin a script's tool](/examples/pin-a-tool): stop depending on a program you happen to have.

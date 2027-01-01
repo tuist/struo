@@ -46,7 +46,7 @@ instead of `project.pbxproj`.
 | `dependency_trust_identity` | string | no | `anonymous-v1` | Name of the trust policy that saved Swift package metadata belongs to. Do not put a secret in it |
 | `dependency_refresh_identity` | string | no | `initial` | Change this value to look up Swift package versions, branches, and tags again instead of reusing saved results |
 | `dependency_cache_only` | bool | no | `false` | Use only saved Swift package metadata and cached sources, and fail instead of contacting their origins |
-| `bind` | map&lt;string, map&lt;string, map&lt;string, string&gt;&gt;&gt; | no | `{}` | Native target name, or `*` for every target, to shell phase name to environment variable to a [system dependency](/guide/graph/system-dependencies/) target. Only the named phases see the dependency, and they run without the host `PATH`. A target entry overrides the `*` entry for the same variable. An unknown target or phase is an error that lists the nearest names |
+| `bind` | map&lt;string, map&lt;string, map&lt;string, string&gt;&gt;&gt; | no | `{}` | Native target name, or `*` for every target, to shell phase name to environment variable to a [system dependency](/guide/tools) target. Only the named phases see the dependency, and they run without the host `PATH`. A target entry overrides the `*` entry for the same variable. An unknown target or phase is an error that lists the nearest names |
 | `explicit_modules` | bool | no | `false` | Find and cache the modules each file imports as separate actions |
 | `dependency_check` | string | no | `off` | `off`, or `error` to reject undeclared imports. Needs `explicit_modules` |
 

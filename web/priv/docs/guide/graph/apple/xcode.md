@@ -199,8 +199,49 @@ before you build. If a target mixes several copy phases and scripts whose exact
 order matters, check the built app. Struo keeps the broad order, not every
 position.
 
-To give a phase a tool that isn't installed on the Mac, see
-[System Dependencies](/guide/graph/system-dependencies#xcode).
+### Give a phase a tool or library
+
+If a phase needs something that isn't installed on the Mac, [declare it](/guide/tools) and
+bind it to that phase. This example uses musl, a C library. This example has an `App.xcodeproj` with a target named `App`. Under
+**App → Build Phases**, add a Run Script phase named `Generate greeting`, with
+`$(DERIVED_FILE_DIR)/Generated.swift` as its output file.
+
+Save this as `struo.star` next to the project. `bind` names the target and the phase
+that needs the library:
+
+```starlark
+xcode_workspace(
+    name = "Project",
+    srcs = ["App.xcodeproj/project.pbxproj"],
+    bind = {"App": {"Generate greeting": {"MUSL_ROOT": "musl"}}},
+    project = "App.xcodeproj",
+)
+
+system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
+```
+
+Use this script for the phase:
+
+```sh
+set -eu
+test -s "$MUSL_ROOT/lib/libc.a"
+echo 'public let generatedGreeting = "Found libc.a"' > "$SCRIPT_OUTPUT_FILE_0"
+```
+
+Save the project and build the target:
+
+```sh
+struo build App
+```
+
+The script stops the build when it can't find the library, so a finished build has
+used it. Other phases don't receive `MUSL_ROOT`.
+
+A bound phase runs isolated, without your `PATH` or other environment
+variables, so this script uses only shell built-ins. Bind every tool the
+phase calls. To give a dependency to the same phase in every target, use
+`*` as the target name. An entry for a specific target overrides the `*`
+entry for the same variable.
 
 ## Check the result against Xcode
 

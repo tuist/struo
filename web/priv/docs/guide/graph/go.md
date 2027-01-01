@@ -82,7 +82,7 @@ A passing test is reused until its code or a file in its package changes. Tests
 start with an almost empty environment and a private `HOME`. If a test needs a
 variable from your shell, [declare it](#declare-targets) as a `go_test` and name
 the variable in `env_inherit`. If it must reach a live service every time, run it
-from a [script that always runs](/guide/scripted/caching#run-a-script-every-time).
+from a [script that always runs](/guide/scripted#run-a-script-every-time).
 
 ## Manage dependencies
 

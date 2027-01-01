@@ -202,5 +202,5 @@ setting.
   to an app.
 - [CMake](/guide/graph/cmake): build an existing CMake project without listing its
   files.
-- [System Dependencies](/guide/graph/system-dependencies): use a library from
+- [Tools](/guide/tools): use a library from
   outside the project.

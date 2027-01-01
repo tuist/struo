@@ -1,8 +1,8 @@
 # `struo.star` Manifest
 
 A workspace has one `struo.star`, at its root. It holds the settings of the whole
-repository and declares its targets. It's written in [Starlark](/guide/graph/starlark).
-[Syntax](/guide/syntax) introduces it.
+repository and declares its targets. [Syntax](/guide/syntax) introduces the language it's
+written in.
 
 Script execution metadata does not belong in the manifest. Annotated scripts
 keep their contract in `# struo` headers described by
@@ -26,7 +26,7 @@ the same path add to the same directory. [Settings](#settings) cannot be declare
 one.
 
 Struo reads the root `struo.star` and the files it
-[loads](/guide/graph/starlark#reuse-declarations-with-macros). It ignores a
+[loads](/guide/syntax#split-the-file). It ignores a
 `struo.star` in a subdirectory, but can still discover [native projects](#native-projects) there.
 
 ## Native projects
@@ -246,8 +246,8 @@ machine's state directory. The key and identity-keyed results stay local.
 You can compare fingerprints only across runs on that machine.
 
 In either case, live run reports can include fingerprints when the provider
-supports [access records](/guide/security/access-records#where-records-go).
-Treat the [fingerprint key](/guide/security/access-records#fingerprints) as a
+supports [access records](/guide/security/secrets#where-records-go).
+Treat the [fingerprint key](/guide/security/secrets#fingerprints) as a
 secret: anyone holding it and the records can test a guessed value.
 
 ## Local execution state
@@ -508,8 +508,7 @@ Every target accepts these common fields:
 | `exec_properties` | no | What the machine that runs the target's commands must have, as strings. `OSFamily` and `Arch` name its system; your provider documents the others. Changing them runs the target again. Without `--remote`, the target fails unless this computer is that system. See [Choose a machine for each target](/guide/infrastructure/remote-execution#choose-a-machine-for-each-target). |
 
 Every other argument is a setting of the target kind, validated against its schema. When a
-setting has the name of one of these fields, pass it as `attrs = {"name": ...}`. Unknown
-settings are rejected. Use
+setting has the name of one of these fields, pass it as `attrs = {"name": ...}`. Use
 [`struo query schema <kind>`](/reference/cli/query/schema) to inspect the
 attributes and dependency contracts accepted by a target kind.
 
@@ -541,7 +540,7 @@ from `struo query schema system_dependency`:
 system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
 ```
 
-Only [targets that use the dependency](/guide/graph/system-dependencies)
+Only [targets that use the dependency](/guide/tools)
 need to refer to `musl`.
 
 ## Target Identifiers
@@ -620,6 +619,44 @@ be rejected. Validation ignores surrounding whitespace for those comparisons
 and reports an attribute-scoped replacement before analysis.
 Generic target kinds use the tokens returned by `struo query workspace`.
 Ecosystem target kinds can add their own tokens and restrictions.
+
+## Functions in the file
+
+`struo.star` and the files it loads can use `if`, `for` and f-strings such as
+`f"{name}_test"` at the top level. Files that define target kinds follow the standard
+Starlark dialect, where `if` and `for` work only inside functions.
+
+| Function | Returns |
+| --- | --- |
+| `glob(patterns, exclude = [])` | The files of the directory that match, without those that match `exclude`. Struo notices when a file starts or stops matching. |
+| `glob(..., exclude_directories = 0)` | Matching directories as well as files. |
+| `glob(..., allow_empty = False)` | The same files, but loading fails when a pattern matches nothing. |
+| `package_name()` | The directory being declared, such as `crates/greeting`. |
+| `select({...})` | A value chosen by configuration. `+` joins it to a list, a string or another `select`. |
+
+### Functions from Bazel
+
+Macros written for Bazel can keep these calls:
+
+| Function | What it does |
+| --- | --- |
+| `native.<kind>(...)` | Declares a target of a built-in kind, or of one the file loads. |
+| `native.glob`, `native.package_name()` | The same as `glob` and `package_name()`. |
+| `native.repository_name()` | Returns `"@"`. |
+| `native.existing_rules()` | Returns the targets declared so far in the directory, by name. |
+| `native.existing_rule(name)` | Returns one of them, or `None`. |
+| `depset(direct, transitive = [...], order = "default")` | Collects items across macros. `.to_list()` returns each item once, in `default`, `postorder`, `preorder` or `topological` order. Pass the list to a target, not the depset. |
+
+This macro declares a shared target only once, however often it is called:
+
+```starlark
+def c_lib_once(name, srcs):
+    if native.existing_rule(name) == None:
+        native.c_library(name = name, srcs = srcs)
+```
+
+In `visibility`, `//visibility:public` and `//visibility:private` mean `public` and
+`private`.
 
 ## Inspect
 

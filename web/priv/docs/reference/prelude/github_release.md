@@ -20,7 +20,7 @@ genrule(
 ```
 
 Run `struo lock` after you add one, and commit the `struo.lock` directory. The
-[System Dependencies page](/guide/graph/system-dependencies#programs-from-github-releases)
+[Tools page](/guide/tools#get-a-program-from-github)
 shows how to use the program in a command and a script, and the
 [Linting page](/guide/graph/linting) in a rule of your own.
 

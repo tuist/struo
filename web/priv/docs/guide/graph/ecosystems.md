@@ -84,7 +84,7 @@ a Cargo workspace.
 
 If your language isn't listed, you can still reuse its results. Wrap the command
 you run today in a [script](/guide/scripted/) with its inputs and outputs. You can
-also [write your own target kind](/guide/graph/starlark#write-your-own-target-kind).
+also [write your own target kind](/guide/syntax#write-your-own-target-kind).
 
 ## Move a project one step at a time
 
