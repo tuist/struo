@@ -6,11 +6,14 @@ import { commands } from "./commands.mjs";
 // Local preview only. Each page gets its own short-lived, in-memory executor.
 const sessions = new Map();
 const native = process.env.LOCAL_NATIVELINK === "1";
-const host = `127.0.0.1:${process.env.PORT}`;
+const gateway = native && await (await import("./gateway.mjs")).createGateway(process.env.PORT);
 const types = { html: "text/html", js: "text/javascript", mjs: "text/javascript", wasm: "application/wasm" };
-createServer(async (req, res) => {
+createServer({ requestTimeout: 5000, connectionsCheckingInterval: 500 }, async (req, res) => {
   try {
-    if (native && req.headers.host !== host) return res.writeHead(403).end();
+    if (gateway) {
+      await gateway.handle(req, res);
+      if (req.method !== "GET" || res.writableEnded) return;
+    }
     const path = new URL(req.url, "http://localhost").pathname;
     if (req.method === "GET") {
       const file = path === "/" ? "index.html" : path.slice(1);
@@ -25,11 +28,6 @@ createServer(async (req, res) => {
       return res.writeHead(400).end();
     }
     if (!(Number(req.headers["content-length"]) <= 65536)) return res.writeHead(413).end();
-    if (native) {
-      if (req.headers.origin !== `http://${host}` || req.headers["sec-fetch-site"] !== "same-origin") return res.writeHead(403).end();
-      const { forward } = await import("./native.mjs");
-      return await forward(req, res, path.slice(`/executor/${id}`.length));
-    }
     if (!sessions.has(id)) {
       if (sessions.size >= 16) sessions.delete(sessions.keys().next().value);
       sessions.set(id, { executor: createExecutor({ commands }), remaining: 2 ** 20 });
@@ -44,6 +42,7 @@ createServer(async (req, res) => {
     res.writeHead(reply.status, { "Content-Type": reply.headers.get("content-type") });
     res.end(new Uint8Array(await reply.arrayBuffer()));
   } catch {
+    if (res.headersSent) return res.destroy();
     res.writeHead(400).end();
   }
 }).listen(Number(process.env.PORT), "127.0.0.1");

@@ -5,8 +5,28 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 const dir = resolve(process.env.OUT_DIR);
-const { default: init, schedule, evaluate, analyze } = await import(pathToFileURL(`${dir}/browser_build.js`));
+const { default: init, schedule, evaluate, analyze: analyzeRules } = await import(pathToFileURL(`${dir}/browser_build.js`));
 await init({ module_or_path: await readFile(`${dir}/browser_build_bg.wasm`) });
+const analyze = targets => analyzeRules(JSON.stringify({ targets: JSON.parse(targets), platform: { os: "linux" } }));
+
+test("hosted imports and directory matches are scoped to the current snapshot", () => {
+  const source = 'load("rules/entry.star", "files")\nfiles()';
+  const modules = {
+    "rules/entry.star": 'load("../defs.star", "pattern")\ndef files():\n    filegroup(name="data", srcs=glob([pattern], exclude_directories=False))',
+    "defs.star": 'pattern = "data/*"',
+  };
+  const read = paths => JSON.parse(evaluate(source, paths, JSON.stringify(modules)))[0].srcs;
+  assert.deepEqual(read(["data/sub/a.txt", "data/empty/", "data/a.txt"]), ["data/a.txt", "data/empty", "data/sub"]);
+  assert.deepEqual(read(["data/b.txt"]), ["data/b.txt"]);
+  modules["defs.star"] = 'pattern = "data/**/*.txt"';
+  assert.deepEqual(read(["data/sub/a.txt", "data/b.c"]), ["data/sub/a.txt"]);
+  modules["defs.star"] = 'load("rules/entry.star", "files")';
+  assert.throws(() => read([]), /load cycle/);
+  delete modules["defs.star"];
+  assert.throws(() => read([]), /Missing module: defs.star/);
+  assert.throws(() => evaluate('load("../escape.star", "x")', []), /leaves the workspace/);
+  assert.throws(() => evaluate(source, [".struo/state"]), /Invalid snapshot path/);
+});
 
 test("genrule expands a filegroup provider and rejects an ambiguous single source", () => {
   const source = `filegroup(name = "items", srcs = glob(["*.txt"]))

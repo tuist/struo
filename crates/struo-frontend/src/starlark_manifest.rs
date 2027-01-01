@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use starlark::environment::{FrozenModule, Module};
@@ -23,6 +23,7 @@ mod depset;
 mod edit;
 mod environment;
 mod glob;
+mod load_path;
 mod loop_function;
 mod native;
 mod render;
@@ -424,59 +425,11 @@ fn exported_kinds(ast: &AstModule) -> BTreeMap<String, String> {
     kinds
 }
 
-/// The workspace-relative path a `load` in `from` names. Paths are
-/// workspace-relative, or start with `./` or `../` to resolve from the
-/// loading file's directory.
 fn resolve_load(from: &str, literal: &str) -> Result<String> {
-    let invalid = |reason: &str| Error::Eval {
+    load_path::resolve(from, literal).map_err(|message| Error::Eval {
         path: from.to_owned(),
-        message: format!("load(\"{literal}\") {reason}"),
-    };
-    if literal.starts_with("//") || literal.starts_with('@') || literal.contains(':') {
-        let suggestion = literal
-            .trim_start_matches('@')
-            .trim_start_matches("//")
-            .replacen(':', "/", 1);
-        return Err(invalid(&format!(
-            "uses a Bazel label; write a workspace-relative path such as load(\"{suggestion}\", ...)"
-        )));
-    }
-    if Path::new(literal)
-        .extension()
-        .is_none_or(|extension| extension != "star")
-    {
-        return Err(invalid("must name a `.star` file"));
-    }
-    let base = if literal.starts_with("./") || literal.starts_with("../") {
-        from.rsplit_once('/').map_or("", |(directory, _)| directory)
-    } else {
-        ""
-    };
-    let mut parts = base
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>();
-    for component in Path::new(literal).components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                parts
-                    .pop()
-                    .ok_or_else(|| invalid("leaves the workspace root"))?;
-            }
-            Component::Normal(part) => {
-                let part = part.to_str().ok_or_else(|| invalid("is not UTF-8"))?;
-                if part == ".struo" {
-                    return Err(invalid("points into `.struo`, which holds Struo state"));
-                }
-                parts.push(part);
-            }
-            Component::RootDir | Component::Prefix(_) => {
-                return Err(invalid("must be relative to the workspace root"));
-            }
-        }
-    }
-    Ok(parts.join("/"))
+        message,
+    })
 }
 
 fn package_path(package: &str, file: &str) -> String {

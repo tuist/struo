@@ -27,7 +27,7 @@ json_encode = json.encode
 json_decode = json.decode
 
 def execution_platform():
-    return {"os": "linux"}
+    return _current["platform"]
 
 def host_os():
     return "wasm"
@@ -45,14 +45,15 @@ def run_action(**action):
     _current["actions"].append(action)
 
 def analyze(request):
-    kinds = {"genrule": genrule, "filegroup": filegroup}
+    kinds = {"genrule": genrule, "filegroup": filegroup, "alias": alias}
+    _current["platform"] = request["platform"]
     providers = {}
     result = []
-    for target in request:
+    for target in request["targets"]:
         name = target["name"]
         sources = []
         deps = []
-        for path in target["srcs"]:
+        for path in target.get("srcs", []):
             if path.startswith("./"):
                 dep = providers[path[2:]]
                 deps.append(dep)
@@ -61,12 +62,15 @@ def analyze(request):
                 sources.append(path)
         _current["dir"] = ".struo/out/" + name
         _current["actions"] = []
+        roles = {"srcs": deps}
+        if target["kind"] == "alias":
+            roles["actual"] = [providers[target["attrs"]["actual"][2:]]]
         ctx = {
             "verb": "build",
             "label": {"id": name, "package": "", "name": name},
             "attr": target.get("attrs", {}),
             "build_dir": _current["dir"],
-            "deps_by_role": {"srcs": deps},
+            "deps_by_role": roles,
             "srcs": sources,
         }
         provider = kinds[target["kind"]]["impl"](ctx)

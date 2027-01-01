@@ -148,6 +148,7 @@ def int_flag(**fields):
 #[derive(Default)]
 pub(super) struct Record {
     pub(super) root: std::path::PathBuf,
+    pub(super) hosted_directories: Option<Vec<String>>,
     /// The directory whose targets are being declared, empty at the root.
     pub(super) package: String,
     /// What each directory declares, by its workspace-relative path.

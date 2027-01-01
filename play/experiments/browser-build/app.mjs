@@ -4,7 +4,9 @@ import { digestOf } from "./reapi.mjs";
 
 const native = document.documentElement.hasAttribute("data-native");
 const remote = native || document.documentElement.hasAttribute("data-remote");
-const compute = new Compute(remote ? { url: new URL(`./executor/${crypto.randomUUID()}`, location.href).href }
+const session = native && await fetch("/session").then(r => r.ok && r.json());
+const headers = session ? { "x-csrf-token": session.csrf, "x-project": session.project } : {};
+const compute = new Compute(remote ? { headers, url: new URL(`./executor/${crypto.randomUUID()}`, location.href).href }
   : { url: "https://worker.invalid", fetch: workerFetch(new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" })) });
 const $ = selector => document.querySelector(selector);
 const fields = [...document.querySelectorAll(".inputs textarea")];
@@ -28,26 +30,40 @@ function loadPlan(signal) {
       evaluationBytes = data.memory;
       resolve(data.plan);
     };
-    worker.postMessage({ module, source: manifest.value, paths: sources, native });
+    worker.postMessage({ module, source: manifest.value, paths: sources, native,
+      modules: { "rules/build.star": $("#rules").value }, platform: { os: "linux" } });
   }).finally(() => { clearTimeout(timeout); worker.terminate(); });
 }
-const sources = native ? ["main.c", "value.c"] : ["north.txt", "south.txt"];
+const sources = native ? ["src/example.c", "src/linenoise.c", "src/linenoise.h"] : ["data/north.txt", "data/south.txt"];
+const download = $("#download");
 if (native) {
+  const account = $("#account");
+  account.hidden = false;
+  if (session) {
+    account.textContent = `Sign out · ${session.project}`;
+    account.onclick = async event => {
+      event.preventDefault();
+      active?.abort();
+      const response = await fetch("/logout", { method: "POST", headers });
+      if (response.ok || response.status === 401) location.reload();
+      else status.textContent = "Sign-out failed";
+    };
+  }
   $("#host").textContent = "Executor: NativeLink · Linux";
-  $("h1").textContent = "Compile and link a C program";
+  $("h1").textContent = "Build Linenoise 1.0";
   $("p").textContent = "Wasm shares the CLI’s fixed-graph scheduling loop. JavaScript hashes inputs and queries NativeLink’s cache.";
   $("#note").textContent = "Local worker only. Cancellation stops the tab, not necessarily the process.";
-  fields[0].value = "int value(void);\nint main(void) {\n  return value();\n}";
-  fields[1].value = "int value(void) {\n  return 42;\n}";
-  fields.forEach((field, i) => field.parentElement.firstChild.textContent = sources[i]);
-  manifest.value = `objects = []
-for path in glob(["*.c"]):
-    name = path[:-2]
-    genrule(name = name, srcs = [path], cmd = "gcc -c $< -o $@", outs = [name + ".o"])
-    objects.append("./" + name)
-genrule(name = "link", srcs = objects, cmd = "gcc $(SRCS) -o $@", outs = ["app"])
-genrule(name = "strip", srcs = ["./link"], cmd = "strip -o $@ $<", outs = ["release"])`;
-  $("label[for=result]").textContent = "release";
+  const { default: fixture } = await import("./fixture.mjs");
+  const extra = fields[0].parentElement.cloneNode(true);
+  $(".inputs").append(extra);
+  fields.push(extra.querySelector("textarea"));
+  fields.forEach((field, i) => {
+    field.parentElement.firstChild.textContent = sources[i];
+    field.maxLength = 45000;
+    field.value = fixture[sources[i]];
+  });
+  manifest.value = fixture["struo.star"];
+  $("#rules").value = fixture["rules/build.star"];
   button.textContent = "Build program";
 }
 function state(index, value) {
@@ -61,11 +77,13 @@ async function build() {
   if (active) return active.abort();
   active = new AbortController();
   const { signal } = active;
-  const files = new Map(sources.map((name, i) => [name, fields[i].value]));
+  const files = new Map(sources.map((name, i) => [name, new Blob([fields[i].value])]));
+  if (!download.hidden) URL.revokeObjectURL(download.href);
+  download.hidden = true;
   const outputs = [];
   let hits = 0;
   button.textContent = "Cancel";
-  [...fields, manifest].forEach(field => field.readOnly = true);
+  [...fields, manifest, $("#rules")].forEach(field => field.readOnly = true);
   cards = [];
   $("#graph").textContent = "Evaluating struo.star…";
   $("label[for=result]").textContent = "Last declared target";
@@ -95,8 +113,8 @@ async function build() {
       signal.throwIfAborted();
       const node = plan[index];
       state(index, "Running");
-      const inputs = Object.fromEntries(Object.entries(node.inputs).map(([path, ref]) =>
-        [path, Number.isInteger(ref) ? outputs[ref] : files.get(ref)]));
+      const inputs = Object.fromEntries(await Promise.all(Object.entries(node.inputs).map(async ([path, ref]) =>
+        [path, Number.isInteger(ref) ? outputs[ref] : new Uint8Array(await files.get(ref).arrayBuffer())])));
       const { cached, result } = await compute.run({ argv: node.argv, inputs, outputs: [node.output],
         timeoutMs: 30000, env: node.env, cachePolicy: node.cachePolicy,
       }, { signal });
@@ -119,6 +137,9 @@ async function build() {
     if (native) {
       if (new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) !== 0x7f454c46) throw new Error("Expected an ELF executable");
       $("#result").textContent = `ELF executable\n${bytes.length} bytes\n\nSHA-256\n${digest.hash}`;
+      download.href = URL.createObjectURL(new Blob([bytes]));
+      download.download = plan.at(-1).file.split("/").at(-1);
+      download.hidden = false;
     } else $("#result").textContent = new TextDecoder().decode(bytes) || "(empty file)";
     status.textContent = `Build ${builds} · ${plan.length - hits} ran · ${hits} cached`;
   } catch (error) {
@@ -133,7 +154,7 @@ async function build() {
     });
   } finally {
     active = null;
-    [...fields, manifest].forEach(field => field.readOnly = false);
+    [...fields, manifest, $("#rules")].forEach(field => field.readOnly = false);
     button.textContent = "Rebuild";
     measure();
   }
@@ -147,5 +168,5 @@ function measure() {
 }
 measure();
 button.onclick = build;
-button.disabled = false;
-status.textContent = "Ready to build";
+button.disabled = native && !session;
+status.textContent = button.disabled ? "Sign in with the test account to build" : "Ready to build";

@@ -6,7 +6,7 @@ the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130 installed.
 ```sh
 export OUT_DIR="$(mktemp -d)"
 mise exec -- bash build.sh
-node --test session.test.mjs
+node --test session.test.mjs gateway.test.mjs
 PORT=8080 node serve.mjs
 ```
 
@@ -22,11 +22,12 @@ Tuist credentials, shared memory or cross-origin isolation.
 
 Each build evaluates the editable root `struo.star` with Rust Starlark and
 Struo's manifest recorder in a disposable Wasm worker. `glob()` sees the
-two supplied filenames. The worker loads Struo's common and general prelude
-and calls the built-in `genrule` and `filegroup` implementations. The host
+snapshot's files and directories. `load()` resolves modules inside the same
+snapshot. The worker loads Struo's common and general prelude
+and calls the built-in `genrule`, `alias` and `filegroup` implementations. The host
 supplies exact sources, provider files and a Linux execution platform.
 Try `$(locations ./parts)` in place of `$(SRCS)` in the merge command.
-Only the sample operations have matching executors. There is no `load()`,
+Only the sample operations have matching executors. There is no automatic
 project discovery, arbitrary host probing or general shell access in the preview.
 The last declaration selects the displayed output. Set `deduplicate` to
 `False` to remove the final action and keep both pears. Try invalid syntax:
@@ -50,10 +51,28 @@ bridge through a portal. Start NativeLink 1.9.5 with its `basic_cas.json5`
 example, changing both listener addresses to `127.0.0.1` and using fresh
 storage. The bridge expects the public gRPC service on port 50051.
 
-With the same `OUT_DIR`, run `LOCAL_NATIVELINK=1 PORT=8081 node serve.mjs`.
-Open `http://127.0.0.1:8081/` on that machine. Build twice and change the
-return value in `value.c`. Expect four hits on the second build and only
-`main.o` reused after the edit. Invalid C should skip linking and stripping.
+Use a separate `OUT_DIR` for this test. With GitHub CLI available, fetch
+the pinned Linenoise 1.0 sources, license and matching CLI workspace:
+
+```sh
+export OUT_DIR="$(mktemp -d)"
+mise exec -- bash build.sh
+project=$(bash linenoise/prepare.sh)
+(cd "$project" && struo build release && sha256sum .struo/out/release/linenoise_example)
+LOCAL_NATIVELINK=1 PORT=8081 node serve.mjs
+```
+
+Open `http://127.0.0.1:8081/` on that machine. Choose Local test sign-in.
+The same-origin gateway uses an ephemeral OAuth test issuer with one fixed
+identity. It checks PKCE, session, project, origin and CSRF and forwards
+only the demo RPCs to loopback. It does not authenticate a real user or
+isolate commands. Never use real credentials. The session expires after
+15 minutes. Reload to sign in again. Remove the temporary project when done.
+
+Compare the downloaded executable with the CLI output on the same machine.
+Build again and change `hello>` in `src/example.c`. Expect four hits on
+the second build and only `linenoise.o` reused after the edit.
+Invalid C should skip linking and stripping.
 Open `/?slow` to delay the first compilation by twelve seconds without caching
 it. Cancel while the worker is running. The tab closes the Execute stream and
 skips dependent actions, but NativeLink may finish the command. Stop both

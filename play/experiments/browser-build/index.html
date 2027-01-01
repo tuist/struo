@@ -22,28 +22,32 @@ button{border:none;border-radius:7px;font:600 16px system-ui;padding:13px 25px;b
 <header><strong>struo / play</strong><span id="host"></span></header>
 <h1>Build a catalog with Starlark</h1>
 <p>Set <code>deduplicate</code> to <code>False</code> to keep both pears. The tab runs Struo’s filegroup and genrule rules. The demo server supports only sort, merge and unique.</p>
-<label>struo.star<textarea id="manifest" maxlength="8192" spellcheck="false">deduplicate = True
-parts = []
-for path in glob(["*.txt"]):
-    name = path[:-4]
-    genrule(name = name, srcs = [path], cmd = "sort $&lt; > $@", outs = [name + ".sorted"])
-    parts.append("./" + name)
+<label>struo.star<textarea id="manifest" maxlength="8192" spellcheck="false">load("rules/build.star", "sort_files")
+deduplicate = True
+parts = sort_files(glob(["data/*.txt"]))
 filegroup(name = "parts", srcs = parts)
 genrule(name = "merge", srcs = ["./parts"], cmd = "sort $(SRCS) > $@", outs = ["merged.txt"])
 if deduplicate:
     genrule(name = "catalog", srcs = ["./merge"], cmd = "uniq $&lt; > $@", outs = ["catalog.txt"])</textarea></label>
-<div class="controls"><button disabled>Build catalog</button><output aria-live="polite">Loading Starlark…</output></div>
+<details><summary>rules/build.star</summary><textarea id="rules" aria-label="rules/build.star" maxlength="8192" spellcheck="false">def sort_files(paths):
+    parts = []
+    for path in paths:
+        name = path[5:-4]
+        genrule(name = name, srcs = [path], cmd = "sort $&lt; > $@", outs = [name + ".sorted"])
+        parts.append("./" + name)
+    return parts</textarea></details>
+<div class="controls"><button disabled>Build catalog</button><output aria-live="polite">Loading Starlark…</output><a id="account" hidden href="/login">Local test sign-in</a></div>
 <main>
   <section class="inputs"><h2>Input files</h2>
-    <label>north.txt<textarea maxlength="4096" spellcheck="false">Pear
+    <label>data/north.txt<textarea maxlength="4096" spellcheck="false">Pear
 Apple
 Plum</textarea></label>
-    <label>south.txt<textarea maxlength="4096" spellcheck="false">Lemon
+    <label>data/south.txt<textarea maxlength="4096" spellcheck="false">Lemon
 Pear
 Fig</textarea></label>
   </section>
   <section><h2>Action graph</h2><section id="graph">Build to evaluate struo.star</section></section>
-  <section><h2>Output file</h2><label for="result">Last declared target</label><pre id="result">No build yet</pre></section>
+  <section><h2>Output file</h2><label for="result">Last declared target</label><pre id="result">No build yet</pre><a id="download" hidden>Download executable</a></section>
 </main>
 <footer><span id="memory"></span><span id="note"></span></footer>
 <script type="module" src="./app.mjs"></script>
