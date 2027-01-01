@@ -1,4 +1,4 @@
-# Build Artifacts
+# Artifacts
 
 Give teammates the files you tested without asking them to rebuild the project. An artifact is a package of those files. For a website, you can package `public/` and inspect the archive on your computer before you publish it.
 

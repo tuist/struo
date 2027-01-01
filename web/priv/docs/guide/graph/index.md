@@ -217,8 +217,8 @@ has a short example.
 
 ## Next steps
 
-- [Find Your Project Type](/guide/graph/ecosystems): Explore your
-  language or build tool.
+- [Find Your Project Type](/guide/graph/ecosystems): check what
+  Struo reads for your language or build tool.
 - [Configurations](/guide/graph/configuration): build for several platforms or
   modes.
 - [System Dependencies](/guide/graph/system-dependencies): give a target a tool

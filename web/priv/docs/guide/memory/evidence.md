@@ -130,7 +130,7 @@ Coding agents get the same records from the
 
 ## Next steps
 
-- [Know Whether a Review Still Applies](/guide/memory/reviews): record a review
+- [Reviews](/guide/memory/reviews): record a review
   together with the code it covered.
 - [Key Concepts](/guide/concepts): see what counts as a cache hit.
 - [Memory reference](/reference/memory/): see where records are stored.

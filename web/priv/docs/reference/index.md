@@ -25,7 +25,7 @@ Use a result's ID with `--page`. Keep the `#heading` to read one section, or lea
 | [Modules](/reference/modules/) | What you can use to write your own target kind. |
 | [Model Context Protocol](/reference/mcp/) | The tools coding agents get, and their results. |
 | [Memory](/reference/memory/) | What Struo records about past work, and where. |
-| [Cache CLI](/reference/cache-cli) | How to read and write blobs and action results directly. |
+| [Cache Operations](/reference/cache-cli) | How to read and write blobs and action results directly. |
 | [Checks](/reference/checks) | Commands that find what a script or build forgot to declare. |
 | [Progress File](/reference/progress) | The file other programs read to follow a run. |
 | [SDKs](/reference/sdk) | What every SDK shares: caches, memory limits, and error kinds. |

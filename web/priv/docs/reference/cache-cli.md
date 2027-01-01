@@ -1,4 +1,4 @@
-# Cache CLI
+# Cache Operations
 
 Use `struo cache` to store blobs and record action results from your own
 scripts and tools when they must look up or populate the Struo cache themselves.

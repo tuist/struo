@@ -12,7 +12,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
     refute has_element?(view, "#docs-sidebar a[href='/docs']")
     assert html =~ ~s(property="og:image:width" content="1920")
     assert html =~ ~s(property="og:image:height" content="1080")
-    assert html =~ ~s(name="twitter:image:alt" content="Guides")
+    assert html =~ ~s(name="twitter:image:alt" content="Struo documentation")
   end
 
   test "the header separates service setup from provider implementation", %{conn: conn} do
@@ -121,7 +121,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
 
     for {path, title} <- [
           {"/docs/reference/infrastructure/providers", "Building a Provider"},
-          {"/docs/guide/infrastructure/http-cache", "HTTP Build Cache"},
+          {"/docs/guide/infrastructure/http-cache", "HTTP Cache"},
           {"/docs/reference/infrastructure", "Infrastructure Provider Contracts"},
           {"/docs/reference/infrastructure/cache", "Cache Provider Contract"},
           {"/docs/reference/infrastructure/execution", "Execution Provider Contract"}

@@ -1,4 +1,4 @@
-# Know Whether a Review Still Applies
+# Reviews
 
 Before you merge, check whether anyone changed code a reviewer looked at. A change to `ledger` can make a review of `payments` out of date if `payments` uses `ledger`.
 

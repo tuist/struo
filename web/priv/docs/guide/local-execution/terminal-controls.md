@@ -46,6 +46,6 @@ Struo also removes color and cursor codes from command output that it shows in t
 
 ## Next steps
 
-- [The Sound of Your Build](/guide/local-execution/sound): hear the status of a run.
+- [Sound](/guide/local-execution/sound): hear the status of a run.
 - [Memory Limits](/guide/local-execution/memory-limits): control how much work runs at once.
 - [Progress File](/reference/progress): follow a build or test from a script or an agent.

@@ -38,7 +38,10 @@ Three kinds need no adapter:
 - `kind = "object_store"` works with any service that speaks the S3 or Azure
   Blob Storage API.
 - `kind = "http_cache"` works with any HTTP cache that supports `GET`, `HEAD`,
-  and `PUT` on a key path.
+  and `PUT` on a key path. Builds that store
+  [dependency answers](/reference/infrastructure/cache#retained-answers), such as
+  native Cargo and Go projects, also need it to create a record only when none
+  exists.
 
 Tuist and `kind = "reapi"` share one REAPI client for caching and execution.
 Tuist adds endpoint discovery, login, and a worker-image check; a `reapi`

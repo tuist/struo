@@ -31,7 +31,7 @@ are ignored. Compare the results with your usual build before switching.
 
 ## Projects Struo reads without new files
 
-| Your project has | Explore |
+| Your project has | Guide |
 | --- | --- |
 | `Cargo.toml` | [Rust](/guide/graph/rust) |
 | `go.mod` or `go.work` | [Go](/guide/graph/go) |
@@ -68,7 +68,7 @@ a Cargo workspace.
 
 ## Projects you describe in `struo.star`
 
-| Language | Explore |
+| Language | Guide |
 | --- | --- |
 | JavaScript and TypeScript with npm, Yarn, or Bun | [JavaScript and TypeScript](/guide/graph/javascript) |
 | Python tests | [`pytest_test`](/reference/prelude/pytest_test) |

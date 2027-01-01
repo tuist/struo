@@ -1,4 +1,4 @@
-# The Sound of Your Build
+# Sound
 
 Follow your build without switching back to the terminal. Run `struo --sound build app` to hear different cues for [cache hits](/guide/concepts#cache), new work and failures. A cache hit means Struo reused a saved result.
 

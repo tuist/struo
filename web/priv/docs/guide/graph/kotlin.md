@@ -2,7 +2,7 @@
 
 Change a Kotlin program without recompiling the library it uses. Describe the program and library separately in `struo.star` for the Java Virtual Machine (JVM). You can keep your Gradle build alongside them.
 
-For Android code, use [Explore Android](/guide/graph/android). Struo can't read a
+For Android code, use the [Android guide](/guide/graph/android). Struo can't read a
 Gradle build that uses the Kotlin plugin. See
 [Use Struo next to Gradle](#use-struo-next-to-gradle) if you have one.
 

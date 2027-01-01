@@ -28,7 +28,7 @@ Check that your terminal can find it:
 struo --version
 ```
 
-If it can't, add `~/.local/bin` to your `PATH`. The [release page](https://github.com/tuist/struo/releases/latest) has the Windows download and a checksum for every file.
+If it can't, add `~/.local/bin` to your `PATH`. On a small Linux image that reports a missing `libasound.so.2`, install the `libasound2` package, which Struo needs to start. The [release page](https://github.com/tuist/struo/releases/latest) has the Windows download and a checksum for every file.
 
 ## Give it some work
 

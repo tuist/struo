@@ -1,4 +1,4 @@
-# Object Storage Cache
+# Object Storage
 
 Share build results through storage you own without running a cache server. Try a local directory first: save a result from one cache and check that a second, empty cache can retrieve it from the directory.
 
@@ -211,7 +211,7 @@ Deleting old results is safe: Struo runs the action again when a result is gone.
 ## Next steps
 
 - [Use Struo in CI](/guide/ci): pass the credentials to your jobs.
-- [HTTP Build Cache](/guide/infrastructure/http-cache): share results through a
+- [HTTP Cache](/guide/infrastructure/http-cache): share results through a
   server instead of a bucket.
 - [Cache provider contract](/reference/infrastructure/cache): see how Struo lays
   out the bucket.

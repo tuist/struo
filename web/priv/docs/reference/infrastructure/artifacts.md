@@ -4,7 +4,7 @@ The requests a service must answer to receive artifacts from Struo, and the form
 of the packages it receives.
 
 This page is for people who operate a publication service. To package and publish
-your own builds, see [Build Artifacts](/guide/infrastructure/artifacts). Adding a
+your own builds, see [Artifacts](/guide/infrastructure/artifacts). Adding a
 service also needs an adapter in Struo; see
 [integration status](/reference/infrastructure/#integration-status).
 

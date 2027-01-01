@@ -1,4 +1,4 @@
-# HTTP Build Cache
+# HTTP Cache
 
 If your laptop keeps rebuilding what CI just built, share the results through an HTTP server you control. Try `struo cache serve` on your own computer before connecting other machines.
 
@@ -186,7 +186,7 @@ runs the action again when a result is gone.
 ## Next steps
 
 - [Use Struo in CI](/guide/ci): pass the credentials to your jobs.
-- [Object Storage Cache](/guide/infrastructure/object-storage): share results
+- [Object Storage](/guide/infrastructure/object-storage): share results
   through a storage bucket, without a server.
 - [Cache provider contract](/reference/infrastructure/cache): see the exact
   requests a server must answer.

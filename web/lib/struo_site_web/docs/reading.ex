@@ -14,7 +14,7 @@ defmodule StruoSiteWeb.Docs.Reading do
       "[`struo query schema`](/reference/cli/query/schema): check which attributes a target accepts.",
     incremental:
       "[Incremental builds](/guide/local-execution/incremental-builds): see which steps run again after an edit.",
-    miss: "[Cache misses](/guide/memory/evidence): find out why a step ran again.",
+    miss: "[What ran](/guide/memory/evidence): find out why a step ran again.",
     restore:
       "[Restore a cached file](/examples/restore-a-file): delete an output and recover it without rerunning the script.",
     cache:
@@ -68,6 +68,10 @@ defmodule StruoSiteWeb.Docs.Reading do
     case String.split(text, ~r/^## (?:Next steps|Read next)$/m, parts: 2) do
       [body, links] ->
         body <> "## Read next" <> links
+
+      # The front page is already a list of links.
+      [body] when path == "guide" ->
+        body
 
       [body] ->
         links = Enum.map_join(related(path), "\n", &"- #{Map.fetch!(@links, &1)}")
