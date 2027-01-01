@@ -1145,6 +1145,19 @@ async fn starting_over_forgets_which_outputs_are_on_disk_and_who_wrote_them() {
     assert_eq!(workspace.runs(), 2);
 }
 
+/// The next run may run a command here that this one restored, and then no
+/// failure can blame the cache for it.
+#[tokio::test]
+async fn starting_over_forgets_which_commands_another_machine_ran() {
+    let producers = Producers::default().for_build(true);
+    producers.restored().insert(
+        "install".to_owned(),
+        super::super::restored::Commands::default(),
+    );
+    producers.start_over().await;
+    assert!(producers.restored().is_empty());
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_repair_that_runs_out_of_time_fails_and_is_not_attempted_again() {
