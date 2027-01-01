@@ -1416,6 +1416,71 @@ project = target_kind(resolver = _seed)
         }
     }
 
+    /// `evict` loses what the cache said it had for `probe`, which can't be
+    /// made again either.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_expansion_falls_back_when_an_optional_producer_cannot_be_restored() {
+        let workspace = tempfile::tempdir().unwrap();
+        let module = r#"
+def _seed(ctx):
+    return {"targets": [{"name": "probe", "kind": "probe"}, {"name": "evict", "kind": "evict", "deps": ["./probe"]}], "deferred": [
+        defer_graph(key = "choose", after = ["./probe", "./evict"], implementation = "accept", fallback = "recover", promises = {"chosen": "product"}),
+    ]}
+def _probe(ctx):
+    out = declare_output("value")
+    run_action(argv = ["/bin/sh", "-c", "[ ! -f lost ] && printf '%040000d' 0 > \"$1\"", "sh", out], outputs = [out])
+    return {}
+def _evict(ctx):
+    out = declare_output("done")
+    run_action(
+        argv = ["/bin/sh", "-c", "if [ -f evict ]; then find .struo/cache/cas -type f -size +20k -delete; touch lost; fi; : > \"$1\"", "sh", out],
+        outputs = [out],
+        cacheable = False,
+        sandbox = "off",
+    )
+    return {}
+def accept(ctx):
+    return {"targets": [{"name": "chosen", "kind": "product", "attrs": {"route": "accepted"}}]}
+def recover(ctx):
+    return {"targets": [{"name": "chosen", "kind": "product", "attrs": {"route": "recovered"}}]}
+probe = target_kind(verbs = [verb("build", [])], providers = ["probe"], impl = _probe)
+evict = target_kind(verbs = [verb("build", [])], deps = [dep("deps", ["probe"])], impl = _evict)
+product = target_kind(attrs = [attr("route", "string")])
+project = target_kind(resolver = _seed)
+"#;
+        std::fs::write(workspace.path().join("module.star"), module).unwrap();
+        std::fs::write(workspace.path().join("struo.star"), "load(\"module.star\", \"project\")\nmodules(paths = [\"module.star\"])\nproject(name = \"root\")\n").unwrap();
+        let output = workspace.path().join(".struo/out/probe/value");
+        let store = workspace.path().join(".struo/cache");
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        for route in ["accepted", "recovered"] {
+            let cache = struo_cas::CacheProvider::open_local(&store);
+            let session = crate::analysis::BuildSession::new_with_options(
+                workspace.path(),
+                &cache,
+                graph.clone(),
+                struo_frontend::analysis::AnalysisOptions::default(),
+                struo_core::SandboxMode::default(),
+            )
+            .await
+            .unwrap();
+            let target = graph.iter().find(|target| target.label.id == "chosen");
+            let chosen = session.resolve_definition(target.unwrap()).await.unwrap();
+            assert_eq!(
+                chosen.attrs["route"],
+                struo_frontend::AttrValue::String(route.into())
+            );
+            if route == "accepted" {
+                std::fs::write(workspace.path().join("evict"), "").unwrap();
+                // Reading this old copy would accept what the cache lost.
+                std::fs::write(&output, "old").unwrap();
+            } else {
+                assert!(workspace.path().join("lost").exists());
+            }
+        }
+    }
+
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn scheduled_snapshots_keep_provenance_and_cancelled_admission_charges() {
