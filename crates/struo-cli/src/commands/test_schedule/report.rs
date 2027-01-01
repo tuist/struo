@@ -5,6 +5,9 @@ use serde_json::Value;
 use super::TestExecutionReport;
 
 pub(crate) fn render_human(report: &TestExecutionReport) -> String {
+    if report.plan.batches.is_empty() && !report.plan.selection.changed_paths.is_empty() {
+        return "struo: no tests affected by the changed paths\n".to_string();
+    }
     let passed = report
         .runs
         .iter()
