@@ -175,6 +175,17 @@ Describe 'portable starter examples'
     The stderr should be blank
   End
 
+  It 'builds the Nx task starter and publishes its JavaScript'
+    write_starter "$WORKSPACE" nx_task nx-task
+    mkdir -p "$WORKSPACE/dist/apps/hello-world"
+    touch "$WORKSPACE/dist/apps/hello-world/stale.js"
+    When call struo --format json build hello_world__build
+    The status should be success
+    The stdout should include 'dist/apps/hello-world'
+    The path "$WORKSPACE/dist/apps/hello-world/index.js" should be file
+    The path "$WORKSPACE/dist/apps/hello-world/stale.js" should not be exist
+  End
+
   It 'builds the mixed Kotlin starter and restores only its declared outputs'
     When call mixed_kotlin_cached_results
     The status should be success
