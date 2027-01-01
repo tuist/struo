@@ -15,6 +15,7 @@ use struo_frontend::{
     FamilyRefresh, InstallationProbe, ProducerRunner, ToolchainEdit, ToolchainInstance,
 };
 
+use actions::ProducerCache;
 use sources::{Opened, Source};
 
 use crate::commands::manifest_file::ManifestLock;
@@ -222,7 +223,12 @@ pub(crate) fn check_value(
         executors.len() <= 2,
         "check-toolchain-facts compares two sources; name at most two --executor infrastructures"
     );
-    let opened = match Opened::open(workspace, executors, executors.len() < 2, true) {
+    let opened = match Opened::open(
+        workspace,
+        executors,
+        executors.len() < 2,
+        ProducerCache::Bypass,
+    ) {
         Ok(opened) => opened,
         Err(error) => return Ok(unopened(&selected, &error)),
     };
@@ -292,7 +298,14 @@ pub(crate) fn refresh_value(workspace: &Path, options: &RefreshOptions) -> Resul
         "refreshing toolchain facts"
     );
     let with_host = options.executors.len() < limit;
-    let opened = match Opened::open(workspace, &options.executors, with_host, options.verify) {
+    let policy = if options.verify {
+        ProducerCache::Bypass
+    } else if options.force {
+        ProducerCache::Refresh
+    } else {
+        ProducerCache::Reuse
+    };
+    let opened = match Opened::open(workspace, &options.executors, with_host, policy) {
         Ok(opened) => opened,
         Err(error) => return Ok(unopened(&selected, &error)),
     };

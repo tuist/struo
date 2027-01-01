@@ -276,14 +276,17 @@ impl Runner {
         &'a self,
         action: &'a Action,
     ) -> futures::future::BoxFuture<'a, Result<Outcome>> {
-        Box::pin(async move { self.run_inner(action, false).await })
+        Box::pin(async move {
+            self.run_inner(action, false, execute::RunMode::Normal)
+                .await
+        })
     }
 
     pub fn run_streaming<'a>(
         &'a self,
         action: &'a Action,
     ) -> futures::future::BoxFuture<'a, Result<Outcome>> {
-        Box::pin(async move { self.run_inner(action, true).await })
+        Box::pin(async move { self.run_inner(action, true, execute::RunMode::Normal).await })
     }
 
     /// Execute without reading or writing the action cache, with shared admission.
@@ -313,14 +316,32 @@ impl Runner {
         })
     }
 
-    async fn run_inner(&self, action: &Action, stream_to_parent: bool) -> Result<Outcome> {
+    /// Bypass lookup and replace a successful action result under its placement key.
+    pub async fn run_refresh(&self, action: &Action) -> Result<ActionResult> {
+        reject_uncached_observation(action)?;
+        self.run_inner(action, false, execute::RunMode::Fresh)
+            .await
+            .map(|outcome| outcome.result)
+    }
+
+    async fn run_inner(
+        &self,
+        action: &Action,
+        stream_to_parent: bool,
+        mode: execute::RunMode,
+    ) -> Result<Outcome> {
         crate::remote::toolchain::run_placed(action, |placed| async move {
-            self.run_placed(&placed, stream_to_parent).await
+            self.run_placed(&placed, stream_to_parent, mode).await
         })
         .await
     }
 
-    async fn run_placed(&self, action: &Action, stream_to_parent: bool) -> Result<Outcome> {
+    async fn run_placed(
+        &self,
+        action: &Action,
+        stream_to_parent: bool,
+        mode: execute::RunMode,
+    ) -> Result<Outcome> {
         let executor = crate::resolve_executor(action)?;
         let key = action.digest();
         let _download_slot = if matches!(
@@ -345,6 +366,7 @@ impl Runner {
             &key,
             Some(&self.resources),
             observation_lock.clone(),
+            mode,
         )
         .await?
         {
@@ -366,6 +388,7 @@ impl Runner {
             &key,
             None,
             observation_lock,
+            mode,
         )
         .await?
         {
@@ -377,7 +400,7 @@ impl Runner {
             &self.workspace_root,
             &self.cache,
             stream_to_parent,
-            execute::RunMode::Normal,
+            mode,
             None,
             Some(permit.clone()),
         ))
@@ -408,7 +431,12 @@ impl Runner {
                 cache: CacheState::Miss,
             });
         }
-        store_result(action, &self.cache, self.opts, key, result).await
+        let opts = if mode == execute::RunMode::Fresh {
+            RunOpts::default()
+        } else {
+            self.opts
+        };
+        store_result(action, &self.cache, opts, key, result).await
     }
 
     async fn check_sources(
@@ -671,7 +699,7 @@ pub fn materialize_outputs<'a>(
     Box::pin(async move { outputs::restore(result, workspace_root, cache).await })
 }
 
-#[instrument(skip(action, cache, resources, observation_lock), fields(action_digest = %key))]
+#[instrument(skip(action, cache, resources, observation_lock, mode), fields(action_digest = %key))]
 async fn lookup_cached(
     action: &Action,
     cache: &CacheProvider,
@@ -679,8 +707,9 @@ async fn lookup_cached(
     key: &Digest,
     resources: Option<&ExecutorResources>,
     observation_lock: Option<Arc<observation_lock::ObservationLock>>,
+    mode: execute::RunMode,
 ) -> Result<Option<Outcome>> {
-    if !action_uses_cache(action) {
+    if mode == execute::RunMode::Fresh || !action_uses_cache(action) {
         return Ok(None);
     }
     action.validate_workspace_paths(workspace_root)?;
