@@ -63,7 +63,7 @@ Read these with the setup in mind. rust-analyzer has no Bazel build, so the benc
 
 ## Choose Bazel when
 
-You already build with Bazel, need hermetic sandboxing for every action, or depend on Bazel rules for languages and platforms Struo does not cover. The [Bazel alternatives](/docs/guide/bazel-alternatives) page lists other build systems teams evaluate in Bazel's place.
+You already build with Bazel, need hermetic sandboxing for every action, or depend on Bazel rules for languages and platforms Struo does not cover. The [Bazel alternatives](/compare/bazel-alternatives) page lists other build systems teams evaluate in Bazel's place.
 
 ## Choose Struo when
 

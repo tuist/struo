@@ -120,8 +120,6 @@ defmodule StruoSiteWeb.Docs.Containers do
 
   @doc """
   Linked cards, each with a title, a description, and a large faded Noora icon.
-
-  Pass `heading_level` when the titles should be headings of the page.
   """
   def cards(%{style: "::: cards", cards: [%{prompt: prompt}]} = assigns) when is_binary(prompt) do
     cards(%{assigns | style: "::: cards prompt"})
@@ -159,20 +157,12 @@ defmodule StruoSiteWeb.Docs.Containers do
   end
 
   def cards(assigns) do
-    assigns = Map.put_new(assigns, :heading_level, nil)
-
     ~H"""
     <div data-part="feature-cards">
       <div :for={card <- @cards} data-part="feature-card">
         <.link {destination(card.href)} data-part="card-link">
           <div data-part="image">
-            <div
-              data-part="title"
-              role={@heading_level && "heading"}
-              aria-level={@heading_level}
-            >
-              {card.title}
-            </div>
+            <div data-part="title">{card.title}</div>
             <span data-part="icon" aria-hidden="true"><Noora.Icon.icon name={card.icon} /></span>
           </div>
           <div data-part="body">{card.description}</div>

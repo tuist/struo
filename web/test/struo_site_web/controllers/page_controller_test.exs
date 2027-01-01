@@ -15,7 +15,7 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert response =~ "Start with supported project definitions or existing scripts."
     assert response =~ "eligible actions on compatible remote workers."
     assert response =~ "Languages, project adapters, and SDKs"
-    assert response =~ "/docs/guide/bazel-alternatives#compare-struo-with-bazel-and-buck2"
+    assert response =~ "/compare/bazel-alternatives#compare-struo-with-bazel-and-buck2"
     assert response =~ "Built with"
     assert response =~ "Help us find the gaps"
     assert response =~ "Build Struo from the latest sources"
@@ -36,7 +36,7 @@ defmodule StruoSiteWeb.PageControllerTest do
              ["Resources", "Community", "Socials"]
 
     for {label, href} <- [
-          {"Documentation", "/docs"},
+          {"Documentation", "/docs/guide"},
           {"Blog", "/blog"},
           {"Changelog", "/changelog"},
           {"Productivity guide", "/productivity"},
@@ -132,6 +132,11 @@ defmodule StruoSiteWeb.PageControllerTest do
       response = get(conn, "#{prefix}/guide/scripted/runtime")
       assert redirected_to(response, 301) == "#{prefix}/reference/cache-cli"
     end
+  end
+
+  test "the Bazel alternatives guide moved to the comparisons", %{conn: conn} do
+    conn = get(conn, "/docs/guide/bazel-alternatives")
+    assert redirected_to(conn, 301) == "/compare/bazel-alternatives"
   end
 
   test "removed linter references redirect to the commands that replace them", %{conn: conn} do

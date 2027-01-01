@@ -9,7 +9,7 @@
         :for={tab <- Sidebar.tabs()}
         navigate={tab.href}
         data-tab={tab.id}
-        aria-current={@current_slug != "/docs" && @tab == tab.id && "true"}
+        aria-current={@tab == tab.id && "true"}
       >
         {tab.text}
       </.link>
@@ -46,7 +46,6 @@
   </div>
 </nav>
 <div
-  :if={@current_slug != "/docs"}
   id="docs-mobile-menu-bar"
   role="toolbar"
   aria-label="Page navigation"
@@ -84,7 +83,6 @@
   </button>
 </div>
 <div
-  :if={@current_slug != "/docs"}
   id="docs-mobile-sidebar-overlay"
   role="presentation"
   phx-click={close_mobile_navigation()}
@@ -119,7 +117,7 @@
     </a>
   </div>
   <div id="docs-layout">
-    <nav :if={@current_slug != "/docs"} id="docs-sidebar" aria-label="Documentation navigation">
+    <nav id="docs-sidebar" aria-label="Documentation navigation">
       <div data-part="search-trigger">
         <.text_input
           id="docs-search-trigger"
@@ -137,16 +135,6 @@
         </.text_input>
       </div>
       <div data-part="sidebar-scroll">
-        <div data-part="nav-section">
-          <.link
-            navigate="/docs"
-            data-part="nav-link"
-            data-selected={@current_slug == "/docs"}
-            phx-click={close_mobile_navigation()}
-          >
-            <span data-part="label">Documentation home</span>
-          </.link>
-        </div>
         <div :for={group <- @tree} data-part="nav-section">
           <.link
             :if={group.slug}

@@ -6,7 +6,7 @@ defmodule StruoSiteWeb.CompareControllerTest do
   test "GET /compare links every comparison", %{conn: conn} do
     response = conn |> get(~p"/compare") |> html_response(200)
 
-    for slug <- ~w(mr-boxington cargo sccache bazel buck2) do
+    for slug <- ~w(mr-boxington cargo sccache bazel buck2 bazel-alternatives) do
       assert response =~ ~s(href="/compare/#{slug}")
     end
   end

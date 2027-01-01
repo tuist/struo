@@ -289,7 +289,6 @@ defmodule StruoSiteWeb.Docs.Search do
     Path.split(path)
     |> Enum.reverse()
     |> case do
-      ["index"] -> "/docs"
       ["index" | parents] -> "/docs/" <> (parents |> Enum.reverse() |> Enum.join("/"))
       _ -> "/docs/" <> path
     end

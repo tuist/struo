@@ -77,7 +77,7 @@ defmodule StruoSiteWeb.Layouts do
           </a>
 
           <nav data-part="site-nav" aria-label="Primary navigation">
-            <a href="/docs">Docs</a>
+            <a href="/docs/guide">Docs</a>
             <a href={~p"/blog"}>Blog</a>
             <a href={~p"/changelog"}>Changelog</a>
           </nav>
@@ -134,7 +134,7 @@ defmodule StruoSiteWeb.Layouts do
         </div>
 
         <nav data-part="mobile-menu" id="mobile-menu" aria-label="Mobile navigation">
-          <a data-part="item" href="/docs">Docs</a>
+          <a data-part="item" href="/docs/guide">Docs</a>
           <a data-part="item" href={~p"/blog"}>Blog</a>
           <a data-part="item" href={~p"/changelog"}>Changelog</a>
           <a data-part="item" href="https://github.com/tuist/struo" target="_blank" rel="noopener">
@@ -155,7 +155,7 @@ defmodule StruoSiteWeb.Layouts do
           <section data-part="footer-column">
             <h2>Resources</h2>
             <ul>
-              <li><a href="/docs">Documentation</a></li>
+              <li><a href="/docs/guide">Documentation</a></li>
               <li><a href={~p"/blog"}>Blog</a></li>
               <li><a href={~p"/changelog"}>Changelog</a></li>
               <li><a href={~p"/compare"}>Compare</a></li>

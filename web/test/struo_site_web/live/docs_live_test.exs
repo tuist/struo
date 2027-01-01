@@ -3,24 +3,16 @@ defmodule StruoSiteWeb.DocsLiveTest do
 
   import Phoenix.LiveViewTest
 
-  test "GET /docs renders the landing page", %{conn: conn} do
-    {:ok, view, html} = live(conn, ~p"/docs")
+  test "GET /docs opens the guides", %{conn: conn} do
+    assert conn |> get("/docs") |> redirected_to(301) == "/docs/guide"
+    assert conn |> get("/docs-markdown") |> redirected_to(301) == "/docs-markdown/guide"
 
-    assert html =~ "id=\"docs-layout\""
-    refute has_element?(view, "#docs-sidebar")
-    refute has_element?(view, "#docs-mobile-menu-trigger")
-    assert has_element?(view, "#docs-overview [aria-label='Copy agent prompt']")
+    {:ok, view, html} = live(conn, ~p"/docs/guide")
 
-    assert has_element?(
-             view,
-             "#docs-overview a[href='/docs/guide/graph/test-selection']",
-             "Run affected tests"
-           )
-
-    assert html =~ ~s(data-part="feature-card")
+    refute has_element?(view, "#docs-sidebar a[href='/docs']")
     assert html =~ ~s(property="og:image:width" content="1920")
     assert html =~ ~s(property="og:image:height" content="1080")
-    assert html =~ ~s(name="twitter:image:alt" content="Documentation")
+    assert html =~ ~s(name="twitter:image:alt" content="Guides")
   end
 
   test "the header separates service setup from provider implementation", %{conn: conn} do
@@ -221,9 +213,8 @@ defmodule StruoSiteWeb.DocsLiveTest do
 
     assert Enum.find(graph, &(&1["@type"] == "BreadcrumbList"))["itemListElement"]
            |> Enum.map(&{&1["position"], &1["name"], &1["item"]}) == [
-             {1, "Documentation", site <> "/docs"},
-             {2, "The language", site <> "/docs/guide/language"},
-             {3, "Loops", site <> "/docs/guide/loops"}
+             {1, "The language", site <> "/docs/guide/language"},
+             {2, "Loops", site <> "/docs/guide/loops"}
            ]
   end
 

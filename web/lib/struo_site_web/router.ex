@@ -67,7 +67,6 @@ defmodule StruoSiteWeb.Router do
     pipe_through [:browser, :docs]
 
     live_session :docs, root_layout: {StruoSiteWeb.Docs.Layouts, :root} do
-      live "/docs", DocsLive, :index
       live "/docs/*path", DocsLive, :page
     end
   end

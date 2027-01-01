@@ -174,8 +174,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             label: "Connect your agent",
             slug: "/docs/guide/harness",
             items: [%Item{label: "What agents can do", slug: "/docs/guide/agent-playbook"}]
-          },
-          %Item{label: "Bazel alternatives", slug: "/docs/guide/bazel-alternatives"}
+          }
         ]
       },
       %Group{

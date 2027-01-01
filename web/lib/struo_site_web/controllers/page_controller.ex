@@ -43,6 +43,11 @@ defmodule StruoSiteWeb.PageController do
 
   @moved_pages Map.merge(
                  %{
+                   "/docs" => "/docs/guide",
+                   "/docs-markdown" => "/docs-markdown/guide",
+                   "/docs/guide/bazel-alternatives" => "/compare/bazel-alternatives",
+                   "/docs-markdown/guide/bazel-alternatives" =>
+                     "/compare-markdown/bazel-alternatives",
                    "/docs/guide/infrastructure/connect" =>
                      "/docs/guide/infrastructure/tuist#create-and-connect-a-project",
                    "/docs/guide/infrastructure/providers" =>

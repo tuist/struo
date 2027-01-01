@@ -126,10 +126,9 @@ defmodule StruoSiteWeb.StructuredData do
   # search engines and answer engines can show where it sits.
   defp docs_page(%{canonical_url: url, current_slug: "/docs/" <> _ = slug} = assigns, site)
        when is_binary(url) do
-    trail = Enum.filter(Sidebar.trail(slug), & &1.slug)
-
     crumbs =
-      [%{label: "Documentation", slug: "/docs"} | trail]
+      Sidebar.trail(slug)
+      |> Enum.filter(& &1.slug)
       |> Enum.with_index(1)
       |> Enum.map(fn {crumb, position} ->
         %{

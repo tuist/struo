@@ -3,7 +3,7 @@ title: Documentation you can read in order
 date: 2026-12-22
 ---
 
-The [documentation](/docs) now assumes you have never used a build system. It
+The [documentation](/docs/guide) now assumes you have never used a build system. It
 starts with the problem Struo solves, then builds up one step at a time, from a
 single script to a whole project shared with your team.
 

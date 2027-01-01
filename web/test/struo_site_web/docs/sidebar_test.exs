@@ -14,7 +14,6 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     assert Sidebar.tab_for_slug("/docs/reference/cli/exec") == :reference
     assert Sidebar.tab_for_slug("/docs/reference-other") == :guides
     assert Sidebar.tab_for_slug("/docs/guide/why") == :guides
-    assert Sidebar.tab_for_slug("/docs") == :guides
   end
 
   test "service users and implementers have separate reading paths" do

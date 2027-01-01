@@ -69,4 +69,4 @@ If one tool covers your whole project and everything runs in seconds, keep it. T
 
 ## Read next
 
-[Getting started](/guide/getting-started) shows Struo skip work it has already done. [Key concepts](/guide/concepts) explains the words the rest of the documentation uses. If you're weighing up other build systems, see [Bazel alternatives](/guide/bazel-alternatives).
+[Getting started](/guide/getting-started) shows Struo skip work it has already done. [Key concepts](/guide/concepts) explains the words the rest of the documentation uses. If you're weighing up other build systems, see [Bazel alternatives](https://struo.run/compare/bazel-alternatives).

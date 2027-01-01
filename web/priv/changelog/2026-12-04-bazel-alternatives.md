@@ -3,7 +3,7 @@ title: Bazel alternatives, compared
 date: 2026-12-04
 ---
 
-A new guide, [Bazel alternatives, compared](/docs/guide/bazel-alternatives),
+A new guide, [Bazel alternatives, compared](/compare/bazel-alternatives),
 explains where Struo fits as an open-source Bazel alternative that derives
 targets from existing project definitions and scripts instead of `BUILD`
 files. It lists Buck2, Gradle, moon, Nx, Pants, Please, Struo, and Turborepo

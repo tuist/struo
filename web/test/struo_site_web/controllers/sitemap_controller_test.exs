@@ -18,7 +18,6 @@ defmodule StruoSiteWeb.SitemapControllerTest do
 
     for path <- [
           "/",
-          "/docs",
           "/docs/guide",
           "/docs/guide/getting-started",
           "/docs/guide/infrastructure/tuist",
