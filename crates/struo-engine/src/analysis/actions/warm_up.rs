@@ -208,6 +208,11 @@ pub fn run<'a>(
         struo_core::kill_actions_with_process();
         let resources =
             struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
+        // Opening the state deletes the outputs that new ones replaced. The next
+        // build would have to do it otherwise, so it comes first.
+        if let Err(error) = LocalExecutionState::open_if_idle(workspace, config.max_size) {
+            tracing::debug!(error = %format!("{error:#}"), "replaced outputs stay for now");
+        }
         // The build would have done this itself, so it doesn't wait for quiet.
         store_outputs(workspace, cache, &session, &resources, &limits).await?;
         let mut quiet = Quiet::new();
@@ -216,8 +221,6 @@ pub fn run<'a>(
         }
         settle_outputs(workspace, &resources, &limits).await?;
         if session.requests()?.is_empty() {
-            // Opening the state deletes the outputs that new ones replaced.
-            LocalExecutionState::open_if_idle(workspace, config.max_size)?;
             return Ok(());
         }
         // One compiler can take gigabytes, so checkouts take turns. One that
