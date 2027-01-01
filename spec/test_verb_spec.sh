@@ -1307,6 +1307,23 @@ STAR
     The stdout should include 'true'
   End
 
+  It 'reruns an observed failure by id without accepting it after a source edit'
+    create_pytest_workspace
+    printf 'def test_pass(): pass\ndef test_fail(): assert False\n' > "$WORKSPACE/tests/test_math.py"
+    rerun_failure() {
+      struo --format json test tests > "$SPEC_ROOT/full" 2>&1 && return 1
+      unit=$(struo --format json query test-manifest tests | jq -er '.units[] | select(.name == "test_fail") | .id') || return
+      struo --format json test tests --test-unit "$unit" > "$SPEC_ROOT/rerun" 2>&1 && return 1
+      jq -e '.summary.total == 1 and .summary.failed == 1 and .cases[0].name == "test_fail"' "$WORKSPACE/.struo/out/tests/test/test_results.json" || return
+      echo '# changed' >> "$WORKSPACE/tests/test_math.py"
+      struo --format json test tests --test-unit "$unit" > "$SPEC_ROOT/stale" 2>&1 && return 1
+      grep -q 'manifest for .* is stale' "$SPEC_ROOT/stale"
+    }
+    When call rerun_failure
+    The status should be success
+    The stdout should equal 'true'
+  End
+
   It 'reports only the actual pytest failure when maxfail stops the run'
     create_pytest_workspace
     printf 'pytest_test(name = "tests", srcs = ["tests/test_math.py"], args = ["--maxfail=1"])\n' > "$WORKSPACE/struo.star"

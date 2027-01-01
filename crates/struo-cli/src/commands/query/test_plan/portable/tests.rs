@@ -62,7 +62,7 @@ fn fixture() -> (tempfile::TempDir, Vec<GraphTarget>, PortableTestPlan) {
         discovery_fingerprint(workspace.path(), &graph, "tests").unwrap(),
     ))
     .unwrap();
-    super::super::super::write_test_manifest(workspace.path(), &manifest).unwrap();
+    super::super::super::write_test_manifest(workspace.path(), &manifest, false).unwrap();
     let selection = TestSelectionReport {
         schema: TEST_SELECTION_SCHEMA.into(),
         policy: TestSelectionPolicy {
