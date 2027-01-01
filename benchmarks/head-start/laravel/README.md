@@ -13,7 +13,7 @@ The current result is the [run of Struo 4.11.0](runs/2027-01-01-535006c2-release
 | Cargo, restored dependencies and sccache | 14.6 s | 22.0 s |
 | Struo, remote cache | 10.1 s | 26.4 s |
 
-The row with both caches comes from [four rounds later that day](runs/2027-01-01-535006c2-both-caches/README.md), in which the repeated cases took the same time within 2%.
+The row with both caches comes from [four rounds later that day](runs/2027-01-01-535006c2-both-caches/README.md), in which the repeated first builds took the same time within 2%. Times quoted from that run alone differ slightly from this table.
 
 The facade crate is the best case for Struo, because no other library uses it. Without a cache there is no clear difference, and every Cargo setup was faster than restored Struo at the next edit in the same checkout. The run's README has those times and what the numbers leave out. Older runs in `runs/` are mostly diagnostics of unpublished builds.
 
@@ -29,7 +29,7 @@ python3 benchmarks/head-start/laravel/report.py /path/to/new-results/results
 
 Six rounds of the default cases take about 90 minutes. `--rtt-ms` and `--mbit` change the network, `--cpus` the processors and `--cases` what runs. `bench.py --help` explains each case. `report.py` refuses to summarize a run with a failed or missing build, unexpected reuse, different settings between sessions, a long pause before the next edit or much processor time withheld by the hypervisor.
 
-The runs keep every sample in their `timings.csv` files, without the raw build and cache logs. This prints each median from those samples, to compare with the run's summary:
+The three runs of Struo 4.11.0 keep every sample in their `timings.csv` files, without the raw build and cache logs that the [evidence contract](../README.md#evidence-contract) asks for. `report.py` needs the results directory of a new run, so it cannot rebuild their summaries. This prints each median from those samples, to compare with the run's summary:
 
 ```sh
 python3 -c '

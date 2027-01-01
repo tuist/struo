@@ -4,7 +4,7 @@
 
 The [main run](../2027-01-01-535006c2-release/README.md) measured each cache alone and left this combination out. This run adds it and repeats the cases it has to be compared with, on the same machine, network and settings. That README describes the edits, the setup and the limits, which apply here too.
 
-Four rounds on January 1, 2027, on 4 vCPUs with a simulated 50 ms and 200 Mbit/s to the cache. Cells show the median and the range in seconds.
+Four rounds on January 1, 2027, 07:42 to 08:18 UTC, on 4 vCPUs with a simulated 50 ms and 200 Mbit/s to the cache. Cells show the median and the range in seconds.
 
 | Tool | Edit | First build | Next edit | Downloaded from the cache |
 |---|---|---:|---:|---:|
@@ -17,7 +17,7 @@ Four rounds on January 1, 2027, on 4 vCPUs with a simulated 50 ms and 200 Mbit/s
 
 Within rounds, Struo finished the facade edit a median 4.5 seconds before Cargo with both caches, which is 1.44 times as fast, and won all four rounds. Cargo with both caches then finished the next edit 1.1 seconds sooner. Struo's core edit was not repeated here. It took 26.4 seconds in the main run, slower than both Cargo setups.
 
-sccache filled its bucket and the dependency archive came from the same build, so both match the unedited commit. The archive downloads first, and sccache then serves the workspace crates the edit did not change.
+sccache filled its bucket and the dependency archive came from the same build, so both match the unedited commit. Struo's filled cache and the archive for restored dependencies alone were reused from the main run. The archive downloads first, and sccache then serves the workspace crates the edit did not change.
 
 `summary.json` has the medians, settings and checksums, and `timings.csv` every sample. The raw logs are not kept in the repository. To run it again:
 

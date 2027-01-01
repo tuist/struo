@@ -1,6 +1,6 @@
 # Laravel Rust: Cargo, cached Cargo and Struo 4.11.0
 
-**After a fresh clone and a small edit to the facade crate, Struo 4.11.0 with a filled remote cache built Laravel Rust in 10.1 seconds. Cargo took 39.0 seconds without a cache, 20.1 with restored dependencies and 20.2 with sccache.** That edit is the best case. After an edit to `crates/core`, Cargo with restored dependencies was 6.3 seconds faster than Struo. Without a cache, Struo showed no clear saving.
+**After a fresh clone and a small edit to the facade crate, Struo 4.11.0 with a filled remote cache built Laravel Rust in 10.1 seconds. Cargo took 39.0 seconds without a cache, 20.1 with restored dependencies and 20.2 with sccache.** A [later run](../2027-01-01-535006c2-both-caches/README.md) with both took 14.6. That edit is the best case. After an edit to `crates/core`, Cargo with restored dependencies was 6.3 seconds faster than Struo. Without a cache, Struo showed no clear saving.
 
 ## Question and scope
 
@@ -44,7 +44,7 @@ Three rounds. An edit to `crates/http` rebuilds 7 workspace crates here. An edit
 
 - **A core edit is slower than with restored dependencies:** 26.4 seconds against 20.0, in all three rounds. After an `http` edit Struo's lead is only 0.9 seconds, and the next edit turns it into a loss of about 2.3.
 - **Without a cache there is no clear difference from default Cargo.** Struo won four of six rounds here and two of six in [the run before](../2026-12-31-535006c2-release/README.md). It lost all twelve rounds used to `CARGO_INCREMENTAL=0`, which the project's CI sets and which is closer to how Struo compiles a first build. The median loss here was 2.2 seconds.
-- **Every Cargo setup was faster than restored Struo 4.11.0 at the next edit, in every round.** After a leaf edit, 4.11.0 needed 3.9 seconds longer than default Cargo and 1.8 longer than restored dependencies. If later edits cost the same, its lead lasts seven edits against uncached Cargo and five against restored dependencies. Only one later edit was measured. After a shared-crate restore, 4.11.0 can also recompile crates the next edit did not change: all 7 after the `http` edit, where `c617cfbf` recompiled one.
+- **Every Cargo setup was faster than restored Struo 4.11.0 at the next edit, in every round.** After a leaf edit, 4.11.0 needed 3.9 seconds longer than default Cargo and 1.8 longer than restored dependencies. If later edits cost the same, its lead lasts seven edits against uncached Cargo, five against restored dependencies and about four against both caches. Only one later edit was measured. After a shared-crate restore, 4.11.0 can also recompile crates the next edit did not change: all 7 after the `http` edit, where `c617cfbf` recompiled one.
 - **After an unchanged restore, the next edit takes 13.9 seconds.** The quick restore leaves dependencies in the cache, and the edit downloads them. Both builds together take 15.6 seconds, against 39.7 with Cargo.
 
 ## What these numbers leave out
@@ -73,8 +73,8 @@ The [run before](../2026-12-31-535006c2-release/README.md) used weaker settings 
 - Every library contains the version string its edit should produce, and no build failed. For first builds after shared-crate edits that does not prove the edit is included, but the number of crates Struo and sccache rebuilt matches it, and Cargo with restored dependencies produced the same library as sccache.
 - Uncached Struo builds reused none of their 1,158 actions. Unchanged restores reused all of them. Leaf edits reran one.
 - `compiler-settings.txt` compares the `rustc` commands of one traced build each, with the same Struo binary. Both compile the same 352 crates. Optimization, editions and assertions match.
-- These settings differ. Cargo compiles the 22 workspace crates incrementally. Struo names the linker explicitly for 62 crates, and omits `embed-bitcode=no` and debug stripping for 40 build scripts. It strips six procedural macro crates and their shared support library, which Cargo does not, compiles `syn` a second time with fewer features, and builds one of two `inflector` copies without debug information. Cargo also passes the project's lint settings, which Struo does not, so Struo would not show those warnings. `flags.py` compares code generation settings only. The tools' libraries are therefore not identical.
-- Struo's restored and uncached libraries differ in 52 bytes of crate metadata. The other 17 files inside them are identical. The cause is unknown.
+- These settings differ. Cargo compiles the 22 workspace crates incrementally. Struo names the linker explicitly for 62 crates, and omits `embed-bitcode=no` and debug stripping for 40 build scripts. It strips six procedural macro crates and their shared support library, which Cargo does not, compiles `syn` a second time with fewer features, and builds one of two `inflector` copies without debug information. Cargo also passes the project's lint settings, which Struo does not (seen in the traced commands, which are not kept), so Struo would not show those warnings. `flags.py` compares code generation settings only. The tools' libraries are therefore not identical.
+- Struo's restored and uncached libraries differ in 52 bytes of crate metadata. The other 17 files inside them are identical. This was checked during the run, and the libraries are not kept. The cause is unknown.
 - Not tested: reverting an edit, removing a source file, and changing compiler options or dependencies.
 
 ## Inputs
