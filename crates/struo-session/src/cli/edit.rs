@@ -84,12 +84,6 @@ pub enum EditCmd {
         /// Regenerate even when the committed record matches the installation.
         #[usage(long)]
         force: bool,
-        /// Add the measured evidence set to a family that accepts several.
-        #[usage(long)]
-        add_set: bool,
-        /// Keep only the evidence sets that eligible executors still observe.
-        #[usage(long)]
-        prune_sets: bool,
     },
 
     /// Add, change or remove one toolchain instance in the root `struo.star`.

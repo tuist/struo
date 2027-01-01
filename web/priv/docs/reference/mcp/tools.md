@@ -1950,12 +1950,6 @@ Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [i
     },
     "force": {
       "type": "boolean"
-    },
-    "add_set": {
-      "type": "boolean"
-    },
-    "prune_sets": {
-      "type": "boolean"
     }
   }
 }

@@ -727,9 +727,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 "instances": {"type": "array", "items": {"type": "string"}},
                 "executors": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
                 "verify": {"type": "boolean"},
-                "force": {"type": "boolean"},
-                "add_set": {"type": "boolean"},
-                "prune_sets": {"type": "boolean"}
+                "force": {"type": "boolean"}
             }}),
             example_return: "{\"ok\": true, \"instances\": [{\"instance\": \"compiler-12\", \"outcome\": \"unchanged\", \"digest\": \"sha256:...\"}]}",
         },
