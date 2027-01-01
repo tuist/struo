@@ -91,7 +91,6 @@ zig_dependencies(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
-            restored_producers: HashMap::new(),
         };
         let mut scheduler = BuildScheduler::new(
             "dependencies",
