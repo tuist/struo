@@ -675,6 +675,7 @@ impl ReplayState {
         struct SnapshotRef<'a> {
             schema: &'static str,
             key: &'a str,
+            executable: Option<String>,
             loading: &'a struo_frontend::LoadingInputs,
             graph: CachedGraph,
             evidence: &'a Evidence,
@@ -701,6 +702,7 @@ impl ReplayState {
         let record = SnapshotRef {
             schema: SCHEMA,
             key: &self.key,
+            executable: current_executable_identity(),
             loading,
             graph: CachedGraph::encode(graph),
             evidence: &compact_evidence,
