@@ -1,0 +1,78 @@
+name: deploy play
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - play/**
+      - .github/workflows/deploy-play.yml
+      - web/priv/static/images/logo.svg
+      - web/priv/static/fonts/GeistMono-latin.woff2
+      - web/priv/static/fonts/GeistPixel-Line.woff2
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      degraded: ${{ steps.build.outputs.degraded }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s play
+      - id: build
+        run: python3 play/build.py --recover
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: play
+          path: play/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    environment: play-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Prevent redeploying an old artifact
+        if: github.run_attempt != '1'
+        run: |
+          echo '::error::Start a new deploy play run on main instead of retrying an old run.'
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: play
+          path: dist
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm install --ignore-scripts --no-save wrangler@4.177.0
+      - name: Publish to Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.PLAY_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PLAY_CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Play account ID}" "${CLOUDFLARE_API_TOKEN:?Missing Play deployment token}"
+          node_modules/.bin/wrangler pages deploy dist --project-name=struo-play \
+            --branch=main --commit-hash="$GITHUB_SHA"
+
+  report-failures:
+    needs: [build, deploy]
+    if: needs.build.outputs.degraded == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '::error::Published with failed experiments. Check the build log and start a fresh run on main.'
+          exit 1

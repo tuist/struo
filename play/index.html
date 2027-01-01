@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Struo Play · Experiments</title>
+  <style>
+    @font-face { font-family: Geist; src: url(/GeistMono-latin.woff2) }
+    @font-face { font-family: Pixel; src: url(/GeistPixel-Line.woff2) }
+    :root { color-scheme: dark; --orange: #ff9b50; --line: #383633 }
+    body {
+      margin: auto; padding: 0 6vw; max-width: 960px; min-height: 100vh;
+      font: 15px/1.65 Geist, monospace; color: #faf8f5;
+      background: repeating-linear-gradient(transparent 0 2px, #fff05b04 2px 3px), #100f0e;
+    }
+    a { color: inherit; text-decoration: none }
+    header, header a, li a { display: flex; align-items: center }
+    header { justify-content: space-between; padding: 20px 0; border-bottom: 1px solid var(--line) }
+    header a { gap: 10px; font-size: 14px }
+    header a:first-child { font: 24px Pixel }
+    header img { width: 37px }
+    h1, h2 { font: 500 clamp(40px, 7vw, 72px)/1.1 Pixel, monospace }
+    h1 { margin: clamp(40px, 9vh, 96px) 0 32px }
+    h2 { margin: 0; font-size: clamp(28px, 5vw, 42px) }
+    span, strong, header a:hover { color: var(--orange) }
+    ul { padding: 0; list-style: none; margin-bottom: 64px }
+    li a {
+      gap: 6%; padding: 5%; margin-bottom: 24px; border: 1px solid var(--line); border-radius: 8px;
+      background: linear-gradient(150deg, #211f1d, #171615);
+    }
+    li a:hover, li a:focus-visible { border-color: var(--orange) }
+    li img { width: 36%; border-radius: 8px }
+    p { max-width: 48ch; color: #bfbab5; margin: 18px 0 28px }
+    strong { font-weight: 500 }
+    @media (max-width: 660px) {
+      li a { flex-direction: column; align-items: start; gap: 24px; padding: 7% }
+      li img { align-self: center; width: min(100%, 260px) }
+      p { font-size: 14px; margin: 12px 0 20px }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/"><img src="/logo.svg" alt="">Struo <span>Play</span></a>
+    <a href="https://struo.run">struo.run ↗</a>
+  </header>
+  <main>
+    <h1>Experiments</h1>
+    <ul><!-- experiments --></ul>
+  </main>
+</body>
+</html>
