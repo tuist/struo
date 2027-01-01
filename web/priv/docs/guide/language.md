@@ -1,45 +1,73 @@
-# Language
+# The language
 
-Before you copy your project's build rules into `struo.star`, check what Struo can read from your [existing project files](/guide/graph/ecosystems). You may only need to describe what happens after the build.
+You describe your project's automation in Struo's language, and everything else in Struo starts from that description. Commands such as `struo test` read it to find out what to run. An infrastructure provider runs it without knowing anything else about your project.
 
-For example, a test depends on a library. That relationship belongs in the [graph](/guide/graph/), the map of what depends on what. A decision to ask for approval after the test passes belongs in a [loop](/guide/loops). You write both in [Starlark](/guide/graph/starlark), a language that resembles Python. See [Syntax](/guide/syntax) for how to organize your `struo.star` file.
+There's less to write than that sounds, because Struo already [reads many projects](/guide/graph/ecosystems). You describe what their own files leave out.
 
-::: cards
-- file_text [Find what your manifest needs](/reference/manifest): Check what Struo already knows before you add rules.
+## Start with a script
 
-  Compare `struo query targets` with the project files and any root `struo.star`. Using https://struo.run/docs-markdown/reference/manifest and https://struo.run/docs-markdown/reference/prelude/loop, show me which dependencies Struo already knows about and which decisions in our workflow belong in a loop. Cite the files or command output behind each recommendation. Don't edit files or run targets. If discovery fails, report why.
-:::
+The smallest thing you can describe is a script you already have. A few comments say what it reads and writes:
 
-<!-- reference -->
+```sh
+#!/usr/bin/env -S struo exec -- bash
+# struo input "../schema.json"
+# struo input "generate-api.js"
+# struo output "../src/api.ts"
 
-## The graph: what exists
+node generate-api.js
+```
 
-The [graph](/guide/graph/) holds the parts of your project, called targets, and what
-each one depends on. You never say in which order things run. Struo works that out
-from the dependencies, runs each piece at most once, and reuses what hasn't changed.
+You can stop here. The script still runs the way it did, and Struo can now reuse its result. [Scripts](/guide/scripted) covers the other comments you can add.
 
-Two more things you can describe are part of the graph:
+## Connect work in a graph
 
-- [Configurations](/guide/graph/configuration) build the same targets for another
-  platform or in release mode.
-- [System dependencies](/guide/graph/system-dependencies) add tools and libraries that
-  don't come from your project, such as a compiler.
+Most projects are more than scripts. To describe a library and its tests, write them in a file called `struo.star`, at the root of your repository. Here they are in Rust:
 
-## Loops: what to do, and when to stop
+```starlark
+rust_library(
+    name = "cart",
+    srcs = ["src/**/*.rs"],
+)
 
-A [loop](/guide/loops) is a function, so you set the order. It can repeat a step, take
-another path, or wait for a person, which a graph can't do.
+rust_test(
+    name = "cart_tests",
+    crate = "cart",
+)
+```
 
-The two work together. A loop is a target like any other, and it builds and tests the
-targets in the graph, so it reuses their results too.
+Each of these is a **target**: a part of your project with a name. Each kind of target is a function, and there are [kinds for many languages and tools](/reference/prelude). `cart_tests` says it needs `cart`, and that connection is the point. All your targets, and what each one needs, make up the [graph](/guide/graph).
 
-## How you write it
+You never say in which order things run. Struo works that out from the graph, which is also how it knows what it can skip or run at the same time.
 
-You write both in Starlark, in one `struo.star` file at the root of your repository.
-[Syntax](/guide/syntax) shows how.
+## Decide what happens next in a loop
 
-## Next steps
+A graph can't say "if the tests fail, fix the code and try again". For that you write a **loop**, a function that runs steps in the order you choose:
 
-- [Syntax](/guide/syntax): see how the file is written.
-- [Graph](/guide/graph/): declare your first target.
-- [Loops](/guide/loops): repeat work until it's accepted.
+```starlark
+def check(inputs):
+    tests = test(["cart_tests"])
+    if not tests.ok:
+        fail("the tests do not pass")
+
+    answer = ask_person("confirm", question = "Ready to share?", sees = [tests])
+    if not answer.ok:
+        fail("not ready: %s" % answer.note)
+
+loop(name = "check", run = check)
+```
+
+Steps can be tests, commands, coding agents or people. The loop uses the same `cart_tests` as everyone else, so there's no second description of your tests to keep up to date. [Loops](/guide/loops) builds one up step by step.
+
+## Say when it should run
+
+A [trigger](/guide/infrastructure/triggers) connects an event, such as a push to `main`, with the targets to run. It lives in the same file, so the rule belongs to your project and not to the CI service. Triggers are experimental, and you don't need them to [use Struo in CI](/guide/ci).
+
+## It's Starlark
+
+`struo.star` is written in [Starlark](https://starlark-lang.org/), a small language that looks like Python. You can use variables, functions and conditions, and split a large file into several. [Syntax](/guide/syntax) shows how, and if no kind of target fits your work, you can [write your own](/guide/graph/starlark#write-your-own-target-kind).
+
+Struo can read a `struo.star` without running any of the work it describes. That's what lets you, or your agent, ask what a change affects before running anything.
+
+## Read next
+
+Take a script you run often and [describe what it reads and writes](/guide/scripted). If your project already has a build file, [see what Struo finds in it](/guide/graph/ecosystems) first.

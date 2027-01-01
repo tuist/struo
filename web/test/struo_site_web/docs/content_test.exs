@@ -29,7 +29,7 @@ defmodule StruoSiteWeb.Docs.ContentTest do
         {:ok, page} = Docs.get_page(segments(page_slug(file)))
         tree = Floki.parse_fragment!(page.html)
         assert [_] = Floki.find(tree, "h2#read-next")
-        related = Floki.attribute(tree, "#read-next ~ ul a", "href")
+        related = Floki.attribute(tree, "#read-next ~ * a", "href")
         assert length(Enum.uniq(related)) >= 2, file
         refute page_slug(file) in related, file
 

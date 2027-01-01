@@ -1,68 +1,120 @@
 # Getting Started
 
-Try one build or script without an account or a change to CI. [Install Struo](#installation) or [connect your agent](/guide/harness), then run the same task twice to see what Struo reuses.
+Struo is a language for automating the work around your code, such as building it, testing it and running scripts. You describe the work. Struo finds out how much of it really has to run, and [you choose where](/guide/why).
 
-## Choose your path
-
-::: cards
-- player_track_next [Build an existing project](/guide/graph/ecosystems): See what Struo can reuse after you edit a file.
-
-  Show me what Struo can reuse in this project. Check https://struo.run/docs-markdown/guide/graph/ecosystems for project support and https://struo.run/docs-markdown/reference/cli/build for build options. If Struo is missing, show me the installation steps from https://struo.run/docs-markdown/guide/getting-started.
-
-  Inspect the build for side effects. Work only in a disposable copy and confirm its path before running any project command. Run `struo build` before `struo query targets`. Some projects only reveal their targets after the first build. Build again unchanged, then change a source file so the output should differ and rebuild. Compare what ran each time. If there's a safe local test target, run it twice and report whether the second run reused the result. Stop if the project needs new configuration or a build or test fails, and explain why.
-
-- file_text [Cache a script](/guide/scripted/): Restore files the script already produced instead of running it again.
-
-  Find a local script that's safe both to repeat and to skip. If several qualify, ask which one to cache. If none do, tell me why. In a disposable copy, declare its inputs, outputs and tools using https://struo.run/docs-markdown/reference/prelude/script_file. Follow https://struo.run/docs-markdown/reference/checks to verify that a second run restores a missing output and changing an input updates it. Show me the diff and the results. Keep the work local.
-
-- users [Share results with CI](/guide/ci): Reuse work from a trusted build on a different computer.
-
-  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/ci. Ask which infrastructure provider to use and wait for my answer before drafting changes. Confirm the CI service if the project doesn't specify one. Draft local changes so trusted builds publish results and pull requests only read them. Use secret names, never values. Show me how to verify reuse on a fresh machine. Don't provision resources, push changes or start CI.
-
-- checkup_list [Select tests for a change](/guide/graph/test-selection): See which tests depend on the files you edited.
-
-  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/graph/test-selection. Compare the full test set with the selection for a change to one component and a change to a shared file. Show which tests each change selects and flag any omissions. Leave CI unchanged.
-
-- message_circle [Connect a coding agent](/guide/harness): Give your agent access to the same project information you use.
-
-  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/harness. Show me how to start `struo mcp` in this project's root without a project path or `--allow-run`. Ask before changing settings or granting execution access. After connection, call `struo_query_workspace` through MCP. If the root differs, stop and show both paths. Otherwise list targets through MCP. If a restart is required, explain how to resume.
-
-- reload [Automate a workflow](/guide/loops): Decide which steps to repeat and when to stop.
-
-  Read https://struo.run/docs-markdown/guide/getting-started and https://struo.run/docs-markdown/guide/loops. Ask which steps to automate, what counts as success and where a person should decide. Draft a loop using this project's actual targets. Show how to check each outcome. Ask before committing or running the loop, and leave human decisions to me.
-:::
-
-<!-- reference -->
+The quickest way to see what that means is to watch it skip something. You'll install Struo and describe one small script, in a folder you can delete afterwards. You don't need an account.
 
 ## Installation
 
-Run `struo --version` to check for an existing installation. If it's missing,
-choose the `struo` archive for your operating system and processor from the
-[latest release](https://github.com/tuist/struo/releases/latest). Verify it
-against the matching `.sha256` file, extract the executable and put it in a
-directory on your `PATH`. Ask before changing a shared installation.
+Struo is a command-line program. These commands download the latest release into `~/.local/bin`:
 
-## Check the result
+::: code-group
+```sh [macOS]
+version=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/tuist/struo/releases/latest)")
+mkdir -p ~/.local/bin
+curl -fsSL "https://github.com/tuist/struo/releases/download/$version/struo-$version-$(uname -m | sed s/arm64/aarch64/)-apple-darwin.tar.gz" | tar -xz -C ~/.local/bin
+```
 
-Some projects reveal their targets only after the first build. In a disposable
-copy, run `struo build` twice from the project root. Compare the work that ran
-on each build, then change one input and check which work runs again.
+```sh [Linux]
+version=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/tuist/struo/releases/latest)")
+mkdir -p ~/.local/bin
+curl -fsSL "https://github.com/tuist/struo/releases/download/$version/struo-$version-$(uname -m)-unknown-linux-gnu.tar.gz" | tar -xz -C ~/.local/bin
+```
+:::
 
-To find a test without running the suite, use `struo query targets` and choose
-a target that lists `test`. Run `struo --format json test <target>` twice and
-compare the `cache` field. A `hit` means Struo reused a result. A `bypass`
-means the test ran without using the cache.
+Check that your terminal can find it:
 
-To check shared caching, compare the first build of the same commit on two
-machines with empty local caches. Look for work that ran on the first machine
-and came from the shared cache on the second. A local hit alone proves nothing.
+```sh
+struo --version
+```
 
-For test selection in CI, fetch enough Git history to compare with the base
-branch. Stop if the comparison fails. An empty list of changes can run the
-whole suite. Keep the full suite on the main branch.
+If it can't, add `~/.local/bin` to your `PATH`. The [release page](https://github.com/tuist/struo/releases/latest) has the Windows download and a checksum for every file.
 
-## Next steps
+## Give it some work
 
-- [Key Concepts](/guide/concepts): understand why a task ran again.
-- [Language](/guide/language): describe what Struo can't read from your project.
-- [Infrastructure](/guide/infrastructure/): compare providers.
+You need a job worth repeating. Counting the words in *Frankenstein* will do, since anyone can download the book:
+
+```sh
+mkdir frankenstein && cd frankenstein
+curl -fsSLo book.txt https://www.gutenberg.org/cache/epub/84/pg84.txt
+```
+
+Save this next to it as `words.sh`:
+
+```sh
+#!/usr/bin/env -S struo exec -- sh
+# struo input "book.txt"
+# struo output "words.txt"
+
+echo "Counting words..."
+tr -cs 'A-Za-z' '\n' < book.txt |
+  tr 'A-Z' 'a-z' |
+  sort | uniq -c | sort -rn > words.txt
+```
+
+It's an ordinary shell script, apart from the first three lines. They hand the script to Struo and say which file it reads and which one it writes. Now run it:
+
+```sh
+chmod +x words.sh
+./words.sh
+```
+
+```text
+Counting words...
+struo: cache miss action=3dddd6db… exit=0
+```
+
+A **cache miss** means Struo had no saved result for this script and this book, so it did the counting. Open `words.txt` and you'll find that "the" wins.
+
+## Run it again
+
+Delete the result first, so there's no doubt about where the next one comes from:
+
+```sh
+rm words.txt
+./words.sh
+```
+
+```text
+Counting words...
+struo: cache hit action=3dddd6db… exit=0
+```
+
+`words.txt` is back, and nothing was counted. Struo saved the file the first time and has now put it back. Even `Counting words...` is a replay, because Struo keeps what a script prints too.
+
+## Change the book
+
+Add a line to the end, keeping a copy of the original:
+
+```sh
+cp book.txt original.txt
+echo "The end." >> book.txt
+./words.sh
+```
+
+That's a miss, as it should be: the book is different, so the old count is wrong. Now put the original back:
+
+```sh
+mv original.txt book.txt
+./words.sh
+```
+
+This one is a hit. Struo compares what's in the files, not when you saved them, and it still has the count for the original book. The same thing happens when you switch back to a branch you've already built.
+
+It can only compare the files you tell it about. If `words.sh` also read a list of words to ignore, and you forgot to name that file, editing the list would give you the old count. [Inputs and outputs](/guide/scripted/caching) explains how to catch that.
+
+## Try your own project
+
+You won't have to describe every step like this. If your project has a `Cargo.toml`, a `Package.swift` or another [file Struo can read](/guide/graph/ecosystems), it works out the steps itself:
+
+```sh
+cd path/to/your/project
+struo build
+struo build
+```
+
+The second build should have little left to do. Change one file and build again to see which parts Struo repeats.
+
+## Read next
+
+[Key concepts](/guide/concepts) puts names to what you just saw. If you'd rather start from a script you already have, go to [Scripts](/guide/scripted). And if a coding agent does your typing, [connect it to Struo](/guide/harness).

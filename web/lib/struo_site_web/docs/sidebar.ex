@@ -158,6 +158,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
     end)
   end
 
+  # Follows what Struo is: a language, the projects it reads, the commands that
+  # validate a change, and the infrastructure underneath.
   def guide_tree do
     [
       %Group{
@@ -165,61 +167,67 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         icon: "book",
         slug: "/docs/guide",
         items: [
+          %Item{label: "Why Struo", slug: "/docs/guide/why"},
           %Item{label: "Getting started", slug: "/docs/guide/getting-started"},
           %Item{label: "Key concepts", slug: "/docs/guide/concepts"},
-          %Item{label: "Connect your agent", slug: "/docs/guide/harness"},
-          %Item{label: "Why Struo", slug: "/docs/guide/why"},
+          %Item{
+            label: "Connect your agent",
+            slug: "/docs/guide/harness",
+            items: [%Item{label: "What agents can do", slug: "/docs/guide/agent-playbook"}]
+          },
           %Item{label: "Bazel alternatives", slug: "/docs/guide/bazel-alternatives"}
         ]
       },
       %Group{
-        label: "Build caching",
-        icon: "database",
+        label: "The language",
+        icon: "language",
+        slug: "/docs/guide/language",
         items: [
+          %Item{label: "Syntax", slug: "/docs/guide/syntax"},
           %Item{
-            label: "Incremental builds",
-            slug: "/docs/guide/local-execution/incremental-builds"
+            label: "Scripts",
+            slug: "/docs/guide/scripted",
+            items: [
+              %Item{label: "Inputs and outputs", slug: "/docs/guide/scripted/caching"},
+              %Item{label: "Script tools", slug: "/docs/guide/scripted/dependencies"},
+              %Item{label: "Connecting scripts", slug: "/docs/guide/scripted/connecting"},
+              %Item{label: "Input verification", slug: "/docs/guide/scripted/verification"}
+            ]
           },
-          %Item{label: "Local cache", slug: "/docs/guide/local-execution/local-cache"},
-          %Item{label: "CI build cache", slug: "/docs/guide/ci"},
-          %Item{label: "Cache misses", slug: "/docs/guide/memory/evidence"}
-        ]
-      },
-      %Group{
-        label: "Execution",
-        icon: "player_play",
-        items: [
-          %Item{label: "Memory limits", slug: "/docs/guide/local-execution/memory-limits"},
           %Item{
-            label: "Terminal integration",
-            slug: "/docs/guide/local-execution/terminal-controls"
+            label: "Graph",
+            slug: "/docs/guide/graph",
+            items: [
+              %Item{label: "Starlark", slug: "/docs/guide/graph/starlark"},
+              %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
+              %Item{
+                label: "System dependencies",
+                slug: "/docs/guide/graph/system-dependencies"
+              }
+            ]
           },
-          %Item{label: "Sound", slug: "/docs/guide/local-execution/sound"}
+          %Item{label: "Loops", slug: "/docs/guide/loops"},
+          %Item{
+            label: "Triggers",
+            slug: "/docs/guide/infrastructure/triggers",
+            status: :experimental,
+            status_note:
+              "The trigger format and worker interface are still being built and may " <>
+                "change between releases. No CI service reads triggers natively yet."
+          },
+          %Item{
+            label: "Secrets",
+            slug: "/docs/guide/security/secrets",
+            items: [
+              %Item{label: "How they're protected", slug: "/docs/guide/security"},
+              %Item{label: "Secret sources", slug: "/docs/guide/security/secret-sources"},
+              %Item{label: "Access records", slug: "/docs/guide/security/access-records"}
+            ]
+          }
         ]
       },
       %Group{
-        label: "Tests and checks",
-        icon: "circle_check",
-        items: [
-          %Item{label: "Testing", slug: "/docs/guide/graph/testing"},
-          %Item{label: "Test selection", slug: "/docs/guide/graph/test-selection"},
-          %Item{label: "Test sharding", slug: "/docs/guide/graph/test-sharding"},
-          %Item{label: "Linting", slug: "/docs/guide/graph/linting"}
-        ]
-      },
-      %Group{
-        label: "Scripts",
-        icon: "file_text",
-        slug: "/docs/guide/scripted",
-        items: [
-          %Item{label: "Inputs and outputs", slug: "/docs/guide/scripted/caching"},
-          %Item{label: "Script tools", slug: "/docs/guide/scripted/dependencies"},
-          %Item{label: "Connecting scripts", slug: "/docs/guide/scripted/connecting"},
-          %Item{label: "Input verification", slug: "/docs/guide/scripted/verification"}
-        ]
-      },
-      %Group{
-        label: "Projects",
+        label: "Your project",
         icon: "list_tree",
         items: [
           %Item{
@@ -315,37 +323,44 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
-        label: "Language",
-        icon: "language",
-        slug: "/docs/guide/language",
+        label: "Validating a change",
+        icon: "circle_check",
         items: [
           %Item{
-            label: "Graph",
-            slug: "/docs/guide/graph",
-            items: [
-              %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
-              %Item{
-                label: "System Dependencies",
-                slug: "/docs/guide/graph/system-dependencies"
-              }
-            ]
+            label: "Incremental builds",
+            slug: "/docs/guide/local-execution/incremental-builds"
           },
-          %Item{label: "Loops", slug: "/docs/guide/loops"},
-          %Item{label: "Syntax", slug: "/docs/guide/syntax"},
-          %Item{label: "Starlark", slug: "/docs/guide/graph/starlark"}
+          %Item{label: "Testing", slug: "/docs/guide/graph/testing"},
+          %Item{label: "Test selection", slug: "/docs/guide/graph/test-selection"},
+          %Item{label: "Test sharding", slug: "/docs/guide/graph/test-sharding"},
+          %Item{label: "Linting", slug: "/docs/guide/graph/linting"},
+          %Item{label: "Reviews", slug: "/docs/guide/memory/reviews"},
+          %Item{
+            label: "What ran",
+            slug: "/docs/guide/memory",
+            items: [%Item{label: "Cache misses", slug: "/docs/guide/memory/evidence"}]
+          }
         ]
       },
       %Group{
-        label: "CI workflows",
-        icon: "git_branch",
+        label: "Infrastructure",
+        icon: "server",
         items: [
           %Item{
-            label: "Triggers",
-            slug: "/docs/guide/infrastructure/triggers",
-            status: :experimental,
-            status_note:
-              "The trigger format and worker interface are still being built and may " <>
-                "change between releases. No CI service reads triggers natively yet.",
+            label: "Your computer",
+            items: [
+              %Item{label: "Local cache", slug: "/docs/guide/local-execution/local-cache"},
+              %Item{label: "Memory limits", slug: "/docs/guide/local-execution/memory-limits"},
+              %Item{
+                label: "Terminal integration",
+                slug: "/docs/guide/local-execution/terminal-controls"
+              },
+              %Item{label: "Sound", slug: "/docs/guide/local-execution/sound"}
+            ]
+          },
+          %Item{
+            label: "CI",
+            slug: "/docs/guide/ci",
             items: [
               %Item{
                 label: "GitHub Actions",
@@ -358,56 +373,29 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 icon: "buildkite"
               }
             ]
-          }
-        ]
-      },
-      %Group{
-        label: "Infrastructure",
-        icon: "server",
-        items: [
+          },
           %Item{label: "Remote cache", slug: "/docs/guide/infrastructure"},
           %Item{label: "Remote execution", slug: "/docs/guide/infrastructure/remote-execution"},
           %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
-          %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"}
-        ]
-      },
-      %Group{
-        label: "Integrations",
-        icon: "cloud_computing",
-        items: [
-          %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
           %Item{
-            label: "HTTP Cache",
-            slug: "/docs/guide/infrastructure/http-cache",
-            icon: "server"
-          },
-          %Item{
-            label: "Object Storage",
-            slug: "/docs/guide/infrastructure/object-storage",
-            icon: "database"
-          }
-        ]
-      },
-      %Group{
-        label: "Security",
-        icon: "lock",
-        slug: "/docs/guide/security",
-        items: [
-          %Item{label: "Secrets", slug: "/docs/guide/security/secrets"},
-          %Item{label: "Secret Sources", slug: "/docs/guide/security/secret-sources"},
-          %Item{label: "Access Records", slug: "/docs/guide/security/access-records"}
-        ]
-      },
-      %Group{
-        label: "Coding Agents",
-        icon: "message_circle",
-        items: [
-          %Item{label: "What Agents Can Do", slug: "/docs/guide/agent-playbook"},
-          %Item{
-            label: "Memory",
-            slug: "/docs/guide/memory",
+            label: "Integrations",
             items: [
-              %Item{label: "Reviews", slug: "/docs/guide/memory/reviews"}
+              %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
+              %Item{
+                label: "Bazel Remote APIs",
+                slug: "/docs/guide/infrastructure/reapi",
+                icon: "server"
+              },
+              %Item{
+                label: "HTTP Cache",
+                slug: "/docs/guide/infrastructure/http-cache",
+                icon: "server"
+              },
+              %Item{
+                label: "Object Storage",
+                slug: "/docs/guide/infrastructure/object-storage",
+                icon: "database"
+              }
             ]
           }
         ]

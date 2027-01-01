@@ -6,7 +6,7 @@ defmodule StruoSiteWeb.LlmsControllerTest do
     site = StruoSiteWeb.Endpoint.url()
 
     assert body =~ ~r/\A# Struo\n\n> /
-    assert body =~ "## Scripts\n"
+    assert body =~ "## The language\n"
     assert body =~ "- [Getting Started](#{site}/docs-markdown/guide/getting-started): "
 
     for "/docs/" <> path <- StruoSiteWeb.Docs.paths() do
@@ -17,7 +17,7 @@ defmodule StruoSiteWeb.LlmsControllerTest do
     assert body =~ "(#{site}/compare-markdown/mr-boxington): "
 
     {connection, _} = :binary.match(body, "/guide/harness)")
-    {providers, _} = :binary.match(body, "## Integrations")
+    {providers, _} = :binary.match(body, "## Infrastructure")
     assert body =~ "## Providers\n"
     assert body =~ "## Provider contracts\n"
     assert connection < providers

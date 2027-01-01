@@ -33,9 +33,9 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "a group with its own page doesn't list that page again" do
     groups = Sidebar.groups()
-    scripts = Enum.find(groups, &(&1.slug == "/docs/guide/scripted"))
+    language = Enum.find(groups, &(&1.slug == "/docs/guide/language"))
 
-    assert Enum.count(Sidebar.pages(scripts), &(&1.slug == scripts.slug)) == 1
+    assert Enum.count(Sidebar.pages(language), &(&1.slug == language.slug)) == 1
 
     for group <- groups, group.slug do
       refute Enum.any?(group.items, &(&1.slug == group.slug or &1.label == "Overview"))
@@ -60,16 +60,16 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "infrastructure providers are their own group: Tuist, then the rest by name" do
     infrastructure = Enum.find(Sidebar.guide_tree(), &(&1.label == "Infrastructure"))
-    providers = Enum.find(Sidebar.guide_tree(), &(&1.label == "Integrations"))
+    providers = Enum.find(infrastructure.items, &(&1.label == "Integrations"))
 
     assert Enum.map(providers.items, & &1.label) == [
              "Tuist",
+             "Bazel Remote APIs",
              "HTTP Cache",
              "Object Storage"
            ]
 
     assert Enum.all?(providers.items, &is_binary(&1.icon))
-    assert Enum.any?(infrastructure.items, &(&1.slug == "/docs/guide/infrastructure/reapi"))
 
     for provider <- providers.items do
       assert File.exists?(
@@ -84,7 +84,7 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
   end
 
   test "test selection and sharding are guides of their own, not a provider's" do
-    testing = Enum.find(Sidebar.guide_tree(), &(&1.label == "Tests and checks"))
+    testing = Enum.find(Sidebar.guide_tree(), &(&1.label == "Validating a change"))
     slugs = Enum.map(testing.items, & &1.slug)
 
     assert "/docs/guide/graph/test-selection" in slugs

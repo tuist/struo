@@ -1,71 +1,72 @@
 # Why Struo
 
-When a script generates code for a library, who remembers to run it before the tests? Struo tracks that dependency so a change to the script can trigger both steps.
+Struo is a language for automation. You use it to describe the work that tells you, or your agent, whether a change is good: building the project, running its tests, checking the code. Where that work runs is a separate decision.
 
-Struo reads your [existing project files](/guide/graph/ecosystems). You only describe the connections they leave out.
-
-If one tool already covers your project and everything runs in seconds, keep it.
-
-::: cards
-- file_text [Try one existing script](/reference/checks): Check whether caching one task would help before changing your build setup.
-
-  Read https://struo.run/docs-markdown/guide/scripted and https://struo.run/docs-markdown/reference/checks. Find one existing script whose result we rebuild, and propose a small local caching experiment. Keep our native project files and CI setup unchanged.
-
-  Ask me to choose the script before editing. Inspect it and its dependencies for side effects; stop if running it would deploy, send data, or change anything outside this project. Add only the input and output declarations it needs. Run it twice and report the commands, output paths, and whether the second run was a cache hit. Keep changes local, do not commit or push, and report any missing prerequisites instead of configuring shared infrastructure.
-:::
-
-<!-- reference -->
-
-## One project, many graphs
-
-Every project is a graph of things that depend on each other. Today that graph is
-split into pieces that can't see one another:
-
-| Graph | Where it's written |
-| --- | --- |
-| CI jobs | `.github/workflows`, `.gitlab-ci.yml` |
-| Builds and tests | An Xcode project, `CMakeLists.txt`, `turbo.json` |
-| Project dependencies | `Cargo.toml`, `go.mod`, `package.json` |
-| System dependencies | `Brewfile`, a tool-version file, a setup script |
-
-None of these files describes the whole project, so it's hard to optimize. People
-connect the pieces by hand, and anything built on top has to learn every format first.
-
-**Struo is one [graph](/guide/graph/) that can integrate the ones you have.** It reads
-the projects it understands, and you declare the rest beside them. People, CI, and
-[coding agents](/guide/harness) then ask one graph the same questions, such as which
-tests a change affects, and reuse the same results.
+Most automation doesn't separate the two.
 
 ## Your automation belongs to your provider
 
-Every CI service has its own workflow language, so leaving one means rewriting your
-automation for the next. Caching and observability are then added on top, each with
-its own setup. The longer you stay, the more it costs to leave.
+Automation usually lives in a CI workflow, written in the format of the service that runs it. Move to another service and you rewrite it.
 
-**Struo separates the work from where it runs.** You describe the work once, and
-name your [infrastructure provider](/guide/infrastructure/) in one place. To change
-providers, you change that declaration. Your automation stays the same.
+It's also hard to use from anywhere else. Developers want to know whether a change works before they push it, and so do coding agents, which may check their work many times before they finish. Neither should have to push a commit and wait for CI to find out, or keep a second copy of the same steps to run locally.
 
-## Build systems ask you to start over
+With Struo, the description lives in your repository and belongs to your project. This one describes the tests for a shopping cart, written with Vitest:
 
-Build systems such as Bazel proved what a single graph can do. But they don't build
-on the graphs you have. They need your project described again in their own files,
-which you write or generate, and then keep up to date.
+```starlark
+vitest_test(
+    name = "cart_tests",
+    srcs = ["cart/**/*.js"],
+)
+```
 
-**Struo starts from what's already there.** It reads
-[the projects it understands](/guide/graph/ecosystems), such as a Cargo workspace or
-an Xcode project, and your existing tools keep working. You write Struo's
-[language](/guide/language) only for what those files don't say, and you can start
-with [a single script](/guide/scripted/).
+You, your agent and CI all run it the same way:
+
+```sh
+struo test cart_tests
+```
+
+## A description can be optimized
+
+A shell script tells the computer what to do, one line after another. Nothing in it says which lines depend on each other, or what each one reads. All a CI service can do is run it from top to bottom.
+
+The description above says more. It names the files the tests read, so Struo knows when their result can change. That opens up choices a list of commands doesn't:
+
+- If those files haven't changed, Struo can reuse the last result.
+- If a change only touches files that belong to other tests, it can leave these out.
+- If two pieces of work don't need each other, it can run them at the same time.
+- If the work should run on another computer, it knows which files to send.
+
+You don't write any of that into your automation. As Struo gets better at it, work you've already described gets faster too.
+
+## Choose the infrastructure separately
+
+Nothing in `cart_tests` mentions a service, because the tests don't need one. They run on your computer. When you want to share results with your team, name an [infrastructure provider](/guide/infrastructure) next to it:
+
+```starlark
+infrastructure(
+    name = "team_cache",
+    kind = "http_cache",
+    url = "https://cache.example.com",
+    auth = {"kind": "bearer", "token_env": "BUILD_CACHE_TOKEN"},
+)
+
+use_infrastructure(cache = {"provider": "team_cache"})
+```
+
+Change providers and you change this part. The tests stay as they are, and so does the command that runs them. Running work on a provider's computers works the same way, with [`--remote`](/guide/infrastructure/remote-execution) added to the command.
+
+That also leaves providers free to compete on being fast, cheap or reliable, instead of on how hard they are to leave.
+
+## Keep the projects you have
+
+Much of your project is already described, in a `Cargo.toml`, a `Package.swift` or an Xcode project. Struo [reads those files](/guide/graph/ecosystems), so you don't have to describe the same thing twice. You use [the language](/guide/language) for what they leave out.
+
+You can also start smaller than that, with [one script](/guide/scripted).
 
 ## When you don't need Struo
 
-If one tool covers your whole project and everything runs in seconds, keep it. The
-same goes for a Bazel graph that your team already trusts.
+If one tool covers your whole project and everything runs in seconds, keep it. The same goes for a Bazel setup your team already trusts.
 
-## Next steps
+## Read next
 
-- [Connect your agent](/guide/harness): see what Struo recognizes in your project.
-- [Scripts](/guide/scripted/): reuse the result of a script you already run.
-- [Bazel Alternatives](/guide/bazel-alternatives): compare Struo with other build
-  systems.
+[Getting started](/guide/getting-started) shows Struo skip work it has already done. [Key concepts](/guide/concepts) explains the words the rest of the documentation uses. If you're weighing up other build systems, see [Bazel alternatives](/guide/bazel-alternatives).

@@ -99,6 +99,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
   test "serves infrastructure provider guides and contracts", %{conn: conn} do
     providers =
       StruoSiteWeb.Docs.Sidebar.guide_tree()
+      |> Enum.flat_map(& &1.items)
       |> Enum.find(&(&1.label == "Integrations"))
 
     for provider <- providers.items do
@@ -205,7 +206,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
   end
 
   test "a page's structured data places it in the docs hierarchy", %{conn: conn} do
-    html = conn |> get(~p"/docs/guide/memory/reviews") |> html_response(200)
+    html = conn |> get(~p"/docs/guide/loops") |> html_response(200)
 
     [json] =
       Regex.run(~r{<script type="application/ld\+json">(.*?)</script>}s, html,
@@ -215,14 +216,14 @@ defmodule StruoSiteWeb.DocsLiveTest do
     graph = Jason.decode!(json)["@graph"]
     site = StruoSiteWeb.Endpoint.url()
 
-    assert %{"headline" => "Know Whether a Review Still Applies"} =
+    assert %{"headline" => "Loops"} =
              Enum.find(graph, &(&1["@type"] == "TechArticle"))
 
     assert Enum.find(graph, &(&1["@type"] == "BreadcrumbList"))["itemListElement"]
            |> Enum.map(&{&1["position"], &1["name"], &1["item"]}) == [
              {1, "Documentation", site <> "/docs"},
-             {2, "Memory", site <> "/docs/guide/memory"},
-             {3, "Reviews", site <> "/docs/guide/memory/reviews"}
+             {2, "The language", site <> "/docs/guide/language"},
+             {3, "Loops", site <> "/docs/guide/loops"}
            ]
   end
 
