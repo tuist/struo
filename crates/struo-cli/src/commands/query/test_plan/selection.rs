@@ -245,6 +245,13 @@ pub(super) fn default_selection_report(
         .collect::<Vec<_>>();
     if roots.is_empty() {
         tests = all_tests(graph, "no discovered workspace root; include test target");
+    } else if tests.is_empty() {
+        // Resolvers unrelated to testing must not hide manifest tests or
+        // promote generated dependency tests into the default scope.
+        tests = all_tests(
+            graph.iter().filter(|target| target.generated_by.is_none()),
+            "declared test outside discovered workspace roots",
+        );
     }
     Ok(TestSelectionReport {
         schema: TEST_SELECTION_SCHEMA.to_string(),
@@ -388,9 +395,12 @@ fn normalize_changed_paths(paths: &[String]) -> Vec<String> {
     normalized
 }
 
-fn all_tests(graph: &[GraphTarget], reason: &str) -> Vec<AffectedTestRecord> {
+fn all_tests<'a>(
+    graph: impl IntoIterator<Item = &'a GraphTarget>,
+    reason: &str,
+) -> Vec<AffectedTestRecord> {
     graph
-        .iter()
+        .into_iter()
         .filter(|target| has_verb(target, "test"))
         .map(|target| AffectedTestRecord {
             id: target.label.id.clone(),
