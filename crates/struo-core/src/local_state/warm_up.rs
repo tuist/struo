@@ -169,6 +169,18 @@ impl WarmUp {
         }
     }
 
+    /// The right to fill state, which one of the checkouts that share `cache`
+    /// has until it drops the file. `None` while another one has it.
+    pub fn take_turn(&self, cache: &Path) -> Result<Option<File>> {
+        fs::create_dir_all(cache)?;
+        let file = lock_file(&cache.join("warm-up.lock"))?;
+        match try_lock(&file, true) {
+            Ok(()) => Ok(Some(file)),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     #[must_use]
     pub fn interrupted(&self) -> bool {
         !self.marker().exists()
