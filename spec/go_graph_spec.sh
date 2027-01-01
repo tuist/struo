@@ -9,6 +9,24 @@ Describe 'Go graph'
     ! command -v go >/dev/null 2>&1
   }
 
+  It 'appends CLI arguments after declared Go arguments'
+    Skip if 'Go toolchain unavailable on this host' go_toolchain_unavailable
+    printf 'module example.test/app\n\ngo 1.24.0\n' > "$WORKSPACE/go.mod"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+go_binary(name = "App", srcs = ["main.go"], package = ".", args = ["declared"])
+EOF
+    cat > "$WORKSPACE/main.go" <<'EOF'
+package main
+import ("fmt"; "os")
+func main() { fmt.Printf("%q\n", os.Args[1:]) }
+EOF
+
+    When call struo --format json run App -- --flag 'two words'
+    The status should be success
+    The stdout should be present
+    The contents of file "$WORKSPACE/.struo/out/App/run/stdout.log" should equal '["declared" "--flag" "two words"]'
+  End
+
   go_read_only_replay_unavailable() {
     case "$(uname -s)" in Linux|Darwin) return 1 ;; esac
     return 0
