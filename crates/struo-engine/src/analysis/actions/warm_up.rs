@@ -2,6 +2,7 @@
 //! a time nobody waits for them, and keeps nothing but the state.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use struo_core::{
 use struo_frontend::analysis::DeclaredAction;
 
 use super::{local_reuse, lowering};
+use crate::analysis::source_digest_cache::SourceDigestCache;
 
 /// A warm-up is a bet that the checkout gets edited. This bounds the stake on
 /// a machine that only ever builds once.
@@ -211,6 +213,7 @@ pub fn run<'a>(
         if quiet.wait(&limits).await == Some(Stop::Interrupted) {
             return Ok(());
         }
+        settle_outputs(workspace, &resources, &limits).await?;
         let Some(manager) = LocalExecutionState::open_if_idle(workspace, config.max_size)? else {
             return Ok(());
         };
@@ -291,6 +294,41 @@ async fn store_outputs(
             }
         }
         let _ = tokio::fs::remove_file(&request).await;
+    }
+    Ok(())
+}
+
+/// Read the outputs the next build would otherwise read before it starts.
+async fn settle_outputs(
+    workspace: &Path,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+) -> Result<()> {
+    let lease = resources
+        .acquire(
+            struo_core::Executor::Local,
+            &struo_core::ResourceRequest::default(),
+        )
+        .await;
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (workspace, stop) = (workspace.to_path_buf(), Arc::clone(&stopped));
+    let marker = limits.session.marker();
+    let settle = lease.run_blocking(move || {
+        let started = Instant::now();
+        SourceDigestCache::open(&workspace).settle_outputs(&workspace, || {
+            stop.load(Ordering::Acquire) || !marker.exists()
+        });
+        tracing::debug!(
+            duration_ms = started.elapsed().as_millis(),
+            "checked the outputs of the last build"
+        );
+    });
+    tokio::select! {
+        biased;
+        // A build waits for this process, and a large output takes a while to
+        // read. The thread saves nothing once it is told to stop.
+        _ = limits.reached() => stopped.store(true, Ordering::Release),
+        settled = settle => settled?,
     }
     Ok(())
 }

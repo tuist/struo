@@ -1507,6 +1507,16 @@ fn a_build_fills_state_in_the_background_for_the_first_edit() {
     assert_eq!(warmed.value(), "clean/A", "the real output stays");
     // A change there would make the next build check every output again.
     assert_eq!(modified(), built, "so does its directory");
+    let digests: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(warmed.root.path().join(".struo/source-digests.json")).unwrap(),
+    )
+    .unwrap();
+    let output = &digests["output_entries"][".struo/out/app/value"]["fingerprint"];
+    assert!(output.is_object(), "{digests}");
+    assert!(
+        output["unsettled"].is_null(),
+        "the next build would read it again: {output}"
+    );
     warmed.write("source", "B");
     assert_eq!(warmed.build(&[]), "A/B");
 
