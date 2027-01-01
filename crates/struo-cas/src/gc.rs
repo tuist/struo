@@ -11,6 +11,10 @@ use crate::{ActionResult, Cas, Digest, Error, Result};
 /// runs alongside a collection finishes well within it.
 pub const AUTOMATIC_GC_GRACE: Duration = Duration::from_hours(1);
 
+/// A process that is killed leaves the file it was writing. Nobody else can
+/// tell such a file from one in use, except by how long it lies there.
+const ABANDONED_AFTER: Duration = Duration::from_hours(24);
+
 impl Cas {
     /// Reclaim disk space until the store fits within `max_bytes`.
     ///
@@ -42,6 +46,9 @@ impl Cas {
     /// real pass would reclaim.
     pub async fn gc(&self, max_bytes: u64, grace: Duration, dry_run: bool) -> Result<GcReport> {
         let started = SystemTime::now();
+        if !dry_run {
+            self.remove_abandoned().await;
+        }
         let cutoff = started.checked_sub(grace).unwrap_or(SystemTime::UNIX_EPOCH);
         let blobs_dir = self.blobs_dir();
         let actions_dir = self.actions_dir();
@@ -156,6 +163,23 @@ impl Cas {
             removed,
             dry_run,
         })
+    }
+
+    /// Remove what killed processes left behind. No size counts these files, so
+    /// a store within its budget needs this too. Best effort: a file that stays
+    /// is found again the next time.
+    pub(crate) async fn remove_abandoned(&self) {
+        let Some(cutoff) = SystemTime::now().checked_sub(ABANDONED_AFTER) else {
+            return;
+        };
+        let Ok(mut entries) = fs::read_dir(self.scratch_dir()).await else {
+            return;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if let Err(error) = remove_if_expired(&entry.path(), cutoff).await {
+                tracing::debug!(%error, "could not remove an abandoned file");
+            }
+        }
     }
 }
 
@@ -742,6 +766,30 @@ mod tests {
         cas.gc(0, Duration::ZERO, false).await.unwrap();
 
         assert!(orphan.exists());
+    }
+
+    #[tokio::test]
+    async fn gc_removes_what_a_killed_process_was_writing() {
+        let tmp = TempDir::new().unwrap();
+        let cas = Cas::open(tmp.path());
+        fs::create_dir_all(cas.scratch_dir()).await.unwrap();
+        let written = |name: &str, hours| {
+            let path = cas.scratch_dir().join(name);
+            std::fs::write(&path, b"partial").unwrap();
+            filetime_set(&path, SystemTime::now() - Duration::from_hours(hours));
+            path
+        };
+        let abandoned = written("zstd-old", 25);
+        let in_use = written("zstd-new", 23);
+
+        cas.gc(u64::MAX, Duration::ZERO, true).await.unwrap();
+        assert!(abandoned.exists(), "a dry run deletes nothing");
+        crate::CacheProvider::Local(cas)
+            .maybe_evict_over_cap(u64::MAX, Duration::ZERO)
+            .await
+            .unwrap();
+        assert!(!abandoned.exists());
+        assert!(in_use.exists());
     }
 
     /// Set the modified time on `path`. Kept local to the test module so

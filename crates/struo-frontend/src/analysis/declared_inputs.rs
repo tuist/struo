@@ -42,6 +42,15 @@ impl DeclaredInputs {
         Self(inputs.into_iter().flat_map(|inputs| inputs.0).collect())
     }
 
+    /// These declarations minus the direct entries in `paths`. A path that only
+    /// a shared set holds stays.
+    #[must_use]
+    pub fn without(mut self, paths: &HashSet<&String>) -> Self {
+        self.0
+            .retain(|entry| !matches!(entry, Entry::String(path) if paths.contains(path)));
+        self
+    }
+
     pub(super) fn unpack(value: Value<'_>, field: &str) -> Result<Self> {
         let entry = |value: Value<'_>| -> Result<Entry> {
             if let Some(item) = value.unpack_str() {
