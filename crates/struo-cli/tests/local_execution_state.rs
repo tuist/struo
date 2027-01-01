@@ -1861,3 +1861,26 @@ fn an_output_that_does_not_fit_on_the_disk_is_built_again() {
     let (again, compiled) = rebuild(&fixture, &source);
     assert!(compiled && again.contains(&source));
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn checkouts_fill_their_state_one_after_another() {
+    let first = WarmFixture::new("slow");
+    let mut second = WarmFixture::new("slow");
+    second.home = tempfile::tempdir_in(first.home.path()).unwrap();
+    let shared = first.home.path().join("cache");
+    std::os::unix::fs::symlink(&shared, second.home.path().join("cache")).unwrap();
+    first.demand("0");
+    second.demand("0");
+    first.build(&[]);
+    first.wait_until("the warm-up never started", |_| first.compiler().is_some());
+    second.build(&[]);
+    // Longer than a warm-up waits before it starts its first command.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert!(second.compiler().is_none(), "two compilers ran at once");
+    first.write("released", "");
+    second.write("released", "");
+    second.wait_until("the second never got its turn", warm_up_idle);
+    second.write("source", "B");
+    assert_eq!(second.build(&[]), "slow/B");
+}
