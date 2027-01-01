@@ -347,8 +347,10 @@ impl Run {
                         "a person answers it on the server".to_string()
                     } else {
                         format!(
-                            "answer with `struo loop answer {} {name} <json>`",
-                            self.record.loop_target
+                            "answer with `struo loop answer {} {} <json>{}`",
+                            super::shell_word(&self.record.loop_target),
+                            super::shell_word(name),
+                            super::input_hint(&self.spec, &self.record)
                         )
                     };
                     self.wait_on(
