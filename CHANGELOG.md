@@ -48,6 +48,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- On Linux, scripts with `# struo use` can resolve `localhost` and write to
+  a private home directory. The sandbox keeps host process information hidden,
+  so tools that read resident memory from `/proc/self/stat` see zero. Update
+  remote workers alongside the CLI before running isolated tools.
 - `struo edit refresh-toolchain-facts` now rejects `--add-set` and `--prune-sets`, which had no effect. Remove them from scripts and omit `add_set` and `prune_sets` from `struo_refresh_toolchain_facts` calls.
 - Swift package builds can compile independent libraries together and use
   multiple compiler jobs for larger modules.

@@ -1277,7 +1277,7 @@ async fn isolated_runtime_contract_is_checked_locally_and_remotely() {
                 "{result:?}"
             );
         }
-        let stale = r#"    env["STRUO_TOOL_SANDBOX_V3"] = _json_encode({"/bin/sh": "stale"})
+        let stale = r#"    env["STRUO_TOOL_SANDBOX_V4"] = _json_encode({"/bin/sh": "stale"})
     out ="#;
         fs::write(
             root.path().join("consumer.star"),
