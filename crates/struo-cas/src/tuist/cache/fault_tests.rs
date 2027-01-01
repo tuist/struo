@@ -399,9 +399,11 @@ async fn an_oversized_streamed_read_is_cut_off_at_its_declared_size() {
     let (_temp, server, _url, published, reader) = setup().await;
     server.0.lock().await.read_suffix = vec![0; 4096];
     let remote = reader.remote_blob_digest(&published.output).await.unwrap();
-    let error = retry::grpc("get blob", || reader.stage_remote_blob(&remote, "get blob"))
-        .await
-        .unwrap_err();
+    let error = retry::grpc(&reader, "get blob", || {
+        reader.stage_remote_blob(&remote, "get blob")
+    })
+    .await
+    .unwrap_err();
     assert!(error.is_corrupt(), "{error}");
 }
 

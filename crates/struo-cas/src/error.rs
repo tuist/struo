@@ -58,6 +58,18 @@ pub enum Error {
         /// Message reported by the remote.
         message: String,
     },
+    /// A classified failure from a named infrastructure instance.
+    #[error("cache provider `{provider}` failed during `{operation}`: {message}")]
+    NamedRemoteFailure {
+        /// Configured instance name rather than the transport's static label.
+        provider: String,
+        /// Operation being attempted.
+        operation: &'static str,
+        /// What the failure says about the remote tier.
+        kind: ErrorKind,
+        /// Message reported by the remote.
+        message: String,
+    },
 }
 
 /// What a failure says about the cache, independent of where it happened.
@@ -104,7 +116,7 @@ impl Error {
             Self::Io { .. } => ErrorKind::Io,
             Self::InvalidConfig { .. } => ErrorKind::Misconfigured,
             Self::Remote { .. } => ErrorKind::Other,
-            Self::RemoteFailure { kind, .. } => *kind,
+            Self::RemoteFailure { kind, .. } | Self::NamedRemoteFailure { kind, .. } => *kind,
         }
     }
 

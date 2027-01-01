@@ -59,8 +59,10 @@ impl TuistCache {
             let digest = &digests[0];
             if bytes > limit {
                 let started = Instant::now();
-                let staged =
-                    retry::grpc(operation, || self.stage_remote_blob(digest, operation)).await?;
+                let staged = retry::grpc(self, operation, || {
+                    self.stage_remote_blob(digest, operation)
+                })
+                .await?;
                 let local = self.local.commit_staged(staged).await?;
                 self.mirrored_blobs
                     .lock()
@@ -74,14 +76,15 @@ impl TuistCache {
                 self.mirror_reapi_blob(digest, operation).await?,
             )]);
         }
-        retry::grpc(operation, || async {
+        retry::grpc(self, operation, || async {
             let started = Instant::now();
             let Some(batch) = self.read_download_batch(digests.clone(), bytes).await? else {
                 let mut mirrored = Vec::new();
                 for digest in &digests {
-                    let staged =
-                        retry::grpc(operation, || self.stage_remote_blob(digest, operation))
-                            .await?;
+                    let staged = retry::grpc(self, operation, || {
+                        self.stage_remote_blob(digest, operation)
+                    })
+                    .await?;
                     let local = self.local.commit_staged(staged).await?;
                     self.mirrored_blobs
                         .lock()

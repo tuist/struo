@@ -606,7 +606,7 @@ impl TuistCache {
         }
         let _flight = flight;
         let started = Instant::now();
-        retry::grpc("get blob", || {
+        retry::grpc(self, "get blob", || {
             self.stream_remote_blob(digest, &remote_digest, guard.clone())
         })
         .await?;
@@ -742,10 +742,13 @@ impl TuistCache {
         }) else {
             return Ok(None);
         };
-        let Some(result) = decode_action_result_metadata(&remote)? else {
+        let Some(result) =
+            decode_action_result_metadata(&remote).map_err(|e| self.provider_error(e))?
+        else {
             return self.reapi_to_struo_action_result(remote).await.map(Some);
         };
-        let mappings = remote_blob_mappings(&remote, &result)?;
+        let mappings =
+            remote_blob_mappings(&remote, &result).map_err(|e| self.provider_error(e))?;
         self.known_remote_blobs.lock().await.extend(mappings);
         Ok(Some(result))
     }
@@ -884,7 +887,24 @@ impl TuistCache {
         self.local_only.active()
     }
 
-    /// The provider named in errors and notices.
+    pub(super) fn provider_error(&self, error: Error) -> Error {
+        match error {
+            Error::RemoteFailure {
+                provider: PROVIDER_NAME,
+                operation,
+                kind,
+                message,
+            } if self.config.provider_name != PROVIDER_NAME => Error::NamedRemoteFailure {
+                provider: self.config.provider_name.clone(),
+                operation,
+                kind,
+                message,
+            },
+            other => other,
+        }
+    }
+
+    /// The provider kind used for credential notices.
     fn provider_label(&self) -> &'static str {
         if self.generic.is_some() {
             "reapi"
@@ -1130,7 +1150,9 @@ impl TuistCache {
         &self,
         result: reapi::ActionResult,
     ) -> Result<ActionResult> {
-        if let Some(native) = decode_action_result_metadata(&result)? {
+        if let Some(native) =
+            decode_action_result_metadata(&result).map_err(|e| self.provider_error(e))?
+        {
             self.remember_remote_action_result_blobs(&result, &native)
                 .await?;
             return Ok(native);
@@ -1184,7 +1206,7 @@ impl TuistCache {
         remote: &reapi::ActionResult,
         native: &ActionResult,
     ) -> Result<()> {
-        let mappings = remote_blob_mappings(remote, native)?;
+        let mappings = remote_blob_mappings(remote, native).map_err(|e| self.provider_error(e))?;
         let remote_digests = mappings.values().cloned().collect();
         if let Some(missing) = self.find_missing_reapi_blobs(remote_digests).await? {
             let native = mappings
@@ -1241,7 +1263,9 @@ impl TuistCache {
             tracing::debug!(action_digest = %action, "action cache miss");
             return Ok(None);
         };
-        let Some(result) = decode_action_result_metadata(&remote)? else {
+        let Some(result) =
+            decode_action_result_metadata(&remote).map_err(|e| self.provider_error(e))?
+        else {
             // A result without native digests can only be mirrored whole.
             let result = match self.reapi_to_struo_action_result(remote).await {
                 Ok(result) => result,
@@ -1255,7 +1279,8 @@ impl TuistCache {
                 remote_unchecked: false,
             }));
         };
-        let mappings = remote_blob_mappings(&remote, &result)?;
+        let mappings =
+            remote_blob_mappings(&remote, &result).map_err(|e| self.provider_error(e))?;
         let inlined = [
             (result.stdout.as_ref(), remote.stdout_raw.as_slice()),
             (result.stderr.as_ref(), remote.stderr_raw.as_slice()),
@@ -1324,8 +1349,10 @@ impl TuistCache {
         }
         let started = Instant::now();
         if digest.size_bytes > download::IN_MEMORY_BLOB_LIMIT {
-            let staged =
-                retry::grpc(operation, || self.stage_remote_blob(digest, operation)).await?;
+            let staged = retry::grpc(self, operation, || {
+                self.stage_remote_blob(digest, operation)
+            })
+            .await?;
             let size = staged.len();
             let local_digest = self.local.commit_staged(staged).await?;
             transfer::record(
@@ -1397,7 +1424,7 @@ impl TuistCache {
             }],
             digest_function: SHA256_DIGEST_FUNCTION,
         };
-        retry::grpc(operation, || {
+        retry::grpc(self, operation, || {
             let mut client = client.clone();
             let request = request.clone();
             async move {
@@ -1458,7 +1485,7 @@ impl TuistCache {
                 requests,
                 digest_function: SHA256_DIGEST_FUNCTION,
             };
-            retry::grpc(operation, || {
+            retry::grpc(self, operation, || {
                 let mut client = client.clone();
                 let request = request.clone();
                 async move {
@@ -1492,7 +1519,7 @@ impl TuistCache {
         bytes: &[u8],
         operation: &'static str,
     ) -> Result<()> {
-        retry::grpc(operation, || {
+        retry::grpc(self, operation, || {
             self.write_reapi_blob_stream_attempt(digest, bytes, operation)
         })
         .await
@@ -1567,7 +1594,7 @@ impl TuistCache {
         path: &Path,
         operation: &'static str,
     ) -> Result<()> {
-        retry::grpc(operation, || {
+        retry::grpc(self, operation, || {
             self.write_reapi_blob_file_stream_attempt(digest, path, operation)
         })
         .await
@@ -1703,7 +1730,7 @@ impl TuistCache {
         let request = reapi::GetCapabilitiesRequest {
             instance_name: self.instance_name(),
         };
-        let response = retry::grpc("discover capabilities", || {
+        let response = retry::grpc(self, "discover capabilities", || {
             let mut client = client.clone();
             let request = request.clone();
             async move {
@@ -1739,7 +1766,7 @@ impl TuistCache {
             blob_digests: vec![digest.clone()],
             digest_function: SHA256_DIGEST_FUNCTION,
         };
-        let response = retry::grpc("head blob", || {
+        let response = retry::grpc(self, "head blob", || {
             let mut client = client.clone();
             let request = request.clone();
             async move {
@@ -1782,7 +1809,7 @@ impl TuistCache {
             blob_digests: digests,
             digest_function: SHA256_DIGEST_FUNCTION,
         };
-        let response = retry::grpc(operation, || {
+        let response = retry::grpc(self, operation, || {
             let mut client = client.clone();
             let request = request.clone();
             async move {
@@ -1837,7 +1864,7 @@ impl TuistCache {
             ],
             ..plain.clone()
         });
-        retry::grpc(operation, || {
+        retry::grpc(self, operation, || {
             let client = client.clone();
             let plain = plain.clone();
             let inlined = inlined.clone();
@@ -1891,7 +1918,7 @@ impl TuistCache {
         let entry = prost::Message::encoded_len(&request);
         let response_limit = (entry + ENTRY_ECHO_SLACK).min(METADATA_RESPONSE_LIMIT);
         let client = ActionCacheClient::new(channel).max_decoding_message_size(response_limit);
-        retry::grpc(operation, || {
+        retry::grpc(self, operation, || {
             let mut client = client.clone();
             let request = request.clone();
             async move {
