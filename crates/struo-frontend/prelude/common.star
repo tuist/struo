@@ -1,3 +1,22 @@
+# Returns to the latest choice among `causes` that has a version left to try.
+# Without causes, that is the latest choice.
+def _solver_backjump(frames, bindings, causes):
+    for _ in range(len(frames)):
+        frame = frames.pop()
+        bindings.pop(frame["key"])
+        if causes != None:
+            if frame["key"] not in causes:
+                continue
+            frame["causes"].update(causes)
+        else:
+            frame["unexplained"] = True
+        if frame["remaining"]:
+            bindings[frame["key"]] = frame["remaining"].pop()
+            frames.append(frame)
+            return True
+        causes = None if frame["unexplained"] else {key: True for key in frame["causes"] if key != frame["key"]}
+    return False
+
 def _action_history(ctx, ecosystem, step, variants = []):
     owner = (ctx.get("label") or {}).get("id") or ""
     if not owner:
