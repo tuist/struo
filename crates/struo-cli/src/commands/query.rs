@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::{anyhow, Context, Result};
 use serde::Serialize;
@@ -374,18 +375,29 @@ pub async fn expression(workspace: &Path, output: Output, query: &str) -> Result
     write_body(output, || expression::render_human(&result), &result).await
 }
 
-pub async fn script(workspace: &Path, output: Output, path: &str) -> Result<()> {
+pub async fn script(workspace: &Path, output: Output, path: &str) -> Result<ExitCode> {
     script::inspect(workspace, output, path).await
 }
 
-pub async fn validate_workspace(workspace: &Path, output: Output) -> Result<()> {
+/// An invalid result exits 1. A validation that could not run is an error,
+/// which exits 2.
+pub(crate) fn validation_exit_code(valid: bool) -> ExitCode {
+    if valid {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+pub async fn validate_workspace(workspace: &Path, output: Output) -> Result<ExitCode> {
     let validation = workspace_validation(workspace)?;
     write_body(
         output,
         || render_workspace_validation(&validation),
         &validation,
     )
-    .await
+    .await?;
+    Ok(validation_exit_code(validation.valid))
 }
 
 pub async fn validate_actions(
@@ -394,7 +406,7 @@ pub async fn validate_actions(
     target: &str,
     verb: &str,
     action: Option<usize>,
-) -> Result<()> {
+) -> Result<ExitCode> {
     let xdg = struo_core::Xdg::from_env();
     let cache = crate::cache_provider::resolve(workspace, &xdg)?;
     let validation =
@@ -405,7 +417,8 @@ pub async fn validate_actions(
         || render_action_validation_human(&validation),
         &validation,
     )
-    .await
+    .await?;
+    Ok(validation_exit_code(validation.valid))
 }
 
 fn render_action_validation_human(
@@ -472,14 +485,15 @@ pub(crate) fn external_source_value(url: &str, max_bytes: usize) -> Result<serde
     )?)?)
 }
 
-pub async fn validate_module(workspace: &Path, output: Output, path: &str) -> Result<()> {
+pub async fn validate_module(workspace: &Path, output: Output, path: &str) -> Result<ExitCode> {
     let validation = module_validation(workspace, path)?;
     write_body(
         output,
         || render_module_validation(&validation),
         &validation,
     )
-    .await
+    .await?;
+    Ok(validation_exit_code(validation.valid))
 }
 
 pub(crate) fn module_validation_value(workspace: &Path, path: &str) -> Result<serde_json::Value> {
@@ -1600,13 +1614,14 @@ pub async fn validate_target(
     workspace: &Path,
     output: Output,
     file: Option<PathBuf>,
-) -> Result<()> {
+) -> Result<ExitCode> {
     let raw = read_json_input(file)?;
     let input: ValidateTargetInput = serde_json::from_str(&raw)
         .context("validate-target input is not valid JSON matching `{ \"target\": { ... } }`")?;
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
     let diagnostics = struo_frontend::validate_target(&input.target, &schemas);
-    let result = if diagnostics.is_empty() {
+    let valid = diagnostics.is_empty();
+    let result = if valid {
         ValidateResult::Valid { valid: true }
     } else {
         ValidateResult::Invalid {
@@ -1614,7 +1629,8 @@ pub async fn validate_target(
             diagnostics,
         }
     };
-    write_body(output, || render_validate_human(&result), &result).await
+    write_body(output, || render_validate_human(&result), &result).await?;
+    Ok(validation_exit_code(valid))
 }
 
 #[derive(Debug, serde::Deserialize)]

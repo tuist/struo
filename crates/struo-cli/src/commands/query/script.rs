@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 use std::path::Path;
+use std::process::ExitCode;
 
 use anyhow::Result;
 use serde::Serialize;
@@ -60,14 +61,15 @@ struct ScriptValidation {
     diagnostics: Vec<Diagnostic>,
 }
 
-pub(super) async fn inspect(workspace: &Path, output: Output, path: &str) -> Result<()> {
+pub(super) async fn inspect(workspace: &Path, output: Output, path: &str) -> Result<ExitCode> {
     let validation = validate_script(workspace, path);
     super::write_body(
         output,
         || render_script_validation(&validation),
         &validation,
     )
-    .await
+    .await?;
+    Ok(super::validation_exit_code(validation.valid))
 }
 
 pub(crate) fn script_validation_value(workspace: &Path, path: &str) -> Result<Value> {
