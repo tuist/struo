@@ -2118,7 +2118,7 @@ async fn probe_cached_action(
             None => true,
         };
         if valid && lint_report::check(context, &result).await.is_ok() {
-            context.cache.prefetch_validated_outputs(&result);
+            context.cache.use_validated_result(&key, &result);
             if elsewhere {
                 context.producers.note_restored(context.target_id);
             }

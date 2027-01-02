@@ -194,10 +194,9 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
         stderr: None,
         outputs: std::collections::BTreeMap::new(),
     };
-    local
-        .put_action_result(&actions[0].0, &other(1))
-        .await
-        .unwrap();
+    for (action, _, _) in &actions[..2] {
+        local.put_action_result(action, &other(1)).await.unwrap();
+    }
     for (action, expected, blob) in &actions {
         let hit = reader
             .lookup_action_result_lazy(action)
@@ -215,21 +214,22 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
         .unwrap()
         .unwrap();
     assert!(reader.take_prefetched_file(&large).await.is_none());
-    reader.prefetch_validated_outputs(&candidate.result);
+    reader.use_validated_result(&producer, &candidate.result);
+    reader.use_validated_result(&actions[0].0, &actions[0].1);
     let file = reader.take_prefetched_file(&large).await.unwrap();
     assert_eq!(std::fs::read(file.file.path()).unwrap(), vec![42; 65536]);
 
-    // What the local cache keeps: a bundled result replaces the one that was
-    // there at the lookup, but not one stored after it.
-    local
-        .put_action_result(&actions[1].0, &other(2))
-        .await
-        .unwrap();
+    // What the local cache keeps: a bundled result fills a gap, and replaces
+    // the one that was there only when the build reused it and nothing newer
+    // was stored since.
+    let (producer, newer) = (&producer, other(2));
+    local.put_action_result(producer, &newer).await.unwrap();
     reader.flush_pending_mirrors().await;
     for (action, expected) in [
         (&actions[0].0, &actions[0].1),
-        (&actions[1].0, &other(2)),
+        (&actions[1].0, &other(1)),
         (&actions[2].0, &actions[2].1),
+        (producer, &newer),
     ] {
         let kept = local.lookup_action_result(action).await.unwrap().unwrap();
         assert_eq!(&kept.result, expected);
