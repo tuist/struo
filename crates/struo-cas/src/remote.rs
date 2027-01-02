@@ -463,7 +463,10 @@ impl RemoteCache {
         Ok(count)
     }
 
-    pub(crate) fn prefetch_validated_outputs(&self, result: &ActionResult) {
+    pub(crate) fn use_validated_result(&self, action: &Digest, result: &ActionResult) {
+        if self.bundles.lookup_action(action).as_ref() == Some(result) {
+            self.mirror_bundled_result(action, result, true);
+        }
         let Ok(mut hints) = self.bundles.output_hints.lock() else {
             return;
         };
@@ -860,6 +863,33 @@ impl RemoteCache {
         self.lookup_action_result_inner(action, false).await
     }
 
+    /// Queue a bundled result for the local cache. It replaces a readable
+    /// local record only once the caller has `validated` it: an action that
+    /// discovers its inputs keeps one key across edits, so until then the
+    /// local record may be the one that matches the sources.
+    fn mirror_bundled_result(&self, action: &Digest, result: &ActionResult, validated: bool) {
+        let replaces = std::fs::read(self.local.action_path(action)).ok();
+        let readable = replaces
+            .as_deref()
+            .is_some_and(|bytes| serde_json::from_slice::<ActionResult>(bytes).is_ok());
+        if readable != validated {
+            return;
+        }
+        let mirror = bundle::PendingMirror {
+            action: *action,
+            result: result.clone(),
+            replaces,
+        };
+        if self.bundles.queue_mirror(mirror) >= 64 {
+            let batch = self.bundles.take_pending_mirrors();
+            if !batch.is_empty() {
+                let local = self.local.clone();
+                let handle = tokio::spawn(mirror_action_batch(local, batch));
+                self.bundles.track_prefetch_task(handle);
+            }
+        }
+    }
+
     async fn lookup_action_result_inner(
         &self,
         action: &Digest,
@@ -869,19 +899,7 @@ impl RemoteCache {
             if let Some(result) = self.bundles.lookup_action(action) {
                 tracing::debug!(action_digest = %action, tier = "remote-bundle", "action cache hit");
                 self.bundles.record_observed(*action, &result);
-                let mirror = bundle::PendingMirror {
-                    action: *action,
-                    result: result.clone(),
-                    replaces: std::fs::read(self.local.action_path(action)).ok(),
-                };
-                if self.bundles.queue_mirror(mirror) >= 64 {
-                    let batch = self.bundles.take_pending_mirrors();
-                    if !batch.is_empty() {
-                        let local = self.local.clone();
-                        let handle = tokio::spawn(mirror_action_batch(local, batch));
-                        self.bundles.track_prefetch_task(handle);
-                    }
-                }
+                self.mirror_bundled_result(action, &result, false);
                 return Ok(Some(LazyActionCacheHit {
                     result,
                     blobs_available: false,

@@ -802,10 +802,11 @@ impl CacheProvider {
         })
     }
 
-    /// Start streaming hinted outputs of a validated cache hit.
-    pub fn prefetch_validated_outputs(&self, result: &ActionResult) {
+    /// Tell the cache that the result it returned for `action` is reused:
+    /// start streaming its hinted outputs, and keep it on this machine.
+    pub fn use_validated_result(&self, action: &Digest, result: &ActionResult) {
         if let Self::Remote(cache) = self {
-            cache.prefetch_validated_outputs(result);
+            cache.use_validated_result(action, result);
         }
     }
 
