@@ -2366,6 +2366,7 @@ fn a_graph_planned_from_an_edit_that_was_undone_never_settles() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn builds_that_each_settle_part_of_a_graph_replay_together() {
     let module = format!(
         r#"
@@ -2463,6 +2464,15 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
 
     succeeds(workspace.invoke(&["build", "second"]));
     assert_eq!(workspace.text(".struo/out/second/value.txt"), "alpha,beta");
+    // Finishing this graph leaves the other app's progress in place.
+    assert!(workspace
+        .root
+        .path()
+        .join(format!(
+            ".struo/deferred-graphs/{}.partial.json",
+            other_key.as_str().unwrap()
+        ))
+        .exists());
     std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
     for target in ["first", "second"] {
         succeeds(workspace.invoke(&["query", "target", target]));
