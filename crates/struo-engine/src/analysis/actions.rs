@@ -2291,6 +2291,13 @@ async fn store_result(
             }
         },
     );
+    if let (Err(_), Err(error)) = (&stored, &remembered) {
+        tracing::warn!(
+            action_digest = %action_digest,
+            %error,
+            "could not remember discovered inputs either"
+        );
+    }
     stored.and(remembered).with_context(|| {
         format!(
             "caching action {} for {} ({})",
