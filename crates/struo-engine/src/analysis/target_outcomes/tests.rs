@@ -390,8 +390,17 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
     let reachable = targets.keys().cloned().collect();
     let mut built = outcome(&[]);
     built.cache_keys.push(Digest::of_bytes(b"compile"));
-    let mut private_built = outcome(&[]);
+    let private_output = ".struo/out/private.rlib";
+    std::fs::create_dir_all(workspace.path().join(".struo/out")).unwrap();
+    std::fs::write(workspace.path().join(private_output), "private").unwrap();
+    let mut private_built = outcome(&[private_output]);
     private_built.workspace_local = true;
+    private_built.result.outputs.insert(
+        private_output.into(),
+        struo_core::digest_output_file(&workspace.path().join(private_output))
+            .unwrap()
+            .unwrap(),
+    );
     let saved = round_trip(&workspace, |outcomes| {
         outcomes.record(
             &dep,
@@ -480,6 +489,7 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
     assert_eq!(restored.action_digests, original.action_digests);
     assert_eq!(store.used_actions(), built.cache_keys);
     assert!(session.producers.private_target(&private.label.id));
+    assert!(session.producers.private_output(private_output));
     assert!(!session.producers.private_target(&dep.label.id));
 }
 
