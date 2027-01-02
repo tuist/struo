@@ -80,8 +80,19 @@ enum ResolvePhase {
     Whole,
     /// Only look it up. A miss has no outcome.
     Lookup,
+    /// Like `Lookup`, in this machine's cache only. What another process just
+    /// stored is there, while a remote answer fetched earlier can be older.
+    LocalLookup,
     /// Run it: a lookup just missed.
     AfterMiss,
+    /// Only work out its key. There is no outcome.
+    Key,
+}
+
+impl ResolvePhase {
+    const fn only_looks_up(self) -> bool {
+        matches!(self, Self::Lookup | Self::LocalLookup)
+    }
 }
 
 #[derive(Clone)]
@@ -368,6 +379,9 @@ struct DeclaredActionContext<'a> {
     private: bool,
     /// Where the target's lint provider says the report is.
     lint_report: Option<&'a str>,
+    /// The key of the same step with or without its state, which writes the
+    /// same outputs.
+    other_form: Option<Digest>,
 }
 
 impl DeclaredActionContext<'_> {
@@ -1051,6 +1065,7 @@ fn aggregate_declared_action_cache_state(
 /// On a miss it uses the state only in a checkout that resolved it before:
 /// state pays off when the same step is rebuilt, and a first build is worth
 /// more as a result everyone can share.
+#[allow(clippy::too_many_lines)]
 async fn run_declared_action<'a>(
     mut run: DeclaredActionRun<'a>,
 ) -> Result<Option<DeclaredActionOutcome>> {
@@ -1071,7 +1086,7 @@ async fn run_declared_action<'a>(
         let private = reads_private
             || run.declared.local_state.is_some()
             || run.declared.is_workspace_capture();
-        return Box::pin(run_planned_action(run, private)).await;
+        return Box::pin(run_planned_action(run, private, None, None)).await;
     };
     let producers = run.producers;
     let phase = run.phase;
@@ -1099,15 +1114,41 @@ async fn run_declared_action<'a>(
     let resolve = |run: &DeclaredActionRun<'a>, phase, private| {
         let mut run = run.clone();
         run.phase = phase;
-        Box::pin(run_planned_action(run, private))
+        async move {
+            let mut key = None;
+            let outcome = Box::pin(run_planned_action(run, private, None, Some(&mut key))).await?;
+            anyhow::Ok((outcome, key))
+        }
     };
-    let mut outcome = None;
+    // Another process can build the other form of this action while this one
+    // waits for the outputs both write. Compiling again would replace files
+    // that the other process is already reading, so reuse its result.
+    let execute = |run: &DeclaredActionRun<'a>,
+                   private,
+                   other: &DeclaredActionRun<'a>,
+                   other_private,
+                   other_key| {
+        let mut run = run.clone();
+        run.phase = ResolvePhase::AfterMiss;
+        let other = resolve(other, ResolvePhase::LocalLookup, other_private);
+        async move {
+            match Box::pin(run_planned_action(run.clone(), private, other_key, None)).await {
+                Err(error) if error.is::<local_reuse::OtherFormBuilt>() => {}
+                outcome => return outcome,
+            }
+            if let (Some(outcome), _) = other.await? {
+                return Ok(Some(outcome));
+            }
+            Box::pin(run_planned_action(run, private, None, None)).await
+        }
+    };
+    let (mut outcome, mut shareable_key, mut state_key) = (None, None, None);
     if phase != ResolvePhase::AfterMiss {
         if !reads_private {
-            outcome = resolve(&shareable, ResolvePhase::Lookup, false).await?;
+            (outcome, shareable_key) = resolve(&shareable, ResolvePhase::Lookup, false).await?;
         }
         if outcome.is_none() {
-            outcome = resolve(&run, ResolvePhase::Lookup, true).await?;
+            (outcome, state_key) = resolve(&run, ResolvePhase::Lookup, true).await?;
         }
         if outcome.is_none() && phase == ResolvePhase::Lookup {
             return Ok(None);
@@ -1115,7 +1156,10 @@ async fn run_declared_action<'a>(
     }
     let manager = producers.optional_state();
     if outcome.is_none() && manager.is_some_and(|manager| manager.has_built(&state.path)) {
-        outcome = match resolve(&run, ResolvePhase::AfterMiss, true).await {
+        if shareable_key.is_none() {
+            (_, shareable_key) = resolve(&shareable, ResolvePhase::Key, reads_private).await?;
+        }
+        outcome = match execute(&run, true, &shareable, reads_private, shareable_key).await {
             Err(error) if error.is::<local_reuse::StateUnavailable>() => {
                 tracing::warn!(error = %format!("{error:#}"), target = %run.target_id, "building without local execution state");
                 None
@@ -1124,7 +1168,10 @@ async fn run_declared_action<'a>(
         };
     }
     if outcome.is_none() {
-        outcome = resolve(&shareable, ResolvePhase::AfterMiss, reads_private).await?;
+        if state_key.is_none() {
+            (_, state_key) = resolve(&run, ResolvePhase::Key, true).await?;
+        }
+        outcome = execute(&shareable, reads_private, &run, true, state_key).await?;
     }
     if manager.is_some_and(|manager| !manager.has_built(&state.path)) {
         warm_up::request(run.workspace, &run.declared);
@@ -1139,6 +1186,8 @@ async fn run_declared_action<'a>(
 async fn run_planned_action(
     run: DeclaredActionRun<'_>,
     private: bool,
+    other_form: Option<Digest>,
+    key: Option<&mut Option<Digest>>,
 ) -> Result<Option<DeclaredActionOutcome>> {
     let DeclaredActionRun {
         phase,
@@ -1193,16 +1242,11 @@ async fn run_planned_action(
             &workspace_path(destination, "ZIP output")?,
         )?;
     }
-    // Before anything can read what the command writes. A lookup that misses
-    // writes nothing, and the command may then run without private bytes.
-    if private && phase != ResolvePhase::Lookup {
-        producers.mark_private(target_id, &declared.outputs);
-    }
     let secrets_stay_local =
         secret_cache_identity(workspace, target_id, verb, index, &mut declared, producers).await?;
     let input_cache = cache;
     let local_cache = cache.local_tier();
-    let cache = if private || secrets_stay_local {
+    let cache = if private || secrets_stay_local || phase == ResolvePhase::LocalLookup {
         &local_cache
     } else {
         cache
@@ -1271,10 +1315,16 @@ async fn run_planned_action(
     )
     .with_context(|| format!("building action {index} for {target_id} ({identifier_for_error})"))?;
     let stale_capture = declared.is_workspace_capture() && !observations.capture_inputs_hold();
-    if stale_capture && phase == ResolvePhase::Lookup {
+    if stale_capture && phase.only_looks_up() {
         return Ok(None);
     }
     let cacheable = cacheable && !stale_capture;
+    // Before anything can read what the command writes. A cacheable one is
+    // marked once it is certain to run, since it can still reuse a result
+    // without private bytes.
+    if private && !cacheable {
+        producers.mark_private(target_id, &declared.outputs);
+    }
     let mut action = prepared.action;
     // A remote worker pins its own roots when the action is placed, so only
     // a local run hashes this host's installations, under the preparation
@@ -1370,6 +1420,7 @@ async fn run_planned_action(
         pipeline,
         private,
         lint_report,
+        other_form,
     };
 
     let execute_started = std::time::Instant::now();
@@ -1377,7 +1428,14 @@ async fn run_planned_action(
     // retried under the next group's key, starting with its cache lookup.
     let mut rejected = Vec::new();
     let mut outcome = None;
-    for placed in struo_core::toolchain_placements(&action)? {
+    let placements = struo_core::toolchain_placements(&action)?;
+    if let (Some(key), Some(first)) = (key, placements.first()) {
+        *key = Some(first.digest());
+    }
+    if phase == ResolvePhase::Key {
+        return Ok(None);
+    }
+    for placed in placements {
         let mut context = context.clone();
         // Only the first placement was looked up before the miss.
         if phase == ResolvePhase::AfterMiss && !rejected.is_empty() {
@@ -1844,7 +1902,7 @@ async fn resolve_cacheable_declared_action(
     declared: &DeclaredAction,
 ) -> Result<Option<(struo_core::Outcome, pending_outputs::Restoration)>> {
     if matches!(action, Action::FetchResponse { .. }) {
-        if context.phase == ResolvePhase::Lookup {
+        if context.phase.only_looks_up() {
             return Ok(None);
         }
         return resolve_fetch_response_action(context, action)
@@ -1876,12 +1934,12 @@ async fn resolve_cacheable_declared_action(
         && remote_lookup::overlaps(context, declared);
     if reusable && context.phase != ResolvePhase::AfterMiss {
         let probed = if overlaps { local_context } else { context };
-        if let Some(outcome) = probe_cached_action(probed, action).await? {
+        if let Some(outcome) = probe_cached_action(probed, action_digest).await? {
             context.claim_worker().await;
             return Ok(Some((outcome, pending_outputs::Restoration::default())));
         }
     }
-    if context.phase == ResolvePhase::Lookup {
+    if context.phase.only_looks_up() {
         return Ok(None);
     }
     action.validate_execution_policy()?;
@@ -1952,9 +2010,18 @@ async fn resolve_cacheable_declared_action(
             // will be raced concurrently when `overlaps` is set). Checking the
             // remote tier again here doubles remote lookup traffic on every miss.
             if reusable {
-                if let Some(outcome) = probe_cached_action(local_context, action).await? {
+                if let Some(outcome) = probe_cached_action(local_context, action_digest).await? {
                     context.claim_worker().await;
                     return Ok(outcome);
+                }
+                if let Some(other) = context.other_form {
+                    let other_context = DeclaredActionContext {
+                        phase: ResolvePhase::LocalLookup,
+                        ..local_context.clone()
+                    };
+                    if probe_cached_action(&other_context, other).await?.is_some() {
+                        return Err(local_reuse::OtherFormBuilt.into());
+                    }
                 }
             }
             context.claim_worker().await;
@@ -1969,7 +2036,8 @@ async fn resolve_cacheable_declared_action(
                 return executed.await;
             }
             let first =
-                remote_lookup::first_result(probe_cached_action(context, action), executed).await?;
+                remote_lookup::first_result(probe_cached_action(context, action_digest), executed)
+                    .await?;
             if first.cache == struo_core::CacheState::Hit {
                 // The abandoned execution may still be installing outputs on
                 // a blocking thread, which must not race the hit's own.
@@ -1997,9 +2065,8 @@ async fn resolve_cacheable_declared_action(
 /// refusals, corruption, and local failures still stop execution.
 async fn probe_cached_action(
     context: &DeclaredActionContext<'_>,
-    action: &Action,
+    action_digest: Digest,
 ) -> Result<Option<struo_core::Outcome>> {
-    let action_digest = action.digest();
     let started = std::time::Instant::now();
     let mut availability_ms = 0;
     let probe = || {
@@ -2112,6 +2179,7 @@ async fn reusable_result(
             context.workspace,
             context.cache,
             context.source_digest_cache,
+            context.phase == ResolvePhase::LocalLookup,
         )
         .await?
     };
@@ -2123,6 +2191,7 @@ async fn action_result_blobs_present(
     workspace: &Path,
     cache: &CacheProvider,
     source_digest_cache: Option<&SourceDigestCache>,
+    written_elsewhere: bool,
 ) -> struo_cas::Result<bool> {
     for digest in result.stdout.iter().chain(result.stderr.iter()) {
         if !cache.has_blob(digest).await? {
@@ -2143,6 +2212,22 @@ async fn action_result_blobs_present(
             .is_some_and(|digests| digests.output_matches(workspace, relative, *digest))
         {
             continue;
+        }
+        // A large output is stored only after the build that wrote it. This
+        // process has no current description of it, so read it.
+        if written_elsewhere {
+            if let Some(digests) = source_digest_cache.cloned() {
+                let (workspace, relative, digest) =
+                    (workspace.to_path_buf(), relative.clone(), *digest);
+                let matches = tokio::task::spawn_blocking(move || {
+                    digests.verify_output(&workspace, &relative, digest)
+                })
+                .await
+                .unwrap_or(false);
+                if matches {
+                    continue;
+                }
+            }
         }
         if !cache.has_blob(digest).await? {
             return Ok(false);
@@ -2193,6 +2278,11 @@ async fn execute_declared_cache_miss(
         .transpose()?;
     let inputs_ms = started.elapsed().as_millis() - setup_ms;
     let state = local_reuse::begin(context, declared).await?;
+    if context.private {
+        context
+            .producers
+            .mark_private(context.target_id, &declared.outputs);
+    }
     tracing::debug!(
         target = context.target_id,
         identifier = context.identifier,

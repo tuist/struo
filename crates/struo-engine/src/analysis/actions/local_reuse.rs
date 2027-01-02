@@ -36,6 +36,19 @@ impl std::fmt::Display for StateUnavailable {
     }
 }
 
+/// Another process built the same step in its other form, with or without
+/// state, while this one waited for the outputs. Nothing ran.
+#[derive(Debug)]
+pub(super) struct OtherFormBuilt;
+
+impl std::fmt::Display for OtherFormBuilt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("another process built the same outputs")
+    }
+}
+
+impl std::error::Error for OtherFormBuilt {}
+
 pub(super) fn requires_state(declared: &DeclaredAction) -> bool {
     declared
         .local_state
