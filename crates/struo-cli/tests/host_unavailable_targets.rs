@@ -114,7 +114,12 @@ fn a_target_this_host_cannot_load_does_not_block_the_rest_of_the_workspace() {
         home.path(),
         &["query", "validate-workspace", "--format", "json"],
     );
-    assert!(validation.status.success(), "{}", describe(&validation));
+    assert_eq!(
+        validation.status.code(),
+        Some(1),
+        "{}",
+        describe(&validation)
+    );
     let validation: serde_json::Value = serde_json::from_slice(&validation.stdout).unwrap();
     assert_eq!(validation["valid"], false);
     assert_eq!(
