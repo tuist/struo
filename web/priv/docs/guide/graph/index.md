@@ -171,8 +171,7 @@ struo lint quality/python
 
 - [`build`](/reference/cli/build) produces files.
 - [`run`](/reference/cli/run) builds the target and starts it. Struo prints what
-  the program printed when it finishes. Pass arguments after `--`, except to Go, Zig and Kotlin
-  programs, which take them from the target's `args`.
+  the program printed when it finishes. Pass arguments after `--`.
 - [`test`](/reference/cli/test) builds and runs tests.
 - [`lint`](/reference/cli/lint) reports problems in the code.
 

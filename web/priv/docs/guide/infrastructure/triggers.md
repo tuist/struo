@@ -152,7 +152,7 @@ struo edit triggers --file changes.json
 ```
 
 `query triggers` prints the declared and the active triggers, and the JSON format
-of a trigger and an event. `edit triggers` takes
+of a trigger and an event. It exits with 1 when a declared trigger is invalid. `edit triggers` takes
 `{ "operations": [...] }` with `create`, `update`, or `delete` operations, and
 changes nothing if one of them is invalid. Coding agents can use the same
 operations as [MCP tools](/reference/mcp/tools). Editing, activating, and running

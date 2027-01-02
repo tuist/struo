@@ -78,7 +78,7 @@ The basic options of `run_action`:
 | `env` | `{}` | Environment variables, as strings |
 | `inherit_parent_env` | `False` | Also pass your shell's environment. Explicit `env` values win. Needs `sandbox = "off"` and network access |
 | `secrets`, `secret_caching` | `None` | See [Secrets in actions](/reference/modules/secrets#secrets-in-actions) |
-| `stdout`, `stderr` | `None` | Files that receive the stream. List them in `outputs` too, or a cached result doesn't bring them back |
+| `stdout`, `stderr` | `None` | Files that receive the stream. They count as outputs of an action that can be cached |
 | `clean_paths` | `[]` | Paths to remove before the command runs |
 | `create_dirs` | `[]` | Directories to create before the command runs |
 | `success_exit_codes` | `[0]` | Exit codes that mean the outputs are valid. Must not be empty |

@@ -100,7 +100,7 @@ and how long they took are in `struo query test-attempts --limit 20`.
 
 ## Run one exact unit
 
-After a whole target has passed, Struo knows the tests in it. List them, then run one
+After a whole target has run, Struo knows the tests in it. List them, then run one
 by its ID:
 
 ```sh
@@ -108,9 +108,9 @@ struo query test-manifest tests
 struo test tests --test-unit '<id>'
 ```
 
-Use an ID from the list and not one you wrote yourself. Struo updates the list when the
-whole target passes. After you edit a file the tests read, or while a test fails, it says
-the list is stale, and you run the whole target again. The first line of the list says
+Use an ID from the list and not one you wrote yourself. This also works for a test that
+failed. After you edit a file the tests read, Struo says the list is stale, and you run
+the whole target again. The first line of the list says
 `filtering=unsupported` when the runner can't run a single test. Then run the whole
 target.
 

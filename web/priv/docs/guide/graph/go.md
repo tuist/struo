@@ -74,12 +74,10 @@ struo test go_internal_greeting_test
 struo run go_cmd_hello
 ```
 
-`struo run` doesn't pass arguments to a Go program, and ignores what you write after
-`--`. Build the program and start it yourself instead:
+Write the program's arguments after `--`:
 
 ```sh
-struo build go_cmd_hello
-.struo/out/go_cmd_hello/go_cmd_hello --name Ada
+struo run go_cmd_hello -- --name Ada
 ```
 
 A program that always takes the same arguments can have them in the `args` of a

@@ -103,8 +103,8 @@ struo run hello
 The program is at `.struo/out/hello/hello`, and its documentation is in
 `.struo/out/hello/hello.docs`. `struo run` prints a summary, then `42`. If the
 program fails, Struo quotes its output and gives the path of the log. The program
-starts again on every run. `struo run` ignores arguments after `--`, so set `args` on
-the target, or start the built program yourself.
+starts again on every run. To pass arguments, set `args` on the target or write them
+after `--`, as in `struo run hello -- --name Ada`.
 
 Name the target when you build. A plain `struo build` doesn't pick up targets like
 these, and `struo build --all` builds every one of them. A target you

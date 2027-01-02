@@ -167,9 +167,7 @@ struo build hello_image
 ```
 
 The image is `.struo/out/hello_image/hello_image.oci.tar`. Build it again and Struo
-reports a cache hit. If the build fails with `reading the size of host file`, which can
-happen in a new checkout or after you delete `.struo/`, run `struo build hello_layer` and
-build the image again.
+reports a cache hit.
 
 A layer puts programs in `/usr/local/bin`, and files you list in `srcs` in `/app`.
 When the image holds one program, that program is its entry point. The

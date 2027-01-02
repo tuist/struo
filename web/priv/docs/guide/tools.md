@@ -94,7 +94,7 @@ For Node.js and commands from npm, you don't need a `struo.star`. Name them in `
 vitest run
 ```
 
-Struo downloads the Node.js version you name. It takes the versions of Vitest and the packages it needs from your `package-lock.json`, so Vitest has to be a direct dependency in your `package.json`. Use Vitest 4 or later, because older versions fail to start this way on Linux. You call each command by its name.
+Struo downloads the Node.js version you name. It takes the versions of Vitest and the packages it needs from your `package-lock.json`, so Vitest has to be a direct dependency in your `package.json`. On Linux, the script gets an empty home directory of its own, and the only host name it can look up is `localhost`. You call each command by its name.
 
 [Script environments](/reference/prelude/script_environment) lists the Node.js versions you can use and explains what to do when a package is missing from the lockfile.
 

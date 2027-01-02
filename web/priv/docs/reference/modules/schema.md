@@ -66,7 +66,8 @@ from [`ctx["srcs"]`](/reference/modules/context). If your kind needs sources, ch
 | `any` | Any value. Your kind must check it |
 
 `struo query validate-workspace` reports a missing attribute, an unknown one or a wrong value, and
-suggests a repair. `struo build` doesn't make these checks. If a wrong value would give a wrong
+suggests a repair. `struo build` stops when a required attribute is missing. For an unknown
+attribute or a wrong value, it prints a warning and still builds. If a wrong value would give a wrong
 result, call [`fail`](/reference/modules/context#report-a-failure) in the implementation too.
 
 A configurable attribute arrives in `ctx["attr"]` unresolved, as
