@@ -24,6 +24,7 @@ struct Target {
     unannounced: Option<SharedProvider>,
     outputs: BTreeMap<Arc<str>, watch::Sender<Option<AvailableInput>>>,
     completed_outputs: HashSet<String>,
+    complete: bool,
 }
 
 struct OutputLocation {
@@ -188,6 +189,7 @@ impl Pipeline {
                 unannounced: Some(provider),
                 outputs,
                 completed_outputs,
+                complete: false,
             },
         );
         Ok(())
@@ -301,6 +303,15 @@ impl Pipeline {
         Ok(inputs)
     }
 
+    /// Whether the target that makes `path` still runs.
+    pub fn is_early(&self, path: &str) -> bool {
+        let registry = self.registry.lock().unwrap();
+        let early = registry.outputs.overlapping(Path::new(path)).any(|output| {
+            output.path.as_ref() == path && !registry.targets[&output.owner].complete
+        });
+        early
+    }
+
     pub fn validate(&self, id: &str, outputs: &BTreeMap<String, Digest>) -> Result<()> {
         let registry = self.registry.lock().unwrap();
         if let Some(target) = registry.targets.get(id) {
@@ -323,6 +334,7 @@ impl Pipeline {
         let mut registry = self.registry.lock().unwrap();
         if let Some(target) = registry.targets.get_mut(id) {
             target.unannounced = None;
+            target.complete = true;
             for (path, state) in &target.outputs {
                 anyhow::ensure!(
                     state.borrow().is_none() || outcome.result.outputs.contains_key(path.as_ref()),
@@ -409,6 +421,7 @@ mod tests {
                 .map(|&path| (Arc::from(path), watch::channel(None).0))
                 .collect(),
             completed_outputs: HashSet::new(),
+            complete: false,
         }
     }
 

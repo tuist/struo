@@ -88,7 +88,16 @@ pub(super) async fn begin(
 ) -> Result<SourceCheck> {
     let inputs = keyed(context);
     let written = written_paths(context, declared);
-    start(
+    // Asked before the files are described, so a producer that ends in between
+    // counts as running.
+    let early = context.pipeline.map_or_else(BTreeSet::new, |pipeline| {
+        let generated = inputs.generated.keys();
+        generated
+            .filter(|path| pipeline.is_early(path))
+            .cloned()
+            .collect()
+    });
+    let check = start(
         context.workspace,
         context.input_cache,
         context.source_digest_cache,
@@ -97,7 +106,8 @@ pub(super) async fn begin(
         declared.rewritten_inputs.clone(),
         lease,
     )
-    .await
+    .await?;
+    Ok(check.with_early(|path| early.contains(path)))
 }
 
 /// [`begin`] for a producer that runs again, with the sources its key names.

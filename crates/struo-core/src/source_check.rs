@@ -43,8 +43,6 @@ struct FileStat {
     len: u64,
     modified: Option<std::time::SystemTime>,
     #[cfg(unix)]
-    links: u64,
-    #[cfg(unix)]
     changed: (i64, i64),
     #[cfg(unix)]
     unix: [u64; 3],
@@ -59,8 +57,6 @@ impl FileStat {
             len: metadata.len(),
             modified: metadata.modified().ok(),
             #[cfg(unix)]
-            links: metadata.nlink(),
-            #[cfg(unix)]
             changed: (metadata.ctime(), metadata.ctime_nsec()),
             #[cfg(unix)]
             unix: [metadata.ino(), metadata.dev(), metadata.mode().into()],
@@ -68,21 +64,20 @@ impl FileStat {
     }
 }
 
-#[cfg(unix)]
 impl Description {
-    /// Whether a file only got or lost a hard link, which moves its change time
-    /// and no other. A write moves the modification time too.
+    /// Whether a file's contents, by its modification time, stayed the same.
+    /// Linking or unlinking it moves only its change time.
     fn differs_by_links(&self, now: &Self) -> bool {
-        let (Some(then), Some(now), None, None) = (&self.own, &now.own, &self.tree, &now.tree)
-        else {
-            return false;
-        };
-        then.links != now.links
-            && FileStat {
-                links: now.links,
+        #[cfg(unix)]
+        if let (Some(then), Some(now), None, None) = (&self.own, &now.own, &self.tree, &now.tree) {
+            return FileStat {
                 changed: now.changed,
                 ..then.clone()
-            } == *now
+            } == *now;
+        }
+        #[cfg(not(unix))]
+        let _ = now;
+        false
     }
 }
 
@@ -192,6 +187,8 @@ struct Source {
     stamp: Arc<SourceStamp>,
     /// The paths below this source that the command writes, relative to it.
     written: Vec<String>,
+    /// Whether the command that made this file may still run.
+    early: bool,
 }
 
 /// The sources of a command that is about to run.
@@ -338,12 +335,25 @@ impl SourceCheck {
                 origin,
                 stamp,
                 written: Vec::new(),
+                early: false,
             };
             if !source.exclude(workspace, written) {
                 self.changed = Some(source.path);
                 break;
             }
             self.sources.push(source);
+        }
+        self
+    }
+
+    /// Accept that a generated file is linked elsewhere while the command that
+    /// made it still runs. rustc links a crate's metadata into its own state
+    /// after the commands that read it may have started.
+    #[must_use]
+    pub fn with_early(mut self, is_early: impl Fn(&str) -> bool) -> Self {
+        for source in &mut self.sources {
+            source.early =
+                matches!(source.origin, Origin::File | Origin::Raw) && is_early(&source.path);
         }
         self
     }
@@ -489,12 +499,7 @@ impl Source {
     fn is_unchanged(&self, workspace: &Path) -> bool {
         let written = self.written.iter().map(String::as_str).collect::<Vec<_>>();
         SourceStamp::without(workspace, &self.path, &written).is_ok_and(|now| {
-            // A compiler can link its early output into its own state while the
-            // commands that read it run, as rustc does with crate metadata.
-            #[cfg(unix)]
-            if matches!(self.origin, Origin::File | Origin::Raw)
-                && self.stamp.description.differs_by_links(&now.description)
-            {
+            if self.early && self.stamp.description.differs_by_links(&now.description) {
                 return self.matches(workspace);
             }
             now.description == self.stamp.description
@@ -702,36 +707,41 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn linking_a_generated_file_is_no_change_but_writing_to_it_is() {
+    fn linking_a_file_is_no_change_only_while_its_producer_runs() {
         let workspace = Workspace::new();
         let path = workspace.0.path().join("src/a.txt");
+        let linked = workspace.0.path().join("linked");
         let digest = crate::file_blob::digest_file_blob(&path, &path.metadata().unwrap()).unwrap();
-        let begin = || {
+        let begin = |early: bool| {
             settle();
-            SourceCheck::begin(workspace.0.path(), [], &[]).with_outputs(
-                vec![("src/a.txt".into(), digest)],
-                vec![],
-                vec![],
-                &[],
-                |path, digest| SourceCheck::stamp_file(workspace.0.path(), path, *digest),
-            )
+            SourceCheck::begin(workspace.0.path(), [], &[])
+                .with_outputs(
+                    vec![("src/a.txt".into(), digest)],
+                    vec![],
+                    vec![],
+                    &[],
+                    |path, digest| SourceCheck::stamp_file(workspace.0.path(), path, *digest),
+                )
+                .with_early(|_| early)
         };
-        let generated = begin();
-        let source = workspace.check("src/a.txt", &[]);
-        std::fs::hard_link(&path, workspace.0.path().join("linked")).unwrap();
-        assert_eq!(generated.changed(), None);
-        assert_eq!(source.changed(), Some("src/a.txt"));
+        let (early, complete) = (begin(true), begin(false));
+        std::fs::hard_link(&path, &linked).unwrap();
+        assert_eq!(early.changed(), None);
+        assert_eq!(complete.changed(), Some("src/a.txt"));
+        std::fs::remove_file(&linked).unwrap();
+        assert_eq!(early.changed(), None, "as many links as before");
 
-        let generated = begin();
-        std::fs::remove_file(workspace.0.path().join("linked")).unwrap();
+        let early = begin(true);
         workspace.write("src/a.txt", "a1");
-        assert_eq!(generated.changed(), Some("src/a.txt"));
         workspace.write("src/a.txt", "a0");
-        assert_eq!(
-            generated.changed(),
-            Some("src/a.txt"),
-            "the edit was undone"
-        );
+        assert_eq!(early.changed(), Some("src/a.txt"), "the edit was undone");
+
+        let early = begin(true);
+        let modified = path.metadata().unwrap().modified().unwrap();
+        workspace.write("src/a.txt", "a1");
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(modified).unwrap();
+        assert_eq!(early.changed(), Some("src/a.txt"), "other contents");
     }
 
     #[test]

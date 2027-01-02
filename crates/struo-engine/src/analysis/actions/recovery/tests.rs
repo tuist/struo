@@ -639,10 +639,12 @@ async fn reading_many_outputs_does_not_wait_for_a_command_writing_another() {
         .unwrap();
     drop(writer);
 
-    let last = result.outputs.keys().next_back().unwrap();
-    std::fs::write(workspace.path().join(last), b"changed").unwrap();
-    repair.restore(&result).await.unwrap();
-    assert_eq!(workspace.read(last), "library");
+    let mut paths = result.outputs.keys();
+    for path in [paths.next().unwrap(), paths.next_back().unwrap()] {
+        std::fs::write(workspace.path().join(path), b"changed").unwrap();
+        repair.restore(&result).await.unwrap();
+        assert_eq!(workspace.read(path), "library");
+    }
 }
 
 #[cfg(unix)]
