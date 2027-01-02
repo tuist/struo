@@ -365,6 +365,7 @@ async fn an_unreported_change_to_an_output_visits_it_again() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies() {
     use crate::analysis::{BuildSession, DependencyInputs, InputLayers};
     use std::sync::Arc;
@@ -372,12 +373,15 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
     let workspace = TempDir::new().unwrap();
     let cache = struo_cas::CacheProvider::open_local(workspace.path().join("cache"));
     let dep = target("", "dep");
+    // Built with the compiler's own state, so nothing built from it may be shared.
+    let private = target("", "private");
     let mut root = target("", "app");
     root.deps.push(dep.label.id.clone());
+    root.deps.push(private.label.id.clone());
     let mut session = BuildSession::new_with_analyzer(
         workspace.path(),
         &cache,
-        vec![dep.clone(), root.clone()],
+        vec![dep.clone(), private.clone(), root.clone()],
         struo_frontend::analysis::AnalysisEngine::from_source("").unwrap(),
         SandboxMode::Off,
     );
@@ -386,6 +390,8 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
     let reachable = targets.keys().cloned().collect();
     let mut built = outcome(&[]);
     built.cache_keys.push(Digest::of_bytes(b"compile"));
+    let mut private_built = outcome(&[]);
+    private_built.workspace_local = true;
     let saved = round_trip(&workspace, |outcomes| {
         outcomes.record(
             &dep,
@@ -394,6 +400,13 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
             &inputs(&["dep.rs"]),
             &built,
         );
+        outcomes.record(
+            &private,
+            "key".into(),
+            &AnalysisObservations::default(),
+            &inputs(&["private.rs"]),
+            &private_built,
+        );
     });
     let source = workspace.path().join("dep.rs");
     std::fs::write(&source, "original").unwrap();
@@ -401,7 +414,13 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
         .source_digest_cache
         .digest(workspace.path(), "dep.rs")
         .unwrap();
+    std::fs::write(workspace.path().join("private.rs"), "original").unwrap();
+    session
+        .source_digest_cache
+        .digest(workspace.path(), "private.rs")
+        .unwrap();
     saved.carry_forward(&dep.label.id);
+    saved.carry_forward(&private.label.id);
     let original = DependencyInputs {
         providers: vec![built.provider.clone()],
         providers_by_role: BTreeMap::new(),
@@ -460,6 +479,8 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
     assert_eq!(restored.providers, original.providers);
     assert_eq!(restored.action_digests, original.action_digests);
     assert_eq!(store.used_actions(), built.cache_keys);
+    assert!(session.producers.private_target(&private.label.id));
+    assert!(!session.producers.private_target(&dep.label.id));
 }
 
 #[test]
