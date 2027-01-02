@@ -1,7 +1,7 @@
 From 43d3f4d5691e48930b0544317319cff680a419ea Mon Sep 17 00:00:00 2001
 From: amp <amp@ampcode.com>
 Date: Sat, 2 Jan 2027 01:38:03 +0000
-Subject: [PATCH 1/3] fix(engine): count released processors and ended commands
+Subject: [PATCH 1/4] fix(engine): count released processors and ended commands
 
 ---
  crates/struo-core/src/executor/admission.rs   |  4 ++
@@ -203,7 +203,7 @@ index ac23f9509..564002f2c 100644
 From 3f63452667f692bd620a3b2eeb47e87126f680ab Mon Sep 17 00:00:00 2001
 From: amp <amp@ampcode.com>
 Date: Sat, 2 Jan 2027 01:39:42 +0000
-Subject: [PATCH 2/3] perf(engine): save a result and the compiler's state at
+Subject: [PATCH 2/4] perf(engine): save a result and the compiler's state at
  once
 
 ---
@@ -430,7 +430,7 @@ index 607b46699..d46a78b20 100644
 From edbe034eb108fd9311b5268954d1da066648740b Mon Sep 17 00:00:00 2001
 From: amp <amp@ampcode.com>
 Date: Sat, 2 Jan 2027 01:51:13 +0000
-Subject: [PATCH 3/3] perf(engine): write a result's cache entries together
+Subject: [PATCH 3/4] perf(engine): write a result's cache entries together
 
 ---
  crates/struo-engine/src/analysis/actions.rs   | 47 ++++++++++---------
@@ -591,6 +591,34 @@ index d46a78b20..ee1a9c925 100644
          })
          .map(|(path, _)| path.as_str())
          .collect::<Vec<_>>();
+-- 
+2.43.0
+
+
+From 7ba1bd17b77edd25e998c4ccc13d9c915f5fec5e Mon Sep 17 00:00:00 2001
+From: amp <amp@ampcode.com>
+Date: Sat, 2 Jan 2027 03:32:08 +0000
+Subject: [PATCH 4/4] perf(engine): stop decoding dependency fingerprints
+ nobody reads
+
+---
+ crates/struo-engine/src/analysis/target_outcomes/snapshot.rs | 3 ---
+ 1 file changed, 3 deletions(-)
+
+diff --git a/crates/struo-engine/src/analysis/target_outcomes/snapshot.rs b/crates/struo-engine/src/analysis/target_outcomes/snapshot.rs
+index 33480bee1..672e4f01c 100644
+--- a/crates/struo-engine/src/analysis/target_outcomes/snapshot.rs
++++ b/crates/struo-engine/src/analysis/target_outcomes/snapshot.rs
+@@ -270,9 +270,6 @@ impl TargetOutcomes {
+         {
+             return None;
+         }
+-        if let Some(stored) = record.input_fingerprint {
+-            self.fingerprints.decode(stored).ok()?;
+-        }
+         Some(ValidatedDependency {
+             index,
+             cache_keys: record.cache_keys,
 -- 
 2.43.0
 
