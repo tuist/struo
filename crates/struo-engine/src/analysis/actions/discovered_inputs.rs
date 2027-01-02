@@ -408,10 +408,9 @@ pub(in crate::analysis) async fn recorded_paths(
     cache: &CacheProvider,
     record: &Digest,
 ) -> Result<Option<Vec<String>>> {
-    let recorded = match read_record(cache, record).await {
-        Err(error) if error.is_unavailable() => return Ok(None),
-        recorded => recorded.context("reading discovered inputs")?,
-    };
+    let recorded = read_record(cache, record)
+        .await
+        .context("reading discovered inputs")?;
     Ok(recorded.map(|recorded| {
         recorded
             .into_keys()

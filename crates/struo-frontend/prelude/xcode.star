@@ -2793,7 +2793,7 @@ def _xcode_intent_sources(ctx, definitions, target_name):
             planned = [line.strip() for line in host_command(dry_run).split("\n")]
         else:
             planned = _xcode_intent_generated_files(_xcode_abs(definition))
-        for output in planned:
+        for output in sorted(planned):
             if output and output.endswith(".swift"):
                 outputs.append(out_dir + "/" + _basename(output))
         if not outputs:
