@@ -11,5 +11,5 @@ the AWS chain finds no credentials and no profile is named. A teammate who has
 not signed in yet, or a pull request from a fork, still builds. Remote execution still needs the credential, and a
 credential the service rejects still fails the command.
 
-Read the [cache provider contract](/reference/infrastructure/cache#struo-adapter-responsibilities)
+Read the [Cache contract](/reference/infrastructure/cache#struo-adapter-responsibilities)
 for how providers tell a missing credential from a rejected one.

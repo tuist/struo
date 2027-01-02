@@ -1,4 +1,4 @@
-# Struo SDKs
+# SDKs
 
 Struo's software development kits (SDKs) let a program of your own use what the `struo` command is built on, without starting that command. They are for people who write a tool or a service, such as a code generator that should skip inputs it has already processed.
 
@@ -28,6 +28,6 @@ Results are compatible between languages, so a Ruby tool can read what a Rust to
 
 ## Read next
 
-- [SDK Reference](/reference/sdk#design-action-keys): decide what belongs in a cache key before you
+- [SDK reference](/reference/sdk#design-action-keys): decide what belongs in a cache key before you
   save your first result.
 - [Graph](/guide/graph/): learn what targets are, if your program will build them.

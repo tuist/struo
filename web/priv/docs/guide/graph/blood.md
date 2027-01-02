@@ -1,4 +1,4 @@
-# Blood Builds and Tests
+# Blood
 
 [Blood](https://blood-lang.org) is a programming language for native programs. It is memory-safe without a garbage collector, and it is still a pre-alpha, so each release can change the language.
 
@@ -237,7 +237,7 @@ run fewer tests at once with `struo test --jobs 4`.
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): read failures and repeat a test.
+- [Testing](/guide/graph/testing): read failures and repeat a test.
 - [CI](/guide/ci): share results between CI and your team.
 - [`blood_workspace`](/reference/prelude/blood_workspace): look up every setting, such as
   the one for trying another Blood release.

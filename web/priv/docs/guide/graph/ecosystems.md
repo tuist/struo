@@ -1,4 +1,4 @@
-# Find Your Project Type
+# Project types
 
 Struo can build and test many projects from the files they already have, such as a `Cargo.toml` or an Xcode project. This page says whether yours is one of them, and where to start if it isn't.
 
@@ -51,7 +51,7 @@ are ignored. Compare the results with your usual build before switching.
 | `turbo.json` or `turbo.jsonc` | [Turborepo](/guide/graph/turborepo) |
 | `pnpm-workspace.yaml` | [JavaScript and TypeScript](/guide/graph/javascript) |
 | `package.json` with `react-native-builder-bob` and a `bob build` script | [React Native libraries](/guide/graph/react-native#build-a-bob-library-without-a-struo-manifest) |
-| `Dockerfile` | [Container Images](/guide/graph/containers) |
+| `Dockerfile` | [Container images](/guide/graph/containers) |
 | `MODULE.bazel`, `WORKSPACE` or `WORKSPACE.bazel` | [Bazel](/guide/graph/bazel) |
 
 Struo also reads the [GitHub Actions workflows](/reference/prelude/github_workflows) in
@@ -150,6 +150,6 @@ only if the archive is safe to share.
 ## Read next
 
 - [Graph](/guide/graph/): how targets work, and how to declare one.
-- [Run Tests](/guide/graph/testing): once your project loads, run its tests and read the
+- [Testing](/guide/graph/testing): once your project loads, run its tests and read the
   results.
 - [Target Kinds](/reference/prelude/): look up a kind that none of these guides covers.

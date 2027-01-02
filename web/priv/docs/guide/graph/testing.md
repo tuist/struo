@@ -1,4 +1,4 @@
-# Run Tests
+# Testing
 
 You keep the test runner you have, such as Jest, pytest or Go's own. Struo starts it, skips it when nothing the tests read has changed, and keeps the results so you can look at a failure again without repeating the run.
 
@@ -159,7 +159,7 @@ The [Modules reference](/reference/modules/) describes the whole contract.
 
 ## Read next
 
-- [Run Affected Tests](/guide/graph/test-selection): run only the tests a change
+- [Test selection](/guide/graph/test-selection): run only the tests a change
   affects.
-- [Test Sharding](/guide/graph/test-sharding): divide a long suite between CI jobs.
+- [Test sharding](/guide/graph/test-sharding): divide a long suite between CI jobs.
 - [`struo test`](/reference/cli/test): look up every option.

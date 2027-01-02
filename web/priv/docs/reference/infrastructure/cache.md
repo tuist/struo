@@ -1,4 +1,4 @@
-# Cache Provider Contract
+# Cache contract
 
 A cache service stores content and maps action keys to results. It does not
 run builds or need worker machines, machine images, or an execution API.

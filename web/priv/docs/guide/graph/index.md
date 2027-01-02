@@ -43,7 +43,7 @@ struo run cargo_wordcount_bin_wordcount
 Struo doesn't change your project files. Your native tools keep working, and you
 keep adding dependencies the way you do today.
 
-[Find Your Project Type](/guide/graph/ecosystems) lists the projects Struo reads.
+[Project types](/guide/graph/ecosystems) lists the projects Struo reads.
 
 ### Choose what to build
 
@@ -215,7 +215,7 @@ built-in kind.
 
 ## Read next
 
-- [Find Your Project Type](/guide/graph/ecosystems): check what
+- [Project types](/guide/graph/ecosystems): check what
   Struo reads for your language or build tool.
 - [Configurations](/guide/graph/configuration): build for several platforms or
   modes.

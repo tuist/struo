@@ -25,5 +25,5 @@ An answer can have 16 MiB. The cache has to support
 [retained answers](/reference/infrastructure/cache#retained-answers), which many HTTP caches don't. Private
 registries aren't supported.
 
-See [JavaScript resolution callbacks](/reference/modules/#javascript-resolution-callbacks) for the code
+See [JavaScript resolution callbacks](/reference/modules/helpers#javascript-resolution-callbacks) for the code
 that reads the answers.

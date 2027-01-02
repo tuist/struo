@@ -23,7 +23,7 @@ struo query example jest_test jest-test-minimal
 ```
 
 After a first complete run, Struo knows the single tests and can split them into batches.
-[Run Tests](/guide/graph/testing) shows how to run one test or only the tests a change affects.
+[Testing](/guide/graph/testing) shows how to run one test or only the tests a change affects.
 
 ## Attributes
 

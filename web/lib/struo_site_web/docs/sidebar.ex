@@ -269,7 +269,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             items: [
               %Item{label: "Xcode projects", slug: "/docs/guide/graph/apple/xcode"},
               %Item{
-                label: "Build on Linux",
+                label: "iOS builds on Linux",
                 slug: "/docs/guide/graph/apple/linux"
               },
               %Item{
@@ -328,7 +328,19 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             icon: "react-native",
             status: :experimental
           },
-          %Item{label: "Rust", slug: "/docs/guide/graph/rust", icon: "rust"},
+          %Item{
+            label: "Rust",
+            slug: "/docs/guide/graph/rust",
+            icon: "rust",
+            items: [
+              %Item{label: "Build scripts", slug: "/docs/guide/graph/rust/build-scripts"},
+              %Item{label: "Declared targets", slug: "/docs/guide/graph/rust/targets"},
+              %Item{
+                label: "Incremental compilation",
+                slug: "/docs/guide/graph/rust/incremental"
+              }
+            ]
+          },
           %Item{
             label: "Turborepo",
             slug: "/docs/guide/graph/turborepo",
@@ -406,7 +418,14 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Elixir", slug: "/docs/guide/sdk/elixir", icon: "elixir"},
           %Item{label: "Swift", slug: "/docs/guide/sdk/swift", icon: "swift"},
           %Item{label: "Ruby", slug: "/docs/guide/sdk/ruby", icon: "ruby"},
-          %Item{label: "JavaScript", slug: "/docs/guide/sdk/javascript", icon: "javascript"},
+          %Item{
+            label: "JavaScript",
+            slug: "/docs/guide/sdk/javascript",
+            icon: "javascript",
+            items: [
+              %Item{label: "In the browser", slug: "/docs/guide/sdk/javascript/browser"}
+            ]
+          },
           %Item{label: "C", slug: "/docs/guide/sdk/c", icon: "c"}
         ]
       }
@@ -437,19 +456,36 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         slug: "/docs/reference",
         items: [
           %Item{label: "Manifest", slug: "/docs/reference/manifest"},
-          %Item{
-            label: "Modules",
-            slug: "/docs/reference/modules",
-            items: [
-              %Item{
-                label: "Custom lint targets",
-                slug: "/docs/reference/modules/linting"
-              }
-            ]
-          },
           %Item{label: "Cache operations", slug: "/docs/reference/cache-cli"},
           %Item{label: "Progress file", slug: "/docs/reference/progress"},
           %Item{label: "SDKs", slug: "/docs/reference/sdk"}
+        ]
+      },
+      %Group{
+        label: "Modules",
+        icon: "stack_2",
+        slug: "/docs/reference/modules",
+        items: [
+          %Item{label: "Target kind schema", slug: "/docs/reference/modules/schema"},
+          %Item{label: "Implementation context", slug: "/docs/reference/modules/context"},
+          %Item{label: "Actions", slug: "/docs/reference/modules/actions"},
+          %Item{
+            label: "File and download actions",
+            slug: "/docs/reference/modules/file-actions"
+          },
+          %Item{label: "Providers", slug: "/docs/reference/modules/providers"},
+          %Item{label: "Host functions", slug: "/docs/reference/modules/host-functions"},
+          %Item{label: "Test kinds", slug: "/docs/reference/modules/tests"},
+          %Item{label: "Lint kinds", slug: "/docs/reference/modules/linting"},
+          %Item{label: "Loop helpers", slug: "/docs/reference/modules/loops"},
+          %Item{label: "Secrets in modules", slug: "/docs/reference/modules/secrets"},
+          %Item{label: "Resolvers", slug: "/docs/reference/modules/resolvers"},
+          %Item{label: "Native projects", slug: "/docs/reference/modules/native-projects"},
+          %Item{label: "Deferred planning", slug: "/docs/reference/modules/deferred"},
+          %Item{label: "Local execution state", slug: "/docs/reference/modules/local-state"},
+          %Item{label: "Toolchains", slug: "/docs/reference/modules/toolchains"},
+          %Item{label: "Starlark evaluation", slug: "/docs/reference/modules/evaluation"},
+          %Item{label: "Built-in helpers", slug: "/docs/reference/modules/helpers"}
         ]
       },
       provider_contracts(),

@@ -1,4 +1,4 @@
-# Nx Workspaces
+# Nx workspaces
 
 Struo reads an Nx workspace through the copy of Nx you have installed, and runs its tasks as targets. You keep your `nx.json` and your projects as they are. When you change an app, Struo reuses the results of the libraries it depends on, including results from CI if you share them.
 
@@ -208,7 +208,7 @@ lists what the file must contain when your tasks use plugins.
 ## Read next
 
 - [CI](/guide/ci): let CI and your team reuse each other's results.
-- [Run Tests](/guide/graph/testing): read past results and run tests at the same
+- [Testing](/guide/graph/testing): read past results and run tests at the same
   time.
-- [Remote Execution](/guide/infrastructure/remote-execution): send slow tasks to
+- [Remote execution](/guide/infrastructure/remote-execution): send slow tasks to
   other computers.

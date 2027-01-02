@@ -145,6 +145,21 @@ dependency with its own trait list does not get that package's defaults, and an 
 enables none. A conditional request applies when any of its required traits is on. Traits affect
 compilation conditions, compiler settings, and optional dependencies, also in macros.
 
+## Speed
+
+- For a remote Git dependency pinned to a commit, Struo evaluates `Package.swift` once and reuses
+  the answer in later builds. It evaluates a manifest again each time when the manifest reads files
+  or environment variables, has versions for several Swift releases, belongs to a local package,
+  or when you set `swift` to another compiler.
+- Versions pinned in `Package.resolved` are checked at the same time. When that fails, Struo tries
+  them one by one, without changing the result.
+- A library compiles with one compiler job per ten Swift files, and at most eight. An explicit
+  `-j` setting wins. The number doesn't depend on the computer, so computers with different
+  processors share results.
+
+Struo hides compiler warnings in dependencies that come from Git or a registry, as Swift Package
+Manager does. The root package and packages added with `.package(path:)` keep their own settings.
+
 ## Sources
 
 - [Swift Package Manager](https://www.swift.org/documentation/package-manager/) defines package

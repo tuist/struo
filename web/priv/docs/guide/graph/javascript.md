@@ -50,7 +50,7 @@ data = ["test/setup.js", "tsconfig.json"],
 ```
 
 When a test fails, Struo prints its name and message.
-[Run Tests](/guide/graph/testing) shows how to run a single test.
+[Testing](/guide/graph/testing) shows how to run a single test.
 
 ### Use the Node.js test runner
 
@@ -86,7 +86,7 @@ node_test(
 
 These targets run every time, even when nothing has changed. To run only the ones a change
 affects, name the changed file, as in `struo test --changed-path test/greeting.test.mjs`.
-[Run Affected Tests](/guide/graph/test-selection) does this for a whole branch.
+[Test selection](/guide/graph/test-selection) does this for a whole branch.
 
 ## Cache your build
 
@@ -157,7 +157,7 @@ by pnpm.
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): read results, run one test, and repeat a
+- [Testing](/guide/graph/testing): read results, run one test, and repeat a
   failure.
 - [Connect scripts](/guide/scripted#connect-scripts): run a code generation script before
   the build script that needs it.

@@ -201,5 +201,5 @@ Updating fails for a project that uses one of these:
 - Bun: peer dependencies, bundled packages, overrides, package extensions, catalogs, one package in
   several dependency classes, and installation settings in `bunfig.toml`.
 
-See [JavaScript workspace builds](/reference/modules/#javascript-workspace-builds) for the layout of
+See [JavaScript workspace builds](/reference/modules/helpers#javascript-workspace-builds) for the layout of
 `node_modules` and for what is cached.

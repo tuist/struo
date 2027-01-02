@@ -1,4 +1,4 @@
-# Build iOS Applications on Linux
+# iOS builds on Linux
 
 Struo can compile and sign an iOS app on Linux, so a build job that only needs the `.app` doesn't need a Mac. You bring your own copy of Apple's SDK and a matching Swift compiler. Running and testing the app still takes a Mac.
 
@@ -106,7 +106,7 @@ The app is written to `.struo/out/Hello/Hello.app`. Build it again and Struo
 reports a cache hit. `Hello` lists `run`, but that command works only on a Mac.
 
 Both targets build for a device. Set `sdk_variant = "device"` on the app and on every
-library it uses, because the default is `"simulator"`, also on Linux. [Apple Apps and Libraries](/guide/graph/apple)
+library it uses, because the default is `"simulator"`, also on Linux. [Apple apps and libraries](/guide/graph/apple)
 shows how to add libraries and dependencies.
 
 These need a Mac: tests, simulators, Mac Catalyst, `swift_macro` targets, Intent
@@ -172,7 +172,7 @@ how the size limit works.
 ## Build on remote Linux workers
 
 `struo build --remote` can run these builds on other Linux computers. Set up a
-provider with [Remote Execution](/guide/infrastructure/remote-execution), and use a
+provider with [Remote execution](/guide/infrastructure/remote-execution), and use a
 worker image that has the Swift toolchain, the Darwin SDK, and `rcodesign`.
 
 Then tell Struo where they are in the image. Add this to `struo.star` and
@@ -258,7 +258,7 @@ bundle makes every target that uses it build again, even for another platform. U
 
 ## Read next
 
-- [Apple Apps and Libraries](/guide/graph/apple): add libraries and
+- [Apple apps and libraries](/guide/graph/apple): add libraries and
   dependencies, and choose settings by platform.
 - [CI](/guide/ci): share builds between your Linux workers and your
   team.

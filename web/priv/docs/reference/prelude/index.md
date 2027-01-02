@@ -5,7 +5,7 @@ or `pytest_test` for Python tests. Each page below says what one kind does and l
 targets it can depend on, its verbs, and where its output goes.
 
 Many projects need none of this. Struo reads files such as `Cargo.toml`, `go.mod`, or `mix.exs` and creates
-the targets itself. [Find your project type](/guide/graph/ecosystems) to see whether yours is one of them.
+the targets itself. [Project types](/guide/graph/ecosystems) to see whether yours is one of them.
 The kinds under "Struo creates" below show up when you query such a project. You can look them up here,
 but you don't write them.
 
@@ -47,7 +47,7 @@ holds the pins `struo lock` writes.
 
 ## Containers
 
-[Container Images](/guide/graph/containers) helps you choose between a Dockerfile and the `oci_` kinds.
+[Container images](/guide/graph/containers) helps you choose between a Dockerfile and the `oci_` kinds.
 
 - [`dockerfile_image`](/reference/prelude/dockerfile_image): an image from a Dockerfile
 - [`oci_image`](/reference/prelude/oci_image): an image from layers, without Docker

@@ -1,9 +1,8 @@
-# Execution Provider Contract
+# Execution contract
 
-An execution provider runs one prepared command in an isolated environment.
-Struo decides what to run, when, and whether a stored result can be used instead. A
-provider does not receive the graph and does not need to implement target
-kinds or test selection.
+An execution provider runs commands for Struo on its own machines. Struo decides what to run and
+when, and whether a saved result can be used instead, so the provider only ever sees one command
+with its files. It doesn't have to know about the graph or about tests.
 
 Start with the [provider guide](/reference/infrastructure/providers). There are two
 ways to run commands for Struo:
@@ -48,216 +47,139 @@ The same codes mean something else there:
 - **`DEADLINE_EXCEEDED`:** the action passed its timeout. Include the `result` if there
   is one.
 
-## Prepared Command
+## What the adapter receives
 
-Struo passes these values to an execution adapter:
+For each command, Struo hands the adapter:
 
-- **`argv`:** argument vector with a program and separate arguments. Preserve
-  boundaries, including spaces, quotes, empty arguments, and metacharacters.
-- **`env`:** selected environment entries. Do not forward the caller's whole
-  environment or provider credentials.
-- **`cwd`:** optional workspace-relative directory. Existing sandbox adapters
-  resolve it beneath `/workspace`; absent means the workspace root.
-- **`inputs`:** declared workspace-relative paths, including dependency
-  outputs. Transfer only this boundary, not the entire checkout.
-- **`outputs`:** declared workspace-relative paths to retrieve after an
-  accepted exit code.
-- **`resources`:** declared resource request used for admission. A request is
-  not proof of guest-side enforcement.
-- **`timeout_ms`:** optional action deadline. Hosted setup, reconciliation,
-  transfers, and execution must fit within the action budget; cleanup has
-  separate bounds.
-- **`success_exit_codes`:** accepted command exit codes, normally `[0]`. A
-  nonzero accepted code can still produce valid outputs.
-- **`lease`:** owned admission permit. Keep it alive while execution,
-  staging, capture, or cleanup still consumes resources.
-
-An action can also name paths to remove (`clean_paths`) and directories to create
-(`create_dirs`) before its command runs. An adapter that supports this does it on the
-worker after copying the inputs, and then copies again the inputs that belong in a
-removed directory, such as argument files. An adapter that cannot do it rejects the
-action. File actions such as `write_path` and `copy_path` still run on the computer
-that runs Struo.
-
-Archive transfer works when Struo runs on Linux or macOS. On other systems the
-action fails, because Struo cannot unpack there without following unsafe paths.
-
-Struo also passes the provider's name, the image or template, and optionally an
-account and a project. Enforce those requirements or reject the action. Never ignore
-them silently.
-
-Resolve workspace placeholders in `argv` and `env` against the guest's
-workspace root. Preserve argument boundaries
-even if a provider API only accepts a command string. A service that only
-accepts a command string is not a reason to require a shell for every action.
-
-## Service Operations
-
-There is no universal wire API for these operations today. A new adapter maps
-its service's endpoints onto this lifecycle:
-
-1. **Create.** The service allocates a fresh isolated environment from the
-   requested image/template and returns a stable machine id. The adapter
-   authenticates, journals ownership before the request, attaches the operation
-   marker, and registers cleanup when the id arrives.
-2. **Find owned machines.** The service returns ids and exact ownership
-   metadata and makes truncation/pagination visible. The adapter reconciles
-   uncertain creation or deletion without touching another operation's machines.
-3. **Transfer inputs.** The service accepts a bounded file/archive transfer
-   without publishing incomplete content as ready. The adapter packages
-   declared inputs, preserves modes and safe links, and unpacks into a clean
-   execution root.
-4. **Execute.** The service runs the command with its cwd/environment, returns
-   exit status, and exposes stdout/stderr. The adapter preserves argument
-   semantics, applies the deadline, and captures streams with backpressure or
-   bounded staging.
-5. **Retrieve outputs.** The service returns the declared files/directories
-   after an accepted exit. The adapter validates and stages all returned
-   content before installation in the local workspace.
-6. **Delete.** The service terminates and removes the machine; already missing
-   counts as deleted. The adapter awaits bounded cleanup on success and
-   failure, retains uncertain records, and releases resources only when their
-   work ends.
-
-Do not install Struo on the worker just to reconstruct the graph. The worker
-needs the action's tools and transfer/process facilities. The current hosted
-archive adapters also require `tar` and their setup utilities in the guest.
-Those are requirements of these transports, not a mandatory wire format for
-all future providers.
-
-## Input and Output Safety
-
-Inputs may include files, directories, executable modes, and safe symbolic
-links, such as package-manager executable links. Do not flatten directories,
-dereference arbitrary links, or upload undeclared host paths.
-
-On an accepted exit, retrieve only declared outputs. A missing declared output
-is a failure. Reject traversal, absolute paths, undeclared entries, unsafe
-links, and unsupported archive entry types. Do not extract remote archives
-directly into the customer's workspace. Stage and validate first, then install
-with rollback if a multi-output installation fails.
-
-On an unaccepted exit, return the original exit status and captured streams;
-do not publish successful outputs. Separate command failure from transport,
-policy, validation, timeout, and cleanup failures. The existing adapters return
-the status and stream digests. Struo captures
-installed output values and publishes cache results.
-
-## Environment and Policy Enforcement
-
-- The environment must supply the declared tools and compatible OS/architecture.
-  Use an immutable image or template reference for reproducibility. Existing
-  adapters do not prove immutable identity from a mutable label.
-- Provider credentials authenticate control and transfer requests. They are
-  not action inputs and are not forwarded to the process.
-- Check requirements before you create a machine that costs money. The table below
-  shows which ones Struo's adapters accept; the others reject the action.
-- A new adapter must either enforce a policy and demonstrate it in tests, or
-  keep the same explicit refusal. Never downgrade network denial or tenant
-  isolation to best-effort behavior.
-- Executor failure must not implicitly fall back to another executor. Cache
-  unavailability policy is separate from execution placement.
-
-| Requirement of an action | Accepted by |
+| Value | What to do with it |
 | --- | --- |
-| Denied network access | Tuist macOS sandboxes |
-| stdout or stderr sent to a file | Tuist workers and macOS sandboxes, REAPI |
+| `argv` | The program and its arguments, separately. Keep them apart, also when one is empty or holds spaces, quotes or shell characters |
+| `env` | The environment variables to set. Add neither your own credentials nor the rest of the caller's environment |
+| `cwd` | The directory to start in, relative to the workspace. Struo's own adapters use `/workspace` as the workspace |
+| `inputs` | The files and directories to copy to the machine, and nothing else from the checkout |
+| `outputs` | The files and directories to bring back |
+| `success_exit_codes` | The exit codes that count as success, normally `[0]` |
+| `timeout_ms` | The deadline, when there is one. It covers setup, transfers and the command, but not deleting the machine |
+| `resources` | The CPU and memory the command asked for |
+| `clean_paths`, `create_dirs` | Paths to remove and directories to create before the command. Copy the inputs first, do this, and then copy again any input that was in a removed directory |
+
+Struo also passes the provider's name, the image or template, and an account and project when they
+are set. `argv` and `env` can contain placeholders for the workspace's location, which you replace
+with its path on the machine. If your service takes only a command string, quote the arguments so
+that they arrive unchanged.
+
+Do what each value asks, or refuse the command. A provider that ignores one silently gives people
+results they can't trust.
+
+Copying files as archives works when Struo runs on Linux or macOS. Elsewhere the command fails,
+because Struo can't unpack an archive there without following unsafe paths.
+
+## What your service must offer
+
+There is no common protocol for these operations, so the adapter translates each one into calls
+to your service:
+
+1. **Create a machine** from an image or template, and return an ID that doesn't change. The
+   service must store a label with it, so that the adapter can recognize its own machines.
+2. **List machines** with their labels, and say when a list is incomplete.
+3. **Receive the inputs.** Keep which files are executable, and links that stay inside the
+   workspace.
+4. **Run the command** in its directory with its environment, and return the exit code, standard
+   output and standard error.
+5. **Return the outputs** after an accepted exit code.
+6. **Delete the machine.** Deleting one that is already gone counts as success.
+
+The machine needs the tools that commands use. Struo's own adapters also need `tar` there. You
+don't have to install Struo.
+
+## Check what comes back
+
+Treat the machine's answer as untrusted, because the command that ran there may be faulty or
+hostile:
+
+- Bring back only the declared outputs. A missing one is a failure.
+- Refuse absolute paths, paths that leave the workspace, unsafe links, and anything that isn't a
+  file, directory or link.
+- Unpack into a temporary directory and check everything before you move it into the workspace. If
+  moving one output fails, put the earlier ones back.
+
+After any other exit code, return the code and what the command printed, without outputs. Tell
+people whether the command failed, or a transfer, a limit, the deadline or the deletion did.
+
+## Refuse what you can't do
+
+Check a command's requirements before you create a machine that costs money. These are the ones
+Struo's adapters accept today; all others refuse the command:
+
+| Requirement | Accepted by |
+| --- | --- |
+| No network access | Tuist macOS sandboxes |
+| Standard output or error written to a file | Tuist workers and macOS sandboxes, REAPI |
 | An account or project for execution | Tuist workers and macOS sandboxes, Northflank, Vercel |
-| A [pinned toolchain](/reference/manifest#toolchain-instances) | Tuist macOS sandboxes. Others reject it with `toolchain_guard_unavailable`, because Struo must supervise the command to check the installation |
+| A [pinned toolchain](/reference/modules/toolchains#run-toolchain-actions-on-workers) | Tuist macOS sandboxes. Others fail with `toolchain_guard_unavailable`, because Struo must supervise the command to check the installation |
 | Changed storage of symbolic links in outputs | None |
-| Secrets | None. These actions always run on the computer that runs Struo |
+| Secrets | None. These commands always run on the computer that runs Struo |
 
-When adding a service, specify how Struo selects it, which policies it can
-enforce, and which resource budget it uses.
+If you accept a requirement, show in a test that you enforce it. Name images by digest rather than
+by a label that can move, so that people know what their command ran on. When your service fails,
+report the failure. Don't run the command somewhere else instead.
 
-## Resource and Transfer Budgets
+## Stay within limits
 
-Local processes and local virtual machines consume the host resource domain.
-Hosted providers consume the remote request domain and still reserve bounded
-host memory for packaging, transfers, capture, and validation. Aliases share
-the scheduler's remote request quota; another name does not create more
-capacity. The service must enforce physical machine and tenant quotas itself.
+Struo decides how many commands run at once, and every machine and transfer has to count toward
+that. Don't start more on the side, and count a command as running until its machine is deleted.
+Your service still has to limit CPU, memory and the number of machines per customer, because the
+`resources` Struo sends are a request.
 
-Use Struo's admission permits and shared staging and capture pools.
-Do not create an unbounded transfer or
-machine fan-out outside admission. Keep permits alive through background work
-and cancellation cleanup.
+Stream large files through temporary files instead of holding them in memory. Struo limits the
+size of responses and archives, and a path in an archive can have at most 64 parts.
 
-Struo limits response and frame sizes, archives, entries, metadata, capture, staging,
-and transfer progress. Stream large data through bounded buffers and temporary
-files. These client limits are not guest memory enforcement or a bound on the
-whole client's resident memory.
+A transfer that makes no progress for 30 seconds fails. After an upload ends, your service has five
+minutes to confirm it. A command that prints nothing is not stalled.
 
-A path in an output archive can have at most 64 components. Parent directories count
-against the limits on entries and metadata, even when the archive doesn't list them.
+## Never leave a machine behind
 
-A quiet command is not a stalled transfer. Transfer inactivity defaults to
-30 seconds; after an upload's body ends, acknowledgment has a separate
-five-minute bound. A declared action timeout bounds the foreground sequence.
-Cleanup runs outside that deadline with its own time limits, even if the
-foreground action has already timed out.
+People pay for a machine until it is deleted, also when Struo crashed or the connection dropped
+right after it was created. Struo has shared code for this, which records each machine and deletes
+it later if it has to. Use it instead of deleting machines only at the end of the command. Your
+adapter gives it the account it works in, a credential, and the calls to find and delete machines.
+It works like this:
 
-## Ownership, Cancellation, and Cleanup
+1. Before asking for a machine, Struo writes down that it will. The request carries a unique
+   `struo-operation` label.
+2. If someone cancels while the request is under way, a machine that still appears is recorded and
+   deleted.
+3. A create request that fails or times out is not repeated, because the machine may exist anyway.
+4. Struo waits for the deletion, also after a failure. If it can't confirm one, it tries again
+   during a later command.
+5. It deletes a machine only after checking that the label is its own, never by guessing.
 
-Struo's shared lifecycle for hosted machines provides the ownership journal,
-creation ownership, reconciliation, and
-deletion retries. Integrate it instead of relying only on a `finally` block.
+An incomplete list, or one fetched with another credential, doesn't prove that a machine is gone.
 
-1. Persist a creation intent before sending the create request. Include the
-   unique `struo-operation` marker in provider metadata.
-2. Create on an independently owned task. If cancellation wins the race, a
-   late create response must still register and run cleanup.
-3. Persist the machine id when known. Do not blindly retry creation: an error
-   or timeout does not prove that no paid machine was created.
-4. Await deletion on normal success and failure. On cancellation while the
-   runtime is active, keep the execution permit with the cleanup task.
-5. Retain uncertain creation and failed deletion records for bounded
-   reconciliation on a later action. Never delete by a guessed id or a label
-   without checking the current exact operation marker.
+This can't catch everything, such as a credential that was revoked too early. So give every
+machine a maximum lifetime in your service too. Struo stops creating machines when too many
+deletions are unconfirmed.
 
-For this, the adapter supplies the account it works in, a credential, and calls that
-find and delete machines. It makes the calls for transfers and commands itself.
+When the command succeeded but the machine couldn't be deleted, report a failure. When both failed,
+report the command's failure and log the other one without secrets.
 
-Authenticated lookup must distinguish a complete absence from an incomplete
-or untrusted listing. Another credential's empty listing cannot establish
-that an old machine is gone. Reconciliation skips live owners and never
-deletes a foreign operation's machine.
+## Test the adapter
 
-The journal is bounded and refuses new creation when its allowance is full.
-It is not a guarantee against all orphans: lost state, revoked credentials,
-runtime termination, or a provider refusing deletion can still leave machines.
-Supply a provider-side finite lifetime or equivalent automatic termination
-policy and an operator recovery procedure.
+Try these with throwaway machines, first with a connection that you can make fail, then against
+your real service. Make sure nothing comes from the cache, or the adapter isn't tested.
 
-If cleanup fails after a successful command, report failure rather than a
-clean success. If both command execution and cleanup fail, preserve the
-original failure and log the cleanup failure without secrets.
+| Try | Expect |
+| --- | --- |
+| Inputs with executable files and links | The same files and modes on the machine |
+| Arguments with spaces, quotes and shell characters, and an empty one | The program receives them unchanged |
+| An accepted nonzero exit code, and one that isn't accepted | Outputs only for the first. Exit code and printed text for both |
+| A missing output, or an archive with an unsafe path | A failure that leaves the workspace as it was |
+| A transfer that is too large or stops halfway | A failure and a deleted machine, without growing memory use |
+| A failure in each step, and a passed deadline | A deleted machine and the original error |
+| A lost reply to the create request, and a canceled command | No second machine, and nothing left behind |
+| A machine with someone else's label | It is left alone |
+| A requirement you don't support | A refusal before any machine is created |
 
-## Acceptance Checks
-
-Use disposable machines and a fault-injecting transport, then repeat the
-essential scenarios against your real service. Force cache misses so a cache
-hit cannot bypass the executor being tested.
-
-1. **Dependency tree with executable files and safe links:** exact declared
-   input tree and modes available at the requested cwd.
-2. **Arguments containing spaces, quotes, empty strings, and metacharacters:**
-   same argv and selected environment, without accidental shell evaluation.
-3. **Accepted nonzero exit versus unaccepted exit:** outputs returned only for
-   accepted codes, preserving status and streams.
-4. **Missing, malicious, or partially installable outputs:** failure without
-   unsafe publication; failed installation rolls back earlier outputs.
-5. **Oversized/stalled transfer or excessive capture:** bounded failure and
-   cleanup, without unbounded memory or staging growth.
-6. **Upload, startup, execution, deadline, or deletion failure:** cleanup is
-   attempted and awaited without hiding the original failure.
-7. **Lost create response, cancellation, credential rotation, or foreign marker:**
-   no duplicate create or foreign deletion; ownership records retained and
-   permits held through cleanup.
-8. **Unsupported policy or tenant requirement:** refusal before allocation,
-   never silent weakening.
-
-Inspect the provider's inventory after failure and
-cancellation scenarios and verify that the service's lifetime safety net
-handles client disappearance. See [what to publish first](/reference/infrastructure/providers#before-customers-use-it)
-before enabling customers.
+Afterwards, look at the list of machines in your service. Also stop Struo by force during a command
+and check that your own lifetime limit removes the machine. Then see
+[what to publish first](/reference/infrastructure/providers#before-customers-use-it).

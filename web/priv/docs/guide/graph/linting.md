@@ -1,4 +1,4 @@
-# Linting and Static Analysis
+# Linting
 
 A linter finds problems such as unused imports without running your code. When Struo runs your linters, it skips the ones whose files haven't changed, and reports what they all find in one format.
 

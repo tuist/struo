@@ -1,4 +1,4 @@
-# Apple Apps and Libraries
+# Apple apps and libraries
 
 You can build an Apple app or library from its Swift files alone. You describe it in `struo.star`, and Struo compiles it with the Xcode on your Mac, without an Xcode project.
 
@@ -14,7 +14,7 @@ xcrun --find swiftc
 
 To run an iOS app, also install an iOS Simulator runtime in Xcode. Without a
 Mac, you can build iOS apps but not run or test them. See
-[Build iOS Applications on Linux](/guide/graph/apple/linux).
+[iOS builds on Linux](/guide/graph/apple/linux).
 
 ## Declare targets
 
@@ -419,7 +419,7 @@ these files on a device. The
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+- [Testing](/guide/graph/testing): find out why a test failed, or run a single
   one.
 - [CI](/guide/ci): let CI and your team reuse each other's builds.
 - [Share code across mobile platforms](/guide/graph/ecosystems#share-code-across-mobile-platforms):

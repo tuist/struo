@@ -1,4 +1,4 @@
-# C and C++ Static Libraries
+# C and C++
 
 When several programs use the same C or C++ code, you can compile it once into a static library, a file that each program links. Struo builds one from a `c_library` target, and the programs can be written in Rust, Zig, Go or Swift.
 
@@ -156,7 +156,7 @@ both.
 
 Other languages use the library like this:
 
-- Rust lists it in [`link_deps`](/guide/graph/rust#use-named-dependency-roles).
+- Rust lists it in [`link_deps`](/guide/graph/rust/targets#use-named-dependency-roles).
 - Zig lists it in [`deps`](/guide/graph/zig#connect-c-and-c-libraries).
 - Go lists it in `cdeps`, for code that uses cgo.
 - [Apple](/guide/graph/apple) targets link it.
@@ -199,7 +199,7 @@ setting.
 
 ## Read next
 
-- [Zig](/guide/graph/zig) or [Rust](/guide/graph/rust#declare-targets): use the
+- [Zig](/guide/graph/zig) or [Rust](/guide/graph/rust/targets): use the
   library from a program and its tests.
 - [Apple](/guide/graph/apple) or [Android](/guide/graph/android): add the library
   to an app.

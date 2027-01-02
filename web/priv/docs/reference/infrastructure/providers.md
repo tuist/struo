@@ -1,4 +1,4 @@
-# Building a Provider
+# Building a provider
 
 If you run a cache, a fleet of machines or a place to publish files, Struo can use it. Teams choose a provider in their `struo.star`, and their targets and scripts stay the same whichever one they pick. Your service never has to understand those targets. Struo decides what to run and when a result can be reused, and asks you to store bytes or run a command.
 
@@ -100,9 +100,9 @@ Keep the results of the tests above, and decide who answers when the service is 
 
 ## Read next
 
-- [Cache Provider Contract](/reference/infrastructure/cache), for the exact
+- [Cache contract](/reference/infrastructure/cache), for the exact
   operations, wire format, and acceptance checks.
-- [Execution Provider Contract](/reference/infrastructure/execution), if your
+- [Execution contract](/reference/infrastructure/execution), if your
   service also runs actions.
 - [Infrastructure providers](/guide/infrastructure/#available-providers), to see
   how existing provider pages document setup for customers.

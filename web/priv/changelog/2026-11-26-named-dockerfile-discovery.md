@@ -10,4 +10,4 @@ monorepo that keeps one Dockerfile per app at the root, such as
 `web_image` target whose build context is the root. A matching
 `Dockerfile.web.dockerignore` applies to that image. Several Dockerfiles in one
 directory now each get their own target. See
-[Container Images](/guide/graph/containers).
+[Container images](/guide/graph/containers).

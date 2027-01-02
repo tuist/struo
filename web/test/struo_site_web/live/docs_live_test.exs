@@ -120,10 +120,10 @@ defmodule StruoSiteWeb.DocsLiveTest do
     end
 
     for {path, title} <- [
-          {"/docs/reference/infrastructure/providers", "Building a Provider"},
-          {"/docs/guide/infrastructure/http-cache", "HTTP Cache"},
-          {"/docs/reference/infrastructure/cache", "Cache Provider Contract"},
-          {"/docs/reference/infrastructure/execution", "Execution Provider Contract"}
+          {"/docs/reference/infrastructure/providers", "Building a provider"},
+          {"/docs/guide/infrastructure/http-cache", "HTTP cache"},
+          {"/docs/reference/infrastructure/cache", "Cache contract"},
+          {"/docs/reference/infrastructure/execution", "Execution contract"}
         ] do
       {:ok, view, _html} = live(conn, path)
       assert has_element?(view, "article h1", title)
@@ -135,10 +135,9 @@ defmodule StruoSiteWeb.DocsLiveTest do
     assert html =~ "Explicit modules and dependency checks"
     assert html =~ "dependency_check"
 
-    {:ok, _view, html} = live(conn, ~p"/docs/reference/modules")
-    assert html =~ "Deferred Action Planning"
+    {:ok, _view, html} = live(conn, ~p"/docs/reference/modules/deferred")
+    assert html =~ "Deferred planning"
     assert html =~ "expand_actions"
-    assert html =~ "host_tree_sha256"
   end
 
   test "directory pages link to their actual editable source", %{conn: conn} do

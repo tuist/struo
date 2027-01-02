@@ -1,4 +1,4 @@
-# Remote Execution
+# Remote execution
 
 Remote execution runs build steps, tests or scripts on another computer, called a worker. Use it when a step needs more resources than your laptop has or requires a different operating system.
 
@@ -9,7 +9,7 @@ For example, from Linux you can ask a Mac worker to compile an app and get the b
 Choose an [infrastructure provider](/guide/infrastructure/#available-providers) that supplies workers with the tools your commands need. Choose steps that are safe to repeat, since a worker service may run a command more than once.
 
 In `struo.star` at the root of your repository, select the provider for both the shared cache and execution. This example uses a server that
-speaks the [Bazel Remote Execution API](/guide/infrastructure/reapi):
+speaks the [Bazel Remote APIs](/guide/infrastructure/reapi):
 
 ```starlark
 infrastructure(
@@ -224,5 +224,5 @@ Add `--delete-orchestrator` to delete the machine when the command ends.
   your actions run.
 - [Scripts](/guide/scripted#list-everything-that-changes-the-result): declare every input a
   script needs before you send it to a worker.
-- [Execution Provider Contract](/reference/infrastructure/execution): see what a
+- [Execution contract](/reference/infrastructure/execution): see what a
   provider must do, if you operate one.

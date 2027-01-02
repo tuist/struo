@@ -24,8 +24,8 @@ Use a result's ID with `--page`. Keep the `#heading` to read one section, or lea
 | [Target Kinds](/reference/prelude/) | Every built-in kind, with its settings, outputs, and an example. |
 | [Modules](/reference/modules/) | What you can use to write your own target kind. |
 | [Model Context Protocol](/reference/mcp/) | The tools coding agents get, and their results. |
-| [Cache Operations](/reference/cache-cli) | How to read and write blobs and action results directly. |
-| [Progress File](/reference/progress) | The file other programs read to follow a run. |
+| [Cache operations](/reference/cache-cli) | How to read and write blobs and action results directly. |
+| [Progress file](/reference/progress) | The file other programs read to follow a run. |
 | [SDKs](/reference/sdk) | What every SDK shares: caches, memory limits, and error kinds. |
 
 These pages are for people who connect their own service to Struo:

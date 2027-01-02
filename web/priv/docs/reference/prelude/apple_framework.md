@@ -24,7 +24,7 @@ struo query example apple_framework apple-framework-minimal
 ```
 
 Building needs macOS with Xcode, or Linux with Swift and xtool, as described in
-[Build iOS Applications on Linux](/guide/graph/apple/linux).
+[iOS builds on Linux](/guide/graph/apple/linux).
 
 ## Attributes
 

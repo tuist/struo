@@ -1,4 +1,4 @@
-# Remote Cache
+# Remote cache
 
 CI has probably just built the code you checked out. With a remote cache, also called a shared cache, your computer downloads that result instead of building it again.
 
@@ -108,7 +108,7 @@ For remote execution, leave out `--remote`.
 ## Read next
 
 - [CI](/guide/ci#give-ci-access): decide which jobs may write to the shared cache.
-- [Remote Execution](/guide/infrastructure/remote-execution): run work on other
+- [Remote execution](/guide/infrastructure/remote-execution): run work on other
   computers.
-- [Building a Provider](/reference/infrastructure/providers): connect a service you
+- [Building a provider](/reference/infrastructure/providers): connect a service you
   operate to Struo.

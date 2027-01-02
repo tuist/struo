@@ -324,7 +324,7 @@ use_infrastructure(
 
 Add `environment` with the image name to stop the build when the image is a different
 one. `struo test` for Mix projects runs on your computer only. See
-[Remote Execution](/guide/infrastructure/remote-execution) to set up a provider.
+[Remote execution](/guide/infrastructure/remote-execution) to set up a provider.
 
 ## Troubleshooting
 
@@ -342,6 +342,6 @@ one. `struo test` for Mix projects runs on your computer only. See
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): read failures and repeat a test.
+- [Testing](/guide/graph/testing): read failures and repeat a test.
 - [Linting](/guide/graph/linting): get findings from Credo and other tools as data.
 - [CI](/guide/ci): share results between CI and your team.

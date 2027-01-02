@@ -1,4 +1,4 @@
-# Secret Sources
+# Secret sources
 
 You keep a token in your laptop's keychain, but CI reads it from a password manager. Give the token one name in Struo and list the places to look for it in order.
 
@@ -148,5 +148,5 @@ for any other secret it is an error.
 ## Read next
 
 - [Access records](/guide/security/secrets#see-which-steps-used-a-secret): see which source each step used.
-- [Secrets in the modules reference](/reference/modules/#secrets): the exact rules of
+- [Secrets in the modules reference](/reference/modules/secrets): the exact rules of
   each source.

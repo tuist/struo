@@ -25,7 +25,7 @@ struo query example dockerfile_image dockerfile-image-contexts
 struo query example dockerfile_image dockerfile-image-layer-cache
 ```
 
-Read [Container Images](/guide/graph/containers) for what you need to install and how to choose
+Read [Container images](/guide/graph/containers) for what you need to install and how to choose
 an execution mode.
 
 ## Attributes

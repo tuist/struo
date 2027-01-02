@@ -1,4 +1,4 @@
-# CMake Projects
+# CMake projects
 
 Struo reads a CMake project from its `CMakeLists.txt`, so you can build it and run its CTest tests without describing it again. That lets you run only the tests a change can affect, and use the project's libraries from code in other languages.
 
@@ -209,6 +209,6 @@ struo exec -- python3 scripts/refresh-cmake-snapshot.py
 ## Read next
 
 - [C and C++](/guide/graph/c): cache a small library without CMake.
-- [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Run Affected Tests](/guide/graph/test-selection): select tests in a pull
+- [Testing](/guide/graph/testing): read failures and repeat a test.
+- [Test selection](/guide/graph/test-selection): select tests in a pull
   request.

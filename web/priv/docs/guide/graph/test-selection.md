@@ -1,4 +1,4 @@
-# Run Affected Tests
+# Test selection
 
 After a small edit, you can run just the tests that depend on the files you changed. Tell Struo which files those are, and it follows the graph from them to the tests.
 
@@ -159,6 +159,6 @@ direct command.
 ## Read next
 
 - [Preview two test plans](/examples/affected-tests): see how a change to a shared file affects selection.
-- [Test Sharding](/guide/graph/test-sharding): divide the selected
+- [Test sharding](/guide/graph/test-sharding): divide the selected
   tests between jobs.
 - [CI](/guide/ci#run-only-the-affected-tests): put the selection in a workflow.

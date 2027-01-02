@@ -54,5 +54,5 @@ The loop now reports `passed`. It kept the test result from before the question 
 
 ## Read next
 
-- [Agents in Loops](/guide/loops/agents): let an agent try until the tests pass.
+- [Agents in loops](/guide/loops/agents): let an agent try until the tests pass.
 - [Run tests when a branch changes](/examples/branch-trigger): start work from an event.

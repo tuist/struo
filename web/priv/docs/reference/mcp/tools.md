@@ -1,4 +1,4 @@
-# Model Context Protocol Tools
+# MCP tools
 
 The tools that [`struo mcp`](/reference/cli/mcp) gives a coding agent over the [Model Context Protocol](https://modelcontextprotocol.io/), each with its input schema and an example result. Tools that need `--allow-run` stay hidden until you start the server with it. [Model Context Protocol](/reference/mcp/) describes how results and errors are wrapped.
 

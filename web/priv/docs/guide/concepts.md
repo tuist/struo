@@ -1,4 +1,4 @@
-# Key Concepts
+# Key concepts
 
 The rest of the documentation uses a handful of words in a particular way: action, target, cache, graph, infrastructure provider and loop. This page explains them in that order, because each one builds on those before it. The example throughout is an app that starts with a few source files and grows.
 

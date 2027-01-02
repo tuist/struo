@@ -3,7 +3,7 @@ title: Build graphs from your own program
 date: 2026-12-24
 ---
 
-Programs can now build a graph through the [Struo SDKs](/guide/sdk/) for Rust, Node.js, Ruby,
+Programs can now build a graph through the [SDKs](/guide/sdk/) for Rust, Node.js, Ruby,
 Swift, and C. Describe the targets in your program's language, or use the ones a project declares.
 Struo builds them on the program's machine or on a remote execution provider, while your program
 follows progress and can stop the build. Targets have the same cache keys as in `struo.star`, so

@@ -100,7 +100,7 @@ registry = secret("registry", sources = [
 
 Struo uses the first place that is available on each machine. Here that is the
 team's password manager, and otherwise the variable.
-[Secret Sources](/guide/security/secret-sources) covers every kind.
+[Secret sources](/guide/security/secret-sources) covers every kind.
 
 Write the name in lowercase and say what the secret is for. If several targets use
 the same name, give it the same sources everywhere. Struo refuses a build where one
@@ -215,9 +215,9 @@ and laptop in one place.
 
 ## Read next
 
-- [Secret Sources](/guide/security/secret-sources): read the value from your
+- [Secret sources](/guide/security/secret-sources): read the value from your
   password manager.
 - [Run event protocol](/reference/events/#message-secretaccessed): the format of an access
   record, if you operate a provider.
-- [Secrets in the modules reference](/reference/modules/#secrets): every option of
+- [Secrets in the modules reference](/reference/modules/secrets): every option of
   `secret` and `run_action`.

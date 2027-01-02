@@ -7,7 +7,7 @@ defmodule StruoSiteWeb.LlmsControllerTest do
 
     assert body =~ ~r/\A# Struo\n\n> /
     assert body =~ "## The language\n"
-    assert body =~ "- [Getting Started](#{site}/docs-markdown/guide/getting-started): "
+    assert body =~ "- [Getting started](#{site}/docs-markdown/guide/getting-started): "
 
     for "/docs/" <> path <- StruoSiteWeb.Docs.paths() do
       assert body =~ "(#{site}/docs-markdown/#{path})", "missing Markdown link: #{path}"

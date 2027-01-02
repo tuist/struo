@@ -53,4 +53,4 @@ The target emits `container_image` and `oci_pull`.
 
 Use it as the `base` of an [`oci_image`](/reference/prelude/oci_image), or as an `images`
 dependency of a [`dockerfile_image`](/reference/prelude/dockerfile_image). See
-[Container Images](/guide/graph/containers) for registries that need a login.
+[Container images](/guide/graph/containers) for registries that need a login.

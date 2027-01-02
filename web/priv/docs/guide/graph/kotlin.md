@@ -1,4 +1,4 @@
-# Kotlin JVM Builds and Tests
+# Kotlin
 
 Struo compiles Kotlin and Java for the Java Virtual Machine (JVM) from targets you describe in `struo.star`. Each library is a target of its own, so a change to a program doesn't recompile the libraries it uses.
 
@@ -313,7 +313,7 @@ Gradle keeps building the rest.
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+- [Testing](/guide/graph/testing): find out why a test failed, or run a single
   one.
 - [Android](/guide/graph/android): use a Kotlin library in an Android app.
 - [CI](/guide/ci): let CI and your team reuse each other's builds.

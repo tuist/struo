@@ -114,11 +114,11 @@ system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
 
 `struo build musl` downloads this C library for Linux and puts it in `.struo/out/musl/root`. A script gets it as `$MUSL_ROOT`, and other targets name `musl`.
 
-`struo query schema system_dependency` lists the packages you can choose. They come from [Nixpkgs](https://github.com/NixOS/nixpkgs), a large collection of software, but you don't need Nix on your computer. If yours isn't there, you can [pin another one](/reference/modules/#system-dependencies).
+`struo query schema system_dependency` lists the packages you can choose. They come from [Nixpkgs](https://github.com/NixOS/nixpkgs), a large collection of software, but you don't need Nix on your computer. If yours isn't there, you can [pin another one](/reference/prelude/system_dependency#import-another-package).
 
 Projects that Struo reads from their own files have a setting for this, so that only the part that needs a library gets it:
 
-- In Rust, you can [build without installing the compiler](/guide/graph/rust#build-without-installing-rust) or [give one crate a library](/guide/graph/rust#give-one-crate-a-library).
+- In Rust, you can [build without installing the compiler](/guide/graph/rust#build-without-installing-rust) or [give one crate a library](/guide/graph/rust/build-scripts#give-one-crate-a-library).
 - In Xcode, you can [give a script phase a tool or library](/guide/graph/apple/xcode#give-a-phase-a-tool-or-library).
 
 ## Read next

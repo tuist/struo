@@ -1,4 +1,4 @@
-# Android Apps and Libraries
+# Android apps and libraries
 
 Struo builds an Android app or library from targets you describe in `struo.star`, where you list its sources, resources and manifest. You can do this for one part of a project and keep building the rest with Gradle. An app becomes an APK, the package you install on a device.
 
@@ -316,6 +316,6 @@ doesn't support, the build fails and names it.
 
 - [Kotlin](/guide/graph/kotlin): build libraries that don't depend on Android, and
   add Maven libraries.
-- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+- [Testing](/guide/graph/testing): find out why a test failed, or run a single
   one.
 - [CI](/guide/ci): let CI and your team reuse each other's builds.

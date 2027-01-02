@@ -25,7 +25,7 @@ with `struo edit sources`. Registry observations require a local cache or a
 shared filesystem object store with atomic conditional creation. Lifecycle
 builds, patches, private registry authentication and full native peer/linker
 parity remain outside this experimental path. Unsupported features need the
-native installer. See the [module reference](/reference/modules/#javascript-workspace-builds)
+native installer. See the [module reference](/reference/modules/helpers#javascript-workspace-builds)
 for the supported formats and current limits.
 
 Existing host-installed JavaScript test, lint, Nx and Turbo inputs also omit

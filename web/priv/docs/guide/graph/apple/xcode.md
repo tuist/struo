@@ -1,4 +1,4 @@
-# Build Xcode Projects
+# Xcode projects
 
 Struo reads your `.xcodeproj` or `.xcworkspace` on a Mac with Xcode and builds it without changes to the project. You keep editing in Xcode. In the terminal and in CI, Struo reuses the targets that haven't changed.
 
@@ -340,8 +340,8 @@ name it.
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+- [Testing](/guide/graph/testing): find out why a test failed, or run a single
   one.
 - [CI](/guide/ci): let CI and your team reuse each other's builds.
-- [Apple Apps and Libraries](/guide/graph/apple): sign and distribute a macOS
+- [Apple apps and libraries](/guide/graph/apple): sign and distribute a macOS
   app, or describe an app without an Xcode project.

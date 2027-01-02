@@ -90,7 +90,7 @@ and configure a GitLab project with a pipeline that performs your compilation.
 Your provider must allow browser CORS requests. The SDK does not upload a
 workspace or translate a Struo action into a pipeline.
 
-See the [JavaScript SDK guide](https://struo.run/docs/guide/sdk/javascript#browser-execution)
+See the [JavaScript SDK guide](https://struo.run/docs/guide/sdk/javascript/browser#browser-execution)
 for complete examples, cancellation semantics and security boundaries.
 
 To build from a checkout, run `mise run sdk:build-browser` from the repository

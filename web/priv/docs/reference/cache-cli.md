@@ -1,4 +1,4 @@
-# Cache Operations
+# Cache operations
 
 Use `struo cache` to store blobs and record action results from your own
 scripts and tools when they must look up or populate the Struo cache themselves.
@@ -121,6 +121,6 @@ workspace when the requested data is not available locally.
 
 - [Cache command reference](/reference/cli/cache): every flag and output
   format.
-- [Remote Cache](/guide/infrastructure/): share cache records with other
+- [Remote cache](/guide/infrastructure/): share cache records with other
   machines while keeping the local workflow.
 - [Scripts](/guide/scripted/): let Struo look up and restore results for you.

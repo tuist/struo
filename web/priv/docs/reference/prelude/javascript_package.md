@@ -26,5 +26,5 @@ struo query example javascript_package javascript-dependencies-pnpm
 The target emits `javascript_package`, the directory with the package. Its verb is `build`, with the
 `default` output group. Struo restores the directory from the cache without contacting the registry.
 
-See [JavaScript workspace builds](/reference/modules/#javascript-workspace-builds) for the supported
+See [JavaScript workspace builds](/reference/modules/helpers#javascript-workspace-builds) for the supported
 lockfiles.

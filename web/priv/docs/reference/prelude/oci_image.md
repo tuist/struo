@@ -20,7 +20,7 @@ oci_image(
 ```
 
 `hello` is a target that builds a program for Linux. See
-[Container Images](/guide/graph/containers) for the whole project.
+[Container images](/guide/graph/containers) for the whole project.
 
 Print the complete starter, with its source files:
 

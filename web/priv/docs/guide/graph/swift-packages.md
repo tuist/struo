@@ -1,4 +1,4 @@
-# Build Swift Packages
+# Swift packages
 
 Struo reads `Package.swift` on a Mac with Xcode, and builds and tests the package without extra configuration. Each module is a target of its own, so after an edit to a test, Struo reuses the modules that didn't change.
 
@@ -208,7 +208,7 @@ setting:
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+- [Testing](/guide/graph/testing): find out why a test failed, or run a single
   one.
 - [Xcode Projects](/guide/graph/apple/xcode): build an app that uses your
   package.

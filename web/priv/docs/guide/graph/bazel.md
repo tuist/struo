@@ -1,4 +1,4 @@
-# Bazel Workspaces
+# Bazel workspaces
 
 Struo can read the `BUILD` files of a Bazel workspace and build it with the compilers on your computer. You don't have to rewrite them or install Bazel. Support is experimental, so compare the result with a Bazel build before you rely on it.
 
@@ -154,7 +154,7 @@ it.
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): read failures and repeat a test.
+- [Testing](/guide/graph/testing): read failures and repeat a test.
 - [Syntax](/guide/syntax): write new targets in a language close to your `BUILD`
   files.
 - [Bazel Alternatives](https://struo.run/compare/bazel-alternatives): decide whether to

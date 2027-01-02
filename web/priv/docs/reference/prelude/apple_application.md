@@ -337,7 +337,7 @@ for a runnable starter and a release workflow that keeps credentials isolated.
 On Linux, Struo uses Swift, xtool's Darwin SDK, and `rcodesign`. Builds for iOS devices are ARM64, also
 on an x86_64 computer. An app signed ad hoc has to be signed again before you can install it on a
 device. [Development signing](#development-signing) gives one you can install. See
-[Build iOS Applications on Linux](/guide/graph/apple/linux) for the setup and a starter.
+[iOS builds on Linux](/guide/graph/apple/linux) for the setup and a starter.
 
 ## The `artifact` verb
 

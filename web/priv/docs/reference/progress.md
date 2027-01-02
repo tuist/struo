@@ -1,4 +1,4 @@
-# Progress File
+# Progress file
 
 Follow a running `struo build` or `struo test` from another program. Set
 `STRUO_PROGRESS` to a file path, and Struo appends one JSON object per line: the

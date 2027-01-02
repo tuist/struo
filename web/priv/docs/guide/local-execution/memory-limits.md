@@ -1,4 +1,4 @@
-# Memory Limits
+# Memory limits
 
 If builds slow down your computer, leave room for other programs by limiting how much work starts at once. By default, Struo plans for two thirds of the memory of your computer or container, and for all of its CPUs.
 
@@ -17,7 +17,7 @@ A lower limit means fewer [actions](/guide/concepts#action) at the same time. If
 the limit in steps.
 
 Struo decides from estimates. Each action has one, 250 MiB unless its
-[target kind sets another](/reference/modules/#reserve-memory-and-cpu), and Struo starts another only when it fits. An action with an estimate above
+[target kind sets another](/reference/modules/actions#reserve-memory-and-cpu), and Struo starts another only when it fits. An action with an estimate above
 the whole limit runs alone. A command can still use more memory than its estimate, so to
 stop one at an exact size, use a container or an operating system limit and set
 `--memory-limit` below it.
@@ -44,6 +44,6 @@ action at the same time, one runs it and the other uses the result.
 
 ## Read next
 
-- [Remote Execution](/guide/infrastructure/remote-execution): move heavy work to another
+- [Remote execution](/guide/infrastructure/remote-execution): move heavy work to another
   computer.
-- [Local Cache](/guide/local-execution/local-cache): limit how much disk space Struo uses.
+- [Local cache](/guide/local-execution/local-cache): limit how much disk space Struo uses.

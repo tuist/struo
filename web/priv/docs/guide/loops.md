@@ -102,10 +102,10 @@ Tests and a question are only two of the steps you can use, and a loop needs non
 - **Get a decision from a person** with `ask_person`, or with `permission` when an agent needs approval before it gets your code.
 - **Act outside the repository** with `open_pull_request`, `comment_on_issue` and `merge`.
 
-Since the order is ordinary code, you combine them with `if` and `for`. The [list of steps](/reference/modules/#loops) has the arguments and results of each.
+Since the order is ordinary code, you combine them with `if` and `for`. The [list of steps](/reference/modules/loops) has the arguments and results of each.
 
 ## Read next
 
-- [Agents in Loops](/guide/loops/agents): have an agent fix an issue, with your tests and a person judging its work.
-- [Loop Runs](/guide/loops/runs): give a loop an input, and keep several runs going at once.
+- [Agents in loops](/guide/loops/agents): have an agent fix an issue, with your tests and a person judging its work.
+- [Loop runs](/guide/loops/runs): give a loop an input, and keep several runs going at once.
 - [Wait for a person](/examples/wait-for-a-person): copy a small loop and run it in an empty folder.

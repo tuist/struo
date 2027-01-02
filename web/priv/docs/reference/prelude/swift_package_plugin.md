@@ -38,7 +38,7 @@ The target emits `swift_package_plugin`.
 | --- | --- |
 | `build` | `default` |
 
-See [Swift Package Plugin](/reference/modules#swift-package-plugin) for the provider's fields.
+See [Swift Package Plugin](/reference/modules/providers#swift-package-plugin) for the provider's fields.
 
 ## How a plugin compiles
 

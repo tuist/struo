@@ -2,7 +2,7 @@
 
 A `loop` runs a Starlark function that changes code with agents, checks the result with builds,
 tests, and reviews, and acts on it, for example by opening a pull request. Declare one for each
-kind of change you want to repeat. The [Loops](/guide/loops) guide starts with a small one, and [Agents in Loops](/guide/loops/agents) builds the one below.
+kind of change you want to repeat. The [Loops](/guide/loops) guide starts with a small one, and [Agents in loops](/guide/loops/agents) builds the one below.
 
 ## Example
 
@@ -75,7 +75,7 @@ The target emits no providers.
 
 `struo run` on a loop starts a run, or continues the run that the loop's `key` names. The
 function takes one argument, the dict of the run's inputs. It decides with `if`, `for`, and
-`fail` what happens next. The [loop helpers](/reference/modules/#loops) section lists each step
+`fail` what happens next. The [loop helpers](/reference/modules/loops) section lists each step
 it can call.
 
 When a stopped run continues, Struo evaluates the function again from the start and answers

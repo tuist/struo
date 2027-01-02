@@ -1,4 +1,4 @@
-# Loop Runs
+# Loop runs
 
 Every time a [loop](/guide/loops) starts on something new, Struo opens a run. The run remembers what each step returned, so the loop can stop for a day and continue where it was. This page is about telling runs apart: which one a command continues, when a new one starts, and how to have several at once.
 
@@ -106,6 +106,6 @@ release  loop  inputs: version
 
 ## Read next
 
-- [Agents in Loops](/guide/loops/agents): start a run for an issue and let an agent work on it.
+- [Agents in loops](/guide/loops/agents): start a run for an issue and let an agent work on it.
 - [What Ran](/guide/memory/evidence): look at the record of everything else Struo ran.
 - [`struo loop`](/reference/cli/loop): look up the commands that act on a run.

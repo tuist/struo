@@ -13,7 +13,7 @@ Struo still looks first for a result your team or CI already built. First builds
 `--remote` and sandboxed builds compile in full and share what they build. Edits you
 compile with the compiler's earlier work stay on your computer. The files take up to
 about 10 GiB in each workspace, and
-[`local_execution_state(enabled = False)`](/guide/graph/rust#local-incremental-compilation)
+[`local_execution_state(enabled = False)`](/guide/graph/rust/incremental)
 turns this off.
 
 If you already had `local_execution_state(enabled = True)`, two things change for Rust.

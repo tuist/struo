@@ -33,5 +33,5 @@ validation. Unsupported compiler modes retain stateless compilation.
 The runtime still requires Linux; these changes do not enable managed
 state on macOS or establish parity with Xcode, SwiftPM or Gradle.
 
-See [local incremental compilation](/guide/graph/rust#local-incremental-compilation)
+See [local incremental compilation](/guide/graph/rust/incremental)
 for supported variants and limitations.

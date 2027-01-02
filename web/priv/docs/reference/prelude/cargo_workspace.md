@@ -48,14 +48,14 @@ You can declare other targets beside it, for example to put a program in a conta
 | `host_metadata_file` | string | no |  | The same for the computer that builds, when `target` is set |
 | `metadata_refresh` | string | no | `retained-v1` | Change this value to look up the registry and Git dependencies again instead of reusing saved results |
 | `vendor_dir` | string | no | Struo-managed | Optional package-relative pre-vendored external sources |
-| `build_script_sources` | map&lt;string, map&lt;string, string&gt;&gt; | no | `{}` | External consumer selector to sibling destination to locked package source file; see [sibling sources](/guide/graph/rust/#build-scripts-that-read-sibling-packages) |
-| `build_script_data` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | Workspace package name to globs, relative to the Cargo workspace root, of files outside the package that its build script reads, added to the paths Struo finds in the script itself; needed for sandboxed and remote runs and test selection only; see [build scripts that read files outside their package](/guide/graph/rust/#build-scripts-that-read-files-outside-their-package) |
+| `build_script_sources` | map&lt;string, map&lt;string, string&gt;&gt; | no | `{}` | External consumer selector to sibling destination to locked package source file; see [sibling sources](/guide/graph/rust/build-scripts#build-scripts-that-read-sibling-packages) |
+| `build_script_data` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | Workspace package name to globs, relative to the Cargo workspace root, of files outside the package that its build script reads, added to the paths Struo finds in the script itself; needed for sandboxed and remote runs and test selection only; see [build scripts that read files outside their package](/guide/graph/rust/build-scripts#build-scripts-that-read-files-outside-their-package) |
 | `features` | list&lt;string&gt; | no | `[]` | Selected Cargo features |
 | `all_features` | bool | no | `false` | Select every Cargo feature |
 | `no_default_features` | bool | no | `false` | Disable default Cargo features |
 | `target` | string | no | host | Destination Rust target triple |
 | `dep_rustc_flags` | list&lt;string&gt; | no | `[]` | Additional flags for external packages |
-| `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
+| `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/incremental#choose-a-codegen-backend) |
 | `frontend_threads` | int | no | `1` | Threads rustc uses to parse, check and analyze one crate. Values above 1 shorten cold builds of large crates and use more CPU time in total |
 | `codegen_backend_overrides` | map&lt;string, string&gt; | no | `{}` | Package name or `name@version` to backend overrides; version-specific entries take precedence |
 | `build_script_jobs` | int | no | `4` | `NUM_JOBS` for package build scripts that depend on `cc`, `cmake`, or `autotools`; local Unix runs share idle cores through the jobserver, while Windows and remote workers reserve `build_script_jobs` CPU slots; other build scripts get one |

@@ -33,5 +33,5 @@ Struo sets every attribute, and their format can change.
 The target emits `go_resolution`. Its verb is `build`, with the `default` output group. It writes
 the chosen versions to `resolution.json`. With `propose_updates`, it also writes the changed files
 to `proposed` and the change itself to `transaction.json`. Struo never applies that change on its
-own. See [Go requirement previews](/reference/modules#go-requirement-previews) for the command that
+own. See [Go requirement previews](/reference/modules/helpers#go-requirement-previews) for the command that
 does.

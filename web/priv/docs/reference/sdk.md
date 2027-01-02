@@ -1,4 +1,4 @@
-# SDK Reference
+# SDK reference
 
 These rules apply to every [Struo SDK](/guide/sdk/). To install one and see its functions, read the
 page for your language.
@@ -19,7 +19,7 @@ Your program can also [choose the shared cache itself](#infrastructure-at-run-ti
 a workspace.
 
 A browser has its own cache and can't read a project's configuration. See
-[Browser cache](/guide/sdk/javascript#browser-cache).
+[Browser cache](/guide/sdk/javascript/browser#browser-cache).
 
 With a shared cache, Struo always writes locally first. If the upload fails, the local result
 stays usable. Data you store as a stream stays on this computer when it is larger than 8 MiB.
@@ -64,7 +64,7 @@ once, and each then runs fewer commands at the same time. A limit above the budg
 
 ### Pinned toolchains
 
-An action that [requires a recorded toolchain](/reference/modules/#declare-a-toolchain-family) runs
+An action that [requires a recorded toolchain](/reference/modules/toolchains#declare-a-toolchain-family) runs
 under `struo-toolchain-guard`, a program that checks the installation. The command line includes it,
 and the SDK packages don't. Without it, such an action fails with `toolchain_guard_unavailable`.
 

@@ -59,5 +59,5 @@ scripts. You can list the targets without installing anything. Building this tar
 [`pnpm_build`](/reference/prelude/pnpm_build). `struo test` without a target name runs every
 [`pnpm_test`](/reference/prelude/pnpm_test).
 
-See [JavaScript workspace builds](/reference/modules#javascript-workspace-builds) for a larger
+See [JavaScript workspace builds](/reference/modules/helpers#javascript-workspace-builds) for a larger
 example.

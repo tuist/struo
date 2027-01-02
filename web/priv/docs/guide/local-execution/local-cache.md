@@ -1,4 +1,4 @@
-# Local Cache
+# Local cache
 
 Struo saves results on your computer so it can [skip work you've done before](/guide/local-execution/incremental-builds). It keeps the size of this local cache in check by itself. If you're short on disk space, you can set a lower limit or free some space now.
 
@@ -54,6 +54,6 @@ go unnoticed. To work without the shared cache for one command, set
 
 ## Read next
 
-- [Remote Cache](/guide/infrastructure/): share results between computers.
-- [Memory Limits](/guide/local-execution/memory-limits): control how much work
+- [Remote cache](/guide/infrastructure/): share results between computers.
+- [Memory limits](/guide/local-execution/memory-limits): control how much work
   runs at once.

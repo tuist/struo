@@ -1,4 +1,4 @@
-# Getting Started
+# Getting started
 
 Struo runs the work around your code, such as building it, testing it and running scripts, and skips the parts that don't have to run again. The quickest way to understand it is to watch that happen. You'll install Struo and describe one small script, in a folder you can delete afterwards. You don't need an account.
 

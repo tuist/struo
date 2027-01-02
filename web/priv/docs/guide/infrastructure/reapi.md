@@ -1,8 +1,8 @@
-# Bazel Remote Execution API
+# Bazel Remote APIs
 
 If you already run a remote cache or workers for Bazel, Struo can use them too, without moving your project to Bazel. Struo keeps its own results on the same server, next to Bazel's.
 
-These servers share a protocol, the [Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which is why the settings below say `reapi`. All of them can be a shared cache. Only a service with workers can also do [remote execution](/guide/infrastructure/remote-execution). If you don't have such a server, pick from the [available providers](/guide/infrastructure/#available-providers) instead.
+These servers share a protocol, the [Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which is why the settings below say `reapi`. All of them can be a shared cache. Only a service with workers can also do [Remote execution](/guide/infrastructure/remote-execution). If you don't have such a server, pick from the [available providers](/guide/infrastructure/#available-providers) instead.
 
 ## Capabilities
 
@@ -292,8 +292,8 @@ another computer then runs those actions again.
 
 ## Read next
 
-- [Remote Execution](/guide/infrastructure/remote-execution): prepare actions to
+- [Remote execution](/guide/infrastructure/remote-execution): prepare actions to
   run on another computer.
 - [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
-- [Cache Provider Contract](/reference/infrastructure/cache#existing-reapi-transport):
+- [Cache contract](/reference/infrastructure/cache#existing-reapi-transport):
   see the requests Struo makes, if you operate the server.

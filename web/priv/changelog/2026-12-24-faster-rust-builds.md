@@ -24,4 +24,4 @@ their build-time crates once, and path dependencies outside the workspace
 rebuild once on Linux and macOS.
 
 Target kind authors can do the same for their own dependency sets: a resolver may
-return [`dependents`](/reference/modules/#give-each-dependent-its-own-target).
+return [`dependents`](/reference/modules/resolvers#give-each-dependent-its-own-target).

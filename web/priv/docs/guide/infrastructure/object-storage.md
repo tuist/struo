@@ -1,4 +1,4 @@
-# Object Storage
+# Object storage
 
 If you have a storage bucket, such as one in Amazon S3, your team can share results through it without running a cache server.
 
@@ -209,7 +209,7 @@ Deleting old results is safe: Struo runs the action again when a result is gone.
 ## Read next
 
 - [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
-- [HTTP Cache](/guide/infrastructure/http-cache): share results through a
+- [HTTP cache](/guide/infrastructure/http-cache): share results through a
   server instead of a bucket.
-- [Cache Provider Contract](/reference/infrastructure/cache): see how Struo lays
+- [Cache contract](/reference/infrastructure/cache): see how Struo lays
   out the bucket.

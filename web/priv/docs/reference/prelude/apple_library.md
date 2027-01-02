@@ -27,7 +27,7 @@ struo query example apple_library apple-library-with-objc
 ```
 
 Building needs macOS with Xcode, or Linux with Swift and xtool.
-[Build iOS Applications on Linux](/guide/graph/apple/linux) lists what works there.
+[iOS builds on Linux](/guide/graph/apple/linux) lists what works there.
 
 ## Attributes
 

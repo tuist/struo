@@ -279,6 +279,6 @@ when text can't be encoded. Cancelling a task throws `CancellationError`. A miss
 
 ## Read next
 
-- [SDK Reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
+- [SDK reference](/reference/sdk): look up cache locations, memory limits, and error kinds.
 - [Graph](/guide/graph/): learn what targets are and which kinds exist.
-- [Remote Cache](/guide/infrastructure/): set up a shared cache or an execution provider.
+- [Remote cache](/guide/infrastructure/): set up a shared cache or an execution provider.

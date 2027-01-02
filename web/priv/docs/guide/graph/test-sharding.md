@@ -1,4 +1,4 @@
-# Test Sharding
+# Test sharding
 
 If one long test job holds up your CI, split the suite across jobs that run at the same time. This is **test sharding**. One job makes a plan that divides the tests into groups, called batches, and the other jobs each run some of them. You can hand out the batches yourself or let an infrastructure provider do it.
 
@@ -87,7 +87,7 @@ The ID stays the same until the target's tests change.
 
 ## Read next
 
-- [Run Affected Tests](/guide/graph/test-selection): leave out tests before you
+- [Test selection](/guide/graph/test-selection): leave out tests before you
   split them.
 - [CI](/guide/ci#share-a-cache): share a cache between the jobs.
 - [`struo test`](/reference/cli/test): look up every plan and shard option.

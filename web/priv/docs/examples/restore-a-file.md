@@ -1,6 +1,6 @@
 # Restore a cached file
 
-If a script's inputs stay the same, Struo can restore a missing output from the [local cache](/guide/local-execution/local-cache). Here the script sorts a list of names.
+If a script's inputs stay the same, Struo can restore a missing output from the [Local cache](/guide/local-execution/local-cache). Here the script sorts a list of names.
 
 ## Create the file
 

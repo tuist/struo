@@ -41,14 +41,14 @@ one in `srcs`, or in `resolver_inputs` when `srcs` holds large files.
 | `metadata_file` | string | no |  | Saved output of `cargo metadata`. See [import a checked snapshot](#import-a-checked-snapshot) |
 | `host_metadata_file` | string | no |  | The same for the computer that builds. Required when `metadata_file` is combined with an explicit `target` |
 | `vendor_dir` | string | no |  | Package-relative directory containing vendored crate sources, `third_party/rust/vendor` when only `metadata_file` is set. External packages then require `metadata_file`; omit both so Struo resolves and downloads them |
-| `build_script_sources` | map&lt;string, map&lt;string, string&gt;&gt; | no | `{}` | External consumer selector to sibling destination to locked package source file; see [sibling sources](/guide/graph/rust/#build-scripts-that-read-sibling-packages) |
+| `build_script_sources` | map&lt;string, map&lt;string, string&gt;&gt; | no | `{}` | External consumer selector to sibling destination to locked package source file; see [sibling sources](/guide/graph/rust/build-scripts#build-scripts-that-read-sibling-packages) |
 | `packages` | list&lt;string&gt; | no | `[]` | Optional package names to expose from this dependency set. Defaults to all resolved external packages |
 | `features` | list&lt;string&gt; | no | `[]` | Cargo workspace features to enable |
 | `all_features` | bool | no | `false` | Enable all Cargo workspace features |
 | `no_default_features` | bool | no | `false` | Disable default Cargo workspace features |
 | `target` | string | no | host target | Destination Rust target triple |
 | `dep_rustc_flags` | list&lt;string&gt; | no | `[]` | Additional rustc flags applied to resolved crate builds. Procedural macro and host-tool crates do not take the panic strategy, optimization level, codegen units or link-time optimization from them, so they keep the compiler's unwind strategy and compile quickly |
-| `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
+| `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/incremental#choose-a-codegen-backend) |
 | `frontend_threads` | int | no | `1` | Threads rustc uses to parse, check and analyze one crate. Values above 1 shorten cold builds of large crates and use more CPU time in total |
 | `codegen_backend_overrides` | map&lt;string, string&gt; | no | `{}` | Package name or `name@version` to backend overrides; version-specific entries take precedence |
 | `build_script_jobs` | int | no | `4` | `NUM_JOBS` for package build scripts that depend on `cc`, `cmake`, or `autotools`, reserved as CPU slots for their runs; other build scripts get one |

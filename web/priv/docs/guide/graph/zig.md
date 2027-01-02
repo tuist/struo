@@ -1,4 +1,4 @@
-# Zig Builds and Tests
+# Zig
 
 Struo doesn't read `build.zig`. You describe the programs, modules and tests you want it to build in a `struo.star` beside it, and keep `build.zig` for `zig build`. This is most useful when Zig is one part of a repository, because a Zig program can then use a C library that Struo builds, and an Apple or Android app can use your Zig code.
 
@@ -267,5 +267,5 @@ Time your build before and after, because this can slow down a large target.
 ## Read next
 
 - [C and C++](/guide/graph/c): declare the C library your Zig code uses.
-- [Run Tests](/guide/graph/testing): read failures and repeat a test.
+- [Testing](/guide/graph/testing): read failures and repeat a test.
 - [`zig_binary`](/reference/prelude/zig_binary): look up every setting of a Zig program.

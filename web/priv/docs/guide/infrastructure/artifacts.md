@@ -110,7 +110,7 @@ Only some targets can publish this way: Apple applications for macOS and the
 simulator, and Android APKs signed with the debug key. For other targets,
 including the `artifact` kind, a build publishes nothing and prints no message.
 Run `struo artifact publish` after the build instead. A target kind you write
-yourself can [allow it](/reference/modules/#artifact-providers).
+yourself can [allow it](/reference/modules/providers#artifact-providers).
 
 The permission belongs to this copy of the repository, this target, and this
 destination. Give it again after you move the repository, switch computers, or
@@ -154,5 +154,5 @@ yourself before you ask an agent to publish.
 
 - [`artifact`](/reference/prelude/artifact): look up every setting of the target kind.
 - [`struo artifact`](/reference/cli/artifact): look up every export and publish option.
-- [Artifact Service Contract](/reference/infrastructure/artifacts): see the format of an
+- [Artifact service contract](/reference/infrastructure/artifacts): see the format of an
   exported directory, and what a service that receives artifacts must answer.

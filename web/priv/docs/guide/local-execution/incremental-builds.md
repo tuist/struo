@@ -1,4 +1,4 @@
-# Incremental Builds
+# Incremental builds
 
 After an edit, Struo builds only what the edit can affect and takes the rest from the [cache](/guide/concepts#cache). That is an incremental build. This page shows what runs again and why, and what to do when a build repeats more than you expect.
 
@@ -87,7 +87,7 @@ You get the same result.
 
 When a library changes, Struo compiles that library again, even for a one-line
 edit. Some compilers can do less work by keeping their own files between edits. For
-[Rust](/guide/graph/rust#local-incremental-compilation), Struo does this by itself.
+[Rust](/guide/graph/rust/incremental), Struo does this by itself.
 If a large library in another language takes too long, you can turn it on for
 [Kotlin](/guide/graph/kotlin#local-incremental-compilation),
 [Swift on macOS](/guide/graph/apple/xcode#reuse-swift-objects-between-edits), and
@@ -129,7 +129,7 @@ give the same one. If a script or a target of your own is missing an input,
 
 ## Read next
 
-- [Run Affected Tests](/guide/graph/test-selection): run only the tests a change can
+- [Test selection](/guide/graph/test-selection): run only the tests a change can
   affect.
-- [Local Cache](/guide/local-execution/local-cache): see and limit the space that
+- [Local cache](/guide/local-execution/local-cache): see and limit the space that
   saved results take.

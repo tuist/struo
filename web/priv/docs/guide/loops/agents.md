@@ -1,4 +1,4 @@
-# Agents in Loops
+# Agents in loops
 
 A coding agent can write a fix, but it shouldn't be the one to decide that the fix is good. Ask it the same thing twice and you can get two different answers, and it may call its work done when the tests fail. In a loop, the agent proposes a change, your tests and other people judge it, and your function decides what happens next. The agent can't change those rules.
 
@@ -55,7 +55,7 @@ loop(
 
 `edit` gives the agent a copy of the code to work in, and turns what it changed into a commit on a branch of its own. Your checkout stays as it was. `test` checks that commit. If it fails, the next attempt gets the failures as `feedback`, and after four attempts the loop gives up.
 
-`amp` starts [Amp](https://ampcode.com), and `claude` starts [Claude Code](https://code.claude.com). You can [describe another agent](/reference/modules/#agents) yourself.
+`amp` starts [Amp](https://ampcode.com), and `claude` starts [Claude Code](https://code.claude.com). You can [describe another agent](/reference/modules/loops#agents) yourself.
 
 ## Start it for an issue
 
@@ -68,7 +68,7 @@ struo run fix-issue \
   --input issue="$(gh issue view 12 --json number,title,body)"
 ```
 
-Opening an issue doesn't start the loop by itself. Because of `key`, each issue gets a run of its own. [Loop Runs](/guide/loops/runs) explains how to continue one and how to see them all.
+Opening an issue doesn't start the loop by itself. Because of `key`, each issue gets a run of its own. [Loop runs](/guide/loops/runs) explains how to continue one and how to see them all.
 
 ## Add a second opinion
 
@@ -203,6 +203,6 @@ Paths now start from `workflows/`, so move `prompts/` and `schemas/` there too. 
 
 ## Read next
 
-- [Loop Runs](/guide/loops/runs): continue a run, answer its questions, and see why it stopped.
-- [Secret Sources](/guide/security/secret-sources): keep the agents' keys in a password manager.
+- [Loop runs](/guide/loops/runs): continue a run, answer its questions, and see why it stopped.
+- [Secret sources](/guide/security/secret-sources): keep the agents' keys in a password manager.
 - [`loop`](/reference/prelude/loop): look up every setting, and how to protect files from agents.

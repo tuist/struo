@@ -1,4 +1,4 @@
-# Turborepo Workspaces
+# Turborepo workspaces
 
 Struo reads the `turbo.json` of a Turborepo workspace and runs its tasks itself. You keep your packages and scripts as they are. A task whose inputs haven't changed isn't run again, and the files it wrote come back from the cache.
 
@@ -211,7 +211,7 @@ configuration.
 ## Read next
 
 - [CI](/guide/ci): let CI and your team reuse each other's results.
-- [Run Tests](/guide/graph/testing): read past results and run tests at the same
+- [Testing](/guide/graph/testing): read past results and run tests at the same
   time.
-- [Remote Execution](/guide/infrastructure/remote-execution): set up the provider
+- [Remote execution](/guide/infrastructure/remote-execution): set up the provider
   behind `--remote`.

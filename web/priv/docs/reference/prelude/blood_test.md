@@ -41,7 +41,7 @@ The target emits `struo_test_info`.
 | --- | --- |
 | `test` | `default`, `test_results`, `logs` |
 
-See [Run Tests](/guide/graph/testing) for how to read results and repeat a test.
+See [Testing](/guide/graph/testing) for how to read results and repeat a test.
 
 ## How tests run
 

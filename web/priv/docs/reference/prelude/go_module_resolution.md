@@ -17,7 +17,7 @@ go_module_resolution(
 
 This proposes version 1.2.3 of a module that `go.mod` already requires. Building `resolve` writes
 the new files to a `proposed` directory among its outputs. Review them, then
-[apply the change](/reference/modules#go-requirement-previews) to your sources.
+[apply the change](/reference/modules/helpers#go-requirement-previews) to your sources.
 
 Print the complete starter, with its source files:
 

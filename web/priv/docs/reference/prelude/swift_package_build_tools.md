@@ -48,7 +48,7 @@ The target emits `apple_generated_files`.
 
 Consumers receive the outputs that build commands declare and the files that a prebuild command
 leaves at the top of its output directory. They do not receive other files from the plugin's
-working directory. See [Apple Generated Files](/reference/modules#apple-generated-files) for the
+working directory. See [Apple Generated Files](/reference/modules/providers#apple-generated-files) for the
 fields.
 
 ## How plugins run

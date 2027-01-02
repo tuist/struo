@@ -1,4 +1,4 @@
-# React Native Apps
+# React Native apps
 
 A full build of a React Native app installs packages, bundles JavaScript, and runs either CocoaPods and Xcode or Gradle. Struo treats these as separate steps and repeats only the ones your change affects. While you edit JavaScript, you keep using Fast Refresh.
 

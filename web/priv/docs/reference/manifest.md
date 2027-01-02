@@ -60,7 +60,7 @@ These functions configure the workspace. Call them outside `directory(...)`:
 | `config_setting` | Names a set of tokens that must all be active; the name becomes a token when they are. |
 | `platform` | Names an operating system, architecture, flag values, and tokens that `--config platform=<name>` applies. |
 | `reporting` | Controls whether workspace names may appear in live run argument telemetry. |
-| `modules` | Names files in `paths` that define target kinds which `struo.star` doesn't call itself. To call a kind, `load` it. See [Loading Project Modules](/reference/modules/#loading-project-modules). |
+| `modules` | Names files in `paths` that define target kinds which `struo.star` doesn't call itself. To call a kind, `load` it. See [Loading Project Modules](/reference/modules#load-a-module). |
 | `infrastructure` | Declares a named infrastructure provider. |
 | `use_infrastructure` | Chooses the provider for the shared `cache`, for remote `execution`, for the `orchestrator` that remote builds and tests are run from, and for publishing `artifacts`. |
 | `local_cache` | Caps the local cache on this machine with `max_size`. |
@@ -110,73 +110,10 @@ only instance, else the one marked `default`. Loading fails when the facts file
 is missing, edited by hand, or produced for a different `select`, `platforms`
 or `components`, and the error names the command that regenerates it.
 
-`struo edit toolchain <name>` adds, changes or removes an instance, keeping the
-rest of the file, and rejects edits that would leave it invalid.
-`struo query toolchain-facts` reports whether each instance's facts file is
-valid, missing, stale or unsupported. `struo edit refresh-toolchain-facts`
-regenerates and commits facts files, one instance at a time. Both it and
-`struo query check-toolchain-facts` find the toolchain's installations, let
-the family pick the one `select` names, hash its evidence and evaluate the
-family's producer. A refresh runs on the host by default. `struo edit
-refresh-toolchain-facts --executor <infrastructure>` measures on one worker of
-that infrastructure's executor instead, so a machine without the toolchain can
-refresh its facts; the executor must be one whose commands Struo supervises.
-Every step runs on the same worker, which hashes only the installation the
-family accepts. A refresh covers the platform it measures, so the instance
-lists only that platform.
-
-Verification checks the facts on two independent sources. `struo query
-check-toolchain-facts` and `struo edit refresh-toolchain-facts --verify`
-measure and produce on two sources at once and bypass every cache: the
-infrastructure `--executor` names and the host, or two infrastructures when
-`--executor` is given twice. The two sources must declare different image
-identities. A Tuist sandbox's identity is the digest of the image it booted,
-and the host's is its machine name and OS build. With no such pair, both fail
-with `toolchain_facts_unverifiable` instead of checking a source against
-itself. When the two records differ, both fail with
-`toolchain_facts_disagree`, because the installations differ in something the
-evidence does not cover or the family's producer is not deterministic. Each
-result lists both sources' identities and record digests for a reviewer. Check
-writes nothing and fails with `toolchain_facts_stale` when the agreed record
-differs from the committed file; a verified refresh commits it.
-
-#### Run toolchain actions remotely
-
-Actions that use a toolchain run under the toolchain guard, which checks the
-installation against the facts where the action runs. Only executors whose
-commands Struo supervises can run them: the local host, and providers that say
-so in their documentation. Other executors reject them with
-`toolchain_guard_unavailable`.
-
-Most actions depend on where the toolchain is installed, so their cache keys
-include its location. An executor declares where its workers install each
-instance with `toolchain_roots` in its execution properties. Each entry is a
-group that maps an instance to its root paths:
-
-```starlark
-use_infrastructure(
-    execution = {
-        "provider": "workers",
-        "properties": {
-            "toolchain_roots": [
-                {"compiler-12": {"home": "/opt/compiler-12.4"}},
-                {"compiler-12": {"home": "/usr/local/compiler-12.4"}},
-            ],
-        },
-    },
-)
-```
-
-Struo uses the first group that names every root an action uses, and its paths
-are part of the action's cache key. The guard accepts only those paths. When
-the worker's installation is elsewhere or differs from the facts, the guard
-reports `toolchain_unavailable` before the command runs, and Struo keys the
-action again with the next group that covers it, looks it up in the cache and
-places it there. The rejected group is skipped for the rest of the run. When no
-group is left, the action fails with `toolchain_unavailable` and lists what each
-group's worker had. An action that no group covers fails before it is placed. The roots a family declares
-inside another root, such as a directory inside an application bundle, follow
-the root they are in.
+`struo edit toolchain <name>` adds, changes or removes an instance, and
+`struo query toolchain-facts` says whether each facts file is valid.
+[Toolchains](/reference/modules/toolchains) explains how to write and check those files, and how
+workers find the installation.
 
 ### Local cache
 
@@ -225,9 +162,9 @@ means editing this call, not every secret.
 
 Every kind also takes `timeout_seconds`, 30 by default. A secret that should
 use a different manager on some machines lists more sources, or
-`secret_from_user_config()`; see [Secrets](/reference/modules/#secrets).
+`secret_from_user_config()`; see [Secrets](/reference/modules/secrets).
 For choosing between managers and other sources, see
-[Secret Sources](/guide/security/secret-sources).
+[Secret sources](/guide/security/secret-sources).
 
 ### Secret fingerprints
 
@@ -254,7 +191,7 @@ secret: anyone holding it and the records can test a guessed value.
 
 Some compilers do less work when they keep their own files between builds. Struo
 keeps them for commands that can also build without them, which today means
-[Rust](/guide/graph/rust#local-incremental-compilation), on Linux and macOS and
+[Rust](/guide/graph/rust/incremental), on Linux and macOS and
 outside CI. Use `local_execution_state` to change that:
 
 ```starlark
@@ -312,8 +249,8 @@ supports it, such as APFS, Btrfs and XFS.
 Builds in a sandbox or on other computers don't use compiler state. They run the
 ordinary commands and share their results, with the same `struo.star`.
 
-See [Rust and Cargo](/guide/graph/rust#local-incremental-compilation) for the
-initial compiler subset and [Modules](/reference/modules/#local-execution-state)
+See [Rust and Cargo](/guide/graph/rust/incremental) for the
+initial compiler subset and [Modules](/reference/modules/local-state)
 for the target-kind declaration contract.
 
 ## Reporting privacy
@@ -392,102 +329,32 @@ use letters, digits, `_`, `-`, and `.`; a flag cannot be named `os`, `arch`,
 ## Infrastructure
 
 `infrastructure` describes a provider, and `use_infrastructure` says what to use it
-for. The `kind` decides which other fields a provider takes; the page of
-[each provider](/guide/infrastructure/#available-providers) lists them. Tuist can hold
-the shared cache and run commands, so this example names it for both:
+for. This example names a service with the Bazel Remote Execution API, for the shared cache and
+for running commands:
 
 ```starlark
 infrastructure(
-    name = "tuist",
-    kind = "tuist",
-    account = "acme",
-    project = "app",
-)
-
-use_infrastructure(
-    cache = {"provider": "tuist"},
-    execution = {"provider": "tuist"},
-)
-```
-
-Use `kind = "reapi"` for a Bazel Remote Execution API service. You can bind
-it for caching alone or also for execution if the service supports it:
-
-```starlark
-infrastructure(
-    name = "bazel",
+    name = "workers",
     kind = "reapi",
     url = "grpcs://remote.example.com",
     instance_name = "main",
     auth = {"kind": "bearer", "token_env": "REMOTE_TOKEN"},
     platform = {"OSFamily": "linux"},
 )
+
+use_infrastructure(
+    cache = {"provider": "workers"},
+    execution = {"provider": "workers"},
+)
 ```
 
-See [Bazel Remote APIs](/guide/infrastructure/reapi) for every field.
+Leave `execution` out to use the service only as a cache. The `kind` decides which other fields a
+provider takes, and the page of [each provider](/guide/infrastructure/#available-providers) lists
+them.
 
 You choose the `name`. Script headers and command-line options refer to it, so a
 script doesn't change when the provider behind the name does. See
-[Remote Execution](/guide/infrastructure/remote-execution) and the
-[Tuist page](/guide/infrastructure/tuist).
-
-## Tuist settings
-
-Fields of an infrastructure with `kind = "tuist"`:
-
-| Field | Meaning |
-| --- | --- |
-| `account` | The Tuist account that owns the project. |
-| `project` | The Tuist project. Use the same one for the cache and for execution. |
-| `execution_image` | The Linux worker image to require, such as `"sha-..."`. Without it, Struo uses the image Tuist currently runs, and actions run again after Tuist updates it. With it, builds fail instead. |
-
-Fields of `use_infrastructure(execution = {"properties": {"sandbox": {...}}})`, which
-selects macOS sandboxes instead of Linux workers:
-
-| Field | Meaning |
-| --- | --- |
-| `xcode` | Exact Xcode version, from those Tuist offers. Defaults to Tuist's default. |
-| `os` | macOS release, such as `macos-26`, when Tuist offers that Xcode on several. |
-| `memory_gb` | Sandbox memory: 8, 16 or 24. |
-| `lifetime_minutes` | Longest a sandbox may live, from 5 to 1440 minutes. Defaults to 60. |
-
-Fields of `use_infrastructure(orchestrator = {"properties": {...}})`, which sizes the
-Linux sandbox used as the
-[orchestrator](/guide/infrastructure/remote-execution#run-struo-next-to-the-workers):
-
-| Field | Meaning |
-| --- | --- |
-| `memory_gb` | Sandbox memory: 4, 8 or 16. Defaults to 4. |
-| `lifetime_minutes` | Longest a sandbox may live, from 5 to 1440 minutes. Defaults to 120. |
-
-Environment variables:
-
-| Variable | Meaning |
-| --- | --- |
-| `TUIST_TOKEN` | An account token to sign in with. The `ci` scope group covers the cache and live runs. For single scopes, the cache needs `project:cache:read` and `project:cache:write`, and live runs need `project:runs:write`. |
-| `TUIST_OIDC_TOKEN` | An OpenID Connect identity token, for runners where Struo can't find one itself. It finds one on GitHub Actions, CircleCI, Bitrise, and in Amp orbs. |
-| `TUIST_OIDC_ACCOUNT` | The Tuist account to use when the identity is connected to several. |
-| `TUIST_CACHE_ENDPOINT` | Replaces the shared cache address, for a machine that reaches Tuist through another one. Remote workers must read from the same cache. |
-| `TUIST_EXECUTION_ENDPOINT` | Replaces the remote execution address. |
-| `STRUO_ORCHESTRATOR_BINARY` | The `linux/x86_64` Struo that is sent to the orchestrator, with the toolchain guards beside it. By default Struo sends itself, or on another platform downloads that build of its own release. Needed there for a Struo you built from source. |
-| `STRUO_WORKER_TOOLCHAIN_GUARD` | The Apple silicon build of the toolchain guard, which macOS sandboxes need. Struo releases include it, so set this only for a Struo you built from source or for an [SDK](/reference/sdk#pinned-toolchains). |
-
-Rules for remote actions:
-
-| | Linux workers | macOS sandboxes |
-| --- | --- | --- |
-| Platform | `linux/amd64` | The selected macOS and Xcode |
-| Denied network access | Fails | Works |
-| Timeout | At most ten minutes | At most `lifetime_minutes` |
-| Changed storage of symbolic links in outputs | Fails | Fails |
-
-An action on a Linux worker that sets no `PATH` gets
-`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. When all workers
-are busy, it waits for up to fifteen minutes. When its command fails, Struo still
-downloads the outputs it wrote. Tuist can run an action more than once, for
-example after a restart.
-
-A published artifact and its dependencies can be up to 20 GiB.
+[Remote execution](/guide/infrastructure/remote-execution).
 
 ## Targets
 

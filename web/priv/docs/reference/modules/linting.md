@@ -1,13 +1,11 @@
-# Custom Lint Target Kinds
+# Lint kinds
 
-Struo comes with no linters. A lint target kind that you keep in your repository runs
-one. The module owns tool-specific command behavior and report
-conversion. Struo provides generic action execution, caching, normalized
-findings, failure policy, and evidence.
+Struo comes with no linters. A lint kind that you keep in your repository runs one. Your kind
+knows the linter's command and where its report goes. Struo caches the result, prints the findings
+in one format and decides whether they fail the run.
 
-The [Linting page](/guide/graph/linting) has short kinds for linters that write SARIF
-and introduces the `struo lint` workflow. This page covers the whole contract, and
-linters whose report needs converting.
+Most linters need only the short kind on the [Linting page](/guide/graph/linting). Read on when
+your linter writes its own report format, or when you need a field that page doesn't show.
 
 ## Choose an integration shape
 
@@ -20,6 +18,21 @@ There are two useful shapes:
    that converts it.
 
 Keep the conversion in the target kind, because Struo reads only the portable format.
+
+The kind declares the provider and the verb, and returns a `lint_info` record:
+
+```starlark
+providers = ["struo_lint_info"]
+verbs = [verb("lint", ["default", "lint_results"])]
+```
+
+Struo requires two fields of the record. `outputs.sarif` names the report your actions write, and
+`outputs.results` the file where Struo writes its own results. You can also set `schema`,
+`target`, `analyzer`, `command`, `scope`, `execution`, `metadata`, and `outputs.native_results`
+for reports in the linter's own format.
+
+List the checked files, relative to the workspace, in `scope["requested"]`. When a cached report
+holds absolute paths from another computer, Struo uses this list to name your files.
 
 ## Get the current authoring contract
 

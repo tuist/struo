@@ -1,4 +1,4 @@
-# HTTP Cache
+# HTTP cache
 
 An HTTP cache is the smallest way to share results from a server you control. Struo has such a server built in, and it also works with a WebDAV or HTTP file server you already have.
 
@@ -134,7 +134,7 @@ that haven't been used for the longest time. Each open connection reserves
 ### Use a Bazel cache instead
 
 Servers made for Bazel, such as bazel-remote, reject this provider's requests.
-Use the [Bazel Remote Execution API](/guide/infrastructure/reapi) settings for
+Use the [Bazel Remote APIs](/guide/infrastructure/reapi) settings for
 them, with a `grpcs://` URL or, for an HTTP-only server, an `https://` one.
 
 ### Use it from CI
@@ -187,7 +187,7 @@ runs the action again when a result is gone.
 ## Read next
 
 - [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
-- [Object Storage](/guide/infrastructure/object-storage): share results
+- [Object storage](/guide/infrastructure/object-storage): share results
   through a storage bucket, without a server.
-- [Cache Provider Contract](/reference/infrastructure/cache): see the exact
+- [Cache contract](/reference/infrastructure/cache): see the exact
   requests a server must answer.

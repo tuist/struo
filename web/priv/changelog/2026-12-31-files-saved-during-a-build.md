@@ -15,7 +15,7 @@ Results cached by earlier versions may be affected, so this version doesn't use 
 Your first build after upgrading runs every command again. Older versions can keep using
 the same cache, but they don't share command results with this one.
 
-A run of a command that [writes to its own source inputs](/reference/modules#actions) is no
+A run of a command that [writes to its own source inputs](/reference/modules/actions) is no
 longer cached, unless its rule names those inputs in the new `rewritten_inputs` option.
 Struo does this for you when a Turborepo or Nx task regenerates its package manifest or
 the Prisma client, and when a Rebar config script generates sources.

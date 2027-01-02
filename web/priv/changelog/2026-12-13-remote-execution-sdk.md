@@ -62,5 +62,5 @@ milliseconds. The C library exposes the same calls for other languages.
 
 See [run a command](/docs/guide/sdk/rust#run-a-command) in the
 Rust guide and
-[remote execution in the browser](/docs/guide/sdk/javascript#remote-execution-in-the-browser)
+[remote execution in the browser](/docs/guide/sdk/javascript/browser#remote-execution-in-the-browser)
 in the JavaScript guide.

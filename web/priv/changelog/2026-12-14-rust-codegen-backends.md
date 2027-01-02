@@ -16,5 +16,5 @@ workspace crates, with the same resource and cache restrictions as LLVM.
 Per-package overrides let unsupported crates keep LLVM without switching the
 whole project.
 
-See [Rust backend selection](/docs/guide/graph/rust/#choose-a-codegen-backend)
+See [Rust backend selection](/docs/guide/graph/rust/incremental#choose-a-codegen-backend)
 for setup and limitations.

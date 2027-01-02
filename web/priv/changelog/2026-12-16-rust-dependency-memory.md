@@ -8,6 +8,6 @@ sources, libraries and metadata into every crate that depends on them. Cargo
 workspaces need no changes.
 
 If you maintain a custom Starlark module, Rust crate providers now return
-[transitive sets](/docs/reference/modules#transitive-sets) for `transitive_sources`,
+[transitive sets](/docs/reference/modules/providers#transitive-sets) for `transitive_sources`,
 `transitive_rlibs` and `transitive_metadata`. Call `.to_list()` before
 iterating over these fields or indexing them.

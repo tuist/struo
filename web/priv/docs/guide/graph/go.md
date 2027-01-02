@@ -1,4 +1,4 @@
-# Go Builds and Tests
+# Go
 
 Struo reads `go.mod` and `go.work`, so you can build, test and run an existing Go project without writing any configuration. Each package becomes a target of its own, and an edit to one command leaves the others alone. You keep managing modules with Go.
 
@@ -266,6 +266,6 @@ If your Go code uses C libraries through cgo, list them as
 
 ## Read next
 
-- [Run Tests](/guide/graph/testing): read failures and run a single test.
+- [Testing](/guide/graph/testing): read failures and run a single test.
 - [Linting](/guide/graph/linting): run golangci-lint and reuse its results.
 - [CI](/guide/ci): share results between CI and your team.

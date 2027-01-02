@@ -1,4 +1,4 @@
-# Container Images
+# Container images
 
 Struo makes container images in two ways. If your project has a `Dockerfile`, Struo builds it with Docker and Buildx, and you don't need a `struo.star`. If you only want to package a program that Struo builds, it can make the image itself, without Docker or a `Dockerfile`.
 

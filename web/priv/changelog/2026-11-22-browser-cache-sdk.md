@@ -14,7 +14,7 @@ results without deleting blobs, or clear a demonstration's database.
 
 Node.js integrations keep their existing native API. The browser API returns
 `Uint8Array` and omits filesystem methods and native execution providers.
-Read the [JavaScript SDK guide](/docs/guide/sdk/javascript#browser-cache)
+Read the [JavaScript SDK guide](/docs/guide/sdk/javascript/browser#browser-cache)
 for initialization, storage limits, and examples.
 
 The separate `@tuist/struo/browser/execution` entry point lets applications
