@@ -499,7 +499,10 @@ impl Source {
     fn is_unchanged(&self, workspace: &Path) -> bool {
         let written = self.written.iter().map(String::as_str).collect::<Vec<_>>();
         SourceStamp::without(workspace, &self.path, &written).is_ok_and(|now| {
-            if self.early && self.stamp.description.differs_by_links(&now.description) {
+            if self.early
+                && now.description != self.stamp.description
+                && self.stamp.description.differs_by_links(&now.description)
+            {
                 return self.matches(workspace);
             }
             now.description == self.stamp.description

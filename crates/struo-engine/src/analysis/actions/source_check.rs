@@ -93,7 +93,7 @@ pub(super) async fn begin(
     let early = context.pipeline.map_or_else(BTreeSet::new, |pipeline| {
         let generated = inputs.generated.keys();
         generated
-            .filter(|path| pipeline.is_early(path))
+            .filter(|path| pipeline.is_early(context.target_id, path))
             .cloned()
             .collect()
     });
