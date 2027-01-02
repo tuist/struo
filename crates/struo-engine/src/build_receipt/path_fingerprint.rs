@@ -38,6 +38,9 @@ const OBSTRUCTED: u8 = 1 << 3;
 // Share only the tree walk, never the path's own metadata or a previous pass's result.
 type DirectoryTrees = BTreeMap<PathBuf, (PathFingerprint, String)>;
 
+/// Starts the `tree` of a directory that another recorded one contains.
+const WITHIN: &str = "within ";
+
 /// Fingerprint `paths`. A directory is described as a whole tree, leaving out
 /// `tracked_elsewhere`: the workspace's own state directory, which every build
 /// writes to and whose outputs a receipt checks against the change tracker.
@@ -161,7 +164,7 @@ impl PathFingerprint {
                 (Some((prior, tree)), _) if prior == directory => tree.clone(),
                 // The containing directory's own fingerprint already describes
                 // everything here, so a second walk would add nothing.
-                (None, Some(containing)) => format!("within {}", containing.display()),
+                (None, Some(containing)) => format!("{WITHIN}{}", containing.display()),
                 _ => {
                     let tree =
                         struo_host_tree::tree_stat_fingerprint_without(path, tracked_elsewhere)?;
@@ -171,6 +174,11 @@ impl PathFingerprint {
             });
         }
         Ok(Some(fingerprint))
+    }
+
+    /// The real path of the recorded directory whose tree describes this one.
+    pub(super) fn containing(&self) -> Option<&Path> {
+        self.tree.as_deref()?.strip_prefix(WITHIN).map(Path::new)
     }
 
     fn obstructed() -> Self {
