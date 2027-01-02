@@ -200,8 +200,21 @@ has no special meaning.
 
 ## Script phases
 
-When a script phase has input or output paths that Struo cannot resolve, the project still
-loads, but that phase does not run. Otherwise a later path could take the wrong numbered
+A phase gets its inputs and outputs the way Xcode passes them. `$(SOURCE_ROOT)` is the directory
+that contains the `.xcodeproj`, like `$(SRCROOT)`, unless the project or the target overrides it.
+`SCRIPT_INPUT_FILE_LIST_0`, `SCRIPT_OUTPUT_FILE_LIST_0`, and the numbers after them name
+temporary files with absolute paths, in their original order and without blank lines or comments.
+Your own list files stay as they are. Struo writes these lists with Ruby, which macOS includes. A
+remote worker needs `/usr/bin/ruby`.
+
+When a script generates a Swift file that is in Compile Sources, declare the file as an output of
+the phase, and Struo compiles it after the script runs. Generated files can be the only ones that
+import XCTest or Swift Testing. For a library or framework that does this, set
+`ENABLE_TESTING_SEARCH_PATHS = YES`, so that a clean build finds both frameworks and expands
+`@Test`.
+
+When a phase lacks a file list, or has input or output paths that Struo cannot resolve, the
+project still loads and other targets still build, but that phase does not run. Otherwise a later path could take the wrong numbered
 `SCRIPT_INPUT_FILE_*` or `SCRIPT_OUTPUT_FILE_*` variable.
 
 A phase with a `dependencyFile` (`dependency-file` in JSON projects) runs in every build, and

@@ -34,10 +34,19 @@ if [[ ! "${version}" =~ ^[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; the
   exit 1
 fi
 
+release_status() {
+  curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://hex.pm/api/packages/struo/releases/${version}"
+}
+
 if [[ "${dry_run}" == false ]]; then
-  if curl -fsS -o /dev/null "https://hex.pm/api/packages/struo/releases/${version}" 2>/dev/null; then
+  status="$(release_status)"
+  if [[ "${status}" == 200 ]]; then
     echo "struo ${version} is already on Hex; skipping"
     exit 0
+  fi
+  if [[ "${status}" != 404 ]]; then
+    echo "Cannot check struo ${version} on Hex (HTTP ${status}); leaving libraries untouched" >&2
+    exit 1
   fi
   # A published package accepts only the libraries it was built with, so this
   # may replace them until the package is on Hex, and not after.
@@ -82,3 +91,14 @@ if [[ "${dry_run}" == true ]]; then
   exit 0
 fi
 mix hex.publish --yes
+
+# Mix also exits successfully when Hex holds the release for approval.
+for delay in 0 5 10 20 30; do
+  sleep "${delay}"
+  if [[ "$(release_status)" == 200 ]]; then
+    echo "Published https://hex.pm/packages/struo/${version}"
+    exit 0
+  fi
+done
+echo "::error::Could not verify struo ${version} on public Hex. Check https://hex.pm/dashboard/staged-releases/hexpm/struo/${version} before retrying." >&2
+exit 1

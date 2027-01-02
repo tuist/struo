@@ -892,6 +892,190 @@ def _apple_swift_testing_helper(swiftc_path):
     path = _swift_toolchain_dir(swiftc_path) + "/usr/libexec/swift/pm/swiftpm-testing-helper"
     return path if host_file_exists(path) else ""
 
+def _xcode_swift_bare_regex_end(source, start):
+    if start > 0 and source[start - 1] not in b" \t\r\n([{=,:;" and source[start - 2:start] != b"*/":
+        return 0
+    if start + 1 == len(source) or source[start + 1] in b" \t\r\n/*":
+        return 0
+    slash, backslash = ord("/"), ord("\\")
+    open_class, close_class = ord("["), ord("]")
+    open_group, close_group = ord("("), ord(")")
+    escaped = False
+    classes = 0
+    groups = 0
+    trailing_space = False
+    for index in range(start + 1, len(source)):
+        ch = source[index]
+        if ch in b"\r\n":
+            return 0
+        if escaped:
+            escaped = False
+            trailing_space = False
+        elif ch == slash:
+            return index + 1 if not classes and not groups and not trailing_space and (index + 1 == len(source) or source[index + 1] not in b"/*") else 0
+        else:
+            if ch == open_class:
+                classes += 1
+            elif ch == close_class and classes:
+                classes -= 1
+            elif not classes and ch == open_group:
+                groups += 1
+            elif not classes and ch == close_group:
+                groups -= 1
+                if groups < 0:
+                    return 0
+            escaped = ch == backslash
+            trailing_space = ch in b" \t"
+    return 0
+
+def _xcode_swift_delimiter_suffix_matches(source, cursor, delimiter):
+    if cursor + len(delimiter) > len(source):
+        return False
+    for offset in range(1, len(delimiter)):
+        if source[cursor + offset] != delimiter[offset]:
+            return False
+    return True
+
+def _xcode_swift_import_source(source, strip_inline_strings = False):
+    if "/" not in source and '"""' not in source and (not strip_inline_strings or '"' not in source):
+        return source
+    # Swift's delimiters are ASCII. Byte offsets avoid rescanning the prefix
+    # for every lookup, and retained spans still start and end at UTF-8 boundaries.
+    source = bytes(source)
+    length = len(source)
+    newline, slash, star, quote, hash_sign, backslash = ord("\n"), ord("/"), ord("*"), ord('"'), ord("#"), ord("\\")
+    open_group, close_group = ord("("), ord(")")
+    parts = []
+    start = 0
+    cursor = 0
+    block_depth = 0
+    line_comment = False
+    closing_quote = b""
+    escape = b""
+    hashes = 0
+    interpolations = []
+    for _ in range(length):
+        if cursor >= length:
+            break
+        ch = source[cursor]
+        if block_depth:
+            if ch == newline:
+                parts.append("\n")
+            elif ch in b"/*" and cursor + 1 < length:
+                following = source[cursor + 1]
+                if ch == slash and following == star:
+                    block_depth += 1
+                    cursor += 2
+                    continue
+                if ch == star and following == slash:
+                    block_depth -= 1
+                    cursor += 2
+                    if block_depth == 0 and not interpolations:
+                        start = cursor
+                    continue
+        elif line_comment:
+            if ch == newline:
+                line_comment = False
+                if interpolations:
+                    parts.append("\n")
+                else:
+                    start = cursor
+        elif closing_quote:
+            if ch == closing_quote[0] and _xcode_swift_delimiter_suffix_matches(source, cursor, closing_quote):
+                cursor += len(closing_quote)
+                closing_quote = b""
+                if not interpolations:
+                    start = cursor
+                continue
+            if ch == backslash and _xcode_swift_delimiter_suffix_matches(source, cursor, escape):
+                cursor += len(escape)
+                if closing_quote[0] != slash and cursor < length and source[cursor] == open_group:
+                    interpolations.append([closing_quote, escape, 1])
+                    closing_quote = b""
+                cursor += 1
+                continue
+            if ch == newline:
+                parts.append("\n")
+        elif ch == hash_sign:
+            hashes += 1
+        else:
+            if ch == slash:
+                if hashes:
+                    if not interpolations:
+                        parts.extend([str(source[start:cursor - hashes]), " "])
+                    closing_quote = b"/" + b"#" * hashes
+                    escape = b"\\"
+                else:
+                    following = source[cursor + 1] if cursor + 1 < length else 0
+                    if following == slash:
+                        if not interpolations:
+                            parts.append(str(source[start:cursor]))
+                        line_comment = True
+                    elif following == star:
+                        if not interpolations:
+                            parts.extend([str(source[start:cursor]), " "])
+                        block_depth = 1
+                        cursor += 2
+                        continue
+                    else:
+                        regex_end = _xcode_swift_bare_regex_end(source, cursor)
+                        if regex_end:
+                            if not interpolations:
+                                parts.extend([str(source[start:cursor]), " "])
+                                start = regex_end
+                            cursor = regex_end
+                            continue
+            elif ch == quote:
+                if not interpolations:
+                    parts.extend([str(source[start:cursor - hashes]), " "])
+                delimiter = b'"""' if source[cursor:cursor + 3] == b'"""' else b'"'
+                closing_quote = delimiter + b"#" * hashes
+                escape = b"\\" + b"#" * hashes
+                cursor += len(delimiter)
+                hashes = 0
+                continue
+            elif interpolations:
+                if ch == open_group:
+                    interpolations[-1][2] += 1
+                elif ch == close_group:
+                    interpolations[-1][2] -= 1
+                    if interpolations[-1][2] == 0:
+                        closing_quote, escape, _depth = interpolations.pop()
+                elif ch == newline:
+                    parts.append("\n")
+            hashes = 0
+        cursor += 1
+    if not block_depth and not line_comment and not closing_quote and not interpolations:
+        parts.append(str(source[start:]))
+    return "".join(parts)
+
+def _xcode_collect_swift_source_imports(contents, modules, public_only = False):
+    modifiers = []
+    pending = []
+    for line in contents.split("\n"):
+        words = pending + [word for word in line.strip().replace("\t", " ").split(" ") if word]
+        pending = []
+        if public_only and all([word in ["public", "package", "internal", "fileprivate", "private", "@_exported", "@_implementationOnly", "@preconcurrency", "@testable"] for word in words]):
+            modifiers.extend(words)
+            continue
+        prefix = modifiers
+        modifiers = []
+        if "import" not in words:
+            continue
+        index = words.index("import")
+        if public_only and [word for word in prefix + words[:index] if word != "@preconcurrency"] not in [[], ["public"], ["@_exported"]]:
+            continue
+        module_index = index + 1
+        if module_index < len(words) and words[module_index] in ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func"]:
+            module_index += 1
+        if module_index == len(words):
+            pending = prefix + words
+            continue
+        if module_index < len(words):
+            module = words[module_index].split(".")[0].strip("`")
+            if module and module not in modules:
+                modules.append(module)
+
 def _apple_sources_import_xctest(sources):
     for source in sources:
         path = source if source.startswith("/") else workspace_root() + "/" + source
@@ -900,6 +1084,13 @@ def _apple_sources_import_xctest(sources):
         contents = host_file_read(path)
         if "import XCTest" in contents or "<XCTest/XCTest.h>" in contents:
             return True
+        if source.endswith(".swift") and "XCTest" in contents:
+            contents = contents.lstrip("\ufeff").replace("\r", "\n")
+            imports = _xcode_swift_import_source(contents, strip_inline_strings = True)
+            modules = []
+            _xcode_collect_swift_source_imports(imports.replace(";", "\n").replace("\x0b", " ").replace("\x0c", " "), modules)
+            if any([module.startswith("XCTest") for module in modules]):
+                return True
     return False
 
 def _apple_swift_testing_filter(selector):
@@ -2297,6 +2488,7 @@ function observe(name, suite, status, duration, framework, native_name, declarat
             }
         } else omit_file = multiple_files[source_index]
         if (declaration == "") declaration = source_record[source_index]
+        if (generated) sub(/\\"runner\\":\\"(xctest|swift_testing)\\"/, "\\"runner\\":" quoted(framework), declaration)
         if (omit_file) sub(/,\\"file\\":\\"[^\\"]*\\"/, "", declaration)
         if (severity(status) < severity(observed_status[source_index])) return
         if (status == observed_status[source_index] && (duration + 0 < observed_duration[source_index] + 0 || (duration + 0 == observed_duration[source_index] + 0 && declaration >= observed_record[source_index]))) return
@@ -2309,6 +2501,7 @@ function observe(name, suite, status, duration, framework, native_name, declarat
         extra_by_key[key] = ++extra_count
         extra_name[extra_count] = name
         extra_suite[extra_count] = suite
+        extra_runner[extra_count] = generated ? framework : runner
     }
     if (severity(status) > severity(extra_status[extra_by_key[key]]) || (status == extra_status[extra_by_key[key]] && duration + 0 > extra_duration[extra_by_key[key]] + 0)) {
         extra_status[extra_by_key[key]] = status
@@ -2455,7 +2648,9 @@ FILENAME == source_file {
     observe(name, suite, status, duration_millis(line), "swift_testing", native_name)
 }
 END {
-    complete_inventory = xctest_summary && xctest_count == observed_count["xctest"] && (runner != "swift_testing" || swift_summary) && swift_count == observed_count["swift_testing"] && !swift_suite_skipped
+    needs_swift_summary = generated || runner == "swift_testing"
+    complete_inventory = xctest_summary && xctest_count == observed_count["xctest"] && (!needs_swift_summary || swift_summary) && swift_count == observed_count["swift_testing"] && !swift_suite_skipped
+    if (generated && (observed_count["swift_testing"] || observed_count["xctest"])) runner = observed_count["swift_testing"] ? "swift_testing" : "xctest"
     for (i = 1; i <= source_count; i++) {
         record = source_record[i]
         status = observed_status[i]
@@ -2475,23 +2670,23 @@ END {
         suite = extra_suite[i]
         status = extra_status[i]
         duration = extra_duration[i]
-        record = "{\\"id\\":" quoted(target "::" suite "/" name) ",\\"name\\":" quoted(name) ",\\"suite\\":" quoted(suite) ",\\"status\\":" quoted(status) ",\\"attempts\\":[{\\"status\\":" quoted(status) ",\\"duration_ms\\":" duration "}],\\"runner_metadata\\":{\\"runner\\":" quoted(runner) "}}"
+        record = "{\\"id\\":" quoted(target "::" suite "/" name) ",\\"name\\":" quoted(name) ",\\"suite\\":" quoted(suite) ",\\"status\\":" quoted(status) ",\\"attempts\\":[{\\"status\\":" quoted(status) ",\\"duration_ms\\":" duration "}],\\"runner_metadata\\":{\\"runner\\":" quoted(extra_runner[i]) "}}"
         output(record)
         count(status)
     }
-    printf "%d %d %d %d %d\\n", total, passed, failed, skipped, unknown > counts_file
+    printf "%d %d %d %d %d %s\\n", total, passed, failed, skipped, unknown, runner > counts_file
 }
 """
 
-def _apple_test_report_script(swift_srcs, cases_file, target, runner_type, selectors = [], awk = "awk"):
+def _apple_test_report_script(swift_srcs, cases_file, target, runner_type, selectors = [], awk = "awk", generated = False):
     return """{cases_script}
 if [ "$status" -eq 0 ]; then run_status=passed; else run_status=failed; fi
 normalized_cases="$cases_file.observed"
 counts_file="$cases_file.counts"
-{awk} -v source_file="$cases_file" -v counts_file="$counts_file" -v target={target_literal} -v runner={runner_literal} '{parser}' "$cases_file" "$log" > "$normalized_cases" || exit 1
-read -r total passed failed skipped unknown < "$counts_file"
+{awk} -v source_file="$cases_file" -v counts_file="$counts_file" -v target={target_literal} -v runner={runner_literal} -v generated={generated} '{parser}' "$cases_file" "$log" > "$normalized_cases" || exit 1
+read -r total passed failed skipped unknown runner < "$counts_file"
 {{
-  printf '{{"schema":"struo.test_results.v1","target":"%s","runner":{{"type":"%s","metadata":{{}}}},"status":"%s","summary":{{"total":%s,"passed":%s,"failed":%s,"skipped":%s,"flaky":0}},"cases":[' "{target}" "{runner_type}" "$run_status" "$total" "$passed" "$failed" "$skipped"
+  printf '{{"schema":"struo.test_results.v1","target":"%s","runner":{{"type":"%s","metadata":{{}}}},"status":"%s","summary":{{"total":%s,"passed":%s,"failed":%s,"skipped":%s,"flaky":0}},"cases":[' "{target}" "$runner" "$run_status" "$total" "$passed" "$failed" "$skipped"
   cat "$normalized_cases"
   printf '],"artifacts":{{"logs":["%s"],"native_results":["%s"]}}}}\n' "$log" "$native_results"
 }} > "$results"
@@ -2501,9 +2696,9 @@ read -r total passed failed skipped unknown < "$counts_file"
         awk = _shell_literal(awk),
         target_literal = _shell_literal(target),
         runner_literal = _shell_literal(runner_type),
+        generated = 1 if generated else 0,
         parser = _apple_test_results_awk(),
         target = target,
-        runner_type = runner_type,
     )
 
 def _apple_test_info(ctx, runner_type, command_argv, command_env, labels, results, log, native_results):
@@ -2628,7 +2823,8 @@ def _apple_library_impl(ctx):
     testing_usr_lib_dir = ""
     testing_macros_plugin = ""
     testing_library_dir = ""
-    if swift_testing or xctest_support:
+    generated_test_imports = attrs.get("_xcode_generated_test_imports")
+    if swift_testing or xctest_support or generated_test_imports:
         if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
@@ -3078,6 +3274,8 @@ def _apple_library_impl(ctx):
                 swift_base_argv.extend(["-F", generated_framework_search_dir])
             if swift_testing:
                 swift_base_argv.extend(_apple_swift_testing_compile_flags(testing_library_dir, testing_framework_dir, testing_macros_plugin))
+            elif generated_test_imports:
+                swift_base_argv.extend(["-F", testing_framework_dir, "-I", testing_usr_lib_dir, "-load-plugin-library", _swift_testing_macros_plugin(swiftc["swiftc_path"])])
             if xctest_support:
                 swift_base_argv.extend(["-F", testing_framework_dir, "-I", testing_usr_lib_dir, "-L", testing_usr_lib_dir, "-framework", "XCTest", "-lXCTestSwiftSupport"])
             # Header search paths flow through `-Xcc -I` so swiftc's
@@ -3550,6 +3748,7 @@ def _apple_library_impl(ctx):
         "hmap": hmap_path,
         "transitive_swiftmodule_dirs": transitive_swiftmodule_dirs,
         "transitive_swiftmodule_inputs": transitive_swiftmodule_inputs,
+        "_exports_swift_modules": bool(swiftmodule_outputs) or _apple_exports_swift_modules(exported_deps_records),
         "transitive_exported_headers": transitive_exported_headers,
         "transitive_generated_headers": transitive_generated_headers,
         "transitive_framework_search_dirs": transitive_framework_search_dirs,
@@ -3718,13 +3917,15 @@ def _apple_xcframework_archive_modulemaps(files, headers_dir):
 
 def _apple_prebuilt_library_provider(ctx, deps, library, module_name, files, header_dirs, modulemaps, archives):
     transitive_framework_bundles = _apple_collect_runtime_framework_bundles(deps)
+    modules = [path for path in files if path.endswith(".swiftmodule")]
     return {
         "label_id": ctx["label"]["id"],
         "framework_path": library,
         "framework_module_name": module_name,
         "framework_files": files,
         "transitive_swiftmodule_dirs": _collect_transitive(deps, "transitive_swiftmodule_dirs", []),
-        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", [path for path in files if path.endswith(".swiftmodule")]),
+        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", modules),
+        "_exports_swift_modules": bool(modules) or _apple_exports_swift_modules(deps),
         "transitive_exported_header_dirs": _collect_transitive(deps, "transitive_exported_header_dirs", header_dirs),
         "transitive_modulemaps": _collect_transitive(deps, "transitive_modulemaps", modulemaps),
         "transitive_archives": archives,
@@ -3862,13 +4063,15 @@ def _apple_xcframework_import_impl(ctx):
     own_bundle["linkage"] = linkage
     own_bundle["xcframework"] = True
     transitive_framework_bundles = _apple_collect_runtime_framework_bundles(deps, [] if linkage == "static" else [own_bundle])
+    modules = [path for path in files if path.endswith(".swiftmodule")]
     return {
         "label_id": ctx["label"]["id"],
         "framework_path": library,
         "framework_module_name": module_name,
         "framework_files": files,
         "transitive_swiftmodule_dirs": _collect_transitive(deps, "transitive_swiftmodule_dirs", []),
-        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", [path for path in files if path.endswith(".swiftmodule")]),
+        "transitive_swiftmodule_inputs": _collect_transitive(deps, "transitive_swiftmodule_inputs", modules),
+        "_exports_swift_modules": bool(modules) or _apple_exports_swift_modules(deps),
         "transitive_exported_header_dirs": _collect_transitive(deps, "transitive_exported_header_dirs", []),
         "transitive_modulemaps": _collect_transitive(deps, "transitive_modulemaps", []),
         "transitive_archives": [binary] if linkage == "static" else [],
@@ -5070,6 +5273,9 @@ def _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables):
             inputs.append(path)
     return inputs
 
+def _apple_exports_swift_modules(deps):
+    return any([dep.get("_exports_swift_modules", bool(dep.get("transitive_swiftmodule_inputs"))) for dep in deps])
+
 def _apple_collect_swiftmodule_inputs(deps):
     inputs = []
     for dep in deps:
@@ -5328,14 +5534,17 @@ def _apple_mixed_framework_impl(ctx):
         link_argv.extend(["-F", search_dir])
     for bundle in linked_bundles:
         link_argv.extend(["-framework", bundle["module_name"]])
-    if library.get("xctest_support") or library.get("swift_testing") or "XCTest" in (library.get("transitive_sdk_frameworks") or []):
+    links_tests = library.get("xctest_support") or library.get("swift_testing") or "XCTest" in (library.get("transitive_sdk_frameworks") or [])
+    if links_tests or attrs.get("_xcode_generated_test_imports"):
         if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
             testing_platform_path = _apple_sdk_platform_path(swiftc)
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
-        link_argv.extend(["-F", testing_framework_dir, "-L", testing_usr_lib_dir, "-Xlinker", "-rpath", "-Xlinker", testing_framework_dir, "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir])
+        link_argv.extend(["-F", testing_framework_dir, "-L", testing_usr_lib_dir])
+        if links_tests:
+            link_argv.extend(["-Xlinker", "-rpath", "-Xlinker", testing_framework_dir, "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir])
     for framework in library.get("transitive_sdk_frameworks") or []:
         link_argv.extend(["-framework", framework])
     for framework in library.get("transitive_weak_sdk_frameworks") or []:
@@ -5544,7 +5753,9 @@ def _apple_mixed_framework_impl(ctx):
         "framework_files": framework_files,
         "swiftmodule_dir": framework_path + "/Modules",
         "transitive_swiftmodule_dirs": transitive_swiftmodule_dirs,
-        "transitive_swiftmodule_inputs": _collect_transitive([library], "transitive_swiftmodule_inputs", framework_swiftmodules),
+        "transitive_swiftmodule_inputs": _collect_transitive([library] + framework_deps, "transitive_swiftmodule_inputs", framework_swiftmodules),
+        # The framework already linked its private archives. Their modules are compile inputs only.
+        "_exports_swift_modules": library["_exports_swift_modules"],
         "transitive_exported_header_dirs": _unique(dep_header_dirs + (library.get("transitive_exported_header_dirs") or [])),
         "transitive_exported_headers": library.get("transitive_exported_headers") or [],
         "transitive_generated_headers": [header for header in library.get("transitive_generated_headers") or [] if not swift_only_interface or header != library["objc_header"]],
@@ -5891,7 +6102,8 @@ def _apple_framework_impl(ctx):
     xctest_support = attrs.get("xctest_support") or any([dep.get("xctest_support") for dep in deps])
     testing_framework_dir = ""
     testing_usr_lib_dir = ""
-    if swift_testing or xctest_support:
+    generated_test_imports = attrs.get("_xcode_generated_test_imports")
+    if swift_testing or xctest_support or generated_test_imports:
         if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
@@ -5908,7 +6120,7 @@ def _apple_framework_impl(ctx):
     swift_reproducible_link = _apple_reproducible_link_flags()
     testing_search = ["-F", testing_framework_dir, "-I", testing_usr_lib_dir] if testing_framework_dir else []
     testing_link = []
-    if testing_framework_dir:
+    if swift_testing or xctest_support:
         # A framework that itself imports XCTest (Quick, Nimble, RxTest, etc.)
         # needs the platform's Developer/Library/Frameworks on the framework
         # search path and the Developer usr/lib on the Swift and linker paths,
@@ -5919,7 +6131,11 @@ def _apple_framework_impl(ctx):
             "-I", testing_usr_lib_dir, "-L", testing_usr_lib_dir,
             "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir,
         ]
+    elif generated_test_imports:
+        testing_link = testing_search + ["-L", testing_usr_lib_dir]
     swift_search = []
+    if generated_test_imports:
+        swift_search.extend(["-load-plugin-library", _swift_testing_macros_plugin(swiftc["swiftc_path"])])
     if enable_testing:
         # Match rules_swift and Swift Build: `-enable-testing` on the compile
         # invocation embeds the testability information in the emitted
@@ -6614,13 +6830,21 @@ def _apple_script_dependency_products(ctx):
         destinations[destination] = source
         copy_path(source, destination, kind = "tree", identifier = "script_product:" + destination, source_files = _action_source_files([source]))
 
+def _apple_rebase_build_paths(paths, old, new):
+    return [new + path[len(old):] if path == old or path.startswith(old + "/") else path for path in paths]
+
 def _apple_reconcile_build_action(ctx, action):
     declared_dir = action.get("build_dir")
     if not declared_dir or declared_dir == ctx["build_dir"]:
         return action
     mapped = dict(action)
     for key in ["inputs", "outputs"]:
-        mapped[key] = [ctx["build_dir"] + path[len(declared_dir):] if path == declared_dir or path.startswith(declared_dir + "/") else path for path in action.get(key) or []]
+        mapped[key] = _apple_rebase_build_paths(action.get(key) or [], declared_dir, ctx["build_dir"])
+    if action.get("resolved_file_lists"):
+        mapped["resolved_file_lists"] = {
+            key: _apple_rebase_build_paths(paths, declared_dir, ctx["build_dir"])
+            for key, paths in action["resolved_file_lists"].items()
+        }
     env = action.get("env") or {}
     for root in [workspace_root(), execution_path("")]:
         env = {key: _apple_rebase_build_value(value, root + "/" + declared_dir, root + "/" + ctx["build_dir"]) for key, value in env.items()}
@@ -6644,10 +6868,39 @@ def _apple_rebase_build_value(value, old_root, new_root):
         result += (new_root if boundary else old_root) + part
     return result
 
+# Keep checkout paths out of the cached input. Only the running script knows
+# its execution root, and the project may choose a non-POSIX interpreter.
+_APPLE_SCRIPT_FILE_LISTS = """
+root = ARGV.shift.b
+keys = ARGV.shift(ARGV.shift.to_i)
+tools = ARGV.shift(ARGV.shift.to_i)
+created = []
+begin
+  keys.each do |key|
+    template = ENV.fetch(key)
+    output = template + ".#{$$}.#{rand(2**64)}.xcfilelist"
+    File.open(output, 'wbx', 0600) do |file|
+      created << output
+      File.foreach(template, mode: 'rb') do |line|
+        path = line.start_with?('@') ? tools.fetch(Integer(line[1..-1])) : line[1..-1].chomp
+        file.puts(path.start_with?('/') ? path : File.join(root, path))
+      end
+    end
+    ENV[key] = output
+  end
+  system(*ARGV)
+  exit($?.exitstatus || 128 + $?.termsig)
+ensure
+  created.each { |path| File.unlink(path) if File.exist?(path) }
+end
+"""
+
 def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [], product_root = ""):
     generated_sources = []
     for encoded in actions:
         action = _apple_reconcile_build_action(ctx, json_decode(encoded))
+        if action.get("missing_file_lists"):
+            fail(ctx["label"]["id"] + ": Xcode script file list does not exist: " + ", ".join(action["missing_file_lists"]))
         if action.get("unresolved_file_lists"):
             fail(ctx["label"]["id"] + ": script file lists contain unresolved build settings: " + ", ".join(action["unresolved_file_lists"]) + ". Prepare the project's dependencies and build settings before building.")
         if action.get("unresolved_paths"):
@@ -6661,7 +6914,6 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
             continue
         argv = action.get("argv") or []
         action_env = action.get("env") or {}
-        artifact_inputs = _artifact_tool_inputs(ctx, action.get("artifact_tools"), action_env)
         identity = None
         resolved_tool = None
         if not argv and action.get("tool") == "momc":
@@ -6691,13 +6943,38 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
                 shell = host_which(shell)
             argv = [shell, "-c", action.get("script") or ""]
             identity = "struo.apple.prebuild.shell.v1\0" + shell + "\0" + host_file_sha256(shell)
+        cacheable = action.get("cacheable") == True
+        outputs = action.get("outputs") or []
+        inputs = _unique((action.get("inputs") or []) + product_inputs)
+        lists = action.get("resolved_file_lists")
+        artifact_inputs = _artifact_tool_inputs(ctx, action.get("artifact_tools"), action_env, [argv[0]] if lists else [])
+        if lists:
+            prefix = ctx["build_dir"] + "/Intermediates/" + content_sha256(action["id"]) + "-"
+            # Only command arguments, not literal file contents, resolve SDK paths.
+            tools = {}
+            for key, entries in lists.items():
+                lines = []
+                for entry in entries:
+                    if _apple_is_toolchain_text(entry):
+                        if entry not in tools:
+                            tools[entry] = len(tools)
+                        lines.append("@" + str(tools[entry]) + "\n")
+                    else:
+                        lines.append("=" + entry + "\n")
+                path = prefix + key
+                write_path(path, "".join(lines))
+                inputs.append(path)
+                action_env[key] = execution_path(path)
+            facts = _apple_xcode_facts()
+            worker = _apple_execution_toolchain()
+            ruby = "/usr/bin/ruby" if facts or worker or host_os() == "macos" else host_which("ruby")
+            ruby_identity = facts["evidence"]["_installation"] if facts else (_apple_worker_identity() if worker else host_file_sha256(ruby))
+            identity += "\0" + ruby + "\0" + ruby_identity
+            argv = [ruby, "--disable=rubyopt,gems", "-e", _APPLE_SCRIPT_FILE_LISTS, "--", execution_path(""), str(len(lists))] + lists.keys() + [str(len(tools))] + tools.keys() + argv
         requires_toolchain = _apple_requires(resolved_tool) or _apple_requires_text(argv, action_env)
         if requires_toolchain:
             # The toolchain guard sets these from the instance.
             action_env = {name: value for name, value in action_env.items() if name not in ["DEVELOPER_DIR", "TOOLCHAINS"]}
-        cacheable = action.get("cacheable") == True
-        outputs = action.get("outputs") or []
-        inputs = _unique((action.get("inputs") or []) + product_inputs)
         inputs = _unique(inputs + [destination for _, destination in _apple_script_host_tool_runtime(ctx, inputs)])
         inputs = _unique(inputs + artifact_inputs)
         # Untracked scripts may edit a product in place. Publish its new bytes
@@ -7329,7 +7606,7 @@ def _apple_application_impl(ctx):
             break
 
     swift_linker = swiftc
-    if not swift_linker and any([dep.get("transitive_archives") and dep.get("transitive_swiftmodule_inputs") for dep in deps]):
+    if not swift_linker and _apple_exports_swift_modules([dep for dep in deps if dep.get("transitive_archives")]):
         swift_linker = _resolve_swiftc(platform, sdk_variant, xcode_developer_dir)
     link_tool = swift_linker or clang
     swift_identity = list(swift_linker["argv"]) + ["-module-name", module_name] if swift_linker else [clang["clang_path"], "-isysroot", clang["sdk_path"]]
@@ -8517,7 +8794,10 @@ def _apple_test_bundle_impl(ctx):
     runner_application_path = ctx["build_dir"] + "/" + runner_bundle_dir if ui_testing else ""
     if ctx["verb"] == "test" and host_application and not ui_testing and platform in ["macos", "macosx"]:
         host_application = _apple_sandboxed_test_host(ctx, host_application, xcode_developer_dir)
-    native_macos_xctest = platform in ["macos", "macosx"] and (not swift_testing or _apple_sources_import_xctest(swift_srcs + objc_srcs))
+    # A script can add XCTest cases after analysis, even when its old output only imported Testing.
+    native_macos_xctest = platform in ["macos", "macosx"] and (
+        not swift_testing or attrs.get("_xcode_generated_test_imports") or _apple_sources_import_xctest(declared_swift_srcs + objc_srcs)
+    )
     if ctx["verb"] == "test" and (host_application or native_macos_xctest) and (platform in ["macos", "macosx"] or sdk_variant == "simulator"):
         runner_xcodebuild = xcode_developer_dir + "/usr/bin/xcodebuild" if xcode_developer_dir else host_command([runner_xcrun, "--find", "xcodebuild"], env = swiftc["env"]).strip()
         xctestrun_file = declare_output("runner/tests.xctestrun")
@@ -8577,7 +8857,7 @@ def _apple_test_bundle_impl(ctx):
         if testing_library_dir:
             swift_argv.extend(["-I", testing_library_dir])
         swift_argv.extend(_apple_swift_testing_link_flags(testing_library_dir))
-    if swift_testing:
+    if swift_testing or attrs.get("_xcode_generated_test_imports"):
         swift_argv.extend(["-load-plugin-library", testing_macros_plugin])
     if host_executable:
         swift_argv.extend([
@@ -8997,7 +9277,7 @@ def _apple_test_bundle_impl(ctx):
             swift_testing and
             (platform == "macos" or platform == "macosx") and
             not host_application and
-            not _apple_sources_import_xctest(declared_swift_srcs + objc_srcs) and
+            not native_macos_xctest and
             _apple_swift_testing_helper(swiftc["swiftc_path"]) != ""
         )
         if structured_swift_testing:
@@ -9143,6 +9423,7 @@ exit "$status"
                 runner_type,
                 selectors,
                 host_which("awk"),
+                generated = attrs.get("_xcode_generated_test_imports") and not ui_testing,
             ),
         )
         test_inputs = [test_binary, info_plist, test_cs_stamp]
@@ -9935,6 +10216,7 @@ apple_library = target_kind(
         attr("enable_testing", "bool", default = "false", docs = "Compile Swift with testability enabled for dependent tests"),
         attr("swift_testing", "bool", default = "false", docs = "Compile sources that import the Swift Testing framework"),
         attr("xctest_support", "bool", default = "false", docs = "Compile sources that import the XCTest framework"),
+        attr("_xcode_generated_test_imports", "bool", docs = "Resolver-owned testing search paths for script-generated Swift.", configurable = False),
         attr("library_evolution", "bool", default = "false", docs = "Emit stable Swift module interfaces for binary compatibility"),
         attr("emit_dsym", "bool", default = "false", docs = "Emit DWARF debug info so downstream target kinds can extract a `.dSYM` bundle"),
         attr("sdk_variant", "string", default = "\"simulator\"", docs = "`simulator` or `device` SDK selection. Ignored on macOS (always uses macosx)", configurable = False),
@@ -10112,6 +10394,7 @@ apple_framework = target_kind(
         attr("enable_testing", "bool", default = "false", docs = "Compile Swift with testability enabled for dependent tests"),
         attr("swift_testing", "bool", default = "false", docs = "Compile sources that import the Swift Testing framework"),
         attr("xctest_support", "bool", default = "false", docs = "Compile sources that import the XCTest framework"),
+        attr("_xcode_generated_test_imports", "bool", docs = "Resolver-owned testing search paths for script-generated Swift.", configurable = False),
         attr("library_evolution", "bool", default = "false", docs = "Emit stable Swift module interfaces for binary compatibility"),
         attr("emit_dsym", "bool", default = "false", docs = "Emit debug information for symbol bundles"),
         attr("archs", "list<string>", default = "[]", docs = "Target architectures. Empty defaults to the execution host architecture", configurable = False),
@@ -10792,6 +11075,7 @@ apple_test_bundle = target_kind(
         attr("prefix_header", "string", docs = "Prefix header included before every C-family test source"),
         attr("prebuild_actions", "list<string>", default = "[]", docs = "Ordered serialized build preparation actions that run before compilation.", configurable = False),
         attr("swift_testing", "bool", default = "false", docs = "Run sources that use Swift Testing (`import Testing`) through the generic Struo test verb"),
+        attr("_xcode_generated_test_imports", "bool", docs = "Resolver-owned support for either test framework in script-generated Swift.", configurable = False),
         attr("ui_testing", "bool", default = "false", docs = "Package the test bundle in the platform test runner and launch an application under test", configurable = False),
         attr("labels", "list<string>", default = "[]", docs = "Agent-readable labels used for filtering or policy"),
     ],

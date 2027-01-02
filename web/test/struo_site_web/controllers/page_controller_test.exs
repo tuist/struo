@@ -125,7 +125,7 @@ defmodule StruoSiteWeb.PageControllerTest do
           {"guide/scripted/connecting", "guide/scripted"},
           {"reference/checks", "guide/scripted"},
           {"guide/security/access-records", "guide/security/secrets"},
-          {"guide/infrastructure/github-actions", "guide/ci"},
+          {"guide/infrastructure/github-actions", "guide/infrastructure/triggers/ci"},
           {"guide/memory/reviews", "guide/memory/evidence"},
           {"reference/infrastructure", "reference/infrastructure/providers"}
         ] do

@@ -22,7 +22,7 @@ def _impl(ctx):
             cacheable = not ("uncacheable" in ctx["attr"]),
             identifier = ctx["label"]["name"] + "-" + ctx["verb"],
         )
-        return {"target": ctx["label"]["name"], "out": out}
+        return {"target": ctx["label"]["name"], "out": out, "user_command": "user_command" in ctx["attr"]}
 
     if ctx["attr"].get("read_dependency_output"):
         run_action(
@@ -687,6 +687,78 @@ async fn suppressed_root_lifecycle_keeps_dependency_lifecycles_balanced() {
     assert_eq!(completed, ["Leaf"]);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_build_that_starts_over_repeats_only_news() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let runs = || std::fs::read_to_string(workspace.path().join("runs")).unwrap_or_default();
+    // What subscribers see of a second run, after a first one built `before`.
+    let events = async |before: Option<&str>, after: &str| {
+        let bus = struo_core::RunEventBus::new(64);
+        let mut events = bus.subscribe();
+        let session = BuildSession::new_with_analyzer(
+            workspace.path(),
+            &cache,
+            vec![],
+            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+            SandboxMode::default(),
+        )
+        .with_event_bus(bus);
+        let mut context = session.build_context();
+        context.producers = context.producers.for_build(true);
+        let build = async |script: &str| {
+            let inputs = super::scheduler::DependencyInputs {
+                providers: Vec::new(),
+                providers_by_role: BTreeMap::new(),
+                action_digests: Vec::new(),
+                definition_action_digests: None,
+                input_layers: super::input_layers::InputLayers::default(),
+                early_dependencies: false,
+            };
+            let target = Arc::new(test_target("Leaf", &[], script));
+            let _ =
+                super::scheduler::build_reporting_failure(context.clone(), target, inputs).await;
+        };
+        if let Some(script) = before {
+            build(script).await;
+        }
+        context.producers.start_over().await;
+        while events.try_recv().is_ok() {}
+        build(after).await;
+        let mut seen = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            seen.push(match event {
+                struo_core::RunEvent::TargetStarted { .. } => "target started",
+                struo_core::RunEvent::ActionCompleted {
+                    result: struo_core::TargetResult::Succeeded,
+                    ..
+                } => "action ran",
+                struo_core::RunEvent::ActionCompleted { .. } => "action failed",
+                struo_core::RunEvent::TargetCompleted {
+                    result: struo_core::TargetResult::Succeeded,
+                    ..
+                } => "target built",
+                struo_core::RunEvent::TargetCompleted { .. } => "target failed",
+                _ => continue,
+            });
+        }
+        seen
+    };
+
+    let script = "printf leaf > \"$1\"; printf . >> runs";
+    assert_eq!(
+        events(None, script).await,
+        ["target started", "action ran", "target built"]
+    );
+    assert!(events(Some(script), script).await.is_empty());
+    assert_eq!(runs(), ".");
+    assert_eq!(
+        events(Some(script), "exit 1").await,
+        ["action failed", "target started", "target failed"]
+    );
+}
+
 #[test]
 fn a_planned_target_names_the_declared_one_that_generated_it() {
     let targets = [
@@ -826,6 +898,95 @@ async fn output_names_the_target_that_printed_it() {
         assert!(printed["Root"].contains("from-root"), "{printed:?}");
         assert!(!printed["Root"].contains("from-leaf"), "{printed:?}");
         assert!(printed["Leaf"].contains("from-leaf"), "{printed:?}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failure_names_the_commands_another_machine_ran() {
+    let shared = tempfile::tempdir().unwrap();
+    let url = format!("file://{}", shared.path().display());
+    // Fails unless this machine ran `Install`, which leaves a tool outside its
+    // outputs. `Library` is a restored dependency that no user wrote.
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    // `Install` leaves a tool outside its outputs, which `Test` needs. Nobody
+    // wrote `Library`'s command, so it is never blamed.
+    let tool = first.path().join("tool");
+    let graph = |last: &str| {
+        let path = tool.display();
+        let install = format!("echo tool > '{path}'; printf install > \"$1\"");
+        let mut graph = vec![
+            test_target("Test", &["Compile"], format!("cat '{path}' && {last}")),
+            test_target(
+                "Compile",
+                &["Install", "Library"],
+                "printf compile > \"$1\"",
+            ),
+            test_target("Install", &[], install),
+            test_target("Library", &[], "printf library > \"$1\""),
+        ];
+        for target in &mut graph[..3] {
+            target
+                .attrs
+                .insert("user_command".to_string(), AttrValue::Bool(true));
+        }
+        graph
+    };
+    let build = |machine: std::path::PathBuf, graph: Vec<GraphTarget>, url: String| async move {
+        let store = struo_cas::ObjectStoreRemote::from_url(&url, &BTreeMap::new()).unwrap();
+        let cache = CacheProvider::remote(
+            machine.join("cache"),
+            Arc::new(store),
+            struo_cas::RemoteAccess::ReadWrite,
+        );
+        let workspace = machine.join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let bus = struo_core::RunEventBus::new(256);
+        let mut events = bus.subscribe();
+        let session = BuildSession::new_with_analyzer(
+            &workspace,
+            &cache,
+            graph.clone(),
+            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+            SandboxMode::default(),
+        )
+        .with_event_bus(bus.clone())
+        .with_output_observer(struo_session::bus_events::BusOutputObserver::new(
+            bus, "Test",
+        ));
+        let error = session
+            .build_with_analysis(&graph[0])
+            .await
+            .err()
+            .map(|error| format!("{error:#}"));
+        let mut printed = String::new();
+        while let Ok(event) = events.try_recv() {
+            if let struo_core::RunEvent::LogChunk {
+                target_id, bytes, ..
+            } = event
+            {
+                assert!(target_id == "Test" || !String::from_utf8_lossy(&bytes).contains("hint:"));
+                printed.push_str(&String::from_utf8_lossy(&bytes));
+            }
+        }
+        (error, printed)
+    };
+    let (passed, _) = build(first.path().into(), graph("printf 1 > \"$1\""), url.clone()).await;
+    assert_eq!(passed, None);
+    // The commands ran here, so the cache explains nothing.
+    let (error, printed) = build(first.path().into(), graph("exit 3"), url.clone()).await;
+    assert!(!error.unwrap().contains("hint:"));
+    assert!(!printed.contains("hint:"));
+
+    std::fs::remove_file(&tool).unwrap();
+    let (error, printed) = build(second.path().into(), graph("printf 2 > \"$1\""), url).await;
+    let error = error.unwrap();
+    for text in [&error, &printed] {
+        assert!(
+            text.contains("hint: `Install` and `Compile` came from the shared cache"),
+            "{text}"
+        );
     }
 }
 

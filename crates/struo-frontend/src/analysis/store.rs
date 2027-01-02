@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::{anyhow, Context, Result};
 use rustc_hash::FxHashSet;
@@ -509,6 +509,13 @@ pub struct DeclaredArgFile {
 #[serde(rename_all = "kebab-case")]
 pub enum DeclaredArgFileFormat {
     LineDelimited,
+}
+
+impl DeclaredAction {
+    #[must_use]
+    pub fn is_workspace_capture(&self) -> bool {
+        self.cacheable && self.sandbox.as_deref() == Some("read-only-workspace")
+    }
 }
 
 fn default_cacheable() -> bool {
@@ -1168,6 +1175,37 @@ impl HostToolFailure {
     }
 }
 
+/// What a build learned about files and from commands that can read them.
+struct DiskAnswers {
+    commands: Arc<SingleFlight<CommandKey, String>>,
+    /// Cached commands already asked again under this invocation's
+    /// environment, by the digest of their record.
+    cached_command_checks: SingleFlight<String, bool>,
+    globs: SingleFlight<GlobKey, Arc<Vec<String>>>,
+    host_file_digests: SingleFlight<PathBuf, String>,
+    file_digest_cache: LazyLock<struo_host_tree::TreeDigestCache>,
+    host_tree_digests: SingleFlight<PathBuf, String>,
+}
+
+impl DiskAnswers {
+    fn new(commands: Arc<SingleFlight<CommandKey, String>>) -> Self {
+        Self {
+            commands,
+            cached_command_checks: SingleFlight::new(),
+            globs: SingleFlight::new(),
+            host_file_digests: SingleFlight::new(),
+            file_digest_cache: LazyLock::new(|| {
+                struo_host_tree::TreeDigestCache::open(
+                    struo_foundation::Xdg::from_env()
+                        .cache_home
+                        .join("struo/host-file-digests"),
+                )
+            }),
+            host_tree_digests: SingleFlight::new(),
+        }
+    }
+}
+
 pub(super) struct HostCache {
     pub(super) source_files: Arc<super::presentation::SourceFileCache>,
     pub(super) resources: Arc<struo_foundation::ResourcePool>,
@@ -1175,18 +1213,12 @@ pub(super) struct HostCache {
     /// The most recent command that exited non-zero. Read only on the error
     /// path, to describe a failure the traceback would otherwise obscure.
     last_tool_failure: Arc<Mutex<Option<HostToolFailure>>>,
-    commands: Arc<SingleFlight<CommandKey, String>>,
-    /// Cached commands already asked again under this invocation's
-    /// environment, by the digest of their record.
-    cached_command_checks: Arc<SingleFlight<String, bool>>,
+    /// Shared by every clone, so that all of them see it replaced.
+    disk: Arc<Mutex<Arc<DiskAnswers>>>,
     environment: Arc<Mutex<BTreeMap<String, Option<String>>>>,
     // Filesystem probes distinguish spellings that `Path` equality folds, such as `file/.` and `file`.
     paths: Arc<Mutex<BTreeSet<OsString>>>,
     pub(super) receipt_observations: Arc<Mutex<ReceiptHostObservations>>,
-    globs: Arc<SingleFlight<GlobKey, Arc<Vec<String>>>>,
-    host_file_digests: Arc<SingleFlight<PathBuf, String>>,
-    file_digest_cache: Arc<struo_host_tree::TreeDigestCache>,
-    host_tree_digests: Arc<SingleFlight<PathBuf, String>>,
     host_env: Arc<HostEnvLookup>,
     tool_paths: Arc<BTreeMap<String, String>>,
     /// Transitive sets the session's targets exported, so a dependent
@@ -1207,15 +1239,10 @@ impl Clone for HostCache {
             resources: Arc::clone(&self.resources),
             which: Arc::clone(&self.which),
             last_tool_failure: Arc::clone(&self.last_tool_failure),
-            commands: Arc::clone(&self.commands),
-            cached_command_checks: Arc::clone(&self.cached_command_checks),
+            disk: Arc::clone(&self.disk),
             environment: Arc::clone(&self.environment),
             paths: Arc::clone(&self.paths),
             receipt_observations: Arc::clone(&self.receipt_observations),
-            globs: Arc::clone(&self.globs),
-            host_file_digests: Arc::clone(&self.host_file_digests),
-            file_digest_cache: Arc::clone(&self.file_digest_cache),
-            host_tree_digests: Arc::clone(&self.host_tree_digests),
             host_env: Arc::clone(&self.host_env),
             tool_paths: Arc::clone(&self.tool_paths),
             transitive_sets: self.transitive_sets.clone(),
@@ -1238,19 +1265,12 @@ impl HostCache {
             resources: super::resources::analysis_resource_pool(),
             which: Arc::new(SingleFlight::new()),
             last_tool_failure: Arc::new(Mutex::new(None)),
-            commands: Arc::new(SingleFlight::new()),
-            cached_command_checks: Arc::new(SingleFlight::new()),
+            disk: Arc::new(Mutex::new(Arc::new(DiskAnswers::new(Arc::new(
+                SingleFlight::new(),
+            ))))),
             environment: Arc::new(Mutex::new(BTreeMap::new())),
             paths: Arc::new(Mutex::new(BTreeSet::new())),
             receipt_observations: Arc::default(),
-            globs: Arc::new(SingleFlight::new()),
-            host_file_digests: Arc::new(SingleFlight::new()),
-            file_digest_cache: Arc::new(struo_host_tree::TreeDigestCache::open(
-                struo_foundation::Xdg::from_env()
-                    .cache_home
-                    .join("struo/host-file-digests"),
-            )),
-            host_tree_digests: Arc::new(SingleFlight::new()),
             host_env: Arc::new(host_env),
             tool_paths: Arc::new(BTreeMap::new()),
             transitive_sets: super::transitive_set::TransitiveSets::default(),
@@ -1271,7 +1291,7 @@ impl HostCache {
             ..Self::default()
         };
         for command in commands {
-            cache.commands.insert(
+            cache.disk().commands.insert(
                 CommandKey {
                     argv: command.argv,
                     env: command.env,
@@ -1297,10 +1317,41 @@ impl HostCache {
         (self.host_env)(name)
     }
 
+    fn disk(&self) -> Arc<DiskAnswers> {
+        Arc::clone(
+            &self
+                .disk
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    /// The same cache, which keeps the answers it has now when
+    /// [`Self::forget_disk`] replaces them for everyone else.
+    pub(super) fn pinned(&self) -> Self {
+        Self {
+            disk: Arc::new(Mutex::new(self.disk())),
+            ..self.clone()
+        }
+    }
+
+    /// Ask the disk again. An analysis that is still running keeps the answers
+    /// it was pinned to, so it can't add what it read before this call.
+    pub(super) fn forget_disk(&self) {
+        *self
+            .disk
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Arc::new(DiskAnswers::new(Arc::new(SingleFlight::new())));
+        super::globals::forget_host_tree_digests();
+    }
+
     pub(super) fn for_resolution(&self) -> Self {
         let mut cache = Self {
             resources: Arc::clone(&self.resources),
-            commands: Arc::clone(&self.commands),
+            disk: Arc::new(Mutex::new(Arc::new(DiskAnswers::new(Arc::clone(
+                &self.disk().commands,
+            ))))),
             host_env: Arc::clone(&self.host_env),
             tool_paths: Arc::clone(&self.tool_paths),
             ..Self::default()
@@ -1339,13 +1390,14 @@ impl HostCache {
     }
 
     pub(super) fn retain_command_results(&self, previous: &Self) {
-        let answers = previous.commands.answers(|key| {
+        let answers = previous.disk().commands.answers(|key| {
             key.argv.first().is_none_or(|program| {
                 self.tool_paths.get(program).unwrap_or(program)
                     == previous.tool_paths.get(program).unwrap_or(program)
             })
         });
-        let mut slots = self
+        let disk = self.disk();
+        let mut slots = disk
             .commands
             .slots
             .lock()
@@ -1466,7 +1518,9 @@ impl HostCache {
         };
         // Sibling targets globbing different packages do not wait on each
         // other; siblings globbing the same one wait for a single walk.
-        self.globs.get_or_compute(key, || Ok(Arc::new(expand()?)))
+        self.disk()
+            .globs
+            .get_or_compute(key, || Ok(Arc::new(expand()?)))
     }
 
     /// Hash a host file through a per-run memo.
@@ -1479,9 +1533,10 @@ impl HostCache {
         F: FnOnce() -> Result<String>,
     {
         self.observe_path(path);
-        self.host_file_digests
+        let disk = self.disk();
+        disk.host_file_digests
             .get_or_compute(path.to_path_buf(), || {
-                Ok(self
+                Ok(disk
                     .file_digest_cache
                     .digest("host-file-sha256", path, || {
                         hash().map_err(std::io::Error::other)
@@ -1494,7 +1549,8 @@ impl HostCache {
         F: FnOnce() -> Result<String>,
     {
         self.observe_path(path);
-        self.host_tree_digests
+        self.disk()
+            .host_tree_digests
             .get_or_compute(path.to_path_buf(), hash)
     }
 
@@ -1619,7 +1675,7 @@ impl HostCache {
             check,
             max_output_bytes,
         };
-        let output = self.commands.get_or_compute(key, || {
+        let output = self.disk().commands.get_or_compute(key, || {
             if files.is_empty() {
                 self.run_command(argv, env, cwd, merge_stderr, check, max_output_bytes)
             } else {
@@ -1643,7 +1699,8 @@ impl HostCache {
         record: String,
         check: impl FnOnce() -> bool,
     ) -> bool {
-        self.cached_command_checks
+        self.disk()
+            .cached_command_checks
             .get_or_compute(record, || Ok(check()))
             .unwrap_or(false)
     }
@@ -1749,7 +1806,8 @@ impl HostCache {
     }
 
     pub(super) fn cacheable_tool_commands(&self) -> Vec<CachedToolCommand> {
-        self.commands
+        self.disk()
+            .commands
             .answers(|key| {
                 key.check
                     && key.max_output_bytes == HOST_COMMAND_OUTPUT_LIMIT

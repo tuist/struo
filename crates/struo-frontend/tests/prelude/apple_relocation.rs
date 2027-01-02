@@ -648,6 +648,11 @@ host = _apple_application_impl(context("Host", ["Main.c", "Facade.swift"], [seed
 _apple_test_bundle_impl(context("Hosted", ["Read.m"], [host]))
 macro = _swift_macro_impl(context("Macro", ["Facade.swift"], [seed, opaque]))
 _apple_test_bundle_impl(context("MacroTests", ["Read.m"], [macro]))
+engine = _apple_library_impl(context("Engine", ["Seed.swift"], []))
+bridge = _apple_framework_impl(context("Bridge", ["Link.c"], [engine]))
+wrapper = _apple_library_impl(context("Wrapper", ["Seed.c"], [bridge], {{"exported_deps": ["Bridge"]}}))
+_apple_application_impl(context("Wrapped", ["Read.m"], [wrapper], {{"bundle_id": "dev.struo.wrapped"}}))
+_apple_application_impl(context("Direct", ["Read.m"], [engine], {{"bundle_id": "dev.struo.direct"}}))
 "#,
         macos_prelude_source(),
     );
@@ -659,6 +664,17 @@ _apple_test_bundle_impl(context("MacroTests", ["Read.m"], [macro]))
     let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
     result.unwrap();
     store
+}
+
+#[test]
+fn private_swift_modules_behind_a_framework_do_not_select_the_app_linker() {
+    let workspace = TempDir::new().unwrap();
+    let store = analyze_framework_consumers(&workspace);
+    let wrapped = action_by_identifier(&store, "apple_application_clang_link_Wrapped");
+    assert!(wrapped.argv[0].ends_with("/clang"), "{:?}", wrapped.argv);
+    assert!(wrapped.argv.iter().any(|arg| arg == "-fobjc-link-runtime"));
+    let direct = action_by_identifier(&store, "apple_application_clang_link_Direct");
+    assert!(direct.argv[0].ends_with("/swiftc"), "{:?}", direct.argv);
 }
 
 #[test]

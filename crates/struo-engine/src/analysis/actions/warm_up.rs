@@ -2,6 +2,7 @@
 //! a time nobody waits for them, and keeps nothing but the state.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,10 +14,12 @@ use struo_core::{
 use struo_frontend::analysis::DeclaredAction;
 
 use super::{local_reuse, lowering};
+use crate::analysis::source_digest_cache::SourceDigestCache;
 
 /// A warm-up is a bet that the checkout gets edited. This bounds the stake on
-/// a machine that only ever builds once.
-const TIME_LIMIT: Duration = Duration::from_mins(1);
+/// a machine that only ever builds once. One large crate can take over a
+/// minute, and a command cut short leaves nothing usable behind.
+const TIME_LIMIT: Duration = Duration::from_mins(10);
 /// The build that started this process still has to exit.
 const BUILD_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Commands that follow a build at once, such as its tests, should not find a
@@ -195,7 +198,7 @@ pub fn run<'a>(
             }
             tokio::time::sleep(POLL).await;
         }
-        let limits = Limits {
+        let mut limits = Limits {
             session: &session,
             deadline: started + TIME_LIMIT,
         };
@@ -203,15 +206,33 @@ pub fn run<'a>(
         // command it runs.
         #[cfg(target_os = "linux")]
         struo_core::kill_actions_with_process();
+        let resources =
+            struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
+        // The build would have done this itself, so it doesn't wait for quiet.
+        store_outputs(workspace, cache, &session, &resources, &limits).await?;
         let mut quiet = Quiet::new();
         if quiet.wait(&limits).await == Some(Stop::Interrupted) {
             return Ok(());
         }
+        settle_outputs(workspace, &resources, &limits).await?;
+        if session.requests()?.is_empty() {
+            return Ok(());
+        }
+        // One compiler can take gigabytes, so checkouts take turns. One that
+        // never gets its turn keeps its requests for the next time.
+        let _turn = loop {
+            if let Some(turn) = session.take_turn(cache.root())? {
+                break turn;
+            }
+            if limits.check_time().is_some() {
+                return Ok(());
+            }
+            tokio::time::sleep(POLL).await;
+        };
+        limits.deadline = Instant::now() + TIME_LIMIT;
         let Some(manager) = LocalExecutionState::open_if_idle(workspace, config.max_size)? else {
             return Ok(());
         };
-        let resources =
-            struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
         let mut filled = 0;
         let mut stopped = None;
         for path in session.requests()? {
@@ -252,6 +273,80 @@ pub fn run<'a>(
         drop(session);
         Ok(())
     })
+}
+
+/// Store the outputs builds only hashed.
+async fn store_outputs(
+    workspace: &Path,
+    cache: &CacheProvider,
+    session: &WarmUp,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+) -> Result<()> {
+    for (request, store) in session.stores()? {
+        if store.is_current(workspace) {
+            let output = struo_core::WorkspacePath::try_from(store.output.as_str())?;
+            let lease = resources
+                .acquire(
+                    struo_core::Executor::Local,
+                    &struo_core::ResourceRequest::default(),
+                )
+                .await;
+            let stored = tokio::select! {
+                stored = struo_core::capture_output_file_uncompressed(
+                    &output, workspace, cache, &lease,
+                ) => stored,
+                _ = limits.reached() => return Ok(()),
+            };
+            // The build that stopped this may have left a newer request here.
+            if limits.check_time().is_some() {
+                return Ok(());
+            }
+            match stored {
+                Ok(_) => tracing::debug!(output = %store.output, "stored a build's output"),
+                Err(error) => {
+                    tracing::debug!(output = %store.output, error = %format!("{error:#}"), "could not store a build's output");
+                }
+            }
+        }
+        let _ = tokio::fs::remove_file(&request).await;
+    }
+    Ok(())
+}
+
+/// Read the outputs the next build would otherwise read before it starts.
+async fn settle_outputs(
+    workspace: &Path,
+    resources: &struo_core::ExecutorResources,
+    limits: &Limits<'_>,
+) -> Result<()> {
+    let lease = resources
+        .acquire(
+            struo_core::Executor::Local,
+            &struo_core::ResourceRequest::default(),
+        )
+        .await;
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (workspace, stop) = (workspace.to_path_buf(), Arc::clone(&stopped));
+    let marker = limits.session.marker();
+    let settle = lease.run_blocking(move || {
+        let started = Instant::now();
+        SourceDigestCache::open(&workspace).settle_outputs(&workspace, || {
+            stop.load(Ordering::Acquire) || !marker.exists()
+        });
+        tracing::debug!(
+            duration_ms = started.elapsed().as_millis(),
+            "checked the outputs of the last build"
+        );
+    });
+    tokio::select! {
+        biased;
+        // A build waits for this process, and a large output takes a while to
+        // read. The thread saves nothing once it is told to stop.
+        _ = limits.reached() => stopped.store(true, Ordering::Release),
+        settled = settle => settled?,
+    }
+    Ok(())
 }
 
 /// A directory with room for `outputs`, laid out as they are in `output_dir`.
@@ -319,6 +414,9 @@ async fn fill(
         stop = limits.reached() => return Ok(Some(stop)),
     };
     transaction.link_outputs(&scratch)?;
+    // Requests run latest first. One that gets interrupted starts from nothing
+    // again, so it must not hold up the others next time.
+    std::fs::File::open(request)?.set_modified(std::time::UNIX_EPOCH)?;
     let lease = lease.with_local_state_lease(Some(&transaction));
     let stopped = {
         let mut execute = struo_core::run_uncached_admitted_leaving_outputs(
@@ -365,6 +463,10 @@ async fn fill(
             }
         }
     };
+    // It would run out again after every build.
+    if matches!(stopped, Some(Stop::Memory | Stop::Disk)) {
+        let _ = tokio::fs::remove_file(request).await;
+    }
     // A build that started meanwhile may have replaced what the command read.
     if let Some(stop) = stopped.or_else(|| limits.check_time()) {
         return Ok(Some(stop));

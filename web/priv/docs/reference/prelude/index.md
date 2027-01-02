@@ -183,6 +183,7 @@ Struo creates [`mix_package`](/reference/prelude/mix_package), [`mix_hex_metadat
 
 ## Python, Ruby, and shell tests
 
+- [`python_dependencies`](/reference/prelude/python_dependencies): Python packages, pinned by `struo lock`
 - [`pytest_test`](/reference/prelude/pytest_test): Python tests with pytest
 - [`rspec_test`](/reference/prelude/rspec_test): Ruby specs with RSpec
 - [`minitest_test`](/reference/prelude/minitest_test): Ruby tests with Minitest

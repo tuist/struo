@@ -2030,7 +2030,7 @@ impl BuildSession {
             .collect::<Vec<_>>();
         let retained = direct_deps.iter().cloned().collect::<HashSet<_>>();
         let mut outcomes = self
-            .build_reachable_retaining(&target.label.id, &reachable, &retained)
+            .build_reachable_retaining(&target.label.id, &reachable, &retained, true)
             .await?;
         direct_deps
             .into_iter()
@@ -2050,7 +2050,7 @@ impl BuildSession {
     ) -> Result<BuildOutcome> {
         let retained = HashSet::from([root_id.to_string()]);
         let mut outcomes = self
-            .build_reachable_retaining(root_id, reachable, &retained)
+            .build_reachable_retaining(root_id, reachable, &retained, false)
             .await?;
         outcomes
             .remove(root_id)
@@ -2062,6 +2062,7 @@ impl BuildSession {
         root_id: &str,
         reachable: &HashSet<String>,
         retained: &HashSet<String>,
+        read_later: bool,
     ) -> Result<HashMap<String, BuildOutcome>> {
         let targets = self.graph_targets();
         let mut context = self.build_context();
@@ -2089,6 +2090,7 @@ impl BuildSession {
             &self.uncached_work,
         )
         .with_graph_digest(graph_digest)
+        .read_later(read_later)
         .with_completed(
             &self
                 .discovery_outcomes
@@ -2524,16 +2526,19 @@ async fn build_one(
         early_dependencies,
     } = inputs;
     let borrowed_inputs = input_layers.flatten_borrowed();
+    let analyzer = analyzer.pinned();
 
     ensure_graph_target_valid(&target)?;
     let target_id = target.label.id.clone();
     let build_started_at = std::time::Instant::now();
     let build_started_at_epoch_ms = struo_session::bus_events::now_ms();
-    let publish_lifecycle = !suppressed_target_lifecycle.contains(&target.label.id);
-    if publish_lifecycle {
+    let already_reported = producers.already_reported(&target_id);
+    let publish_lifecycle = !already_reported && !suppressed_target_lifecycle.contains(&target_id);
+    if publish_lifecycle && !producers.already_started(&target_id) {
         if let Some(bus) = &event_bus {
             struo_session::bus_events::target_executing(bus, &target_id);
         }
+        producers.note_started(&target_id);
     }
     // Names this build: the same target definition, reached through the same
     // dependency outcomes, analysed by the same code against the same
@@ -2584,6 +2589,7 @@ async fn build_one(
                 &producers,
                 &cache,
                 Some(&source_digest_cache),
+                producers.may_start_over(),
                 populate_available_inputs,
                 |observations| {
                     if let Some(replay) = &replay {
@@ -2617,12 +2623,14 @@ async fn build_one(
                 let duration_ms =
                     u64::try_from(build_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
                 let was_cached = matches!(outcome.cache_state, struo_core::EvidenceCacheState::Hit);
-                report_reused_actions(
-                    bus,
-                    &target_id,
-                    &outcome.per_action_outcomes,
-                    build_started_at_epoch_ms,
-                );
+                if !already_reported {
+                    report_reused_actions(
+                        bus,
+                        &target_id,
+                        &outcome.per_action_outcomes,
+                        build_started_at_epoch_ms,
+                    );
+                }
                 if publish_lifecycle {
                     struo_session::bus_events::target_completed(
                         bus,
@@ -2665,14 +2673,25 @@ async fn build_one(
     })
     .await
     .context("joining graph analysis task")??;
-    let observations = std::mem::take(&mut analysis.observations);
+    let capture = analysis
+        .actions
+        .iter()
+        .any(struo_frontend::analysis::DeclaredAction::is_workspace_capture);
+    let observations = if capture {
+        analysis.observations.clone()
+    } else {
+        std::mem::take(&mut analysis.observations)
+    };
     // A result found by a secret's fingerprint must be looked up again with
     // the current credential, so the target's outcome can't stand in for it.
-    let requires_action_replay = analysis.actions.iter().any(|action| {
-        action.inherit_parent_env
-            || (!action.secrets.is_empty()
-                && action.secrets.caching == struo_frontend::analysis::SecretCaching::Identity)
-            || matches!(
+    let requires_action_replay =
+        capture
+            || analysis.actions.iter().any(|action| {
+                action.inherit_parent_env
+                    || (!action.secrets.is_empty()
+                        && action.secrets.caching
+                            == struo_frontend::analysis::SecretCaching::Identity)
+                    || matches!(
                 action.operation,
                 Some(
                     struo_frontend::analysis::DeclaredActionOperation::ExpandActions { .. }
@@ -2680,18 +2699,14 @@ async fn build_one(
                         | struo_frontend::analysis::DeclaredActionOperation::ExtractZip { .. }
                 )
             )
-    });
+            });
     if let Some(replay) = &replay {
         replay.observe(&target_id, &observations, &analysis.actions);
     }
-    let mut declared_inputs = struo_frontend::analysis::DeclaredInputs::concat(
-        analysis.actions.iter().map(|action| action.inputs.clone()),
-    );
-    let discovery_records = analysis
+    let mut action_inputs = analysis
         .actions
         .iter()
-        .filter_map(|action| action.input_discovery.as_ref())
-        .map(|discovery| discovery.record.clone())
+        .map(|action| (action.inputs.clone(), action.input_discovery.clone()))
         .collect::<Vec<_>>();
     tracing::trace!(
         target = %target_id,
@@ -2726,18 +2741,35 @@ async fn build_one(
     outcome.input_layer =
         InputLayer::between(&input_layers, &borrowed_inputs, &outcome.available_inputs);
     target_outcomes.note_used(&outcome);
-    // A file an action read outside its declared inputs has to reach the
-    // record too, or a change to it alone would skip the target.
+    // The record names what the actions read. That adds files read outside the
+    // declared inputs, and leaves out candidates nothing read: editing one of
+    // those keeps every action's result.
     let mut discovered_complete = true;
     let mut discovered = Vec::new();
-    for record in &discovery_records {
-        let Some(digest) = outcome.result.outputs.get(record) else {
+    for (inputs, discovery) in &mut action_inputs {
+        let Some((discovery, digest)) = discovery.as_ref().and_then(|discovery| {
+            let digest = outcome.result.outputs.get(&discovery.record)?;
+            Some((discovery, digest))
+        }) else {
             continue;
         };
         match actions::recorded_paths(&cache, digest).await {
             Ok(Some(paths)) => discovered.extend(paths),
             _ => discovered_complete = false,
         }
+        *inputs = std::mem::take(inputs).without(&discovery.candidates.iter().collect());
+    }
+    let mut declared_inputs = struo_frontend::analysis::DeclaredInputs::concat(
+        action_inputs.into_iter().map(|(inputs, _)| inputs),
+    );
+    // Hashing now is safe only for files no action read. A discovered file with
+    // no digest may have changed since the action read it.
+    if reuse_target_outcomes && !requires_action_replay && discovered_complete {
+        let read = discovered.iter().collect::<HashSet<_>>();
+        source_digest_cache.cover_files(
+            &workspace,
+            declared_inputs.iter().filter(|path| !read.contains(path)),
+        );
     }
     if !discovered.is_empty() {
         declared_inputs =

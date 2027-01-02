@@ -26,8 +26,11 @@ pub(super) async fn execute_declared(
     requested: &BTreeMap<String, u32>,
     artifacts: &mut BTreeMap<String, Digest>,
 ) -> Result<ActionResult> {
+    let touched = super::touched_paths(declared);
+    context
+        .producers
+        .invalidate_verified_outputs(touched.iter().map(super::TouchedPath::path));
     if let Some(cache) = context.source_digest_cache {
-        let touched = super::touched_paths(declared);
         cache.forget_outputs(touched.iter().map(super::TouchedPath::path));
     }
     if let Some(machine) = &declared.machine {
@@ -753,6 +756,13 @@ async fn capture_outputs(
         } else {
             cache.put_stream(tokio::fs::File::from_std(file)).await?
         };
+        if let Some((producers, _)) = producers {
+            #[cfg(unix)]
+            let mode = std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o777;
+            #[cfg(not(unix))]
+            let mode = 0;
+            producers.record_raw_file(output.as_str(), digest, mode);
+        }
         captured.insert(output.as_str().to_string(), digest);
     }
     Ok(captured)

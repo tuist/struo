@@ -11,7 +11,7 @@ You don't need triggers to use Struo in CI. A normal workflow that runs `struo b
   its own tests by editing them.
 - The same rules work on any CI service you connect.
 
-You can write a trigger and try it on your computer first, then [connect your CI service](#connect-a-ci-service).
+You can write a trigger and try it on your computer first, then [connect your CI service](/guide/infrastructure/triggers/ci).
 
 ## Declare a trigger
 
@@ -189,47 +189,10 @@ others. If `struo.star` itself is broken, it lists nothing.
 
 ## Connect a CI service
 
-Your CI job must do three things on a clean checkout of the commit to test:
-
-1. Activate the triggers from an approved commit, such as the tip of `main`. Never
-   use the commit under test, or a pull request can remove its own tests.
-2. Write the event file from what the CI service reports.
-3. Run each matching trigger, on a machine that fits its `configuration`, and
-   report the result.
-
-Copy a complete example and adapt it:
-
-- [GitHub Actions](/guide/ci#run-triggers-from-github-actions) uses one workflow file
-  for pushes, pull requests, schedules, and manual runs.
-- [Buildkite](/guide/ci#run-triggers-from-buildkite) adds one job per trigger to a
-  running build.
-
-Other services can work the same way, but there is no example for them here. Look for the feature that creates jobs while a pipeline runs:
-
-| Service | Feature |
-| --- | --- |
-| Woodpecker | [Configuration extensions](https://woodpecker-ci.org/docs/usage/extensions/configuration-extension) |
-| Jenkins | [Scripted Pipelines](https://www.jenkins.io/doc/book/pipeline/getting-started/) |
-| GitLab | [Dynamic child pipelines](https://docs.gitlab.com/ci/pipelines/downstream_pipelines/#dynamic-child-pipelines) |
-| CircleCI | [Dynamic configuration](https://circleci.com/docs/guides/orchestrate/dynamic-config/) |
-| Azure Pipelines | [Matrices](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/phases?view=azure-devops#multi-job-configuration) |
-
-Protect the setup before you require it for merging:
-
-- A trigger runs your project's code with all the permissions of the CI machine.
-  Struo doesn't isolate it. Keep credentials and the script that selects triggers
-  away from jobs that run code from pull requests.
-- Struo can't tell whether an event file is genuine. Create it only from data your
-  CI service has authenticated.
-- Add one final required check that fails when selecting triggers or any job
-  fails. Decide what it does when no trigger matches, because some services don't
-  handle an empty list of jobs reliably.
-- Don't deploy or publish from a trigger. An interrupted run isn't resumed, so the
-  work could happen twice or only in part.
+No CI service reads triggers by itself yet. A job of yours turns what the service reports into an event file and runs the triggers that match. [Triggers in CI](/guide/infrastructure/triggers/ci) explains that job and has one to copy for GitHub Actions and one for Buildkite.
 
 ## Read next
 
-- [CI](/guide/ci): set up a normal workflow with a shared cache, or copy a complete
-  trigger setup for GitHub Actions or Buildkite.
-- [Run Tests](/guide/graph/testing): define the tests a trigger runs.
+- [Triggers in CI](/guide/infrastructure/triggers/ci): run your triggers when a real event happens.
+- [Testing](/guide/graph/testing): define the tests a trigger runs.
 - [`struo run` reference](/reference/cli/run): see the trigger and event options.

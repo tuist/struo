@@ -39,6 +39,7 @@ are ignored. Compare the results with your usual build before switching.
 | Your project has | Guide |
 | --- | --- |
 | `Cargo.toml` | [Rust](/guide/graph/rust) |
+| `pyproject.toml` | [Python dependencies and pytest](/reference/prelude/python_dependencies) |
 | `go.mod` or `go.work` | [Go](/guide/graph/go) |
 | `mix.exs` | [Elixir](/guide/graph/elixir) |
 | `.xcodeproj` or `.xcworkspace` | [Xcode Projects](/guide/graph/apple/xcode) |
@@ -76,7 +77,7 @@ a Cargo workspace.
 | Language | Guide |
 | --- | --- |
 | JavaScript and TypeScript with npm, Yarn, or Bun | [JavaScript and TypeScript](/guide/graph/javascript) |
-| Python tests | [`pytest_test`](/reference/prelude/pytest_test) |
+| Python tests without `pyproject.toml` | [`python_dependencies`](/reference/prelude/python_dependencies), [`pytest_test`](/reference/prelude/pytest_test) |
 | Ruby tests | [`rspec_test`](/reference/prelude/rspec_test) and [`minitest_test`](/reference/prelude/minitest_test) |
 | Kotlin and Java | [Kotlin](/guide/graph/kotlin) |
 | Android apps | [Android](/guide/graph/android) |

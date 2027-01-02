@@ -87,6 +87,45 @@ result = inspect_settings()
 }
 
 #[test]
+fn swift_warnings_are_suppressed_only_for_managed_dependencies() {
+    let result = eval_prelude_source_to_repr(format!(
+        "{}\n{}",
+        xcode_prelude_source(),
+        r#"
+def workspace_root():
+    return "/workspace"
+def host_file_exists(path):
+    return False
+def host_file_read(path):
+    return ""
+def _xcode_swift_package_target_sources(package_path, target, files = None):
+    return ["Sources/Kit.swift"]
+forwarded = ["-Xcc", "-Werror", "-Xclang-linker", "-Werror", "-Xlinker-driver", "-Werror", "-DKEEP"]
+def warning_flags(kind, target_type):
+    target = {"name": "Kit", "type": target_type, "settings": [
+        {"tool": "swift", "kind": {"treatAllWarnings": {"_0": "error"}}},
+        {"tool": "swift", "kind": {"unsafeFlags": {"_0": ["-Wwarning", "DeprecatedDeclaration"] + forwarded}}},
+    ]}
+    package = {"identity": "kit", "path": "Kit", "pin": {"kind": kind, "identity": "kit", "root": kind == "root"}, "info": {"targets": [target]}}
+    graph = _xcode_local_swift_package_specs({"label": {"package": "", "id": "deps"}, "attr": {}}, [package], "macos", "13.0", "simulator")
+    flags = graph["specs"][0]["attrs"]["swift_flags"]
+    return [flag for flag in flags if flag in forwarded or flag in ["-warnings-as-errors", "-suppress-warnings", "-Wwarning", "DeprecatedDeclaration"]]
+local = ["-warnings-as-errors", "-Wwarning", "DeprecatedDeclaration"] + forwarded
+managed = forwarded + ["-suppress-warnings"]
+result = repr([
+    warning_flags("root", "regular") == local,
+    warning_flags("fileSystem", "regular") == local,
+    warning_flags("remoteSourceControl", "regular") == managed,
+    warning_flags("localSourceControl", "regular") == managed,
+    warning_flags("registry", "macro") == managed,
+])
+"#
+    ))
+    .unwrap();
+    assert_eq!(result, "[True, True, True, True, True]");
+}
+
+#[test]
 fn declared_package_names_preserve_destination_host_and_deferred_graph_edges() {
     let result = eval_prelude_source_to_repr(format!(
         "{}\n{}",

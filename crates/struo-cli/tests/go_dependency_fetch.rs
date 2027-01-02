@@ -426,18 +426,11 @@ async fn go_module_fetch_restores_from_remote_cache_in_another_checkout() {
             &std::fs::read_to_string(first.join(path)).unwrap(),
         );
     }
-    let fetch = |root: &Path| {
+    let fetch = |root: &Path, target: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
         command
             .current_dir(root)
-            .args([
-                "--format",
-                "json",
-                "build",
-                "--sandbox",
-                "inputs",
-                "go_cmd_hello",
-            ])
+            .args(["--format", "json", "build", "--sandbox", "inputs", target])
             .env("STRUO_CACHE_PROVIDER", "tuist")
             .env("STRUO_CHANGE_TRACKER", "0")
             .env("XDG_CACHE_HOME", root.join(".xdg-cache"))
@@ -451,7 +444,7 @@ async fn go_module_fetch_restores_from_remote_cache_in_another_checkout() {
             .env("TUIST_CACHE_ENDPOINT", &server.grpc);
         command.output().unwrap()
     };
-    success(&fetch(first));
+    success(&fetch(first, "go_cmd_hello"));
     assert!(!server.service.state.lock().await.uploads.is_empty());
     std::fs::remove_dir_all(&fixture.proxy).unwrap();
     let main = std::fs::read_to_string(second.path().join("cmd/hello/main.go")).unwrap();
@@ -459,7 +452,7 @@ async fn go_module_fetch_restores_from_remote_cache_in_another_checkout() {
         &second.path().join("cmd/hello/main.go"),
         &main.replace("fmt.Println(", "fmt.Println(\"restored\", "),
     );
-    success(&fetch(second.path()));
+    success(&fetch(second.path(), "go_cmd_hello"));
     let output = Command::new(second.path().join(".struo/out/go_cmd_hello/go_cmd_hello"))
         .output()
         .unwrap();
@@ -468,13 +461,15 @@ async fn go_module_fetch_restores_from_remote_cache_in_another_checkout() {
         String::from_utf8_lossy(&output.stdout),
         "restored hello alpha beta\n"
     );
+    // The edited build read no module sources, so they are restored only for
+    // the target that asks for them.
+    let source = second
+        .path()
+        .join(".struo/out/go/gomodcache/example.com/alpha@v1.0.0/alpha.go");
+    assert!(!source.exists());
+    success(&fetch(second.path(), "go_module_example.com_alpha-v1.0.0"));
     assert_eq!(
-        std::fs::read_to_string(
-            second
-                .path()
-                .join(".struo/out/go/gomodcache/example.com/alpha@v1.0.0/alpha.go")
-        )
-        .unwrap(),
+        std::fs::read_to_string(source).unwrap(),
         "package alpha\n\nfunc Value() string { return \"alpha\" }\n"
     );
     assert!(

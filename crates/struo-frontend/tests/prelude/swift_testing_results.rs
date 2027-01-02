@@ -262,6 +262,40 @@ fn mixed_native_inventory_requires_both_frameworks_and_preserves_suite_skips() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn generated_tests_remain_unknown_when_only_xctest_finishes() {
+    let script = eval_prelude_string_function(
+        "_apple_test_report_script",
+        r#"(["Generated.swift"], "cases.jsonl", "tests/Bundle", "swift_testing", generated = True)"#,
+    )
+    .unwrap();
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("Generated.swift"),
+        "import Testing\n@Test func pending() {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("run.log"),
+        "Test Suite 'All tests' passed at now.\n Executed 0 tests, with 0 failures\n",
+    )
+    .unwrap();
+    let output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!(
+            "status=1\nlog=run.log\nnative_results=native.txt\nresults=results.json\n{script}"
+        ))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let results: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("results.json")).unwrap()).unwrap();
+    assert_eq!(results["cases"][0]["name"], "pending", "{results}");
+    assert_eq!(results["cases"][0]["status"], "unknown");
+}
+
 /// Only the `XCTest` host runs `XCTest` cases, so a bundle that has any is left
 /// to it. A bundle without them is free to run through the testing library's own
 /// entry point, which reports every test and what became of it.
@@ -274,6 +308,14 @@ fn a_bundle_holding_xctest_cases_stays_with_the_xctest_host() {
 sources = {
     "/ws/Suite.swift": "import Testing\n@Test func a() {}\n",
     "/ws/Legacy.swift": "import XCTest\nclass Legacy: XCTestCase {}\n",
+    "/ws/Escaped.swift": "import Testing; import `XCTest`\n",
+    "/ws/Split.swift": "import Testing\nimport\nXCTest\n",
+    "/ws/Scoped.swift": "import class XCTest.XCTestCase\n",
+    "/ws/Comment.swift": "import /* tests */ XCTest\n",
+    "/ws/Display.swift": "import Testing\n@Test(\"import `XCTest`\") func example() {}\n",
+    "/ws/Overlay.swift": "import XCTestSupport\n",
+    "/ws/EscapedOverlay.swift": "\ufeffimport `XCTestSupport`\n",
+    "/ws/SplitOverlay.swift": "// header\rimport\rXCTestSupport\r",
     "/ws/Bridge.m": "#import <XCTest/XCTest.h>\n",
 }
 def workspace_root():
@@ -285,6 +327,14 @@ def host_file_read(path):
 result = repr([
     _apple_sources_import_xctest(["Suite.swift"]),
     _apple_sources_import_xctest(["Suite.swift", "Legacy.swift"]),
+    _apple_sources_import_xctest(["Escaped.swift"]),
+    _apple_sources_import_xctest(["Split.swift"]),
+    _apple_sources_import_xctest(["Scoped.swift"]),
+    _apple_sources_import_xctest(["Comment.swift"]),
+    _apple_sources_import_xctest(["Display.swift"]),
+    _apple_sources_import_xctest(["Overlay.swift"]),
+    _apple_sources_import_xctest(["EscapedOverlay.swift"]),
+    _apple_sources_import_xctest(["SplitOverlay.swift"]),
     _apple_sources_import_xctest(["Bridge.m"]),
     _apple_sources_import_xctest(["Missing.swift"]),
     _apple_swift_testing_filter("MathSuite/addsNumbers"),
@@ -296,7 +346,7 @@ result = repr([
 
     assert_eq!(
         result,
-        r#"[False, True, True, False, "MathSuite/addsNumbers\\(", ""]"#
+        r#"[False, True, True, True, True, True, False, True, True, True, True, False, "MathSuite/addsNumbers\\(", ""]"#
     );
 }
 

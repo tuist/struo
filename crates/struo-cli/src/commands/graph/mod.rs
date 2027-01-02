@@ -992,7 +992,7 @@ pub async fn test_with_filters(
                 result,
                 ..
             } = outcome;
-            let test_results = declared_test_results(&provider)?;
+            let test_results = declared_test_results(&provider, "test")?;
             VerbRunRecord {
                 target: target.label.id.clone(),
                 kind: target.kind.clone(),
@@ -1243,15 +1243,28 @@ async fn publish_test_results_events(
     bus.publish_all(events).await;
 }
 
-fn declared_test_results(provider: &serde_json::Value) -> Result<Option<String>> {
-    provider
-        .pointer("/test_info/outputs/results")
-        .map(|path| {
-            path.as_str()
-                .context("test_info.outputs.results must be a path string")
-                .map(str::to_string)
+fn declared_test_results(provider: &serde_json::Value, verb: &str) -> Result<Option<String>> {
+    let declared = provider.pointer("/test_info/outputs/results");
+    let path = declared.and_then(serde_json::Value::as_str);
+    if verb == "test" && declared.is_some() && path.is_none() {
+        anyhow::bail!("test_info.outputs.results must be a path string");
+    }
+    Ok(path.map(str::to_string))
+}
+
+pub(super) fn test_results_passed(results: &serde_json::Value, allow_unknown: bool) -> bool {
+    results["status"] == "passed"
+        && results["summary"]["failed"] == 0
+        && results["cases"].as_array().is_some_and(|cases| {
+            cases.iter().all(|case| {
+                match case["status"].as_str() {
+                    Some("passed" | "flaky" | "skipped" | "pending" | "todo" | "disabled") => true,
+                    // Whole targets can list unobserved cases; batches require evidence.
+                    Some("unknown") => allow_unknown,
+                    _ => false,
+                }
+            })
         })
-        .transpose()
 }
 
 fn apply_test_results(
@@ -1271,13 +1284,9 @@ fn apply_test_results(
         })
         .transpose()?;
     if record.result.exit_code == 0
-        && report.as_ref().is_some_and(|results| {
-            results["status"] != "passed"
-                || results["summary"]["failed"] != 0
-                || results["cases"]
-                    .as_array()
-                    .is_some_and(|cases| cases.iter().any(|case| case["status"] == "failed"))
-        })
+        && report
+            .as_ref()
+            .is_some_and(|results| !test_results_passed(results, true))
     {
         record.result.exit_code = 1;
     }

@@ -182,6 +182,9 @@ Struo adds the search paths for XCTest and for its Swift helpers, such as `XCTFa
 A bundle with only Swift Testing tests reports each test as passed, failed, skipped, or not run. An issue
 that a test marks as known isn't a failure.
 
+When a script of an Xcode project generates Swift sources for such a bundle, it runs in Xcode's test runner
+instead, because the script may add XCTest tests after Struo has loaded the project.
+
 A bundle with XCTest tests runs in Xcode's test runner, and so does every bundle that runs in a simulator.
 Struo takes the outcome and duration of each test from there, including Swift Testing tests in the same
 bundle. Linking Swift Testing for a dependency doesn't change how a bundle runs.

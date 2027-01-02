@@ -253,12 +253,18 @@ EOF
     The stdout should include 'exit code 1'
   End
 
-  It 'fails the trigger when a completed runner reports a failed test'
-    git -C "$WORKSPACE" init -q
+  create_test_gate() {
+    git -C "$WORKSPACE" init -q -b main
     printf '.struo/\n' > "$WORKSPACE/.gitignore"
     cat > "$WORKSPACE/struo.star" <<'EOF'
 node_test(name = "broken", entry = "broken.test.mjs")
 node_test(name = "working", entry = "working.test.mjs")
+
+def verify(inputs):
+    if not test(["broken"]).ok:
+        fail("tests failed")
+
+loop(name = "gate", run = verify)
 trigger(
     id = "verify-main",
     on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
@@ -271,6 +277,18 @@ EOF
     echo 'import { test } from "node:test"; test("broken", () => { throw Error("failed"); });' > "$WORKSPACE/broken.test.mjs"
     echo 'import { test } from "node:test"; test("working", () => {});' > "$WORKSPACE/working.test.mjs"
     commit_trigger_workspace test-reports
+  }
+
+  It 'fails a loop check and points to the failed test report'
+    create_test_gate
+    When call struo --format json run gate
+    The status should equal 1
+    The stdout should include '"status":"failed"'
+    The stdout should include 'test_results.json'
+  End
+
+  It 'fails the trigger when a completed runner reports a failed test'
+    create_test_gate
     struo --format json edit activate-triggers --revision "$REVISION" >/dev/null
 
     inspect_test_outcomes() {

@@ -182,13 +182,15 @@ def _version_manager_tool(name, path):
 def _native_project_generated_dirs():
     return ["_build", "deps", "target", "third_party", "vendor"]
 
-def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None, lock_per_target = False):
+def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None, lock_per_target = False, lock_name_fold = None):
     if lock != None:
         if type(lock) != "string" or not lock or "/" in lock or resolver == None:
             fail("lock must be a directory name, and needs a resolver that proposes its files")
         attrs = attrs + [attr("_lock", "map<string, list<string>>", default = "{}", docs = "Set by `struo lock`: the pins to move and the identity of its registry observations.", configurable = False)]
     if type(lock_per_target) != "bool" or (lock_per_target and lock == None):
         fail("lock_per_target must be a bool, and needs lock")
+    if lock_name_fold != None and (not lock or type(lock_name_fold) != "string" or not lock_name_fold or "/" in lock_name_fold):
+        fail("lock_name_fold needs lock and a nonempty string of separators without '/'")
     if type(accepts_ready_dependencies) != "bool":
         fail("accepts_ready_dependencies must be a bool")
     if type(resolver_metadata_only) != "bool":
@@ -209,10 +211,11 @@ def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], v
         "resolver_metadata_only": resolver_metadata_only,
         "lock": lock,
         "lock_per_target": lock_per_target,
+        "lock_name_fold": lock_name_fold,
         "accepts_ready_dependencies": accepts_ready_dependencies,
     }
 
-def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None, lock_per_target = False):
+def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None, lock_per_target = False, lock_name_fold = None):
     return target_kind(
         kind = kind,
         docs = docs,
@@ -226,6 +229,7 @@ def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = 
         resolver_metadata_only = resolver_metadata_only,
         lock = lock,
         lock_per_target = lock_per_target,
+        lock_name_fold = lock_name_fold,
         tools = tools,
         source_references = source_references,
         accepts_ready_dependencies = accepts_ready_dependencies,
@@ -258,6 +262,41 @@ def _filter_by_extensions(paths, extensions):
 
 def _glob_literal(path):
     return "".join(["[" + character + "]" if character in "[]*?" else character for character in path.elems()])
+
+# Paths are relative to the requested directory, even in a larger repository. None means
+# Git metadata exists but we cannot tell tracked files from private ones.
+def _git_tracked_files(root, ignored_only = False):
+    unreadable = None if host_path_exists(root + "/.git") or host_path_exists(workspace_root() + "/.git") else []
+    if not host_which_optional("git"):
+        return unreadable
+    probe = host_command(["git", "rev-parse", "--is-inside-work-tree"], cwd = root, check = False)
+    if probe.strip() != "true":
+        return unreadable
+    if ignored_only:
+        listing = host_command(
+            ["git", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", "."],
+            cwd = root,
+            max_output_bytes = 1 << 26,
+        )
+        return [path for path in listing.split("\0") if path]
+    # --recurse-submodules skips populated worktrees marked inactive in Git.
+    paths = []
+    pending = [""]
+    for _ in range(128):
+        if not pending:
+            return paths
+        level = pending
+        pending = []
+        for prefix in level:
+            listing = host_command(["git", "ls-files", "-z", "--stage", "--", "."], cwd = root + "/" + prefix, max_output_bytes = 1 << 26)
+            for entry in listing.split("\0"):
+                mode, _, path = entry.partition("\t")
+                if mode.startswith("160000 "):
+                    if host_path_exists(root + "/" + prefix + path + "/.git"):
+                        pending.append(prefix + path + "/")
+                elif path:
+                    paths.append(prefix + path)
+    fail("Git submodule nesting exceeds 128 levels")
 
 def _file_globs(patterns, exclude = [], ignore_symlinks = False):
     expanded = []

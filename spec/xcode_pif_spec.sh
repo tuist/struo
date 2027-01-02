@@ -648,6 +648,73 @@ local helper edited
 local helper edited"
   End
 
+  compare_generated_library() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    prepare_project package || return
+    mv Helper.swift Helper.custom || return
+    sed -i.bak '
+      s/(LIB_SOURCES)/(GENERATE, LIB_SOURCES)/
+      /^  GENERATE = /s/Value.custom/Helper.custom/
+      /^  GENERATE = /s|outputPaths = ("Value.swift")|outputPaths = ("$(SRCROOT)/Helper.swift")|
+    ' Parity.xcodeproj/project.pbxproj || return
+    struo build Parity > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    .struo/out/Parity/Parity.app/Contents/MacOS/Parity || return
+    rm -f Helper.swift || return
+    build_native Parity || return
+    "$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents/MacOS/Parity"
+  )
+
+  It 'builds a library from a script output before Xcode has generated it'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_generated_library
+    The status should be success
+    The output should equal "local helper generated
+local helper generated"
+  End
+
+  run_generated_test() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_test_archive/Client/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    printf '%s\n' 'import Testing' '@Test func generatedProbe() { #expect(2 + 3 == 5) }' > ClientTests.in
+    if [ "$1" = existing ]; then
+      cp ClientTests.in ClientTests.swift || return
+    else
+      rm ClientTests.swift || return
+    fi
+    sed -i.bak '
+      s/(TEST_SOURCES, TEST_LINK); dependencies = (DEP)/(GENERATE, TEST_SOURCES); dependencies = ()/
+      /^ objects = {/a\
+  GENERATE = {isa = PBXShellScriptBuildPhase; shellPath = /bin/sh; inputPaths = ("$(SRCROOT)/ClientTests.in"); outputPaths = ("$(SRCROOT)/ClientTests.swift"); shellScript = "cp $SCRIPT_INPUT_FILE_0 $SCRIPT_OUTPUT_FILE_0"; };
+    ' Parity.xcodeproj/project.pbxproj || return
+    struo test ClientTests > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+    jq -e '.runner.type == "swift_testing" and (.cases | length == 1) and
+      (.cases[0].name | contains("generatedProbe")) and .cases[0].status == "passed"' \
+      .struo/out/ClientTests/test/test_results.json >/dev/null || return
+    if [ "$1" = existing ]; then
+      printf '%s\n' 'import XCTest' 'final class Probe: XCTestCase { func testGenerated() { XCTAssertTrue(true) } }' >> ClientTests.in
+      struo test ClientTests > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      jq -e '(.cases | length == 2) and all(.cases[]; .status == "passed") and
+        any(.cases[]; (.name | contains("testGenerated")) and .runner_metadata.runner == "xctest") and
+        any(.cases[]; (.name | contains("generatedProbe")) and .runner_metadata.runner == "swift_testing")' \
+        .struo/out/ClientTests/test/test_results.json >/dev/null
+    fi
+  )
+
+  It 'runs Swift Testing and newly added XCTest cases in an existing generated source'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call run_generated_test existing
+    The status should be success
+  End
+
+  It 'runs Swift Testing before the generated test source exists'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call run_generated_test clean
+    The status should be success
+  End
+
   compare_test_archive() (
     close_shellspec_fds
     cp -R "$REPO_ROOT/fixtures/xcode_test_archive/." "$WORKSPACE/" || return
@@ -667,6 +734,143 @@ local helper edited"
     Skip if 'requires Xcode' xcode_unavailable
     When call compare_test_archive
     The status should be success
+  End
+
+  compare_source_root() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
+    echo 'workspace(projects = ["Client"])' > "$WORKSPACE/struo.star"
+    cd "$WORKSPACE/Client" || return
+    prepare_project script || return
+    local project=Parity.xcodeproj/project.pbxproj
+    sed -i.bak '
+      s@PRODUCT_NAME = Parity;@PRODUCT_NAME = Parity; CUSTOM_PATH = "$(SOURCE_ROOT)/Value.custom";@
+      s@inputPaths = ("$(SRCROOT)/Value.custom")@inputFileListPaths = ("$(SOURCE_ROOT)/inputs.xcfilelist")@
+      s@\$SCRIPT_INPUT_FILE_0@$CUSTOM_PATH@
+    ' "$project" || return
+    echo '${SOURCE_ROOT}/Value.custom' > inputs.xcfilelist
+    mkdir Alternate && cp inputs.xcfilelist Alternate/ || return
+    sed 's/"generated"/"alternate"/' Value.custom > Alternate/Value.custom || return
+    for mode in default override; do
+      if [ "$mode" = override ]; then
+        sed -i.bak 's@SDKROOT = macosx;@SDKROOT = macosx; SOURCE_ROOT = "$(PROJECT_DIR)/Alternate";@' "$project" || return
+      fi
+      build_native Parity || return
+      "$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents/MacOS/Parity" || return
+      struo build Client/Parity > "$SPEC_ROOT/struo.log" 2>&1 || { cat "$SPEC_ROOT/struo.log" >&2; return 1; }
+      ../.struo/out/Client/Parity/Parity.app/Contents/MacOS/Parity || return
+    done
+  )
+
+  It 'resolves script file lists and chained settings through the default and overridden SOURCE_ROOT'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_source_root
+    The status should be success
+    The output should equal "helper generated
+helper generated
+helper alternate
+helper alternate"
+  End
+
+  missing_script_list() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
+    echo 'workspace(projects = ["Client"])' > "$WORKSPACE/struo.star"
+    cd "$WORKSPACE/Client" || return
+    prepare_project script || return
+    sed -i.bak 's@inputPaths = @inputFileListPaths = ("$(SOURCE_ROOT)/missing.xcfilelist"); inputPaths = @' Parity.xcodeproj/project.pbxproj || return
+    build_native Helper || return
+    struo build Client/Helper > "$SPEC_ROOT/helper.log" 2>&1 || { cat "$SPEC_ROOT/helper.log" >&2; return 1; }
+    if struo build Client/Parity > "$SPEC_ROOT/app.log" 2>&1; then return 1; fi
+    grep -Fq 'Xcode script file list does not exist: Client/missing.xcfilelist' "$SPEC_ROOT/app.log"
+  )
+
+  It 'only blocks the target whose script needs a missing SOURCE_ROOT file list'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call missing_script_list
+    The status should be success
+  End
+
+  compare_runtime_lists() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif" "$WORKSPACE/Client" || return
+    echo 'workspace(projects = ["Client"])' > "$WORKSPACE/struo.star"
+    cd "$WORKSPACE/Client" || return
+    prepare_project script || return
+    sed -i.bak '
+      s@inputPaths = ("$(SRCROOT)/Value.custom")@inputPaths = ("read.sh"); inputFileListPaths = ("$(SRCROOT)/inputs.xcfilelist", "$(SRCROOT)/empty.xcfilelist")@
+      s@outputPaths = ("$(DERIVED_FILE_DIR)/Value.swift")@outputFileListPaths = ("$(SRCROOT)/outputs.xcfilelist")@
+      s@shellScript = "cp .*@shellScript = "bash read.sh"; };@
+    ' Parity.xcodeproj/project.pbxproj || return
+    cat > read.sh <<'SCRIPT'
+set -eu
+[ "$SCRIPT_INPUT_FILE_COUNT:$SCRIPT_INPUT_FILE_LIST_COUNT:$SCRIPT_OUTPUT_FILE_COUNT:$SCRIPT_OUTPUT_FILE_LIST_COUNT" = 1:2:0:1 ]
+[ -f "$SCRIPT_INPUT_FILE_LIST_1" ] && [ ! -s "$SCRIPT_INPUT_FILE_LIST_1" ] || exit 1
+paths=()
+while IFS= read -r line; do paths+=("$line"); done < "$SCRIPT_INPUT_FILE_LIST_0"
+[ "${#paths[@]}" = 3 ]
+[ "${paths[0]}" = "$PROJECT_DIR/Value.custom" ]
+[ "${paths[1]}" = "${paths[0]}" ]
+read -r output < "$SCRIPT_OUTPUT_FILE_LIST_0"
+[ "$output" = "$DERIVED_FILE_DIR/Value.swift" ]
+cp "${paths[2]}" "$output"
+SCRIPT
+    printf '%s\n' '# probes' '' 'Value.custom' '${SRCROOT}/Value.custom' '$(PROJECT_DIR)/Other value.custom' > inputs.xcfilelist
+    echo '# empty' > empty.xcfilelist
+    echo '$(DERIVED_FILE_DIR)/Value.swift' > outputs.xcfilelist
+    cp inputs.xcfilelist "$SPEC_ROOT/original" || return
+    for value in initial edited; do
+      sed "s/generated\"/$value\"/" Value.custom > 'Other value.custom' || return
+      build_native Parity || return
+      "$SPEC_ROOT/dd/Build/Products/Debug/Parity.app/Contents/MacOS/Parity" || return
+      RUBYOPT=-rmissing_project_bundle_setup struo build Client/Parity > "$SPEC_ROOT/app.log" 2>&1 || { cat "$SPEC_ROOT/app.log" >&2; return 1; }
+      ../.struo/out/Client/Parity/Parity.app/Contents/MacOS/Parity || return
+      cmp inputs.xcfilelist "$SPEC_ROOT/original" || return
+    done
+  )
+
+  It 'passes expanded input and output lists to scripts without changing the original lists'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call compare_runtime_lists
+    The status should be success
+    The output should equal "helper initial
+helper initial
+helper edited
+helper edited"
+  End
+
+  bound_script_list() (
+    close_shellspec_fds
+    cp -R "$REPO_ROOT/fixtures/xcode_pif/." "$WORKSPACE/" || return
+    cd "$WORKSPACE" || return
+    prepare_project script || return
+    sed -i.bak '
+      s@inputPaths = ("$(SRCROOT)/Value.custom")@inputFileListPaths = ("$(SRCROOT)/inputs.xcfilelist")@
+      s@shellPath = /bin/sh@shellPath = /bin/zsh@
+      s@shellScript = "cp .*@shellScript = "set -e; test -s $PAYLOAD; read -r src < $SCRIPT_INPUT_FILE_LIST_0; read -r line < $src; echo $line > $SCRIPT_OUTPUT_FILE_0"; };@
+    ' Parity.xcodeproj/project.pbxproj || return
+    echo '$(SRCROOT)/Value.custom' > inputs.xcfilelist
+    cat > tool.star <<'EOF'
+def _payload(ctx):
+    out = declare_output("payload")
+    write_path(out, "bound")
+    return {"label_id": ctx["label"]["id"], "artifact_root": out, "default_output": out}
+payload = target_kind(providers = ["artifact"], verbs = [verb("build", ["default"])], impl = _payload)
+EOF
+    cat > struo.star <<'EOF'
+load("tool.star", "payload")
+payload(name = "tool")
+xcode_workspace(name = "Project", srcs = ["Parity.xcodeproj/project.pbxproj"], project = "Parity.xcodeproj", bind = {"Parity": {"Generate": {"PAYLOAD": "tool"}}})
+EOF
+    struo build Parity > "$SPEC_ROOT/app.log" 2>&1 || { cat "$SPEC_ROOT/app.log" >&2; return 1; }
+    .struo/out/Parity/Parity.app/Contents/MacOS/Parity
+  )
+
+  It 'runs a bound file-list phase with its declared interpreter inside the sandbox'
+    Skip if 'requires Xcode' xcode_unavailable
+    When call bound_script_list
+    The status should be success
+    The output should equal 'helper generated'
   End
 
   implicit_archive() (

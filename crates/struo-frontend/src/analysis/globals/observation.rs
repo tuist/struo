@@ -621,6 +621,22 @@ pub fn receipt_observation_holds(observation: &Observation) -> bool {
     }
 }
 
+impl AnalysisObservations {
+    /// Recheck the file contents, links and directory listings that analysis
+    /// used to decide whether an original-path capture was deterministic.
+    #[must_use]
+    pub fn capture_inputs_hold(&self) -> bool {
+        self.entries().iter().all(|entry| match entry {
+            Observation::ReadDir { .. } => receipt_observation_holds(entry),
+            Observation::SymlinkTarget { .. } => file_attribute_holds(entry),
+            Observation::FileText { path, sha256 } => {
+                read_bounded_host_file(path, None).is_ok_and(|bytes| &sha256_hex(&bytes) == sha256)
+            }
+            _ => true,
+        })
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub(super) fn observation_holds(
     workspace_root: &Path,

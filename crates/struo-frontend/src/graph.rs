@@ -259,6 +259,9 @@ pub struct TargetKindSchema {
     /// it, so several can share a package.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lock_per_target: bool,
+    /// Separators folded to the first character in lowercase lock selectors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_name_fold: Option<String>,
     /// Whether this target kind declares an analysis `impl`.
     #[serde(skip)]
     pub(crate) has_impl: bool,

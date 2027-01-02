@@ -5,6 +5,7 @@ use struo_frontend::analysis::{AnalysisObservations, AnalysisResult, DeclaredAct
 use struo_frontend::GraphTarget;
 
 use super::super::runner::run_declared_actions;
+use super::super::source_check::Inputs;
 use super::*;
 
 #[cfg(unix)]
@@ -117,7 +118,9 @@ async fn missing_observation_content_never_reobserves_or_replaces_retained_ident
         index: 0,
         identifier: "observe".into(),
         report: ProducerReport::default(),
-        action: producers.store_action(&action, digest, &[]).unwrap(),
+        action: producers
+            .store_action(&action, digest, &Inputs::default())
+            .unwrap(),
         setup: None,
         inputs: BTreeMap::new(),
         outputs: retained.outputs.clone(),
@@ -1038,6 +1041,128 @@ async fn a_cancelled_waiter_leaves_the_repair_running_and_it_is_not_run_twice() 
 
 #[cfg(unix)]
 #[tokio::test]
+async fn starting_over_waits_for_repairs_and_retries_what_a_lookup_may_help() {
+    let workspace = Workspace::new();
+    let producers = Producers::with_limits(RepairLimits {
+        executions: 1,
+        ..RepairLimits::default()
+    })
+    .for_build(true);
+    let first = workspace
+        .build_with(analysis(&counting("first")), &producers, None)
+        .await
+        .unwrap();
+    let digest = first.result.outputs[PRODUCED];
+    workspace.lose(digest);
+    let recorded = producers.producer_of(PRODUCED, digest).unwrap();
+    let missing = BTreeMap::from([("missing".to_string(), Digest::of_bytes(b"missing"))]);
+    let producer = |inputs| Producer {
+        target_id: recorded.target_id.clone(),
+        verb: recorded.verb.clone(),
+        index: recorded.index,
+        identifier: recorded.identifier.clone(),
+        report: ProducerReport::default(),
+        action: producers
+            .store_action(
+                &recorded.action.load().unwrap().0,
+                recorded.action.digest,
+                &Inputs::default(),
+            )
+            .unwrap(),
+        setup: None,
+        inputs,
+        outputs: recorded.outputs.clone(),
+    };
+
+    // Nobody recorded what makes `missing`, and the only task that waits for
+    // this repair stops before it hears that.
+    producers.record(producer(missing));
+    let mut waiter = Box::pin(workspace.restore(&producers, digest));
+    while lock(&producers.inner.repairs).is_empty() {
+        assert!(futures::poll!(&mut waiter).is_pending());
+        tokio::task::yield_now().await;
+    }
+    drop(waiter);
+    // A source changed under this action, and the next run repeats it.
+    producers.note_unkeyed(digest, Digest::of_bytes(b"changed"));
+    producers.start_over().await;
+    assert!(lock(&producers.inner.repairs).is_empty());
+    assert_eq!(producers.later_key(digest), None);
+
+    // The lookup found it, so the producer has all it needs.
+    producers.record(producer(BTreeMap::new()));
+    workspace.restore(&producers, digest).await.unwrap();
+    assert_eq!(workspace.read(PRODUCED), "first");
+    assert_eq!(workspace.runs(), 2);
+}
+
+/// The command may write files it doesn't declare, which a step before it
+/// removes again.
+#[tokio::test]
+async fn starting_over_runs_an_uncached_command_again() {
+    let workspace = Workspace::new();
+    let producers = Producers::default().for_build(true);
+    std::fs::write(workspace.path().join("stamp"), "done").unwrap();
+    let runs = std::cell::Cell::new(0);
+    let run = async || {
+        let command = async || {
+            runs.set(runs.get() + 1);
+            Ok(single_output("stamp", Digest::of_bytes(b"done")))
+        };
+        producers
+            .run_uncached_once(workspace.path(), Digest::of_bytes(b"command"), command)
+            .await
+            .unwrap();
+        runs.get()
+    };
+
+    assert_eq!(run().await, 1);
+    assert_eq!(run().await, 1, "another target declares it too");
+    producers.start_over().await;
+    assert_eq!(run().await, 2);
+}
+
+/// The next run removes and replaces outputs again, in its own order.
+#[cfg(unix)]
+#[tokio::test]
+async fn starting_over_forgets_which_outputs_are_on_disk_and_who_wrote_them() {
+    let workspace = Workspace::new();
+    let producers = Producers::default().for_build(true);
+    let lease = struo_core::WorkspaceExecutionLease::acquire(workspace.path(), true)
+        .await
+        .unwrap();
+    producers.set_local_reuse(lease, None);
+    let first = workspace
+        .build_with(analysis(&counting("first")), &producers, None)
+        .await
+        .unwrap();
+    let digest = first.result.outputs[PRODUCED];
+    workspace.restore(&producers, digest).await.unwrap();
+    let replaced = single_output(PRODUCED, Digest::of_bytes(b"replaced"));
+    producers.note_written(&replaced.outputs);
+
+    producers.start_over().await;
+    workspace.lose(digest);
+    workspace.restore(&producers, digest).await.unwrap();
+    assert_eq!(workspace.read(PRODUCED), "first");
+    assert_eq!(workspace.runs(), 2);
+}
+
+/// The next run may run a command here that this one restored, and then no
+/// failure can blame the cache for it.
+#[tokio::test]
+async fn starting_over_forgets_which_commands_another_machine_ran() {
+    let producers = Producers::default().for_build(true);
+    producers.restored().insert(
+        "install".to_owned(),
+        super::super::restored::Commands::default(),
+    );
+    producers.start_over().await;
+    assert!(producers.restored().is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_repair_that_runs_out_of_time_fails_and_is_not_attempted_again() {
     let workspace = Workspace::new();
     let producers = Producers::with_limits(RepairLimits {
@@ -1130,7 +1255,7 @@ async fn producers_that_need_each_other_fail_instead_of_waiting_forever() {
                 )
                 .unwrap();
                 producers
-                    .store_action(&action, action.digest(), &[])
+                    .store_action(&action, action.digest(), &Inputs::default())
                     .unwrap()
             },
             setup: None,
@@ -1194,7 +1319,7 @@ async fn ordered_pending_inputs_reassert_current_bytes_after_producer_repair() {
             "inputs": ["z.txt"],
             "outputs": ["a.txt"],
         }));
-        let producer_action = super::super::declared_to_action(
+        let command = super::super::declared_to_action(
             workspace.path(),
             &declared,
             Digest::of_bytes(b"modules"),
@@ -1209,7 +1334,7 @@ async fn ordered_pending_inputs_reassert_current_bytes_after_producer_repair() {
             identifier: "produce-a".into(),
             report: ProducerReport::default(),
             action: producers
-                .store_action(&producer_action, producer_action.digest(), &[])
+                .store_action(&command, command.digest(), &Inputs::default())
                 .unwrap(),
             setup: None,
             inputs: BTreeMap::from([("z.txt".into(), old)]),

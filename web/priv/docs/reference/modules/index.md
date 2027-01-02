@@ -146,6 +146,7 @@ kind. `rule(...)` is another name for it and takes the same options.
 | `resolver_metadata_only` | bool | `False` | The resolver only returns `attrs`; see [below](#a-resolver-that-only-returns-attributes) |
 | `lock` | string | `None` | Directory name under `struo.lock` for the pins of this kind's resolver, such as `"crates"`; see [below](#pin-dependencies-with-struo-lock) |
 | `lock_per_target` | bool | `False` | Give each target its own pin file, so several can share a directory. Needs `lock` |
+| `lock_name_fold` | string | `None` | For `lock --update`, lowercase ASCII package names and replace each run of these separators with the first separator. Needs `lock`. By default names match exactly |
 | `accepts_ready_dependencies` | bool | `False` | Start before dependencies have finished; see [below](#start-before-dependencies-finish) |
 
 Modules written before `verb` existed keep working: `capabilities`,
@@ -629,7 +630,7 @@ Options that control caching and scheduling:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `cacheable` | `True` | Reuse the result. Set `False` for commands with side effects |
+| `cacheable` | `True` | Reuse the result. Set `False` for commands with side effects. An uncached command can run a second time in one build when the cache has lost a result the build needs, so put commands that must run only once in a `run` verb |
 | `toolchain_identity` | `None` | Text added to the cache key, such as a tool's version |
 | `depends_on_prior_actions` | `True` | Run after the target's earlier actions and include them in the cache key. With `False`, `inputs` and `outputs` decide the order |
 | `resources` | one CPU slot, 250 MiB | Estimated use; see [Reserve memory and CPU](#reserve-memory-and-cpu) |
@@ -718,6 +719,14 @@ worker.
 A computer or infrastructure provider that cannot block the network refuses the
 action.
 
+Declare every file a command reads. When a dependency comes from the cache, its
+outputs stay there until something needs them. Before a command runs, Struo
+restores the inputs it declares, and every output of a dependency at or under a
+`.struo/out/` path in `argv`, an argument file or `env`. So a compiler that gets
+`-I` with a dependency's directory finds the headers in it, even the ones the
+action forgot. Struo can't see a path that is only written inside another file, and
+an undeclared file never changes the cache key.
+
 To find undeclared files, run `struo query validate-actions`. It runs the actions
 without the cache and reports paths they create, change or delete without
 declaring them. On Linux (x86-64 and arm64) and macOS it also reports workspace
@@ -741,12 +750,24 @@ run_action(
 
 The action must run locally and must have:
 
-- `cacheable = False` and `network` set to `"deny"` or `"bind-only"`
+- `cacheable = False` unless caching deterministic stdout as described below,
+  and `network` set to `"deny"` or `"bind-only"`
 - outputs under `.struo/out/`
 - no `inherit_parent_env`, `clean_paths`, `create_dirs`, `intermediate` or
   argument files
 - `stdout` and `stderr`, when set, as separate declared outputs that do not
   overlap another output
+
+Struo keeps deterministic stdout captures in the local cache for this checkout only.
+To opt in, explicitly set `cacheable = True`, set
+`network = "deny"`, supply nonempty `inputs` and `toolchain_identity`, and
+declare `stdout` as the only output. Leave `track_reads` off, omit `local_state`
+and leave `rewritten_inputs` empty. The sandbox still allows reads outside the inputs. Opt in only when the
+inputs, command, toolchain and environment fully determine the result and cache
+readers may see it. Declare these captures during target analysis, outside
+`expand_actions`. Local caching applies to the capture itself. A `defer_graph`
+callback that copies the text into another target can publish it through that
+target's outputs. Never capture secrets this way.
 
 Pass `private_path(output)` so the command writes where Struo collects the output.
 `TMPDIR`, `TMP` and `TEMP` name the private directory, and `HOME` does too unless
@@ -1380,6 +1401,7 @@ These fields have a meaning to Struo or to several kinds:
 | `affected_inputs`, `affected_input_patterns` | Extra workspace-relative files or directories, and globs, that select this target's tests when they change. Globs also match deleted files |
 | `action_completion_outputs` | Outputs to release early; see [Start before dependencies finish](#start-before-dependencies-finish) |
 | `materialize_before_dependent_analysis` | `True` restores this target's outputs from the cache before its dependents are analyzed. Use it when they read the files during analysis. Cannot be combined with early outputs |
+| `user_command` | `True` says that the target runs a command its author wrote. When the result came from the shared cache and a target that depends on it fails, Struo names it in a hint, because files it wrote outside its outputs are missing |
 
 If a library needs different files to link and to run, return two fields. For files
 to package at run time, keep the owning target, the path in the bundle, the module
@@ -1450,6 +1472,12 @@ used whole-file execution. To write an image from your own kind, use
 Read a field that may be a list or a set with `_transitive_list(value)`.
 
 ### Apple Generated Files
+
+The Xcode resolver sets `_xcode_generated_test_imports` on `apple_test_bundle`
+when a shell script produces Swift sources. It also sets it on `apple_library`
+and `apple_framework` when the project enables testing search paths. This
+allows imports during compilation without declaring that downstream targets
+use either test framework. Leave this attribute to the resolver.
 
 [`swift_package_build_tools`](/reference/prelude/swift_package_build_tools) returns
 `apple_generated_files` to `apple_library`, `apple_application`,
@@ -2400,7 +2428,11 @@ With `lock_per_target = True`, a target may only write `<its name>.toml`, and
 
 In `struo_lock_files`, name a table by its version, or `member` for a package of
 the workspace itself. The fields are `source` and `sha256`, which are strings, and
-`uses`, a list of strings. A version whose files differ by platform has `platforms`
+`uses`, a list of strings. A resolver can record several acceptable SHA-256
+digests in `hashes` and the condition that selects a version in `marker`. For
+example, [`python_dependencies`](/reference/prelude/python_dependencies) uses
+these fields for distribution hashes and Python environment markers.
+A version whose files differ by platform has `platforms`
 instead: a dictionary by platform name with `asset`, `url`, `sha256`,
 `strip_components` and `executables`. While building, a resolver must use only these pins, and
 call `struo_lock_stale` when they don't satisfy the manifests.
@@ -2408,7 +2440,23 @@ call `struo_lock_stale` when they don't satisfy the manifests.
 ## Native Project Discovery Contract
 
 `native_project(...)` recognizes a project by its own files, so people do not need a
-`struo.star`. Struo looks in the workspace root, and in the directories that
+`struo.star`. For example, `pyproject.toml` creates a [`python_dependencies`](/reference/prelude/python_dependencies)
+seed whose resolver expands local extras and adds a test suite for an active
+pytest requirement or explicit unittest commands in `tox.ini`. Pytest collects
+tests using its own configuration. Struo runs each unittest command in a separate
+interpreter with its discovery arguments, even when pytest is active. Mixed
+suites prefix unittest case names with `unittest::` for exact selection.
+Each runner gets its own staged project and temporary home directory with
+locked console scripts on `PATH`.
+Requirements can also come from test requirements files and unconditional
+`[testenv]` dependencies. By default pytest skips Git submodules during
+collection but can still read their fixtures.
+Generated suites track project data files as well as Python sources, apply
+`.gitignore` only to untracked files, preserve file symlinks between staged inputs and use the locked
+build backend when declared.
+Explicit `pytest_test` targets also track pytest configuration and `conftest.py`
+in each source directory and its ancestors up to the workspace root.
+Struo looks in the workspace root, and in the directories that
 [`workspace(projects = [...])`](/reference/manifest#native-projects) names. Each match creates one target, the seed, whose resolver adds the
 rest:
 
@@ -2652,7 +2700,8 @@ first build, or after a change, they report `deferred_graph_incomplete`.
 
 They also report it when Struo cannot check what the graph was built from. That
 happens when a target that feeds a callback uses `cacheable = False` or
-`inherit_parent_env = True`, or when a resolver runs `host_command`. A
+`inherit_parent_env = True`, caches stdout at the original workspace path,
+or when a resolver runs `host_command`. A
 [read-only command](#read-only-commands) whose reads Struo records avoids this.
 
 Checkouts that use the same cache directory share finished graphs. A target that
@@ -2752,6 +2801,17 @@ If a batch fails, including when its combined inputs exceed the graph limits,
 Struo retries one pin at a time. `swift_package_metadata(speculative = True)` limits a
 manifest command in that batch to one minute. Serial retries have no such limit.
 
+For a remote Git dependency pinned to a commit, Struo can reuse the Swift tools
+version and the result of `swift package dump-package` across builds. Only
+`Package.swift` files that declare a package with literals and recognized
+`PackageDescription` members qualify for manifest reuse. Struo reruns manifests
+that read files or environment variables, use alternate Swift versions, or come
+from local packages during workspace resolution. A custom `swift` executable
+also disables workspace reuse. Direct `swift_package_metadata` declarations
+that supply a revision must identify the evaluator in `toolchain_identity`.
+The cache distinguishes the source, revision, toolchain, host platform,
+environment and SwiftPM configuration.
+
 On macOS, a `swift_package_workspace` with `Package.resolved` and Xcode's
 default Swift compiler can look up SDK and tool paths once during resolution.
 Struo runs `xcrun` under the selected developer directory using Xcode's bundled
@@ -2764,6 +2824,11 @@ files. If `xcrun` produces no database, SwiftPM performs its own lookups.
 kinds that use these functions,
 [`swift_package_workspace`](/reference/prelude/swift_package_workspace) and
 [`xcode_workspace`](/reference/prelude/xcode_workspace), suit most projects.
+
+Like SwiftPM, Struo suppresses Swift compiler warnings in dependencies fetched
+from Git or a package registry, including macros. A local Git repository pinned
+to a revision counts as a Git dependency. The root package and dependencies
+declared with `.package(path:)` keep their own warning settings.
 
 For Swift package targets in batch mode, Struo defaults to one compiler job per
 ten Swift source files, rounded up, with a maximum of eight. An explicit `-j`

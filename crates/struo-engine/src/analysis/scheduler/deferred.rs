@@ -12,8 +12,8 @@ use struo_frontend::deferred_graph::DeferredExpansion;
 use super::super::graph_plan;
 use super::state::Waits;
 use super::{
-    build_reporting_failure, materialize_completed, Arc, BuildOutcome, BuildScheduler, BuildState,
-    Context, GraphTarget, JoinSet, Ordering, Result, Reverse,
+    build_reporting_failure, materialize_completed, replaces_local_outputs, Arc, BuildOutcome,
+    BuildScheduler, BuildState, Context, GraphTarget, JoinSet, Ordering, Result, Reverse,
 };
 
 mod partial_readiness;
@@ -155,6 +155,9 @@ struct DeferredState {
     acyclic_def_deps: FxHashSet<usize>,
     acyclic_def_keep_alive: Vec<Arc<Vec<Arc<String>>>>,
     scan_cache: Arc<super::deferred_inputs::RootScanCache>,
+    /// Producers an expansion has asked to have on disk, so expansions that
+    /// share one restore it once and all wait for it.
+    restored_producers: HashMap<String, Arc<tokio::sync::OnceCell<()>>>,
 }
 
 impl BuildScheduler<'_> {
@@ -216,6 +219,7 @@ impl BuildScheduler<'_> {
             acyclic_def_deps: FxHashSet::default(),
             acyclic_def_keep_alive: Vec::new(),
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         validate_keys(&state.targets)?;
         Ok((state, ready_outputs))
@@ -538,6 +542,7 @@ impl DeferredState {
             let inputs = self.builds.dependency_inputs(&target, &self.reachable)?;
             self.active.insert(target_id.clone());
             let context = scheduler.context.clone();
+            let retained = scheduler.retained.contains(&target_id);
             running
                 .builds
                 .spawn(scheduler.window.hold(struo_core::with_scheduling_priority(
@@ -548,11 +553,17 @@ impl DeferredState {
                                 Ok(built) => built,
                                 Err(error) => return Ok(Completion::Failed(target_id, error)),
                             };
-                        if let Err(error) = materialize_completed(&context, &id, &outcome).await {
-                            return Ok(Completion::Failed(id, error));
+                        let materialize = retained
+                            || outcome.provider.materialize_before_dependent_analysis()
+                            || replaces_local_outputs(&context, &outcome);
+                        if materialize {
+                            if let Err(error) = materialize_completed(&context, &id, &outcome).await
+                            {
+                                return Ok(Completion::Failed(id, error));
+                            }
                         }
                         if let Some(pipeline) = &context.pipeline {
-                            pipeline.complete(&id, &outcome, true)?;
+                            pipeline.complete(&id, &outcome, materialize)?;
                         }
                         Ok(Completion::Built(id, Box::new(outcome)))
                     },
@@ -613,15 +624,23 @@ impl DeferredState {
             })
             .collect::<BTreeMap<_, _>>();
         let mut completed = outputs.keys().cloned().collect::<Vec<_>>();
+        let restore = self.producers_to_restore(outputs.keys());
+        let context = scheduler.context.clone();
         let engine = scheduler.context.analyzer.clone();
         let memo = scheduler.context.analysis_memo.clone();
-        let cache = scheduler.context.cache.clone();
+        // A callback can copy private bytes into this and later requests.
+        let cache = if scheduler.context.producers.has_private_targets() {
+            scheduler.context.cache.local_tier()
+        } else {
+            scheduler.context.cache.clone()
+        };
         let workspace = scheduler.context.workspace.clone();
         let deferred_target = target.clone();
         let resources = scheduler.context.resources.clone();
         let producers = scheduler.context.producers.clone();
         let scan_cache = Arc::clone(&self.scan_cache);
         running.expansions.spawn(async move {
+            let restored = restore_producers(&context, restore).await;
             producers.ensure_memory_admission(
                 &resources,
                 &struo_core::ResourceRequest::new(1, super::deferred_inputs::MEMORY_BYTES),
@@ -634,6 +653,7 @@ impl DeferredState {
                 .await?;
             let attempt = async {
                 anyhow::ensure!(!failed, "optional producer failed");
+                restored?;
                 let (inputs, fingerprint) = gather_expansion_inputs(
                     workspace.clone(), Arc::clone(&deferred_target), outputs, digests, scan_cache,
                 ).await?;
@@ -675,6 +695,22 @@ impl DeferredState {
             })
         });
         Ok(())
+    }
+
+    fn producers_to_restore<'a>(
+        &mut self,
+        producers: impl Iterator<Item = &'a String>,
+    ) -> Vec<ProducerToRestore> {
+        producers
+            .filter_map(|id| {
+                let restored = self.restored_producers.entry(id.clone()).or_default();
+                (!restored.initialized()).then(|| ProducerToRestore {
+                    id: id.clone(),
+                    outcome: self.builds.outcomes[id].clone(),
+                    restored: Arc::clone(restored),
+                })
+            })
+            .collect()
     }
 
     fn completed_producer_outputs(
@@ -1048,6 +1084,27 @@ impl DeferredState {
     }
 }
 
+struct ProducerToRestore {
+    id: String,
+    outcome: BuildOutcome,
+    restored: Arc<tokio::sync::OnceCell<()>>,
+}
+
+/// Put on disk what an expansion is about to read. An expansion reads its
+/// producers' files directly, while an action restores its own inputs.
+async fn restore_producers(
+    context: &super::BuildContext,
+    producers: Vec<ProducerToRestore>,
+) -> Result<()> {
+    futures::future::try_join_all(producers.iter().map(|producer| {
+        producer
+            .restored
+            .get_or_try_init(|| materialize_completed(context, &producer.id, &producer.outcome))
+    }))
+    .await?;
+    Ok(())
+}
+
 async fn gather_expansion_inputs(
     workspace: std::path::PathBuf,
     deferred_target: Arc<GraphTarget>,
@@ -1364,6 +1421,71 @@ project = target_kind(resolver = _seed)
         }
     }
 
+    /// `evict` loses what the cache said it had for `probe`, which can't be
+    /// made again either.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_expansion_falls_back_when_an_optional_producer_cannot_be_restored() {
+        let workspace = tempfile::tempdir().unwrap();
+        let module = r#"
+def _seed(ctx):
+    return {"targets": [{"name": "probe", "kind": "probe"}, {"name": "evict", "kind": "evict", "deps": ["./probe"]}], "deferred": [
+        defer_graph(key = "choose", after = ["./probe", "./evict"], implementation = "accept", fallback = "recover", promises = {"chosen": "product"}),
+    ]}
+def _probe(ctx):
+    out = declare_output("value")
+    run_action(argv = ["/bin/sh", "-c", "[ ! -f lost ] && printf '%040000d' 0 > \"$1\"", "sh", out], outputs = [out])
+    return {}
+def _evict(ctx):
+    out = declare_output("done")
+    run_action(
+        argv = ["/bin/sh", "-c", "if [ -f evict ]; then find .struo/cache/cas -type f -size +20k -delete; touch lost; fi; : > \"$1\"", "sh", out],
+        outputs = [out],
+        cacheable = False,
+        sandbox = "off",
+    )
+    return {}
+def accept(ctx):
+    return {"targets": [{"name": "chosen", "kind": "product", "attrs": {"route": "accepted"}}]}
+def recover(ctx):
+    return {"targets": [{"name": "chosen", "kind": "product", "attrs": {"route": "recovered"}}]}
+probe = target_kind(verbs = [verb("build", [])], providers = ["probe"], impl = _probe)
+evict = target_kind(verbs = [verb("build", [])], deps = [dep("deps", ["probe"])], impl = _evict)
+product = target_kind(attrs = [attr("route", "string")])
+project = target_kind(resolver = _seed)
+"#;
+        std::fs::write(workspace.path().join("module.star"), module).unwrap();
+        std::fs::write(workspace.path().join("struo.star"), "load(\"module.star\", \"project\")\nmodules(paths = [\"module.star\"])\nproject(name = \"root\")\n").unwrap();
+        let output = workspace.path().join(".struo/out/probe/value");
+        let store = workspace.path().join(".struo/cache");
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        for route in ["accepted", "recovered"] {
+            let cache = struo_cas::CacheProvider::open_local(&store);
+            let session = crate::analysis::BuildSession::new_with_options(
+                workspace.path(),
+                &cache,
+                graph.clone(),
+                struo_frontend::analysis::AnalysisOptions::default(),
+                struo_core::SandboxMode::default(),
+            )
+            .await
+            .unwrap();
+            let target = graph.iter().find(|target| target.label.id == "chosen");
+            let chosen = session.resolve_definition(target.unwrap()).await.unwrap();
+            assert_eq!(
+                chosen.attrs["route"],
+                struo_frontend::AttrValue::String(route.into())
+            );
+            if route == "accepted" {
+                std::fs::write(workspace.path().join("evict"), "").unwrap();
+                // Reading this old copy would accept what the cache lost.
+                std::fs::write(&output, "old").unwrap();
+            } else {
+                assert!(workspace.path().join("lost").exists());
+            }
+        }
+    }
+
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn scheduled_snapshots_keep_provenance_and_cancelled_admission_charges() {
@@ -1452,6 +1574,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let mut scheduler = BuildScheduler::new(
             "first",
@@ -1777,6 +1900,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let scheduler = BuildScheduler::new(
             "root",
@@ -1941,6 +2065,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let scheduler = BuildScheduler::new(
             "pkg_a:app",
@@ -1996,6 +2121,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         }
     }
 
@@ -2175,6 +2301,7 @@ project(
             waiting_on_expansion: Vec::new(),
             demanded: None,
             scan_cache: Arc::default(),
+            restored_producers: HashMap::new(),
         };
         let scheduler = BuildScheduler::new(
             "loop",

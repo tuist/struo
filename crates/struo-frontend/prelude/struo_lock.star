@@ -5,7 +5,7 @@
 # A file holds only facts about its own package, one table per pinned version,
 # so changes to different packages never touch the same file.
 
-_STRUO_LOCK_FIELDS = {"sha256": "string", "source": "string", "uses": "list", "platforms": "dict"}
+_STRUO_LOCK_FIELDS = {"sha256": "string", "hashes": "list", "marker": "string", "source": "string", "uses": "list", "platforms": "dict"}
 
 # What a version whose files differ by platform holds for each one, in a table
 # such as `["1.2.0".platforms.linux-x86_64]`.

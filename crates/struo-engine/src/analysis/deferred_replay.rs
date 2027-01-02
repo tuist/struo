@@ -464,6 +464,7 @@ impl ReplayState {
     ) {
         if actions.iter().any(|action| {
             action.inherit_parent_env
+                || action.is_workspace_capture()
                 || matches!(
                     action.operation,
                     Some(DeclaredActionOperation::ExpandActions { .. })

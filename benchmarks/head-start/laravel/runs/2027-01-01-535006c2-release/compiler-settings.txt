@@ -1,0 +1,12 @@
+352 crates and 359 compilations with Cargo, 352 and 360 with Struo
+only Cargo: []
+only Struo: []
+SYN_2_0_119 (lib): compiled 1 times with Cargo, 2 with Struo
+62 crates: linker: Cargo ['None'], Struo ['/usr/bin/cc']
+40 crates: embed-bitcode: Cargo ['no'], Struo ['None']
+40 crates: strip: Cargo ['debuginfo'], Struo ['None']
+22 crates: incremental: Cargo ['yes'], Struo ['None']
+7 crates: strip: Cargo ['None'], Struo ['debuginfo'] (macros/core/src/lib.rs, macros/database/src/lib.rs, macros/http/src/lib.rs, macros/model/src/lib.rs, macros/queue/src/lib.rs, macros/support/src/lib.rs, macros/validation/src/lib.rs)
+1 crates: features: Cargo ['feature="clone-impls" feature="default" feature="derive" feature="extra-traits" feature="full" feature="parsing" feature="printing" feature="proc-macro" feature="visit" feature="visit-mut"'], Struo ['feature="clone-impls" feature="derive" feature="full" feature="parsing" feature="printing" feature="proc-macro" feature="visit-mut"'] (SYN_2_0_119)
+1 crates: debuginfo: Cargo ['line-tables-only', 'line-tables-only'], Struo ['0'] (crates/inflector/src/lib.rs)
+1 crates: strip: Cargo ['None', 'None'], Struo ['debuginfo'] (crates/inflector/src/lib.rs)

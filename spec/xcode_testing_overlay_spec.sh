@@ -55,12 +55,36 @@ Describe 'Xcode testing overlay runpaths'
   xctest_runpaths() {
     local binary platform paths
     cp -R "$REPO_ROOT/fixtures/xcode_testing_overlay/." "$WORKSPACE/" || return
+    if [ -n "${1:-}" ]; then
+      cp "$WORKSPACE/Assertions.swift" "$WORKSPACE/Assertions.in" || return
+      if [ "$1" != generated ]; then
+        rm "$WORKSPACE/Assertions.swift" || return
+        if [ "$1" = clean ]; then
+          printf '%s\n' 'import Testing' '@Test func probe() { #expect(1 == 1) }' >> "$WORKSPACE/Assertions.in"
+        else
+          echo 'public let value = 42' > "$WORKSPACE/Assertions.in"
+        fi
+      fi
+      sed -i '' '
+        s/buildPhases = (ASSERTIONS_SOURCES)/buildPhases = (GENERATE, ASSERTIONS_SOURCES)/
+        /^ objects = {/a\
+  GENERATE = {isa = PBXShellScriptBuildPhase; shellPath = /bin/sh; inputPaths = ("$(SRCROOT)/Assertions.in"); outputPaths = ("$(SRCROOT)/Assertions.swift"); shellScript = "cp $SCRIPT_INPUT_FILE_0 $SCRIPT_OUTPUT_FILE_0"; };
+      ' "$WORKSPACE/Demo.xcodeproj/project.pbxproj" || return
+    fi
     build_overlay_fixture Assertions || return
     binary="$WORKSPACE/.struo/out/Assertions/Assertions.framework/Assertions"
     xcrun otool -L "$binary" > "$SPEC_ROOT/dependencies" || return
-    grep -F '@rpath/libXCTestSwiftSupport.dylib ' "$SPEC_ROOT/dependencies" >/dev/null || return
-    platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path) || return
     paths=$(developer_runpaths "$binary") || return
+    if [ "${1:-}" = plain ]; then
+      [ -z "$paths" ] && ! grep -E '(XCTest|Testing.framework)' "$SPEC_ROOT/dependencies"
+      return
+    fi
+    grep -F '@rpath/libXCTestSwiftSupport.dylib ' "$SPEC_ROOT/dependencies" >/dev/null || return
+    if [ "${1:-}" = clean ]; then
+      grep -F '@rpath/Testing.framework/Testing ' "$SPEC_ROOT/dependencies" >/dev/null
+      return
+    fi
+    platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path) || return
     printf '%s\n' "$paths" | grep -Fx "$platform/Developer/Library/Frameworks" >/dev/null || return
     printf '%s\n' "$paths" | grep -Fx "$platform/Developer/usr/lib" >/dev/null
   }
@@ -89,6 +113,27 @@ Describe 'Xcode testing overlay runpaths'
   It 'still finds and links the platform XCTest framework for a real import'
     Skip if 'requires an iOS Simulator SDK' simulator_sdk_unavailable
     When call xctest_runpaths
+    The status should be success
+    The output should equal ''
+  End
+
+  It 'recognizes XCTest in an existing generated framework source'
+    Skip if 'requires an iOS Simulator SDK' simulator_sdk_unavailable
+    When call xctest_runpaths generated
+    The status should be success
+    The output should equal ''
+  End
+
+  It 'honors testing search paths before a generated framework source exists'
+    Skip if 'requires an iOS Simulator SDK' simulator_sdk_unavailable
+    When call xctest_runpaths clean
+    The status should be success
+    The output should equal ''
+  End
+
+  It 'keeps generated code without test imports free of test dependencies and Developer runpaths'
+    Skip if 'requires an iOS Simulator SDK' simulator_sdk_unavailable
+    When call xctest_runpaths plain
     The status should be success
     The output should equal ''
   End

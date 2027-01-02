@@ -1352,6 +1352,8 @@ fn a_result_is_not_cached_when_a_discovered_source_changed_during_execution() {
 /// A compiler whose output names the state it started from, and which waits
 /// for `released` when its source starts with `slow` and it has state to fill.
 /// With the source `daemon`, it leaves a process outside its group that also waits.
+/// A source that starts with `large` makes the output large, and one that starts
+/// with `large-random` makes it different each time.
 /// With the source `late`, a build interrupts the warm-up as the compiler exits.
 const WARM_MODULE: &str = r#"
 def _impl(ctx):
@@ -1375,6 +1377,10 @@ else
     history=clean
 fi
 printf %s/%s "$history" "$source" > "$out"
+case "$source" in
+large-random*) head -c 50331648 /dev/urandom | base64 -w0 >> "$out" ;;
+large*) head -c 67108864 /dev/zero >> "$out" ;;
+esac
 if [ "$source" = late ] && [ -n "$state" ]; then
     exec rm -f .struo/local-execution-state/warm-up/active
 fi
@@ -1416,7 +1422,19 @@ impl WarmFixture {
     }
 
     fn build(&self, environment: &[(&str, &str)]) -> String {
-        let output = command(self.root.path(), self.home.path(), "app")
+        // The warm-up inherits this, so a write beyond a limit only fails.
+        let build = command(self.root.path(), self.home.path(), "app");
+        let output = Command::new("/bin/sh")
+            .args(["-c", "trap '' XFSZ; exec \"$@\"", "sh"])
+            .arg(build.get_program())
+            .args(build.get_args())
+            .current_dir(self.root.path())
+            .env_clear()
+            .envs(
+                build
+                    .get_envs()
+                    .filter_map(|(name, value)| Some((name, value?))),
+            )
             .env("STRUO_TEST_WARM_UP_DEMAND", self.home.path().join("demand"))
             // macOS leaves it off otherwise.
             .envs(cfg!(target_os = "macos").then_some(("STRUO_WARM_UP", "1")))
@@ -1489,6 +1507,16 @@ fn a_build_fills_state_in_the_background_for_the_first_edit() {
     assert_eq!(warmed.value(), "clean/A", "the real output stays");
     // A change there would make the next build check every output again.
     assert_eq!(modified(), built, "so does its directory");
+    let digests: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(warmed.root.path().join(".struo/source-digests.json")).unwrap(),
+    )
+    .unwrap();
+    let output = &digests["output_entries"][".struo/out/app/value"]["fingerprint"];
+    assert!(output.is_object(), "{digests}");
+    assert!(
+        output["unsettled"].is_null(),
+        "the next build would read it again: {output}"
+    );
     warmed.write("source", "B");
     assert_eq!(warmed.build(&[]), "A/B");
 
@@ -1499,6 +1527,60 @@ fn a_build_fills_state_in_the_background_for_the_first_edit() {
         std::thread::sleep(std::time::Duration::from_secs(4));
         assert!(cold.compiler().is_none(), "{off:?} must not warm up");
     }
+}
+
+/// A build only hashes a large output. Undoing an edit restores one the warm-up
+/// stored, and produces one again that it never got to.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_large_output_is_stored_after_the_build() {
+    let fixture = WarmFixture::new("A");
+    let waiting = |root: &Path| {
+        std::fs::read_dir(root.join(".struo/local-execution-state/warm-up/stores"))
+            .map_or(0, Iterator::count)
+    };
+    let build = |source: &str| {
+        fixture.write("source", source);
+        let _ = std::fs::remove_file(fixture.root.path().join("pid"));
+        let value = fixture.build(&[]);
+        (
+            value.trim_end_matches('\0').to_owned(),
+            fixture.compiler().is_some(),
+        )
+    };
+    fixture.demand("0");
+    assert_eq!(build("A").0, "clean/A");
+    fixture.wait_until("the warm-up never finished", warm_up_idle);
+
+    assert_eq!(build("large-stored"), ("A/large-stored".to_owned(), true));
+    fixture.wait_until("the output was never stored", |root| waiting(root) == 0);
+    let lock = ".struo/locks/local-state-warm-up.lock";
+    let lock = std::fs::File::open(fixture.root.path().join(lock)).unwrap();
+    fixture.wait_until("the warm-up never ended", |_| lock.try_lock().is_ok());
+    assert_eq!(
+        build("large-lost"),
+        ("large-stored/large-lost".to_owned(), true)
+    );
+    assert_eq!(waiting(fixture.root.path()), 1);
+    assert_eq!(build("B"), ("large-lost/B".to_owned(), true));
+
+    assert_eq!(build("large-stored"), ("A/large-stored".to_owned(), false));
+    assert_eq!(build("large-lost"), ("B/large-lost".to_owned(), true));
+    std::fs::remove_file(fixture.root.path().join(".struo/out/app/value")).unwrap();
+    assert_eq!(
+        build("large-lost"),
+        ("large-lost/large-lost".to_owned(), true)
+    );
+
+    let off = [("STRUO_WARM_UP", "0")];
+    fixture.write("source", "large-off");
+    fixture.build(&off);
+    fixture.write("source", "B");
+    fixture.build(&off);
+    assert_eq!(
+        build("large-off"),
+        ("large-lost/large-off".to_owned(), false)
+    );
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1625,4 +1707,184 @@ fn a_killed_warm_up_takes_its_compiler_with_it() {
     fixture.wait_until("the compiler survived its warm-up", |_| !alive(compiler));
     fixture.write("source", "B");
     assert_eq!(fixture.build(&[]), "empty/B");
+}
+
+/// Build outputs that are large and different each time, until the warm-up is
+/// caught while it writes one to the cache. It is stopped there, as when the
+/// machine goes to sleep. Returns that output with its source.
+#[cfg(target_os = "linux")]
+fn stop_while_storing(fixture: &WarmFixture) -> (nix::unistd::Pid, String, String) {
+    use nix::sys::signal::{kill, Signal};
+    let root = fixture.root.path().canonicalize().unwrap();
+    let scratch = fixture.home.path().join("cache/struo/cas/scratch");
+    let writing = || {
+        std::fs::read_dir(&scratch).is_ok_and(|mut files| {
+            files.any(|file| file.is_ok_and(|file| file.metadata().is_ok_and(|m| m.len() > 0)))
+        })
+    };
+    let warm_up = || {
+        std::fs::read_dir("/proc").unwrap().find_map(|process| {
+            let process = process.ok()?;
+            let arguments = std::fs::read_to_string(process.path().join("cmdline")).ok()?;
+            (arguments.contains("__warm-up") && arguments.contains(root.to_str()?))
+                .then(|| process.file_name().to_str()?.parse().ok())?
+                .map(nix::unistd::Pid::from_raw)
+        })
+    };
+    for attempt in 0..20 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let source = format!("large-random-{attempt}");
+        fixture.write("source", &source);
+        let value = fixture.build(&[]);
+        let mut process = None;
+        while !writing() && pending_stores(fixture) > 0 {
+            assert!(std::time::Instant::now() < deadline, "nothing was stored");
+            process = process.or_else(warm_up);
+        }
+        let Some(process) = process.or_else(warm_up) else {
+            continue;
+        };
+        if kill(process, Signal::SIGSTOP).is_err() {
+            continue;
+        }
+        fixture.wait_until("the warm-up never stopped", |_| {
+            std::fs::read_to_string(format!("/proc/{process}/stat"))
+                .map_or(true, |stat| stat.contains(") T ") || stat.contains(") Z "))
+        });
+        if writing() && pending_stores(fixture) == 1 {
+            return (process, source, value);
+        }
+        let _ = kill(process, Signal::SIGCONT);
+        fixture.wait_until("the warm-up never finished", warm_up_idle);
+    }
+    panic!("the warm-up was never caught while it stored an output");
+}
+
+#[cfg(target_os = "linux")]
+fn pending_stores(fixture: &WarmFixture) -> usize {
+    let stores = ".struo/local-execution-state/warm-up/stores";
+    std::fs::read_dir(fixture.root.path().join(stores)).map_or(0, Iterator::count)
+}
+
+/// Build `source` and say whether that took the compiler.
+#[cfg(target_os = "linux")]
+fn rebuild(fixture: &WarmFixture, source: &str) -> (String, bool) {
+    let _ = std::fs::remove_file(fixture.root.path().join("pid"));
+    fixture.write("source", source);
+    let value = fixture.build(&[]);
+    (value, fixture.compiler().is_some())
+}
+
+#[cfg(target_os = "linux")]
+fn warmed_fixture() -> WarmFixture {
+    let fixture = WarmFixture::new("A");
+    fixture.demand("0");
+    fixture.build(&[]);
+    fixture.wait_until("the warm-up never finished", warm_up_idle);
+    fixture
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_edit_while_an_output_is_stored_mixes_up_neither() {
+    let fixture = warmed_fixture();
+    let (warm_up, first_source, first) = stop_while_storing(&fixture);
+    let (second, compiled) = rebuild(&fixture, "large-random-edited");
+    assert!(compiled);
+    nix::sys::signal::kill(warm_up, nix::sys::signal::Signal::SIGCONT).unwrap();
+    fixture.wait_until("the warm-up never ended", |_| !alive(warm_up));
+    assert_eq!(fixture.value().len(), second.len());
+    assert!(
+        fixture.value() == second,
+        "the workspace has the new output"
+    );
+
+    assert!(
+        rebuild(&fixture, "large-random-edited") == (second.clone(), false),
+        "an unchanged build keeps the output"
+    );
+    fixture.wait_until("the output was never stored", |_| {
+        pending_stores(&fixture) == 0
+    });
+    let (undone, compiled) = rebuild(&fixture, &first_source);
+    assert!(
+        compiled || undone == first,
+        "the old key has other contents"
+    );
+    assert!(
+        rebuild(&fixture, "large-random-edited") == (second, false),
+        "the new key has other contents"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_store_that_was_killed_is_done_after_the_next_build() {
+    let fixture = warmed_fixture();
+    let (warm_up, source, value) = stop_while_storing(&fixture);
+    nix::sys::signal::kill(warm_up, nix::sys::signal::Signal::SIGKILL).unwrap();
+    fixture.wait_until("the warm-up never ended", |_| !alive(warm_up));
+
+    assert!(
+        rebuild(&fixture, &source) == (value.clone(), false),
+        "an unchanged build keeps the output"
+    );
+    fixture.wait_until("the output was never stored", |_| {
+        pending_stores(&fixture) == 0
+    });
+    assert!(rebuild(&fixture, "B").1);
+    assert!(
+        rebuild(&fixture, &source) == (value, false),
+        "undoing the edit restores the output"
+    );
+}
+
+/// A limit on the size of its files fails the writes of the warm-up like a full
+/// disk does.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_output_that_does_not_fit_on_the_disk_is_built_again() {
+    let fixture = warmed_fixture();
+    let (warm_up, source, _) = stop_while_storing(&fixture);
+    let limited = Command::new("prlimit")
+        .args(["--pid", &warm_up.to_string(), "--fsize=4096"])
+        .status()
+        .unwrap();
+    assert!(limited.success());
+    nix::sys::signal::kill(warm_up, nix::sys::signal::Signal::SIGCONT).unwrap();
+    fixture.wait_until("the warm-up never ended", |_| !alive(warm_up));
+    assert_eq!(
+        pending_stores(&fixture),
+        0,
+        "it would fail after every build"
+    );
+    let scratch = fixture.home.path().join("cache/struo/cas/scratch");
+    assert_eq!(std::fs::read_dir(scratch).unwrap().count(), 0);
+
+    assert!(rebuild(&fixture, "B").1);
+    let (again, compiled) = rebuild(&fixture, &source);
+    assert!(compiled && again.contains(&source));
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn checkouts_fill_their_state_one_after_another() {
+    let first = WarmFixture::new("slow");
+    let mut second = WarmFixture::new("slow");
+    second.home = tempfile::tempdir_in(first.home.path()).unwrap();
+    let shared = first.home.path().join("cache");
+    std::os::unix::fs::symlink(&shared, second.home.path().join("cache")).unwrap();
+    first.demand("0");
+    second.demand("0");
+    first.build(&[]);
+    first.wait_until("the warm-up never started", |_| first.compiler().is_some());
+    second.build(&[]);
+    // Longer than a warm-up waits before it starts its first command.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert!(second.compiler().is_none(), "two compilers ran at once");
+    first.write("released", "");
+    second.write("released", "");
+    second.wait_until("the second never got its turn", warm_up_idle);
+    second.write("source", "B");
+    assert_eq!(second.build(&[]), "slow/B");
 }

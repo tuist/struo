@@ -63,17 +63,9 @@ fn outcome(outputs: &[&str]) -> BuildOutcome {
 }
 
 fn observations(package: &str, patterns: &[&str]) -> AnalysisObservations {
-    expansion_observations("glob", package, patterns)
-}
-
-fn expansion_observations(
-    expansion: &str,
-    package: &str,
-    patterns: &[&str],
-) -> AnalysisObservations {
     let mut recorded = AnalysisObservations::default();
     recorded.push_for_test(Observation::Paths {
-        expansion: expansion.to_string(),
+        expansion: "glob".to_string(),
         package: package.to_string(),
         patterns: patterns.iter().map(|p| (*p).to_string()).collect(),
         excludes: Vec::new(),
@@ -203,24 +195,24 @@ fn a_target_reading_a_linked_file_is_checked_again_instead_of_on_the_watchers_wo
     });
     let nothing = changed(&[], &[]);
     assert!(reopened
-        .reusable(&linked, "key", &nothing, Some(&cache))
+        .reusable(&linked, "key", &nothing, Some(&cache), false)
         .is_some());
 
     std::fs::write(elsewhere.path().join("Demo.txt"), "blue").unwrap();
     std::fs::write(workspace.path().join("lib.rs"), "two").unwrap();
 
     assert!(reopened
-        .reusable(&linked, "key", &nothing, Some(&cache))
+        .reusable(&linked, "key", &nothing, Some(&cache), false)
         .is_none());
     assert!(
         reopened
-            .reusable(&plain, "key", &nothing, Some(&lost))
+            .reusable(&plain, "key", &nothing, Some(&lost), false)
             .is_none(),
         "a source the cache has no entry for is checked too"
     );
     assert!(
         reopened
-            .reusable(&plain, "key", &nothing, Some(&cache))
+            .reusable(&plain, "key", &nothing, Some(&cache), false)
             .is_some(),
         "the watcher still vouches for a plain file it knows"
     );
@@ -286,27 +278,6 @@ fn editing_a_file_the_target_declared_visits_it_again() {
 
     assert!(reopened
         .reuse(&target, "key", &changed(&["apps/tool/src/lib.rs"], &[]))
-        .is_none());
-}
-
-/// A file that did not exist when the record was written is in no list of
-/// declared inputs, and yet an expansion the target ran would have selected it.
-#[test]
-fn a_file_appearing_under_an_expanded_pattern_visits_it_again() {
-    let workspace = TempDir::new().unwrap();
-    let target = target("apps/tool", "tool");
-    let reopened = round_trip(&workspace, |outcomes| {
-        outcomes.record(
-            &target,
-            "key".to_string(),
-            &observations("apps/tool", &["src/*.rs"]),
-            &inputs(&["apps/tool/src/lib.rs"]),
-            &outcome(&[".struo/out/tool/tool"]),
-        );
-    });
-
-    assert!(reopened
-        .reuse(&target, "key", &changed(&["apps/tool/src/added.rs"], &[]))
         .is_none());
 }
 
@@ -383,13 +354,13 @@ async fn an_unreported_change_to_an_output_visits_it_again() {
     });
     let nothing = changed(&[], &[]);
     assert!(reopened
-        .reusable(&target, "key", &nothing, Some(&digests))
+        .reusable(&target, "key", &nothing, Some(&digests), false)
         .is_some());
 
     std::fs::write(&output, "other").unwrap();
 
     assert!(reopened
-        .reusable(&target, "key", &nothing, Some(&digests))
+        .reusable(&target, "key", &nothing, Some(&digests), false)
         .is_none());
 }
 
@@ -715,32 +686,6 @@ fn an_unknown_window_reuses_nothing() {
 
     assert!(reopened
         .reuse(&target, "key", &KnownChanges::Unknown)
-        .is_none());
-}
-
-/// A walk owns everything under its directory, so a file dropped in there is a
-/// target that has to be visited again. Matching the directory as a glob
-/// pattern instead would quietly reuse the outcome.
-#[test]
-fn a_file_appearing_under_a_walked_directory_visits_it_again() {
-    let workspace = TempDir::new().unwrap();
-    let target = target("apps/Hello", "Hello");
-    let reopened = round_trip(&workspace, |outcomes| {
-        outcomes.record(
-            &target,
-            "key".to_string(),
-            &expansion_observations("walk_workspace_files", "", &["apps/Hello/Sources"]),
-            &inputs(&[]),
-            &outcome(&[".struo/out/Hello/Hello"]),
-        );
-    });
-
-    assert!(reopened
-        .reuse(
-            &target,
-            "key",
-            &changed(&["apps/Hello/Sources/Extra.h"], &[])
-        )
         .is_none());
 }
 

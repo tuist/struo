@@ -38,14 +38,18 @@ mod local;
 pub use struo_foundation::wait_bounded_command;
 mod local_state;
 pub use local_state::{
-    inherit_workspace_execution_lease, interrupt_warm_up, request_warm_up, warm_up_pending,
-    LocalExecutionState, LocalStateTransaction, WarmUp, WorkspaceExecutionLease,
+    expect_warm_up, inherit_workspace_execution_lease, interrupt_warm_up, request_warm_up,
+    warm_up_pending, LocalExecutionState, LocalStateTransaction, StoreRequest, WarmUp,
+    WorkspaceExecutionLease,
 };
 pub use struo_foundation::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_RUNS_FEATURE};
 #[cfg(target_os = "linux")]
 mod network;
 mod observation;
-pub use observation::{establish_retained_observation, lookup_retained_observation};
+pub use observation::{
+    establish_retained_observation, lookup_retained_observation, recall_retained_observation,
+    remember_retained_observation,
+};
 mod output_locks;
 pub use output_locks::{
     action_output_lock_paths, output_lock_paths, reserve_output_locks, reserve_validation_locks,
@@ -58,6 +62,7 @@ pub use outputs::share_read_only_outputs;
 pub use outputs::{
     capture_output_file_uncompressed, capture_output_file_uncompressed_with_workers,
     digest_output_file, existing_directory_output_matches_digest, existing_output_matches_digest,
+    store_output_later,
 };
 pub use struo_foundation::{AccessSubject, Attribution};
 pub mod persistent_worker;

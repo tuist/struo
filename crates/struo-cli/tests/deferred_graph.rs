@@ -2684,6 +2684,186 @@ extra_kind = target_kind(verbs = [verb("build", ["default"])], impl = _extra)
 }
 
 #[test]
+fn resolving_again_leaves_unread_cached_outputs_in_the_remote_cache() {
+    let module = r#"
+def _seed(ctx):
+    return {
+        "targets": [{"name": "left", "kind": "record", "srcs": ["left.json"], "attrs": {"source": "left.json"}}],
+        "roots": ["./first"],
+        "deferred": [defer_graph(key = "first", after = ["./left"], implementation = "define", promises = {"first": "consumer"}, read = {"./left": ["record.json"]})],
+    }
+
+def define(ctx):
+    names = json_decode(list(ctx["inputs"].values())[0][0]["files"]["record.json"])
+    return {"targets": [
+        {"name": "library", "kind": "library", "attrs": {"value": ",".join(names)}},
+        {"name": "first", "kind": "consumer", "deps": ["./library"]},
+    ]}
+
+def _record(ctx):
+    copy_path(ctx["attr"]["source"], declare_output("record.json"))
+    return {}
+
+def _library(ctx):
+    out = declare_output("library.txt")
+    run_action(argv = ["/bin/sh", "-c", "printf %s \"$1\" > \"$2\"", "sh", ctx["attr"]["value"], out], outputs = [out])
+    return {"path": out}
+
+def _consumer(ctx):
+    library = ctx["deps"][0]["path"]
+    out = declare_output("value.txt")
+    run_action(argv = ["/bin/sh", "-c", "cat \"$1\" > \"$2\"", "sh", library, out], inputs = [library], outputs = [out])
+    return {}
+
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+library = target_kind(attrs = [attr("value", "string", required = True)], providers = ["library"], verbs = [verb("build", ["default"])], impl = _library)
+consumer = target_kind(deps = [dep("deps", ["library"])], providers = ["product"], verbs = [verb("build", ["default"])], impl = _consumer)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed)
+"#;
+    let store = tempfile::tempdir().unwrap();
+    let first = Workspace::new(module);
+    write_remote_manifest(&first, store.path(), "");
+    succeeds(invoke_with_remote(&first, &["build", "first"], &[]));
+    assert_eq!(first.text(".struo/out/first/value.txt"), "gamma,alpha");
+
+    // Other rules cannot use the settled graph, so this checkout resolves it
+    // again. Resolution reads `left`; nothing has to read `library`.
+    let commented = Workspace::new(&format!("{module}\n# Another version.\n"));
+    write_remote_manifest(&commented, store.path(), "");
+    succeeds(invoke_with_remote(&commented, &["build", "first"], &[]));
+    assert_eq!(commented.text(".struo/out/first/value.txt"), "gamma,alpha");
+    assert!(
+        commented.root.path().join(".struo/out/left").exists(),
+        "the graph was not resolved again"
+    );
+    assert!(
+        !commented.root.path().join(".struo/out/library").exists(),
+        "an output nothing read was downloaded"
+    );
+
+    // A rule change that alters the graph takes effect.
+    let changed = Workspace::new(&module.replace("\",\".join(names)", "\"+\".join(names)"));
+    write_remote_manifest(&changed, store.path(), "");
+    succeeds(invoke_with_remote(&changed, &["build", "first"], &[]));
+    assert_eq!(changed.text(".struo/out/first/value.txt"), "gamma+alpha");
+}
+
+#[test]
+fn a_checkout_with_other_configuration_does_not_reuse_a_shared_graph() {
+    let module = r#"
+def _seed(ctx):
+    return {
+        "targets": [{"name": "left", "kind": "record", "srcs": ["left.json"], "attrs": {"source": "left.json"}}],
+        "roots": ["./first"],
+        "deferred": [defer_graph(key = "first", after = ["./left"], implementation = "define", promises = {"first": "product"}, read = {"./left": ["record.json"]})],
+    }
+
+def define(ctx):
+    value = "plus" if "plus" in ctx["configuration"]["tokens"] else "plain"
+    return {"targets": [{"name": "first", "kind": "product", "attrs": {"value": value}}]}
+
+def _record(ctx):
+    copy_path(ctx["attr"]["source"], declare_output("record.json"))
+    return {}
+
+def _product(ctx):
+    write_path(declare_output("value.txt"), ctx["attr"]["value"])
+    return {}
+
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed)
+"#;
+    let store = tempfile::tempdir().unwrap();
+    let value = |config: &[&str]| {
+        let checkout = Workspace::new(module);
+        write_remote_manifest(&checkout, store.path(), "");
+        let output = invoke_with_remote(
+            &checkout,
+            &[&["build", "first"], config].concat(),
+            &[("RUST_LOG", "struo=debug")],
+        );
+        let expanded = String::from_utf8_lossy(&output.stderr).contains("expanded deferred graph");
+        succeeds(output);
+        let resolved = checkout.root.path().join(".struo/out");
+        let mut found = Vec::new();
+        let mut pending = vec![resolved];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.ends_with("value.txt") {
+                    found.push(std::fs::read_to_string(path).unwrap());
+                }
+            }
+        }
+        (found.concat(), expanded)
+    };
+    assert_eq!(value(&[]), ("plain".to_string(), true));
+    assert_eq!(
+        value(&["--config", "token=plus"]),
+        ("plus".to_string(), true)
+    );
+    assert_eq!(value(&[]), ("plain".to_string(), false));
+}
+
+#[test]
+fn a_fresh_checkout_restores_undeclared_files_behind_a_path_a_step_names() {
+    let module = r#"
+def _seed(ctx):
+    return {
+        "roots": ["./first"],
+        "deferred": [defer_graph(key = "first", after = [], implementation = "define", promises = {"first": "consumer"})],
+    }
+
+def define(ctx):
+    return {"targets": [
+        {"name": "library", "kind": "library"},
+        {"name": "unused", "kind": "library"},
+        {"name": "first", "kind": "consumer", "srcs": ["left.json"], "deps": ["./library", "./unused"]},
+    ]}
+
+def _library(ctx):
+    out = declare_output("include/value.txt")
+    run_action(argv = ["/bin/sh", "-c", "printf %s \"$1\" > \"$2\"", "sh", ctx["label"]["name"], out], outputs = [out])
+    return {"dir": ctx["build_dir"] + "/include"}
+
+def _consumer(ctx):
+    library = ctx["deps"][0]["dir"]
+    out = declare_output("value.txt")
+    run_action(argv = ["/bin/sh", "-c", "cat \"${1#-I}/value.txt\" left.json > \"$2\"", "sh", "-I" + library, out], inputs = ["left.json"], outputs = [out], sandbox = "off")
+    return {}
+
+library = target_kind(providers = ["library"], verbs = [verb("build", ["default"])], impl = _library)
+consumer = target_kind(deps = [dep("deps", ["library"])], providers = ["product"], verbs = [verb("build", ["default"])], impl = _consumer)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed)
+"#;
+    let store = tempfile::tempdir().unwrap();
+    // The second checkout reuses the settled graph. The third has other rules,
+    // so it resolves the graph again.
+    for (edit, rules) in [
+        ("one", ""),
+        ("two", ""),
+        ("three", "\n# Another version.\n"),
+    ] {
+        let checkout = Workspace::new(&format!("{module}{rules}"));
+        write_remote_manifest(&checkout, store.path(), "");
+        std::fs::write(checkout.root.path().join("left.json"), edit).unwrap();
+        succeeds(invoke_with_remote(&checkout, &["build", "first"], &[]));
+        assert_eq!(
+            checkout.text(".struo/out/first/value.txt"),
+            format!("library{edit}")
+        );
+        assert_eq!(
+            checkout.root.path().join(".struo/out/unused").exists(),
+            edit == "one",
+            "an output no step names was downloaded"
+        );
+    }
+}
+
+#[test]
 fn settled_replay_does_not_trust_unchanged_workspace_without_matching_position() {
     let module = r#"
 def _seed(ctx):

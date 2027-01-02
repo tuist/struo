@@ -201,7 +201,7 @@ fn record_from_outcome(
         output_groups: declared.output_groups.clone(),
         required_outputs: declared.requires_outputs.clone(),
         outputs: outcome.outputs,
-        test_results: super::declared_test_results(&outcome.provider)?,
+        test_results: super::declared_test_results(&outcome.provider, verb)?,
         dependency_inventory: None,
         input_digest: outcome.input_digest,
         input_fingerprint: outcome.input_fingerprint,

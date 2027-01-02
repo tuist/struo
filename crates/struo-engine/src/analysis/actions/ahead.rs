@@ -185,6 +185,7 @@ fn candidates(
 fn eligible(declared: &DeclaredAction) -> bool {
     declared.cacheable
         && declared.operation.is_none()
+        && declared.sandbox.as_deref() != Some("read-only-workspace")
         && declared.local_state.is_none()
         && declared.toolchain.is_none()
         && declared.arg_files.is_empty()

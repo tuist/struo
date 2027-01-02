@@ -6,18 +6,35 @@ for each group of tests that share settings.
 
 ## Example
 
+When `pyproject.toml` declares pytest, you need no declaration. Run `struo lock` once, and
+`struo test tests` runs the suite. See
+[`python_dependencies`](/reference/prelude/python_dependencies) for what Struo reads from that
+file.
+
+To choose the files yourself, declare the packages and the tests. Struo installs the packages
+with [uv](https://docs.astral.sh/uv/), which has to be on `PATH` with Python 3.11 or later:
+
 ```starlark
+python_dependencies(name = "packages", requirements = ["pytest==8.4.2"])
+
 pytest_test(
     name = "tests",
-    srcs = ["tests/**/*.py"],
-    python = ".venv/bin/python",
-    labels = ["unit"],
+    srcs = ["money.py", "test_money.py"],
+    packages = "packages",
 )
 ```
 
-The Python in `python` must be able to import pytest. Without the attribute, Struo looks in the
-workspace's virtual environment, then for an installed `pytest` command, and uses the Python
-that command names or one beside it.
+Run `struo lock` and commit `struo.lock/`. Anyone with the checkout can then run
+`struo test tests` without installing pytest. In a project whose packages come from
+`pyproject.toml`, write `packages = "python"`. Several suites can share one
+`python_dependencies` target.
+
+### Use an installed pytest
+
+Without `packages`, the Python that runs the tests must be able to import pytest. Name it in
+`python`, such as `python = ".venv/bin/python"`. Otherwise Struo looks in the workspace's virtual
+environment, then for an installed `pytest` command, and uses the Python that command names or
+one beside it.
 
 Print the complete starter, with its source files:
 
@@ -29,8 +46,9 @@ struo query example pytest_test pytest-test-minimal
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `python` | string | no | automatic | Python interpreter name, absolute path, or workspace-relative path that can import pytest |
-| `config` | list&lt;string&gt; | no | `pyproject.toml`, `pytest.ini`, `conftest.py` | Configuration and collection inputs |
+| `python` | string | no | automatic | Python interpreter name, absolute path, or workspace-relative path |
+| `packages` | target | no | unset | A `python_dependencies` target that includes pytest. Cannot be combined with `python` or `coverage_per_test` |
+| `config` | list&lt;string&gt; | no | `pyproject.toml`, `pytest.ini`, `conftest.py` | Additional configuration inputs. Struo always tracks pytest configuration and `conftest.py` from each source directory up to the workspace root |
 | `data` | list&lt;string&gt; | no | `[]` | Runtime data inputs read by tests |
 | `args` | list&lt;string&gt; | no | `[]` | Additional pytest arguments |
 | `coverage_per_test` | bool | no | `false` | Run each current case in an isolated process using coverage.py |
@@ -41,8 +59,7 @@ struo query example pytest_test pytest-test-minimal
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through test discovery |
 | `timeout_ms` | int | no | empty | Optional timeout in milliseconds |
 
-List fixtures, configuration, nested `conftest.py` files, and other files the tests read in
-`srcs`, `config`, or `data`. Otherwise a change to them does not rerun the tests.
+List fixtures and other files the tests read in `srcs`, `config`, or `data`. Otherwise a change to them does not rerun the tests.
 
 ## Dependency Edges
 
@@ -73,6 +90,10 @@ struo test tests --jobs 4
 One batch holds one test file by default. Set `batching` to `case` for one batch per test, or to
 `target` to keep everything together. When the list is missing or out of date, Struo runs the
 whole target once before it splits the work.
+
+Subtests appear under the test they belong to. A failed subtest fails that test, and a skipped one
+does not skip it. When pytest stops early, such as with `--maxfail=1`, the tests that never ran
+count as skipped and the suite still fails.
 
 [Testing and Scheduling](/guide/graph/testing) explains how to run one test or only the affected
 ones.

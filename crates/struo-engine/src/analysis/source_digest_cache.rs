@@ -93,9 +93,12 @@ impl KnownChanges {
     }
 }
 
+type Projection = Arc<tokio::sync::OnceCell<struo_core::KeyedSources>>;
+
 #[derive(Clone)]
 pub struct SourceDigestCache {
     inner: Arc<Inner>,
+    pub(super) projections: Arc<RwLock<HashMap<Digest, Projection>>>,
 }
 
 struct Inner {
@@ -124,7 +127,7 @@ struct Inner {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-struct SessionStamp {
+pub(crate) struct SessionStamp {
     len: u64,
     modified_seconds: u64,
     modified_nanos: u32,
@@ -163,7 +166,7 @@ impl SessionStamp {
         })
     }
 
-    fn of_path(path: &Path) -> Option<Self> {
+    pub(crate) fn of_path(path: &Path) -> Option<Self> {
         let metadata = std::fs::symlink_metadata(path).ok()?;
         Self::from_metadata(&metadata)
     }
@@ -254,6 +257,7 @@ impl SourceDigestCache {
             |cache| (cache.entries, cache.output_entries, cache.position),
         );
         let cache = Self {
+            projections: Arc::default(),
             inner: Arc::new(Inner {
                 path,
                 entries: RwLock::new(entries),
@@ -308,6 +312,32 @@ impl SourceDigestCache {
             .is_none_or(|entry| !watched(relative, entry))
     }
 
+    /// Give the watcher something to vouch for in declared files no action
+    /// hashed, such as a license that a compiler reports it never read. That is
+    /// no observation: another action may have read the file before an edit.
+    pub(super) fn cover_files<'a>(
+        &self,
+        workspace: &Path,
+        sources: impl IntoIterator<Item = &'a String>,
+    ) {
+        for relative in sources {
+            let known = self
+                .inner
+                .entries
+                .read()
+                .expect("source digest cache lock poisoned")
+                .contains_key(relative);
+            if !known
+                && !relative.starts_with(".struo/out/")
+                && struo_core::source_path(workspace, relative)
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file())
+            {
+                let _ = self.entry_digest(workspace, relative);
+            }
+        }
+    }
+
     /// Paths this invocation hashed whose changes the watcher does not report.
     pub(super) fn observed_unwatched_paths(&self) -> Vec<String> {
         let entries = self
@@ -330,6 +360,12 @@ impl SourceDigestCache {
     }
 
     pub(super) fn digest(&self, workspace: &Path, relative: &str) -> std::io::Result<Digest> {
+        let digest = self.entry_digest(workspace, relative)?;
+        self.record_observation(relative, digest);
+        Ok(digest)
+    }
+
+    fn entry_digest(&self, workspace: &Path, relative: &str) -> std::io::Result<Digest> {
         // Nothing wrote here since the entry was recorded, so the entry is the
         // answer and the filesystem has nothing to add. This is where a watcher
         // earns its keep: for a directory it replaces a walk of every entry
@@ -344,7 +380,6 @@ impl SourceDigestCache {
                 .filter(|entry| watched(relative, entry))
                 .map(|entry| entry.digest)
             {
-                self.record_observation(relative, digest);
                 return Ok(digest);
             }
         }
@@ -386,7 +421,6 @@ impl SourceDigestCache {
             })
             .map(|entry| entry.digest)
         {
-            self.record_observation(relative, digest);
             return Ok(digest);
         }
         let struo_core::SourceDigest {
@@ -414,7 +448,6 @@ impl SourceDigestCache {
         if !(unsettled && previous.is_some_and(|entry| entry.digest == digest)) {
             self.inner.dirty.store(true, Ordering::Relaxed);
         }
-        self.record_observation(relative, digest);
         Ok(digest)
     }
 
@@ -464,6 +497,15 @@ impl SourceDigestCache {
             .write()
             .expect("source stamp lock poisoned")
             .remove(relative);
+    }
+
+    /// Look at every source again, for a build that starts over.
+    pub(super) fn forget_source_stamps(&self) {
+        self.inner
+            .source_stamps
+            .write()
+            .expect("source stamp lock poisoned")
+            .clear();
     }
 
     /// Whether the recorded description of `relative` still fits the disk and
@@ -675,8 +717,15 @@ impl SourceDigestCache {
         self.check_output(workspace, relative, expected, true)
     }
 
-    pub(crate) fn record_session_output(&self, workspace: &Path, relative: &str, digest: Digest) {
-        if let Some(stamp) = SessionStamp::of_path(&workspace.join(relative)) {
+    /// Take `stamp` before reading the output for `digest`, so that a change in
+    /// between is noticed.
+    pub(crate) fn record_session_output(
+        &self,
+        relative: &str,
+        stamp: Option<SessionStamp>,
+        digest: Digest,
+    ) {
+        if let Some(stamp) = stamp {
             self.inner
                 .session_outputs
                 .write()
@@ -767,6 +816,51 @@ impl SourceDigestCache {
             self.record_output(workspace, relative, expected);
         }
         verified
+    }
+
+    /// A description taken right after an output was written can't tell a later
+    /// write apart, so the next build reads the whole output again. Do that now,
+    /// and save the descriptions unless `stopped` says not to.
+    pub(crate) fn settle_outputs(&self, workspace: &Path, stopped: impl Fn() -> bool) {
+        let unsettled = self
+            .inner
+            .output_entries
+            .read()
+            .expect("output digest cache lock poisoned")
+            .iter()
+            .filter(|(_, entry)| entry.fingerprint.unsettled.is_some())
+            .map(|(path, entry)| (path.clone(), entry.digest))
+            .collect::<Vec<_>>();
+        for (relative, digest) in unsettled {
+            if stopped() {
+                break;
+            }
+            let Some(described) = describe_output(workspace, &relative)
+                .filter(|described| described.fingerprint.unsettled.is_none())
+            else {
+                continue;
+            };
+            // Keep the description from before the read. This process can be held
+            // up for any time, and a build may replace the output meanwhile.
+            if content_matches(&workspace.join(&relative), digest) && !stopped() {
+                let entry = Entry {
+                    fingerprint: described.fingerprint,
+                    digest,
+                    tree: described.tree,
+                    linked: false,
+                };
+                self.inner
+                    .output_entries
+                    .write()
+                    .expect("output digest cache lock poisoned")
+                    .insert(relative, entry);
+                self.inner.dirty.store(true, Ordering::Relaxed);
+            }
+        }
+        if stopped() {
+            self.inner.dirty.store(false, Ordering::Release);
+        }
+        self.flush();
     }
 
     fn mark_seen(&self, relative: &str) {

@@ -8,7 +8,6 @@ use serde_json::value::RawValue;
 use struo_core::{ResourcePermit, ResourcePool};
 
 mod admission;
-pub use admission::usable_memory;
 pub use admission::DiscoveryAdmission;
 
 pub const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;

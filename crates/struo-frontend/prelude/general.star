@@ -252,6 +252,7 @@ def _genrule_impl(ctx):
         copy_path(generated[0], outs[0], kind = "executable_file")
         provider.update(_struo_executable_fields(outs[0]))
     provider["target_kind"] = "genrule"
+    provider["user_command"] = True
     provider["default_output"] = outs[0]
     provider["affected_inputs"] = [path for path in sources if not path.startswith(".struo/")]
     return provider

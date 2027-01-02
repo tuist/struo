@@ -7,6 +7,7 @@ use struo_core::{Action, ExecutionPermit, OutputSymlinkMode, SandboxMode, Worksp
 use struo_frontend::analysis::DeclaredAction;
 
 use super::super::pipeline::Pipeline;
+use super::super::source_digest_cache::SessionStamp;
 use super::DeclaredActionContext;
 
 pub(super) fn enabled(
@@ -70,16 +71,18 @@ async fn pre_publish_completed(
             paths
                 .into_iter()
                 .filter_map(|path| {
-                    struo_core::digest_output_file(&path.resolve(&workspace))
+                    let file = path.resolve(&workspace);
+                    let stamp = SessionStamp::of_path(&file);
+                    struo_core::digest_output_file(&file)
                         .transpose()
-                        .map(|digest| digest.map(|digest| (path, digest)))
+                        .map(|digest| digest.map(|digest| (path, stamp, digest)))
                 })
                 .collect::<Result<Vec<_>, _>>()
         })
         .await??;
-    for (path, digest) in &digests {
+    for (path, stamp, digest) in &digests {
         if let Some(cache) = context.source_digest_cache {
-            cache.record_session_output(context.workspace, path.as_str(), *digest);
+            cache.record_session_output(path.as_str(), *stamp, *digest);
         }
         pipeline
             .ready(context.target_id, path.as_str(), *digest)
@@ -90,7 +93,10 @@ async fn pre_publish_completed(
             "published completed action output before capture"
         );
     }
-    Ok(digests)
+    Ok(digests
+        .into_iter()
+        .map(|(path, _, digest)| (path, digest))
+        .collect())
 }
 
 pub(super) async fn capture(

@@ -27,9 +27,9 @@ impl DiscoveryHandoff {
             let mut memory = retained.memory.lock().expect("discovery memory lock");
             *memory
                 .sealed
-                .get_or_insert_with(|| usable_memory(resources))
+                .get_or_insert_with(|| resources.unreserved_memory_bytes())
         } else {
-            usable_memory(resources)
+            resources.unreserved_memory_bytes()
         };
         Ok(DiscoveryAdmission {
             resources: resources.clone(),
@@ -75,30 +75,35 @@ impl DiscoveryAdmission {
     }
 }
 
-pub fn usable_memory(resources: &Arc<ResourcePool>) -> u64 {
-    let limit = resources.limits().memory_bytes;
-    if limit == 0 {
-        return u64::MAX;
-    }
-    let (mut low, mut high) = (0, limit);
-    // Exact probes include the pool's private reservation bookkeeping. No work
-    // has started yet, and sealed handoffs cannot add retained reservations.
-    while low < high {
-        let middle = low + (high - low).div_ceil(2);
-        if resources.try_reserve_memory(middle).is_some() {
-            low = middle;
-        } else {
-            high = middle - 1;
-        }
-    }
-    low
-}
-
 #[cfg(test)]
 mod tests {
     use struo_core::ResourceLimits;
 
     use super::*;
+
+    #[test]
+    fn concurrent_discovery_reads_do_not_consume_capacity() {
+        let pool = Arc::new(ResourcePool::new(ResourceLimits::new(2, 512 << 20)));
+        let _retained = pool.try_reserve_memory(16 << 20).unwrap();
+        let capacity = || {
+            DiscoveryHandoff::default()
+                .admission(&pool, &LoadingInputs::default())
+                .unwrap()
+                .capacity()
+        };
+        let expected = capacity();
+        assert!(pool.try_reserve_memory(expected).is_some());
+        assert!(pool.try_reserve_memory(expected + 1).is_none());
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    for _ in 0..100 {
+                        assert_eq!(capacity(), expected);
+                    }
+                });
+            }
+        });
+    }
 
     #[test]
     fn required_default_cannot_wait_behind_retained_state_or_move_to_another_pool() {

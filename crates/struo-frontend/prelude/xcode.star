@@ -2612,7 +2612,7 @@ def _xcode_script_path(value, subs):
         return ""
     # Xcode resolves relative script input and output paths against `SRCROOT`.
     source_root = str(subs.get("SRCROOT") or "")
-    if not path.startswith("/") and source_root.startswith("/"):
+    if not path.startswith("/") and not _apple_is_toolchain_text(path) and source_root.startswith("/"):
         path = source_root + "/" + path
     return _xcode_workspace_relative(_xcode_normalize_path(path))
 
@@ -2622,7 +2622,7 @@ def _xcode_is_dsym_bundle_path(path, subs):
     bundle = _xcode_script_path("$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)", subs)
     return bool(bundle) and (path == bundle or path.startswith(bundle + "/"))
 
-def _xcode_shell_phase_paths(phase, paths_key, file_lists_key, subs, unresolved = None):
+def _xcode_shell_phase_paths(phase, paths_key, file_lists_key, subs, unresolved = None, missing_lists = None, list_entries = None):
     paths = []
     for value in phase.get(paths_key) or []:
         path = _xcode_script_path(value, subs)
@@ -2636,16 +2636,23 @@ def _xcode_shell_phase_paths(phase, paths_key, file_lists_key, subs, unresolved 
             continue
         file_list = _xcode_script_path(value, subs)
         if not file_list or not host_file_exists(_xcode_abs(file_list)):
-            fail("Xcode script file list does not exist: " + (file_list or value))
+            if missing_lists == None:
+                fail("Xcode script file list does not exist: " + (file_list or value))
+            missing_lists.append(file_list or value)
+            continue
+        entries = []
         for line in host_file_read(_xcode_abs(file_list)).split("\n"):
             entry = line.strip()
             if not entry or entry.startswith("#"):
                 continue
             path = _xcode_script_path(entry, subs)
             if path:
-                paths.append(path)
+                entries.append(path)
             elif unresolved != None:
                 unresolved.append(entry)
+        paths.extend(entries)
+        if list_entries != None:
+            list_entries[file_list] = entries
     return _unique(paths)
 
 def _xcode_xml_attribute(text, name):
@@ -2831,6 +2838,9 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
                     script_subs["USER_LIBRARY_DIR"] = host_home + "/Library"
                 break
     script_subs["SRCROOT"] = source_root
+    if "SOURCE_ROOT" not in script_subs:
+        script_subs["SOURCE_ROOT"] = source_root
+        script_subs[None] = subs.get(None, []) + ["SOURCE_ROOT"]
     script_subs["PROJECT_DIR"] = source_root
     script_subs["DERIVED_FILE_DIR"] = derived_dir
     script_subs["TARGET_BUILD_DIR"] = derived_dir
@@ -2884,10 +2894,12 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
         if not script:
             continue
         unresolved_paths = []
-        outputs = _xcode_shell_phase_paths(phase, "outputPaths", "outputFileListPaths", script_subs, unresolved_paths)
+        missing_lists = []
+        list_entries = {}
+        outputs = _xcode_shell_phase_paths(phase, "outputPaths", "outputFileListPaths", script_subs, unresolved_paths, missing_lists, list_entries)
         source_outputs = [path for path in outputs if _xcode_is_source(path)]
         link_outputs = [path for path in outputs if path.endswith(".a") or path.endswith(".dylib") or path.endswith(".o")]
-        script_inputs = _xcode_shell_phase_paths(phase, "inputPaths", "inputFileListPaths", script_subs, unresolved_paths)
+        script_inputs = _xcode_shell_phase_paths(phase, "inputPaths", "inputFileListPaths", script_subs, unresolved_paths, missing_lists, list_entries)
         resource_folder = script_subs.get("UNLOCALIZED_RESOURCES_FOLDER_PATH") or ""
         resource_prefix = target_build_dir + "/" + resource_folder if resource_folder else ""
         if resource_prefix and ("cp " in script or "ditto " in script):
@@ -2900,7 +2912,7 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
                             # file packaged that way lands inside a folder of its name.
                             if not host_file_exists(_xcode_abs(input)):
                                 structured_resource_inputs.append(input)
-        inputs = [path for path in script_inputs if not path.startswith("/") and not _xcode_is_dsym_bundle_path(path, script_subs)]
+        inputs = [path for path in script_inputs if not path.startswith("/") and not _apple_is_toolchain_text(path) and not _xcode_is_dsym_bundle_path(path, script_subs)]
         env = {}
         for key in script_subs:
             if key == None:
@@ -2918,7 +2930,6 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
             "PRODUCT_NAME": script_subs.get("PRODUCT_NAME") or target_name,
             "PROJECT": project_name,
             "PROJECT_NAME": project_name,
-            "SOURCE_ROOT": script_subs["SRCROOT"],
             "CONFIGURATION": script_subs.get("CONFIGURATION") or "Debug",
             "ACTION": "build",
         })
@@ -2930,9 +2941,10 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
         direct_inputs = _xcode_shell_phase_paths(phase, "inputPaths", "", script_subs)
         direct_outputs = _xcode_shell_phase_paths(phase, "outputPaths", "", script_subs)
         for index, path in enumerate(direct_inputs):
-            env["SCRIPT_INPUT_FILE_" + str(index)] = path if path.startswith("/") else workspace_root_path + path
+            env["SCRIPT_INPUT_FILE_" + str(index)] = path if path.startswith("/") or _apple_is_toolchain_text(path) else workspace_root_path + path
         env["SCRIPT_INPUT_FILE_COUNT"] = str(len(direct_inputs))
         file_lists = []
+        resolved_lists = {}
         unresolved_file_lists = []
         external_file_list = False
         for direction, key in [("INPUT", "inputFileListPaths"), ("OUTPUT", "outputFileListPaths")]:
@@ -2944,8 +2956,9 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
             lists = [_xcode_script_path(value, script_subs) for value in (phase.get(key) or [])]
             env["SCRIPT_" + direction + "_FILE_LIST_COUNT"] = str(len(lists))
             for index, path in enumerate(lists):
-                env["SCRIPT_" + direction + "_FILE_LIST_" + str(index)] = path if path.startswith("/") else workspace_root_path + path
-                if path and not path.startswith("/"):
+                if path in list_entries:
+                    resolved_lists["SCRIPT_" + direction + "_FILE_LIST_" + str(index)] = list_entries[path]
+                if path and not path.startswith("/") and path not in missing_lists:
                     file_lists.append(path)
                 else:
                     external_file_list = True
@@ -2981,6 +2994,10 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
                 phase.get("alwaysOutOfDate") != "1" and phase.get("basedOnDependencyAnalysis") != "0"
             ),
         }
+        if missing_lists:
+            action["missing_file_lists"] = missing_lists
+        if resolved_lists:
+            action["resolved_file_lists"] = resolved_lists
         if phase_tools:
             action["artifact_tools"] = phase_tools
         encoded = _json_encode(action)
@@ -4032,163 +4049,6 @@ def _xcode_swift_package_depends_on_macro(target, identity, target_ids, product_
             return True
     return False
 
-def _xcode_swift_bare_regex_end(source, start):
-    if start > 0 and source[start - 1] not in b" \t\r\n([{=,:;" and source[start - 2:start] != b"*/":
-        return 0
-    if start + 1 == len(source) or source[start + 1] in b" \t\r\n/*":
-        return 0
-    slash, backslash = ord("/"), ord("\\")
-    open_class, close_class = ord("["), ord("]")
-    open_group, close_group = ord("("), ord(")")
-    escaped = False
-    classes = 0
-    groups = 0
-    trailing_space = False
-    for index in range(start + 1, len(source)):
-        ch = source[index]
-        if ch in b"\r\n":
-            return 0
-        if escaped:
-            escaped = False
-            trailing_space = False
-        elif ch == slash:
-            return index + 1 if not classes and not groups and not trailing_space and (index + 1 == len(source) or source[index + 1] not in b"/*") else 0
-        else:
-            if ch == open_class:
-                classes += 1
-            elif ch == close_class and classes:
-                classes -= 1
-            elif not classes and ch == open_group:
-                groups += 1
-            elif not classes and ch == close_group:
-                groups -= 1
-                if groups < 0:
-                    return 0
-            escaped = ch == backslash
-            trailing_space = ch in b" \t"
-    return 0
-
-def _xcode_swift_delimiter_suffix_matches(source, cursor, delimiter):
-    if cursor + len(delimiter) > len(source):
-        return False
-    for offset in range(1, len(delimiter)):
-        if source[cursor + offset] != delimiter[offset]:
-            return False
-    return True
-
-def _xcode_swift_import_source(source, strip_inline_strings = False):
-    if "/" not in source and '"""' not in source and (not strip_inline_strings or '"' not in source):
-        return source
-    # Swift's delimiters are ASCII. Byte offsets avoid rescanning the prefix
-    # for every lookup, and retained spans still start and end at UTF-8 boundaries.
-    source = bytes(source)
-    length = len(source)
-    newline, slash, star, quote, hash_sign, backslash = ord("\n"), ord("/"), ord("*"), ord('"'), ord("#"), ord("\\")
-    open_group, close_group = ord("("), ord(")")
-    parts = []
-    start = 0
-    cursor = 0
-    block_depth = 0
-    line_comment = False
-    closing_quote = b""
-    escape = b""
-    hashes = 0
-    interpolations = []
-    for _ in range(length):
-        if cursor >= length:
-            break
-        ch = source[cursor]
-        if block_depth:
-            if ch == newline:
-                parts.append("\n")
-            elif ch in b"/*" and cursor + 1 < length:
-                following = source[cursor + 1]
-                if ch == slash and following == star:
-                    block_depth += 1
-                    cursor += 2
-                    continue
-                if ch == star and following == slash:
-                    block_depth -= 1
-                    cursor += 2
-                    if block_depth == 0 and not interpolations:
-                        start = cursor
-                    continue
-        elif line_comment:
-            if ch == newline:
-                line_comment = False
-                if interpolations:
-                    parts.append("\n")
-                else:
-                    start = cursor
-        elif closing_quote:
-            if ch == closing_quote[0] and _xcode_swift_delimiter_suffix_matches(source, cursor, closing_quote):
-                cursor += len(closing_quote)
-                closing_quote = b""
-                if not interpolations:
-                    start = cursor
-                continue
-            if ch == backslash and _xcode_swift_delimiter_suffix_matches(source, cursor, escape):
-                cursor += len(escape)
-                if closing_quote[0] != slash and cursor < length and source[cursor] == open_group:
-                    interpolations.append([closing_quote, escape, 1])
-                    closing_quote = b""
-                cursor += 1
-                continue
-            if ch == newline:
-                parts.append("\n")
-        elif ch == hash_sign:
-            hashes += 1
-        else:
-            if ch == slash:
-                if hashes:
-                    if not interpolations:
-                        parts.extend([str(source[start:cursor - hashes]), " "])
-                    closing_quote = b"/" + b"#" * hashes
-                    escape = b"\\"
-                else:
-                    following = source[cursor + 1] if cursor + 1 < length else 0
-                    if following == slash:
-                        if not interpolations:
-                            parts.append(str(source[start:cursor]))
-                        line_comment = True
-                    elif following == star:
-                        if not interpolations:
-                            parts.extend([str(source[start:cursor]), " "])
-                        block_depth = 1
-                        cursor += 2
-                        continue
-                    else:
-                        regex_end = _xcode_swift_bare_regex_end(source, cursor)
-                        if regex_end:
-                            if not interpolations:
-                                parts.extend([str(source[start:cursor]), " "])
-                                start = regex_end
-                            cursor = regex_end
-                            continue
-            elif ch == quote:
-                if not interpolations:
-                    parts.extend([str(source[start:cursor - hashes]), " "])
-                delimiter = b'"""' if source[cursor:cursor + 3] == b'"""' else b'"'
-                closing_quote = delimiter + b"#" * hashes
-                escape = b"\\" + b"#" * hashes
-                cursor += len(delimiter)
-                hashes = 0
-                continue
-            elif interpolations:
-                if ch == open_group:
-                    interpolations[-1][2] += 1
-                elif ch == close_group:
-                    interpolations[-1][2] -= 1
-                    if interpolations[-1][2] == 0:
-                        closing_quote, escape, _depth = interpolations.pop()
-                elif ch == newline:
-                    parts.append("\n")
-            hashes = 0
-        cursor += 1
-    if not block_depth and not line_comment and not closing_quote and not interpolations:
-        parts.append(str(source[start:]))
-    return "".join(parts)
-
 def _xcode_swift_imports(sources, public_only = False):
     modules = []
     for source in sources:
@@ -4201,33 +4061,6 @@ def _xcode_swift_imports(sources, public_only = False):
             contents = _xcode_swift_import_source(contents)
         _xcode_collect_swift_source_imports(contents, modules, public_only = public_only)
     return modules
-
-def _xcode_collect_swift_source_imports(contents, modules, public_only = False):
-    modifiers = []
-    pending = []
-    for line in contents.split("\n"):
-        words = pending + [word for word in line.strip().replace("\t", " ").split(" ") if word]
-        pending = []
-        if public_only and all([word in ["public", "package", "internal", "fileprivate", "private", "@_exported", "@_implementationOnly", "@preconcurrency", "@testable"] for word in words]):
-            modifiers.extend(words)
-            continue
-        prefix = modifiers
-        modifiers = []
-        if "import" not in words:
-            continue
-        index = words.index("import")
-        if public_only and [word for word in prefix + words[:index] if word != "@preconcurrency"] not in [[], ["public"], ["@_exported"]]:
-            continue
-        module_index = index + 1
-        if module_index < len(words) and words[module_index] in ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func"]:
-            module_index += 1
-        if module_index == len(words):
-            pending = prefix + words
-            continue
-        if module_index < len(words):
-            module = words[module_index].split(".")[0].strip("`")
-            if module and module not in modules:
-                modules.append(module)
 
 def _xcode_swift_identifier(value):
     if not value or not (value[0].isalpha() or value[0] == "_"):
@@ -4309,7 +4142,7 @@ def _xcode_swift_package_name_flags(package):
         return []
     return ["-package-name", package["info"].get("name") or package["identity"]]
 
-def _xcode_swift_package_target_flags(target, platform, default_language_mode, enabled_traits = [], configuration = "debug", swift_source_count = 0):
+def _xcode_swift_package_target_flags(target, platform, default_language_mode, enabled_traits = [], configuration = "debug", swift_source_count = 0, suppress_warnings = False):
     swift_flags = []
     clang_flags = []
     clang_options = {"c": [], "cxx": []}
@@ -4366,6 +4199,21 @@ def _xcode_swift_package_target_flags(target, platform, default_language_mode, e
             framework = (kind.get("linkedFramework") or {}).get("_0") or ""
             if framework:
                 link_flags.extend(["-framework", framework])
+    if suppress_warnings:
+        # Swift rejects warning severity overrides alongside -suppress-warnings.
+        filtered = []
+        skip = False
+        for index, flag in enumerate(swift_flags):
+            if skip:
+                skip = False
+            elif flag in ["-Xcc", "-Xclang-linker", "-Xlinker", "-Xlinker-driver", "-Xfrontend", "-Xllvm"]:
+                filtered.extend(swift_flags[index:index + 2])
+                skip = True
+            elif flag in ["-Werror", "-Wwarning"]:
+                skip = True
+            elif flag not in ["-warnings-as-errors", "-no-warnings-as-errors", "-suppress-warnings"]:
+                filtered.append(flag)
+        swift_flags = filtered + ["-suppress-warnings"]
     if not any([flag in swift_flags for flag in ["-whole-module-optimization", "-wmo", "-Owholemodule"]]):
         swift_flags = ["-enable-batch-mode"] + swift_flags
         if _apple_swift_driver_job_value(swift_flags, start = 0) == None:
@@ -4791,8 +4639,10 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
             default_language_mode = _xcode_swift_package_language_mode(package)
             testing_imports = _xcode_detect_xctest_usage(sources, contents = contents)
             swift_source_count = len(_filter_swift_sources(sources))
+            pin = package.get("pin") or {}
+            suppress_warnings = not pin.get("root") and pin.get("kind") in ["remoteSourceControl", "localSourceControl", "registry"]
             if target_type == "macro":
-                flags = _xcode_swift_package_target_flags(target, "macos", default_language_mode, package_traits, package_configuration, swift_source_count)
+                flags = _xcode_swift_package_target_flags(target, "macos", default_language_mode, package_traits, package_configuration, swift_source_count, suppress_warnings)
                 build_tools = []
                 if has_build_tools:
                     spec = _xcode_swift_package_build_tools_spec(ctx, package, package_infos, name, target_id, package_traits, "tools", "macos", package_host_minimum_os, "simulator", configuration, {}, _xcode_swift_package_plugin_plan(package, package_infos, target, target_ids, product_ids, "macos", resolved_traits, plugin_descriptions))
@@ -4855,7 +4705,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                 aliases = (host_module_aliases if variant["role"] == "tools" else module_aliases).get((identity.lower(), name)) or {}
                 module_name = aliases.get(name) or name
                 alias_flags = [flag for old, new in sorted(aliases.items()) for flag in ["-module-alias", old + "=" + new]]
-                flags = _xcode_swift_package_target_flags(target, variant_platform, default_language_mode, package_traits, package_configuration, swift_source_count)
+                flags = _xcode_swift_package_target_flags(target, variant_platform, default_language_mode, package_traits, package_configuration, swift_source_count, suppress_warnings)
                 clang_standards = {"c": [], "cxx": []}
                 for language, key in [("c", "cLanguageStandard"), ("cxx", "cxxLanguageStandard")]:
                     standard = package["info"].get(key)
@@ -6749,7 +6599,7 @@ def _xcode_library_attrs(ctx, target, settings, subs, platform, files):
     attrs["emit_dsym"] = _xcode_swift_debug_symbols(settings, subs)
     if _xcode_scalar(settings.get("ENABLE_TESTABILITY")).upper() == "YES" or _xcode_scalar(settings.get("SWIFT_ENABLE_TESTABILITY")).upper() == "YES":
         attrs["enable_testing"] = True
-    xctest_flavor = _xcode_detect_xctest_usage(files["sources"])
+    xctest_flavor = _xcode_detect_xctest_usage([src for src in files["sources"] if src not in files["generated"] or host_file_exists(_xcode_abs(src))])
     if xctest_flavor.get("xctest"):
         attrs["xctest_support"] = True
     if xctest_flavor.get("swift_testing"):
@@ -8209,6 +8059,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     intents = _xcode_intent_sources(ctx, files["intent_definitions"], output_name)
     string_symbols = _xcode_string_catalog_sources(ctx, files["resources"], files["sources"] if kind != "bundle" else [], settings, output_name)
     files["sources"] = _unique(files["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"])
+    files["generated"] = {path: True for path in shell_scripts["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"]}
     direct_deps = _unique(_xcode_target_dependencies(objects, target, platform) + _xcode_framework_product_dependencies(objects, target, name_to_id, native_by_name, platform))
     is_test = kind == "test"
     dep_names = _xcode_transitive_deps(objects, direct_deps, name_to_id, native_by_name, platform) if is_test else direct_deps
@@ -8376,6 +8227,9 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         if modulemap_headers:
             attrs["modulemap_headers"] = modulemap_headers
 
+    if _filter_swift_sources(shell_scripts["sources"]) and _apple_execution_os() == "macos":
+        if spec_kind == "apple_test_bundle" or (spec_kind in ["apple_library", "apple_framework"] and _xcode_scalar(settings.get("ENABLE_TESTING_SEARCH_PATHS")).upper() == "YES"):
+            attrs["_xcode_generated_test_imports"] = True
     prebuild_actions = shell_scripts["actions"] + data_models["actions"] + intents["actions"] + string_symbols["actions"]
     if prebuild_actions:
         attrs["prebuild_actions"] = prebuild_actions
@@ -8410,12 +8264,11 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
 
     # Apple compilation adds prebuild outputs itself. Only checkout sources
     # must exist when package expansion validates the graph.
-    generated = {path: True for path in shell_scripts["sources"] + data_models["sources"] + intents["sources"] + string_symbols["sources"]}
     spec = {
         "name": sanitized,
         "kind": spec_kind,
         "deps": _unique(deps),
-        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"] + metal_sources if path not in generated],
+        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"] + metal_sources if path not in files["generated"]],
         "attrs": attrs,
     }
     if shell_scripts["artifact_tools"]:

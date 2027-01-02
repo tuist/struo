@@ -43,6 +43,7 @@ mod provider;
 mod readiness;
 mod recovery;
 mod remote_lookup;
+mod restored;
 mod runner;
 
 use self::legacy_outputs::capture_step;
@@ -64,7 +65,7 @@ use self::lowering::{
     generated_input_children, materialize_declared_arg_files, missing_declared_inputs,
     prepare_declared_action_with_inputs, resolve_available_input, workspace_path,
 };
-pub(super) use self::recovery::{Producers, Repair};
+pub(super) use self::recovery::{lookup_may_recover, Producers, Repair};
 pub(super) use self::runner::run_declared_actions_with;
 pub(super) use self::worker_lease::WorkerLease;
 
@@ -86,6 +87,7 @@ enum ResolvePhase {
 #[derive(Clone)]
 struct DeclaredActionRun<'a> {
     phase: ResolvePhase,
+    observations: &'a struo_frontend::analysis::AnalysisObservations,
     workspace: &'a Path,
     cache: &'a CacheProvider,
     module_source_digest: Digest,
@@ -1009,13 +1011,22 @@ async fn run_declared_action<'a>(
     mut run: DeclaredActionRun<'a>,
 ) -> Result<Option<DeclaredActionOutcome>> {
     let reads_private = run.producers.reads_private(run.target_id, &run.declared);
+    anyhow::ensure!(
+        run.declared.sandbox.as_deref() != Some("read-only-workspace")
+            || run.declared.local_state.is_none(),
+        "read-only-workspace cannot use managed local state"
+    );
     let Some(state) = run
         .declared
         .local_state
         .clone()
         .filter(|state| !state.args.is_empty())
     else {
-        let private = reads_private || run.declared.local_state.is_some();
+        // The original workspace is visible beyond the declared inputs. Keep
+        // captures on this machine, even when a shared cache is configured.
+        let private = reads_private
+            || run.declared.local_state.is_some()
+            || run.declared.is_workspace_capture();
         return Box::pin(run_planned_action(run, private)).await;
     };
     let producers = run.producers;
@@ -1087,6 +1098,7 @@ async fn run_planned_action(
 ) -> Result<Option<DeclaredActionOutcome>> {
     let DeclaredActionRun {
         phase,
+        observations,
         workspace,
         cache,
         module_source_digest,
@@ -1214,6 +1226,11 @@ async fn run_planned_action(
         sandbox,
     )
     .with_context(|| format!("building action {index} for {target_id} ({identifier_for_error})"))?;
+    let stale_capture = declared.is_workspace_capture() && !observations.capture_inputs_hold();
+    if stale_capture && phase == ResolvePhase::Lookup {
+        return Ok(None);
+    }
+    let cacheable = cacheable && !stale_capture;
     let mut action = prepared.action;
     // A remote worker pins its own roots when the action is placed, so only
     // a local run hashes this host's installations, under the preparation
@@ -1542,6 +1559,7 @@ async fn run_cacheable_declared_action(
         .await;
         if matches!(outcome.cache, struo_core::CacheState::Miss) {
             append_redirected_output(context.workspace, &mut message, declared).await;
+            restored::explain(&context, &mut message);
         }
         return Err(ActionExecutionFailure {
             message,
@@ -1620,14 +1638,8 @@ fn record_producer(
     if result.outputs.is_empty() {
         return;
     }
-    let sources = context
-        .input_fingerprint
-        .components
-        .iter()
-        .filter(|component| component.category == "source")
-        .map(|component| (component.label.as_str(), component.digest))
-        .collect::<Vec<_>>();
-    let action = match context.producers.store_action(action, digest, &sources) {
+    let inputs = source_check::keyed(context);
+    let action = match context.producers.store_action(action, digest, &inputs) {
         Ok(action) => action,
         Err(error) => {
             tracing::warn!(%digest, error = %error, "could not keep action for recovery");
@@ -1646,6 +1658,11 @@ fn record_producer(
                 .map(|(path, input)| (path.clone(), input.blob_digest)),
         );
     }
+    inputs.extend(
+        pending_outputs::outputs_read_by(declared, context.available_inputs)
+            .into_iter()
+            .map(|(path, input)| (path.clone(), input.blob_digest)),
+    );
     if declared.depends_on_prior_actions {
         inputs.extend(
             context
@@ -1710,9 +1727,28 @@ fn resolve_fetch_response_action<'a>(
                 ..
             }
         ) {
-            if let Some(result) =
-                struo_core::lookup_retained_observation(action, context.cache).await?
-            {
+            let recalled = if context.producers.may_start_over() {
+                struo_core::recall_retained_observation(action, context.workspace, context.cache)
+                    .await
+            } else {
+                None
+            };
+            let result = if recalled.is_some() {
+                recalled
+            } else {
+                let found = struo_core::lookup_retained_observation(action, context.cache).await?;
+                if let Some(found) = &found {
+                    struo_core::remember_retained_observation(
+                        action,
+                        context.workspace,
+                        context.cache,
+                        found,
+                    )
+                    .await;
+                }
+                found
+            };
+            if let Some(result) = result {
                 context.claim_worker().await;
                 return Ok((
                     struo_core::Outcome {
@@ -1745,6 +1781,14 @@ fn resolve_fetch_response_action<'a>(
         if let Some(cache) = context.source_digest_cache {
             cache.record_outputs(&outcome.result, context.workspace);
         }
+        // An older answer would send the next build to content that is gone.
+        struo_core::remember_retained_observation(
+            action,
+            context.workspace,
+            context.cache,
+            &outcome.result,
+        )
+        .await;
         Ok((outcome, pending_outputs::Restoration::default()))
     })
 }
@@ -1935,6 +1979,7 @@ async fn probe_cached_action(
             continue;
         };
         next += 1;
+        let elsewhere = restored::unknown_here(context, &key).await;
         let lookup_started = std::time::Instant::now();
         let result = match reusable_result(context, &key).await {
             Err(error) if error.is_unavailable() => {
@@ -1963,6 +2008,9 @@ async fn probe_cached_action(
         };
         if valid && lint_report::check(context, &result).await.is_ok() {
             context.cache.prefetch_validated_outputs(&result);
+            if elsewhere {
+                context.producers.note_restored(context.target_id);
+            }
             // A reused earlier variant is the most recent one again, so the
             // edits that follow push out older results before this one.
             if let Some(discovery) = context.input_discovery.filter(|_| key != action_digest) {
@@ -2094,8 +2142,9 @@ async fn execute_declared_cache_miss(
         .filter(|_| !local_reuse::requires_state(declared))
         .map(|discovery| discovered_inputs::keyed(declared, discovery));
     let validated = keyed.as_ref().unwrap_or(declared);
-    let validation = context
-        .private
+    // Stateless captures use SourceCheck below: edits bypass publication
+    // without invalidating any managed state or failing the build.
+    let validation = (context.private && !declared.is_workspace_capture())
         .then(|| local_reuse::before_execution(context, validated))
         .transpose()?;
     let inputs_ms = started.elapsed().as_millis() - setup_ms;
@@ -2623,6 +2672,7 @@ async fn uncacheable_action_failure(
             ),
         };
     }
+    restored::explain(context, &mut message);
     ActionExecutionFailure {
         message,
         target: context.target_id.to_owned(),

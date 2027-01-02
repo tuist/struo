@@ -181,8 +181,10 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
         let AnalysisResult {
             mut actions,
             provider,
+            observations,
             ..
         } = analysis;
+        let observations = &observations;
         let local_tools = producers
             .execution()
             .map(struo_core::Executor::from_binding)
@@ -212,6 +214,8 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
             .filter(|_| verb == "lint")
             .map(str::to_owned);
         let lint_report = lint_report.as_deref();
+        let user_command = provider.get("user_command") == Some(&serde_json::Value::Bool(true));
+        producers.follow_restored(target, user_command);
         let provider = SharedProvider::from(provider);
         if let Some(pipeline) = pipeline {
             pipeline.register(
@@ -326,6 +330,10 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                 let expansion = expansion?;
                 let mut expanded = expansion.actions;
                 anyhow::ensure!(
+                    expanded.iter().all(|action| !action.is_workspace_capture()),
+                    "cacheable read-only workspace captures must be declared during target analysis, not deferred expansion"
+                );
+                anyhow::ensure!(
                     expanded
                         .iter()
                         .all(|action| action.ready_outputs.is_empty()),
@@ -384,6 +392,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                             }
                             Box::pin(run_declared_action(DeclaredActionRun {
                                 phase: ResolvePhase::Lookup,
+                                observations,
                                 workspace,
                                 cache,
                                 module_source_digest,
@@ -470,6 +479,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                                 .operation
                                 .as_ref()
                                 .is_some_and(DeclaredActionOperation::is_bookkeeping);
+                            let repeats = producers.already_reported(&target.label.id);
                             let policy = super::CachedResultPolicy::for_action(&declared, count);
                             let identifier = declared.identifier.clone();
                             let display_name = declared.display_name.clone();
@@ -478,7 +488,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                             let history = declared.history.clone();
                             let action_index = u32::try_from(index + offset).unwrap_or(u32::MAX);
                             let worker = WorkerLease::new(workers, |worker_id| {
-                                if let Some(bus) = event_bus.filter(|_| reported) {
+                                if let Some(bus) = event_bus.filter(|_| reported && !repeats) {
                                     struo_session::bus_events::action_attempt_started(
                                         bus,
                                         &target.label.id,
@@ -507,6 +517,7 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                             let run: futures::future::BoxFuture<'_, _> =
                                 Box::pin(run_declared_action(DeclaredActionRun {
                                     phase,
+                                    observations,
                                     workspace,
                                     cache,
                                     module_source_digest,
@@ -569,10 +580,13 @@ pub(in crate::analysis) fn run_declared_actions_with<'a>(
                                         }),
                                 };
                             let failed = outcome.is_err() || exit_code != 0;
-                            if let Some(bus) = event_bus.filter(|_| reported || failed) {
+                            let starts_over = producers.may_start_over()
+                                && outcome.as_ref().is_err_and(super::lookup_may_recover);
+                            let news = failed || (reported && !(repeats && was_cached));
+                            if let Some(bus) = event_bus.filter(|_| news && !starts_over) {
                                 // A reported action announced its start when
                                 // it took its lane.
-                                if !reported {
+                                if !reported || repeats {
                                     struo_session::bus_events::action_attempt_started(
                                         bus,
                                         &target.label.id,

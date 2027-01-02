@@ -1,0 +1,1 @@
+Run a simulated build in New York. Switch cities and see what the next agent can reuse from Dublin’s cache.

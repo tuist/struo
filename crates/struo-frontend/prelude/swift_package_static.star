@@ -3,7 +3,7 @@ def _swiftpm_static_reject():
 
 def _swiftpm_static_tokens(source):
     if len(source) > 65536 or any([char not in "\n\t" and (char < " " or char > "~") for char in source.elems()]):
-        _swiftpm_static_reject()
+        return []
     tokens = []
     index = 0
     for _ in range(len(source)):
@@ -18,10 +18,10 @@ def _swiftpm_static_tokens(source):
         elif character == '"':
             end = source.find('"', index + 1)
             if end < 0:
-                _swiftpm_static_reject()
+                return []
             value = source[index + 1:end]
             if "\\" in value or any([char < " " or char > "~" for char in value.elems()]):
-                _swiftpm_static_reject()
+                return []
             tokens.append(("string", value))
             index = end + 1
         elif character in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_":
@@ -36,10 +36,33 @@ def _swiftpm_static_tokens(source):
             tokens.append(("token", character))
             index += 1
         else:
-            _swiftpm_static_reject()
+            return []
         if len(tokens) > 4096:
-            _swiftpm_static_reject()
+            return []
     return tokens + [("token", "EOF")]
+
+def _swiftpm_literal_manifest(source):
+    tokens = _swiftpm_static_tokens(source)
+    prefix = ["import", "PackageDescription", "let", "package", "=", "Package", "("]
+    if tokens[:len(prefix)] != [("token", word) for word in prefix] or tokens[-2] != ("token", ")"):
+        return False
+    # SwiftPM still parses and validates the full declaration on a miss.
+    members = [
+        "library", "executable", "target", "executableTarget", "testTarget", "systemLibrary", "binaryTarget",
+        "package", "product", "byName", "exact", "upToNextMajor", "upToNextMinor", "macOS", "iOS", "tvOS",
+        "watchOS", "visionOS", "linux", "windows", "android", "when", "define", "linkedLibrary", "linkedFramework",
+        "process", "copy", "enableUpcomingFeature", "enableExperimentalFeature", "swiftLanguageMode", "v5", "v6",
+        "static", "dynamic", "debug", "release",
+    ]
+    for i in range(len(prefix), len(tokens) - 1):
+        kind, word = tokens[i]
+        if kind == "string" or word in ["[", "]", "(", ")", ":", ",", ".", "true", "false", "nil"]:
+            continue
+        if tokens[i + 1] == ("token", ":"):
+            continue
+        if tokens[i - 1] != ("token", ".") or not (word in members or (word.startswith("v") and word[1:].replace("_", "").isdigit())):
+            return False
+    return True
 
 def _swiftpm_static_take(tokens, cursor, expected):
     if tokens[cursor[0]][1] != expected or tokens[cursor[0]][0] != "token":
@@ -123,6 +146,8 @@ def _swiftpm_static_manifest(source):
         _swiftpm_static_reject()
     modern = [int(part) for part in tools.split(".")[:2]] >= [5, 2]
     tokens = _swiftpm_static_tokens(source)
+    if not tokens:
+        _swiftpm_static_reject()
     cursor = [0]
     for token in ["import", "PackageDescription", "let", "package", "="]:
         _swiftpm_static_take(tokens, cursor, token)

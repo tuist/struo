@@ -705,7 +705,7 @@ pub(crate) fn matching_target_kind_schemas(
         .collect::<Vec<_>>();
     if families.len() == 1 {
         let family = families[0];
-        schemas.retain(|schema| target_kind_family(schema) == family.as_str());
+        schemas.retain(|schema| matches_target_kind_family(schema, family));
         return Ok(schemas);
     }
     if !families.is_empty() {
@@ -722,7 +722,7 @@ pub(crate) fn matching_target_kind_schemas(
         schemas.retain(|schema| {
             families
                 .iter()
-                .any(|family| target_kind_family(schema) == family.as_str())
+                .any(|family| matches_target_kind_family(schema, family))
                 || target_kind_matches_terms(schema, &specific_terms)
         });
         return Ok(schemas);
@@ -771,6 +771,12 @@ fn generic_target_kind_query_term(term: &str) -> bool {
 
 fn target_kind_family(schema: &struo_frontend::TargetKindSchema) -> &str {
     schema.kind.split('_').next().unwrap_or(&schema.kind)
+}
+
+fn matches_target_kind_family(schema: &struo_frontend::TargetKindSchema, family: &str) -> bool {
+    target_kind_family(schema) == family
+        || (schema.verbs.iter().any(|verb| verb.name == "test")
+            && schema.tools.iter().any(|tool| tool.name == family))
 }
 
 fn target_kind_segments(schema: &struo_frontend::TargetKindSchema) -> impl Iterator<Item = &str> {

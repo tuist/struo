@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Struo Play · Channel guide</title>
+  <meta name="description" content="Turn the dial to explore interactive experiments from Struo.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://play.struo.run/">
+  <meta property="og:title" content="Struo Play">
+  <meta property="og:description" content="Turn the dial to explore interactive experiments from Struo.">
+  <meta property="og:image" content="https://play.struo.run/struo-play.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A retro TV showing Struo Play over a colorful test pattern on channel 01.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="/tv.css">
+  <script src="/channels.js" defer></script>
+</head>
+<body>
+  <main>
+    <section id="tv" aria-label="Struo Play television">
+      <div class="bezel">
+        <div id="screen">
+          <div id="guide">
+            <div class="test-card">
+              <div class="bars"></div>
+              <h1>Struo <span>Play</span></h1>
+            </div>
+            <h2>Channel guide</h2>
+            <ol><!-- experiments --></ol>
+          </div>
+          <canvas width="240" height="240" hidden aria-hidden="true"></canvas>
+        </div>
+      </div>
+      <div class="controls">
+        <a class="badge" href="https://struo.run" aria-label="Struo home"><img src="/struo-mark.webp" alt="">Struo</a>
+        <output aria-live="polite">CH 00</output>
+        <div class="scale"><button id="dial" aria-label="Turn dial to next channel" title="Next channel"></button></div>
+        <div class="keys">
+          <button id="prev" aria-label="Previous channel">−</button>
+          <button id="next" aria-label="Next channel">+</button>
+        </div>
+        <button id="home">Guide</button>
+        <div class="speaker"></div>
+        <button id="power" aria-label="Power" aria-pressed="true">⏻</button>
+      </div>
+    </section>
+    <footer>
+      <span id="hint">← → Switch channels</span>
+      <a id="open" href="https://struo.run">struo.run ↗</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -505,7 +505,10 @@ async fn arg_file_mutation_restores_its_cached_tree_before_execution() {
 
 #[tokio::test]
 async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
-    for later_reader in [false, true] {
+    for (later_reader, raw) in [(false, false), (true, false), (false, true)] {
+        if raw && cfg!(windows) {
+            continue;
+        }
         let workspace = tempfile::tempdir().unwrap();
         let cache_root = tempfile::tempdir().unwrap();
         let cache = CacheProvider::Local(struo_cas::Cas::open(cache_root.path()));
@@ -515,7 +518,16 @@ async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
             "inputs": ["seed"], "outputs": ["tree"], "identifier": "tree",
             "operation": {"kind": "copy_path", "sources": ["seed"], "destination": "tree", "mode": "tree"}
         })).unwrap();
-        let overlay = write("tree/item.txt", b"overlay bytes", true);
+        let overlay = if raw {
+            std::fs::write(workspace.path().join("replacement"), b"overlay bytes").unwrap();
+            serde_json::from_value(serde_json::json!({
+                "argv": ["/bin/cp", "replacement", "tree/item.txt"], "inputs": ["replacement"],
+                "outputs": ["tree/item.txt"], "identifier": "overlay", "cacheable": false
+            }))
+            .unwrap()
+        } else {
+            write("tree/item.txt", b"overlay bytes", true)
+        };
         let prefix = vec![tree, overlay];
         run(workspace.path(), &cache, prefix.clone()).await;
         std::fs::remove_dir_all(workspace.path().join("tree")).unwrap();
@@ -528,7 +540,7 @@ async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
         if later_reader {
             actions.push(copy("tree/item.txt", "read.txt", true));
         }
-        let outcome = run(workspace.path(), &cache, actions).await;
+        let outcome = run(workspace.path(), &cache, actions.clone()).await;
         assert_eq!(
             std::fs::read(workspace.path().join("copy/item.txt")).unwrap(),
             b"overlay bytes"
@@ -548,6 +560,15 @@ async fn a_reader_of_a_cached_tree_restores_the_overlays_inside_it() {
             std::fs::read(workspace.path().join("tree/item.txt")).unwrap(),
             b"overlay bytes"
         );
+        let unchanged = run(workspace.path(), &cache, actions).await;
+        if raw {
+            assert!(unchanged
+                .cached_results
+                .iter()
+                .any(|result| result.outputs.contains_key("copy")));
+        } else {
+            assert_eq!(unchanged.cache_state, EvidenceCacheState::Hit);
+        }
     }
 }
 
@@ -567,4 +588,59 @@ async fn miss_overwriting_cached_output_cannot_be_replaced_by_late_replay() {
         std::fs::read(workspace.path().join("prior.txt")).unwrap(),
         b"fresh"
     );
+}
+
+#[test]
+fn a_command_reads_the_outputs_behind_the_paths_it_names() {
+    let available = [
+        (".struo/out/lib/a.h", false),
+        (".struo/out/lib/b.h", false),
+        (".struo/out/library/c.h", false),
+        (".struo/out/My App/d.h", false),
+        (".struo/out/tree", false),
+        (".struo/out/own/e.h", true),
+        (".struo/out/last/f.h", false),
+    ]
+    .map(|(path, same_target)| {
+        let input = AvailableInput {
+            blob_digest: struo_cas::Digest::of_bytes(path.as_bytes()),
+            same_target,
+            materialized: false,
+        };
+        (path.to_string(), input)
+    })
+    .into();
+    let read = |arg: &str, sandbox: Option<&str>| {
+        let mut action = write("out", b"", false);
+        action.operation = None;
+        action.argv = vec!["cc".to_string(), arg.to_string()].into();
+        action.sandbox = sandbox.map(str::to_string);
+        super::outputs_read_by(&action, &available)
+            .into_keys()
+            .map(|path| path.trim_start_matches(".struo/out/").to_string())
+            .collect::<Vec<_>>()
+    };
+    for (arg, expected) in [
+        (".struo/out/lib", vec!["lib/a.h", "lib/b.h"]),
+        ("-I.struo/out/lib/", vec!["lib/a.h", "lib/b.h"]),
+        ("/work/.struo/out/lib/b.h", vec!["lib/b.h"]),
+        ("-I.struo/out/My App", vec!["My App/d.h"]),
+        (
+            "cat .struo/out/lib/a.h;ls .struo/out/library",
+            vec!["lib/a.h", "library/c.h"],
+        ),
+        ("dependency=.struo/out/tree/deep", vec!["tree"]),
+        ("(cat <.struo/out/lib/a.h)>log", vec!["lib/a.h"]),
+        (
+            ".struo/out/li:.struo/out/a:.struo/out/b:.struo/out/c:.struo/out/d:\
+             .struo/out/e:.struo/out/f:.struo/out/g:.struo/out/h:.struo/out/last",
+            vec!["last/f.h"],
+        ),
+        (".struo/out/own", vec![]),
+        (".struo/out/li", vec![]),
+        (".struo/out/", vec![]),
+    ] {
+        assert_eq!(read(arg, None), expected, "{arg}");
+        assert!(read(arg, Some("inputs")).is_empty(), "{arg}");
+    }
 }

@@ -18,6 +18,6 @@ an immutable replay facility.
 
 Read [Event-Driven Automation](/docs/guide/infrastructure/triggers) for the
 service integration model and current support status. A
-[Buildkite example adapter](/docs/guide/ci#run-triggers-from-buildkite) generates
+[Buildkite example adapter](/docs/guide/infrastructure/triggers/ci#buildkite) generates
 worker jobs from approved triggers through dynamic JSON pipelines. Tuist
 orchestration support is coming; no native service adapter is released yet.
