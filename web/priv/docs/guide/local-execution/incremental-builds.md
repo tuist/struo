@@ -66,7 +66,8 @@ Done  1 cached
 ```
 
 It doesn't check the libraries one by one, so this is the fastest build you can
-get.
+get. When Struo does have to check each target, you see all of them, each marked
+`cached`.
 
 On Linux, the first build starts a small background process that watches for
 changes, so the next one doesn't have to look at every file. It stops when you
@@ -115,7 +116,7 @@ STRUO_TARGET_OUTCOMES=0 struo build app
 
 | Variable | What Struo does when you set it to `0` |
 | --- | --- |
-| `STRUO_TARGET_OUTCOMES` | Checks a target's own steps again instead of accepting its last result as a whole. Steps whose inputs haven't changed still come from the cache. |
+| `STRUO_TARGET_OUTCOMES` | Checks a target's own steps again instead of accepting its last result as a whole. Steps whose inputs haven't changed still come from the cache, so the lines you see can stay the same. |
 | `STRUO_RESOLUTION_CACHE` | Reads your project files, such as package manifests, and works out the targets again. |
 | `STRUO_ANALYSIS_MEMO` | Works out the commands for each target again. |
 | `STRUO_TREE_DIGEST_CACHE` | Reads dependency directories in full instead of comparing file sizes and dates. |

@@ -157,7 +157,8 @@ platform(
 )
 ```
 
-`--config platform=linux_arm` applies all of them at once. Other `--config`
+`--config platform=linux_arm` applies all of them at once. In a `select`, match one of
+those values, such as `linux` or `mode=opt`, because the platform's own name isn't a branch. Other `--config`
 values apply after it, so `--config platform=linux_arm --config mode=dbg`
 builds for `linux_arm` in debug mode. An unknown platform fails with the list
 of declared ones.

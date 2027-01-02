@@ -6,7 +6,7 @@ All your projects share one local cache. Lowering the limit for one project can 
 
 ## See how much space it uses
 
-The cache is in `~/.cache/struo`, and not in your project. To keep it somewhere else, such as on a larger disk, set `XDG_CACHE_HOME` to another directory. Other programs use that variable too, and Struo then starts with an empty cache there.
+The cache is in `~/.cache/struo`, and not in your project. To keep it somewhere else, such as on a larger disk, set `XDG_CACHE_HOME` to another directory. Other programs use that variable too. Struo starts with an empty cache there, unless you move the `struo` directory to the new place first.
 
 Run this from your project directory. The `used` line shows the space your projects use together and the limit that applies here.
 

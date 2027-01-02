@@ -68,7 +68,7 @@ defmodule Mix.Tasks.Compile.StruoReference do
 
       Batches can arrive twice. Answer `ACK_DISPOSITION_REJECTED_STALE` when you already have all of a batch. Answer `ACK_DISPOSITION_NEEDS_RESYNC` when events are missing before it: Struo opens a new stream and asks `GetRunAck` where to continue. After `ACK_DISPOSITION_REJECTED_INVALID`, Struo stops reporting the run.
 
-      To test a server, stop it in the middle of a run, start it again, and check that it ends up with every event once.
+      To test a server once your adapter can reach it, stop it in the middle of a run, start it again, and check that it ends up with every event once.
 
       `LoopRunService` is separate. You need it only to run [loops](/guide/loops) on your server.
 
