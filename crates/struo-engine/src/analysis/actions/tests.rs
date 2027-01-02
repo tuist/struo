@@ -2563,13 +2563,13 @@ async fn action_result_completeness_checks_stream_and_output_blobs() {
     };
 
     assert!(
-        action_result_blobs_present(&result, workspace.path(), &cache, None)
+        action_result_blobs_present(&result, workspace.path(), &cache, None, false)
             .await
             .unwrap()
     );
     result.stderr = Some(missing);
     assert!(
-        !action_result_blobs_present(&result, workspace.path(), &cache, None)
+        !action_result_blobs_present(&result, workspace.path(), &cache, None, false)
             .await
             .unwrap()
     );
@@ -2596,7 +2596,7 @@ async fn matching_indexed_output_does_not_require_cached_blob() {
     digests.record_outputs(&result, workspace.path());
 
     assert!(
-        action_result_blobs_present(&result, workspace.path(), &cache, Some(&digests))
+        action_result_blobs_present(&result, workspace.path(), &cache, Some(&digests), false)
             .await
             .unwrap()
     );
