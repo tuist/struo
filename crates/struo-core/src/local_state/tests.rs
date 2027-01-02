@@ -46,6 +46,21 @@ async fn source_independence_compatibility_and_dirty_recovery() {
     recovered.commit().await.unwrap();
 }
 
+/// A process that another test is starting can briefly share a lock, so taking
+/// one that was just released may need a few attempts.
+async fn retry<T>(mut attempt: impl FnMut() -> Option<T>) -> T {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(value) = attempt() {
+                return value;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the lock was not released")
+}
+
 /// A command without an output directory leaves the link alone, and must not
 /// pass for the warm-up that used the state before it.
 #[cfg(unix)]
@@ -55,10 +70,7 @@ async fn only_the_last_holder_of_state_can_pass_for_a_leftover_warm_up() {
     let lock = async || {
         let path = ".struo/locks/local-execution-state/a.lock";
         let file = lock_file(&workspace.path().join(path)).unwrap();
-        // A process that another test is starting can briefly share the lock.
-        while try_lock(&file, true).is_err() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        retry(|| try_lock(&file, true).ok()).await;
         file
     };
     let warm_up = state.begin(A, "same", 0, false).await.unwrap();
@@ -688,10 +700,10 @@ async fn idle_state_opens_beside_stateless_builds_and_remembers_built_steps() {
     drop(state);
     let elsewhere = fs::File::open(workspace.path().join(".struo/locks/local-state-owner.lock"));
     let elsewhere = elsewhere.unwrap();
-    try_lock(&elsewhere, true).unwrap();
+    retry(|| try_lock(&elsewhere, true).ok()).await;
     assert!(open().is_none());
     drop(elsewhere);
-    let state = open().unwrap();
+    let state = retry(open).await;
     assert!(state.has_built(A) && !state.has_built(B));
 }
 
