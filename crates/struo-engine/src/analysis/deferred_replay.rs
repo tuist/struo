@@ -168,7 +168,7 @@ pub(super) fn archive_previous(directory: &Path, name: &str, incoming_key: &str)
         {
             let _ = std::fs::rename(directory.join(previous_pos), directory.join(archived_pos));
         }
-        prune_keyed(&archive_dir);
+        prune_keyed(&archive_dir, name);
     }
 }
 
@@ -179,7 +179,8 @@ fn remove_stored(directory: &Path, name: &str) {
     }
 }
 
-fn prune_keyed(archive_dir: &Path) {
+/// Keep the newest graphs of the kind stored as `name`.
+fn prune_keyed(archive_dir: &Path, name: &str) {
     let Ok(entries) = std::fs::read_dir(archive_dir) else {
         return;
     };
@@ -187,11 +188,14 @@ fn prune_keyed(archive_dir: &Path) {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let path = entry.path();
-            let name = path.file_name()?.to_str()?;
+            let stored = path.file_name()?.to_str()?;
             let is_json = path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
-            if !is_json || name.ends_with(".position.json") {
+            if !is_json
+                || stored.ends_with(".position.json")
+                || stored.ends_with(".partial.json") != (name == PARTIAL)
+            {
                 return None;
             }
             let modified = entry.metadata().ok()?.modified().ok()?;
@@ -721,8 +725,9 @@ impl ReplayState {
             clear_position(workspace, name);
             temporary.persist(&path)?;
             if complete {
-                let _ = std::fs::remove_file(directory.join(PARTIAL));
-                clear_position(workspace, PARTIAL);
+                // Leaves another derivation's progress under its own name.
+                archive_previous(&directory, PARTIAL, &self.key);
+                remove_stored(&directory, PARTIAL);
             }
             let bytes = std::fs::read(&path)?;
             *self.written.lock().expect("written snapshot lock") = Some(LocalSnapshot {
