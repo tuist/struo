@@ -55,7 +55,7 @@ pub use observation::{
 mod output_locks;
 pub use output_locks::{
     action_output_lock_paths, output_lock_paths, reserve_output_locks, reserve_validation_locks,
-    OutputLockAccess,
+    validation_batches, OutputLockAccess,
 };
 mod outputs;
 pub use outputs::capture_admitted as capture_outputs_admitted;
