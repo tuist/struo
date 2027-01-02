@@ -274,6 +274,12 @@ impl ExecutionPermit {
         self.leases.host.clone().with_lifetime_owner(self.clone())
     }
 
+    /// Let other work have the processors once the command itself is over. The
+    /// memory stays reserved until the last clone is dropped.
+    pub fn release_cpu_slots(&self) {
+        self.leases.host.release_cpu_slots();
+    }
+
     pub fn host_request(&self) -> &ResourceRequest {
         self.leases.host.request()
     }
