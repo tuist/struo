@@ -574,13 +574,14 @@ pub fn capture_output_file_uncompressed_with_workers<'a>(
 }
 
 /// The processor slots `lease` holds, topped up to `wanted` with reservations
-/// that are free right now.
+/// that are free right now. The caller's own thread counts as one even when the
+/// command gave its slots back.
 fn borrow_slots(
     base: Option<&crate::ResourcePermit>,
     lease: &crate::ExecutionPermit,
     wanted: usize,
 ) -> (usize, Vec<crate::ResourcePermit>) {
-    let mut slots = lease.host_request().cpu_slots;
+    let mut slots = lease.held_cpu_slots().max(1);
     let mut extra = Vec::new();
     while slots < wanted {
         let Some(more) = base
