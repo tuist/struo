@@ -571,26 +571,17 @@ pub async fn build(
     // own actions are cache hits. A receipt must never skip that work.
     if record.cache_state == EvidenceCacheState::Bypass || session.performed_uncached_work() {
         build_receipt::clear(workspace, target_id, sandbox, &resolved.path_suffix).await;
-        let duration_ms: u64 = started_at
-            .elapsed()
-            .as_millis()
-            .try_into()
-            .unwrap_or(u64::MAX);
         let written = match inventory {
             Some(inventory) => inventory.write().await,
             None => write_record(output, &record).await,
         };
-        if written.is_ok() {
-            bus_events::target_finished(
-                &bus,
-                target_id,
-                duration_ms,
-                &record.cache,
-                record.result.exit_code,
-            );
+        // The scheduler already reported the target.
+        let exit_code = if written.is_ok() {
+            record.result.exit_code
         } else {
-            bus_events::run_completed(&bus, 1);
-        }
+            1
+        };
+        bus_events::run_completed(&bus, exit_code);
         reporters.finish().await;
         written?;
         return Ok(ExitCode::SUCCESS);

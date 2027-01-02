@@ -41,6 +41,7 @@ custom = target_kind(
         attr("level", "string", disallowed_values = ["none"]),
         attr("count", "int"),
         attr("flags", "list<string>"),
+        attr("other", "list<str>"),
     ],
     providers = ["files"],
     verbs = [verb("build", ["default"])],
@@ -54,7 +55,7 @@ STAR
     write_custom_kind
     cat > "$WORKSPACE/struo.star" <<'STAR'
 load("custom.star", "custom")
-custom(name = "good", mode = "a", level = "x", count = 1, flags = select({"linux": ["x"], "default": []}))
+custom(name = "good", other = [1], mode = "a", level = "x", count = 1, flags = select({"linux": ["x"], "default": []}))
 custom(name = "bad", mode = "z", level = "none", count = "1", flags = select({"linux": [1], "default": []}))
 STAR
     build_both() {
@@ -68,6 +69,19 @@ STAR
     The error should include 'warning: bad: attribute `count` expects type `int`'
     The error should include 'warning: bad: attribute `flags` expects type `list<string>`'
     The error should not include 'warning: good'
+  End
+
+  It 'counts a target with a warning once'
+    write_custom_kind
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("custom.star", "custom")
+custom(name = "bad", mode = "z")
+STAR
+    When call struo build bad
+    The status should be success
+    The stdout should be present
+    The stderr should include 'warning: bad'
+    The stderr should include '1 built'
   End
 
   It 'restores a captured stream that the action does not list as an output'
