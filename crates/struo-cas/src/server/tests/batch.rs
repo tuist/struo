@@ -187,6 +187,17 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
     let reader = CacheProvider::remote(reader_root.path(), remote, RemoteAccess::ReadOnly);
     let loaded = reader.prefetch_action_bundle(&bundle_key).await.unwrap();
     assert_eq!(loaded, 4);
+    let local = reader.local_tier();
+    let other = |exit_code| ActionResult {
+        exit_code,
+        stdout: None,
+        stderr: None,
+        outputs: std::collections::BTreeMap::new(),
+    };
+    local
+        .put_action_result(&actions[0].0, &other(1))
+        .await
+        .unwrap();
     for (action, expected, blob) in &actions {
         let hit = reader
             .lookup_action_result_lazy(action)
@@ -207,4 +218,20 @@ async fn action_bundle_roundtrips_through_http_cache_server_in_one_lookup() {
     reader.prefetch_validated_outputs(&candidate.result);
     let file = reader.take_prefetched_file(&large).await.unwrap();
     assert_eq!(std::fs::read(file.file.path()).unwrap(), vec![42; 65536]);
+
+    // What the local cache keeps: a bundled result replaces the one that was
+    // there at the lookup, but not one stored after it.
+    local
+        .put_action_result(&actions[1].0, &other(2))
+        .await
+        .unwrap();
+    reader.flush_pending_mirrors().await;
+    for (action, expected) in [
+        (&actions[0].0, &actions[0].1),
+        (&actions[1].0, &other(2)),
+        (&actions[2].0, &actions[2].1),
+    ] {
+        let kept = local.lookup_action_result(action).await.unwrap().unwrap();
+        assert_eq!(&kept.result, expected);
+    }
 }
