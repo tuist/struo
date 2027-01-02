@@ -11,6 +11,7 @@ defmodule StruoSiteWeb.DocsLive do
 
   alias StruoSiteWeb.Docs
   alias StruoSiteWeb.Docs.Markdown
+  alias StruoSiteWeb.Docs.MovedHeadings
   alias StruoSiteWeb.Docs.OgImage
   alias StruoSiteWeb.Docs.Sidebar
   alias StruoSiteWeb.Endpoint
@@ -94,7 +95,12 @@ defmodule StruoSiteWeb.DocsLive do
       headings={@headings}
       markdown={@markdown}
     >
-      <article id={"docs-body-#{@slug_id}"} data-prose phx-hook="DocsContent">
+      <article
+        id={"docs-body-#{@slug_id}"}
+        data-prose
+        data-moved-headings={Jason.encode!(MovedHeadings.for_page(@current_slug))}
+        phx-hook="DocsContent"
+      >
         <%= if @status_item do %>
           <% [title, body] = split_title(@page.html) %>
           {raw(title)}

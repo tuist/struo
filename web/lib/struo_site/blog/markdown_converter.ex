@@ -24,11 +24,17 @@ defmodule StruoSite.Blog.MarkdownConverter do
                   render: [unsafe: true]
                 ] ++ @syntax_highlight
 
-  def convert(_path, body, _attributes, _options), do: render(body)
+  @with_heading_ids put_in(@mdex_options, [:extension, :header_id_prefix], "")
 
-  def render(markdown) do
+  # Published as a page of its own, so links can name its headings.
+  def convert(_path, body, _attributes, _options) do
+    html = render(body, @with_heading_ids)
+    Regex.replace(~r/<a[^>]*class="anchor"[^>]*><\/a>/, html, "")
+  end
+
+  def render(markdown, options \\ @mdex_options) do
     markdown
-    |> HTML.from_markdown!(@mdex_options)
+    |> HTML.from_markdown!(options)
     |> HTML.wrap_code_blocks()
   end
 end

@@ -2,6 +2,7 @@ defmodule StruoSiteWeb.Docs.ContentTest do
   use ExUnit.Case, async: true
 
   alias StruoSiteWeb.Docs
+  alias StruoSiteWeb.Docs.MovedHeadings
   alias StruoSiteWeb.Docs.Sidebar
 
   test "every documentation page appears in exactly one sidebar" do
@@ -53,6 +54,24 @@ defmodule StruoSiteWeb.Docs.ContentTest do
           failure = link_failure(pages, uri),
           not is_nil(failure) do
         "#{Path.relative_to(source, Docs.root())}: #{failure} #{href}"
+      end
+
+    assert failures == [], Enum.join(failures, "\n")
+  end
+
+  test "moved headings are gone from their page and lead to existing sections" do
+    ids = fn slug ->
+      {:ok, page} = Docs.get_page(segments(slug))
+      page.html |> Floki.parse_fragment!() |> Floki.attribute("[id]", "id")
+    end
+
+    failures =
+      for page <- MovedHeadings.pages(),
+          slug = "/docs/" <> page,
+          {heading, to} <- MovedHeadings.for_page(slug),
+          uri = URI.parse(to),
+          heading in ids.(slug) or (uri.fragment && uri.fragment not in ids.(uri.path)) do
+        "#{slug}##{heading} -> #{to}"
       end
 
     assert failures == [], Enum.join(failures, "\n")

@@ -143,6 +143,9 @@ defmodule StruoSiteWeb.PageControllerTest do
   test "the Bazel alternatives guide moved to the comparisons", %{conn: conn} do
     conn = get(conn, "/docs/guide/bazel-alternatives")
     assert redirected_to(conn, 301) == "/compare/bazel-alternatives"
+
+    page = build_conn() |> get("/compare/bazel-alternatives") |> html_response(200)
+    assert page =~ ~s(<h2 id="compare-struo-with-bazel-and-buck2">)
   end
 
   test "removed linter references redirect to the commands that replace them", %{conn: conn} do
