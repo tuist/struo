@@ -205,7 +205,7 @@ pub(super) async fn still_valid(
     source_digest_cache: Option<&SourceDigestCache>,
     discovery: &DeclaredInputDiscovery,
     result: &ActionResult,
-) -> Result<bool> {
+) -> struo_cas::Result<bool> {
     let Some(record) = result.outputs.get(&discovery.record) else {
         return Ok(false);
     };
@@ -408,7 +408,11 @@ pub(in crate::analysis) async fn recorded_paths(
     cache: &CacheProvider,
     record: &Digest,
 ) -> Result<Option<Vec<String>>> {
-    Ok(read_record(cache, record).await?.map(|recorded| {
+    let recorded = match read_record(cache, record).await {
+        Err(error) if error.is_unavailable() => return Ok(None),
+        recorded => recorded.context("reading discovered inputs")?,
+    };
+    Ok(recorded.map(|recorded| {
         recorded
             .into_keys()
             .filter(|path| path != CHECKOUT)
@@ -450,11 +454,11 @@ fn depfile_environment(text: &str) -> Vec<String> {
 async fn read_record(
     cache: &CacheProvider,
     record: &Digest,
-) -> Result<Option<BTreeMap<String, Digest>>> {
+) -> struo_cas::Result<Option<BTreeMap<String, Digest>>> {
     let bytes = match cache.get_blob(record).await {
         Ok(bytes) => bytes,
-        Err(error) if error.is_unavailable() || error.is_not_found() => return Ok(None),
-        Err(error) => return Err(error).context("reading discovered inputs"),
+        Err(error) if error.is_not_found() || error.is_corrupt() => return Ok(None),
+        Err(error) => return Err(error),
     };
     Ok(serde_json::from_slice(&bytes).ok())
 }
