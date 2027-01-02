@@ -328,6 +328,21 @@ fn generalize(mut receipt: BuildReceipt, workspace: &Path) -> Result<JsonValue, 
             None => return Err("a build input is workspace state"),
         }
     }
+    let described = |containing: &Path| {
+        outside.keys().any(|path| {
+            Path::new(path)
+                .canonicalize()
+                .is_ok_and(|path| path == containing)
+        })
+    };
+    if !outside
+        .values()
+        .flatten()
+        .filter_map(|fingerprint| fingerprint.containing())
+        .all(described)
+    {
+        return Err("a build input is described by a path in the workspace");
+    }
     receipt.host_paths = outside;
     receipt.command_environments.clear();
     receipt.source_digests.clear();
