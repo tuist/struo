@@ -151,9 +151,14 @@ pub(super) async fn execute(
         #[cfg(target_os = "linux")]
         if let Some(staged) = staged.filter(|_| result.exit_code == 0) {
             let outputs = declared.outputs.clone();
-            publishing
+            let published = publishing
                 .run_blocking(move || staged.publish(&outputs))
-                .await??;
+                .await?;
+            if let Err(error) = published {
+                return Err(
+                    super::explain_missing_output(error, result.stderr, context.cache).await,
+                );
+            }
         }
         return Ok(result);
     };

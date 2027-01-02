@@ -50,6 +50,7 @@ impl LocalStateTransaction {
             link: root.join("links").join(&self.family),
             staging: root.join("staged").join(uuid::Uuid::new_v4().to_string()),
             directory: directory.to_owned(),
+            workspace: self.state.0.workspace.clone(),
         };
         std::fs::create_dir(&staged.staging)?;
         for entry in std::fs::read_dir(directory)? {
@@ -139,16 +140,20 @@ impl LocalStateTransaction {
 #[cfg(target_os = "linux")]
 impl StagedOutputs {
     /// Swap what the command wrote with what was there. A file is always the old
-    /// one or the new one, also when this process is killed. What the command
-    /// left out of `outputs` goes away, so it can't pass for a new output.
+    /// one or the new one, also when this process is killed. Nothing moves when
+    /// the command left out one of `outputs`, so the old one can't pass for it.
     pub fn publish(&self, outputs: &[String]) -> Result<()> {
         use rustix::fs::{renameat_with, RenameFlags, CWD};
-        for name in outputs
-            .iter()
-            .filter_map(|output| std::path::Path::new(output).file_name())
-        {
-            if self.staging.join(name).symlink_metadata().is_err() {
-                let _ = std::fs::remove_file(self.directory.join(name));
+        for output in outputs {
+            let path = self.workspace.join(output);
+            if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+                if parent == self.directory && self.staging.join(name).symlink_metadata().is_err() {
+                    return Err(crate::Error::MissingOutput {
+                        path: output.clone(),
+                        stderr: None,
+                    }
+                    .into());
+                }
             }
         }
         for entry in std::fs::read_dir(&self.staging)? {
