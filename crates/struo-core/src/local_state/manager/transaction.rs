@@ -146,14 +146,15 @@ impl StagedOutputs {
         use rustix::fs::{renameat_with, RenameFlags, CWD};
         for output in outputs {
             let path = self.workspace.join(output);
-            if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-                if parent == self.directory && self.staging.join(name).symlink_metadata().is_err() {
-                    return Err(crate::Error::MissingOutput {
-                        path: output.clone(),
-                        stderr: None,
-                    }
-                    .into());
+            let Ok(below) = path.strip_prefix(&self.directory) else {
+                continue;
+            };
+            if self.staging.join(below).symlink_metadata().is_err() {
+                return Err(crate::Error::MissingOutput {
+                    path: output.clone(),
+                    stderr: None,
                 }
+                .into());
             }
         }
         for entry in std::fs::read_dir(&self.staging)? {

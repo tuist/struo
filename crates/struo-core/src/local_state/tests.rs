@@ -115,15 +115,17 @@ async fn staged_outputs_replace_files_and_leave_directories_in_place() {
         (text("library"), text("metadata/early")),
         ("old".into(), "new".into())
     );
-    let declared = ["library", "skipped"].map(|name| format!("outputs/{name}"));
-    let error = staged.publish(&declared).unwrap_err();
-    assert!(error.to_string().contains("outputs/skipped"), "{error}");
+    for missing in ["skipped", "metadata/skipped"] {
+        let declared = ["library", missing].map(|name| format!("outputs/{name}"));
+        let error = staged.publish(&declared).unwrap_err();
+        assert!(error.to_string().contains(missing), "{error}");
+    }
     assert_eq!(
         (text("library"), text("skipped")),
         ("old".into(), "old".into()),
         "a command that failed cost the last outputs"
     );
-    let declared = ["library", "metadata/other"].map(|name| format!("outputs/{name}"));
+    let declared = ["library", "metadata/early"].map(|name| format!("outputs/{name}"));
     staged.publish(&declared).unwrap();
     drop(staged);
     assert_eq!(
