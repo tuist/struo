@@ -16,7 +16,7 @@ ways to run commands for Struo:
 
 ## REAPI execution
 
-A `kind = "reapi"` service needs the [cache services](/reference/infrastructure/cache#existing-reapi-transport)
+A `kind = "reapi"` service needs the [cache services](/reference/infrastructure/cache/reapi#services)
 and these calls of `build.bazel.remote.execution.v2.Execution`:
 
 - **`Execute`:** starts an action whose inputs Struo uploaded to the content store.
@@ -64,8 +64,8 @@ For each command, Struo hands the adapter:
 | `clean_paths`, `create_dirs` | Paths to remove and directories to create before the command. Copy the inputs first, do this, and then copy again any input that was in a removed directory |
 
 Struo also passes the provider's name, the image or template, and an account and project when they
-are set. `argv` and `env` can contain placeholders for the workspace's location, which you replace
-with its path on the machine. If your service takes only a command string, quote the arguments so
+are set. `argv` and `env` can contain placeholders for the workspace's location. Struo's shared code
+replaces them once you tell it the workspace's path on the machine. If your service takes only a command string, quote the arguments so
 that they arrive unchanged.
 
 Do what each value asks, or refuse the command. A provider that ignores one silently gives people
@@ -103,8 +103,8 @@ hostile:
 - Unpack into a temporary directory and check everything before you move it into the workspace. If
   moving one output fails, put the earlier ones back.
 
-After any other exit code, return the code and what the command printed, without outputs. Tell
-people whether the command failed, or a transfer, a limit, the deadline or the deletion did.
+After any other exit code, return the code and what the command printed. You don't have to bring back
+outputs then. Tell people whether the command failed, or a transfer, a limit, the deadline or the deletion did.
 
 ## Refuse what you can't do
 
@@ -116,9 +116,9 @@ Struo's adapters accept today; all others refuse the command:
 | No network access | Tuist macOS sandboxes |
 | Standard output or error written to a file | Tuist workers and macOS sandboxes, REAPI |
 | An account or project for execution | Tuist workers and macOS sandboxes, Northflank, Vercel |
-| A [pinned toolchain](/reference/modules/toolchains#run-toolchain-actions-on-workers) | Tuist macOS sandboxes. Others fail with `toolchain_guard_unavailable`, because Struo must supervise the command to check the installation |
+| A [pinned toolchain](/reference/modules/toolchains#run-toolchain-actions-on-workers) | Tuist macOS sandboxes. On others the command fails with `toolchain_guard_unavailable`. Struo has to start a helper program on the machine that checks the installation before and after the command, and an adapter can't offer that yet |
 | Changed storage of symbolic links in outputs | None |
-| Secrets | None. These commands always run on the computer that runs Struo |
+| Secrets | None. Struo never sends these commands to a provider. They run on the computer that runs Struo |
 
 If you accept a requirement, show in a test that you enforce it. Name images by digest rather than
 by a label that can move, so that people know what their command ran on. When your service fails,
@@ -150,6 +150,7 @@ It works like this:
 2. If someone cancels while the request is under way, a machine that still appears is recorded and
    deleted.
 3. A create request that fails or times out is not repeated, because the machine may exist anyway.
+   During a later command, Struo looks for the label and deletes the machine if it finds one.
 4. Struo waits for the deletion, also after a failure. If it can't confirm one, it tries again
    during a later command.
 5. It deletes a machine only after checking that the label is its own, never by guessing.

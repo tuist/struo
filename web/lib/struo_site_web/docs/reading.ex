@@ -85,7 +85,7 @@ defmodule StruoSiteWeb.Docs.Reading do
   defp related("reference/sdk"), do: [:sdk, :shared]
   defp related("reference/manifest"), do: [:graph, :loops]
   defp related("reference/events"), do: [:access, :progress]
-  defp related("reference/infrastructure/cache"), do: [:walkthrough, :shared]
+  defp related("reference/infrastructure/cache" <> _), do: [:walkthrough, :shared]
   defp related("reference/infrastructure/execution"), do: [:walkthrough, :remote]
   defp related("reference/infrastructure/artifacts"), do: [:walkthrough, :artifacts]
   defp related("reference/mcp"), do: [:agent, :tools]

@@ -55,6 +55,9 @@ struo run apps/hello/hello
 struo test apps/hello/greeting_tests
 ```
 
+The test command prints only whether the target passed. The number of tests is in
+`.struo/out/apps/hello/greeting_tests/test/test_results.json`.
+
 Name the target when you build. A plain `struo build` doesn't pick up targets like
 these, and `struo build --all` builds every one of them.
 
@@ -114,17 +117,17 @@ To build from crate sources kept in the repository, set `metadata_file` on
 You have to refresh that file every time `Cargo.toml` or `Cargo.lock` changes, so
 prefer `struo lock` when you can.
 
-## Produce native mobile libraries
+## Share a library between Apple and Android apps
 
-[`rust_mobile_library`](/reference/prelude/rust_mobile_library) builds one Rust
-library for both Apple and Android apps:
+[`rust_mobile_library`](/reference/prelude/rust_mobile_library) describes one Rust
+library that apps for both systems can use:
 
 ```starlark
 rust_mobile_library(
     name = "SharedRust",
     srcs = ["src/**/*.rs"],
     crate_name = "shared_rust",
-    apple_target = "aarch64-apple-ios",
+    apple_target = "aarch64-apple-ios-sim",
     android_target = "aarch64-linux-android",
     android_abi = "arm64-v8a",
     android_api = 24,
@@ -132,8 +135,10 @@ rust_mobile_library(
 ```
 
 List it in the `deps` of an [Apple](/guide/graph/apple) or
-[Android](/guide/graph/android) target. Each app builds only the version it
-needs. Android needs the [Native Development Kit](https://developer.android.com/ndk),
+[Android](/guide/graph/android) target, and build the app. Building the library by
+itself compiles nothing, because each app compiles only the version it needs.
+`aarch64-apple-ios-sim` is for the iOS Simulator on a Mac with Apple silicon. Use
+`aarch64-apple-ios` for a device. Android needs the [Native Development Kit](https://developer.android.com/ndk),
 found through `ANDROID_NDK_HOME` or the `android_ndk` setting.
 
 ## Read next

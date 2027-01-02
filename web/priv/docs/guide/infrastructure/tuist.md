@@ -130,7 +130,9 @@ Tuist enables macOS workers per account.
 | `tuist-memory-gb` | `4`, `8` or `16`. An action that asks for `16` on macOS is refused. |
 | `tuist-xcode-version` | An Xcode for a macOS action, such as `27.2` |
 
-macOS actions can't use the network or keep anything outside their outputs.
+These Macs have no network access and keep nothing outside an action's outputs. An action that
+asks for network access to be denied still fails on them, because only
+[macOS sandboxes](#run-actions-on-macos-sandboxes) accept that request.
 
 ### Run actions on macOS sandboxes
 

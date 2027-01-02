@@ -40,9 +40,10 @@ nearly full. To turn this off, add this to `struo.star`:
 local_execution_state(enabled = False)
 ```
 
-To choose another size, set `max_size`. The
+To choose another size, set `enabled = True` and `max_size` together. With `max_size`
+alone, the setting is off. The
 [manifest reference](/reference/manifest#local-execution-state) explains what else
-that changes.
+changes.
 
 ## Choose a codegen backend
 

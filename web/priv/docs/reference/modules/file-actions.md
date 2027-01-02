@@ -49,7 +49,7 @@ file, and a link to a directory outside it fails analysis.
 ## Archives
 
 `write_archive(entries, output, sha256_output = None, format = "tar", inputs = [], identifier = None, cacheable = True, uncompressed_sha256_output = None)`
-writes an archive whose bytes depend only on its entries:
+writes an archive whose bytes depend only on its entries. Each `source` is an input automatically:
 
 ```starlark
 write_archive(

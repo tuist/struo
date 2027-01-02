@@ -17,7 +17,7 @@ You can supply any of these on its own:
 
 Check first whether Struo already speaks your protocol. Three kinds need no work in Struo:
 
-- `kind = "reapi"` works with a service that speaks the Bazel Remote Execution API (REAPI), for caching and, where the service supports it, execution. For caching, the service must let clients write action results and must [return their metadata unchanged](/reference/infrastructure/cache#existing-reapi-transport).
+- `kind = "reapi"` works with a service that speaks the Bazel Remote Execution API (REAPI), for caching and, where the service supports it, execution. For caching, the service must let clients write action results and must [return their metadata unchanged](/reference/infrastructure/cache/reapi#find-content-by-struos-digest).
 - `kind = "object_store"` works with any service that speaks the S3 or Azure Blob Storage API.
 - `kind = "http_cache"` works with any HTTP server that supports `GET`, `HEAD` and `PUT` on a path. Some builds, such as native Cargo and Go projects, also store [dependency answers](/reference/infrastructure/cache#retained-answers), which need the server to create a record only when none exists.
 
@@ -44,13 +44,13 @@ These four answers shape the service, so settle them before you write the adapte
 
 ## Implement the adapter and service together
 
-Your adapter implements the [cache operations](/reference/infrastructure/cache#provider-neutral-operations) that Struo calls. Register its `kind` where Struo reads `struo.star` and where it chooses a provider. People then declare your service with `infrastructure(...)` and select it with `use_infrastructure(cache = ...)`, like any other.
+Your adapter implements the [cache operations](/reference/infrastructure/cache#operations) that Struo calls. Register its `kind` where Struo reads `struo.star` and where it chooses a provider. People then declare your service with `infrastructure(...)` and select it with `use_infrastructure(cache = ...)`, like any other.
 
 Order matters when you write. Upload the files before the result that names them, so nobody finds a result whose files aren't there yet. When you read, look in the local cache first, and check the bytes you download against their digest before you save them there. Stream large files within Struo's shared transfer budget instead of loading them into memory.
 
 Pass failures on as what they are. Struo decides what to do when the cache is down, and it can't if your adapter reports an outage as a miss.
 
-An adapter based on the Bazel Remote Execution API also has to keep its digest mappings and Struo's result metadata, as the [wire format](/reference/infrastructure/cache#existing-reapi-transport) describes.
+An adapter based on the Bazel Remote Execution API also has to keep its digest mappings and Struo's result metadata, as the [protocol page](/reference/infrastructure/cache/reapi#find-content-by-struos-digest) describes.
 
 ## Supply an orchestrator
 
@@ -100,8 +100,8 @@ Keep the results of the tests above, and decide who answers when the service is 
 
 ## Read next
 
-- [Cache contract](/reference/infrastructure/cache), for the exact
-  operations, wire format, and acceptance checks.
+- [Cache contract](/reference/infrastructure/cache), for what every cache
+  must do, its protocols and the acceptance checks.
 - [Execution contract](/reference/infrastructure/execution), if your
   service also runs actions.
 - [Infrastructure providers](/guide/infrastructure/#available-providers), to see

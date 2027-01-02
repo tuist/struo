@@ -76,6 +76,9 @@ Run `struo query test-results tests --format json` for the full report
 If the runner stops before it reaches a test, for example because a file can't be imported,
 there is no failed test to list. The runner's own error is in the output of `struo test`.
 
+`node_test` prints only the counts. Its messages are in `node.tap`, in the target's test output,
+such as `.struo/out/unit/test/node.tap` for a target named `unit`.
+
 ## Inspect retained results
 
 Struo keeps the latest results of every target, so you can read them again

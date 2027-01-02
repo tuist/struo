@@ -7,81 +7,81 @@ environment or a Python lockfile.
 
 ## Start with `pyproject.toml`
 
-If your project already declares pytest, run `struo lock` and `struo test tests`.
-Otherwise, add pytest to a dependency group in `pyproject.toml`:
+If your project doesn't declare pytest yet, add it to a dependency group in `pyproject.toml`:
 
 ```toml
 [dependency-groups]
 test = ["pytest==8.4.2"]
 ```
 
-Struo creates a `python` target for the project's dependencies. It reads
-`[project].dependencies` and `requires-python`, the `test`, `tests` and `testing` extras
-in `[project.optional-dependencies]`, and the `dev`, `test` and `tests` groups
-in `[dependency-groups]`. It follows `include-group` entries in those groups.
-When a project named `money` lists `money[helpers]` in its test dependencies,
-Struo expands the project's own `helpers` extra rather than fetching `money`
-from PyPI. Conditions on the reference and the extra's dependencies both apply.
-Struo skips local references excluded by the project's supported Python range
-before checking version constraints. Declare each extra once: `run_it` and
-`run-it` name the same extra, so declaring both is an error.
-If the local version isn't numeric, omit version constraints on that reference.
-It also reads `[tool.hatch.envs.test].dependencies`, unconditional PyPI entries
-from `[testenv] deps` in `tox.ini`, and the first available file in this order:
-`requirements/tests.in`, `requirements/tests.txt`, `tests/requirements.txt`,
-`test-requirements.in`, `test-requirements.txt`, `dev-requirements.txt`.
-Use one static PyPI requirement per line. Struo recognizes the local project
-as `.`, `-e .` or `file:.` and stages it separately. It doesn't run tox,
-expand tox factors or substitutions, follow pip includes, or evaluate dynamic
-project dependencies.
+Then pin the packages and run the tests:
 
-When those requirements include pytest directly, Struo adds a `tests` target.
-If pytest has an environment marker, discovery checks it against the selected
-Python interpreter. A Windows-only pytest dependency doesn't create a Linux
-pytest suite or prevent Struo from discovering a unittest suite on Linux.
-Pytest reads its own configuration, including `pytest.ini` and `pyproject.toml`.
-You can mix directories and files in `testpaths` and customize `python_files`.
-Git submodules listed in `.gitmodules` supply fixtures but don't
-contribute their own tests unless you set `testpaths` to include them.
+```sh
+struo lock
+struo test tests
+```
 
-Struo also recognizes `python -m unittest` commands
-in the `[testenv]` section of `tox.ini`, including the `{envpython}` spelling.
-Struo runs each command in order in a fresh interpreter, honoring discovery arguments such as
-`discover -s tests -p "check_*.py"` and `load_tests` hooks without running tox.
-Each command must discover tests. Test IDs must be unique across commands
-so `--test-unit` can select a single case.
-When pytest is active too, `tests` runs both suites. A case collected by both
-runs once per runner. Only in mixed suites, unittest IDs include `unittest::`,
-for example `struo test tests --test-unit tests::unittest::checks.Money.test_zero`.
+Struo creates a target named `python` for the packages and one named `tests` for the suite. It
+adds `tests` when the packages include pytest, or when `tox.ini` runs unittest.
 
-Struo gives pytest and each unittest command a fresh home directory and a
-separate copy of the project, including non-Python fixtures. Changes one
-runner makes to those files cannot hide tests from the next runner.
-Tests run from the directory containing `pyproject.toml`, even in
-a nested project. Subprocesses can invoke console scripts from locked packages
-on `PATH`. Changing a template invalidates cached tests. Changes tests make
-to staged fixtures don't affect your checkout. Struo excludes untracked files matched by
-`.gitignore`, virtual environments, Git metadata, Python caches and build output
-directories. Struo checks the project's own Git index, so tracked files still
-count even in a nested repository with an ignore rule that matches them.
-Keep private files such as `.env` untracked and ignored. Struo preserves
-file symlinks only when their targets are also staged.
+### Where Struo finds your requirements
 
-For projects with a `[build-system].build-backend`, Struo locks `requires`
-alongside your other dependencies. At test time uv installs the staged project
-offline in a temporary virtual environment using that backend and the locked
-packages. This makes distribution metadata and generated modules available to
-tests and their Python subprocesses. The staged tree has no Git history.
-For setuptools-scm, Struo uses an exact numeric `describe-name` tag such as
-`v1.2.3` in `.git_archival.txt`, falling back to `0+unknown`.
-Without a backend, tests import code from
-the project root and `src/`.
+| File | What Struo reads |
+| --- | --- |
+| `pyproject.toml` | `[project].dependencies` and `requires-python` |
+| | The `test`, `tests` and `testing` extras in `[project.optional-dependencies]` |
+| | The `dev`, `test` and `tests` groups in `[dependency-groups]`, including their `include-group` entries |
+| | `[tool.hatch.envs.test].dependencies` |
+| `tox.ini` | Plain PyPI entries in `[testenv] deps` |
+| Requirements files | The first one that exists of `requirements/tests.in`, `requirements/tests.txt`, `tests/requirements.txt`, `test-requirements.in`, `test-requirements.txt` and `dev-requirements.txt` |
+
+A requirements file needs one PyPI requirement per line. Struo recognizes the project itself as `.`,
+`-e .` or `file:.`. It doesn't run tox, expand tox factors or substitutions, follow pip includes, or
+work out dependencies that the project computes when it is built.
+
+A project can list its own extras. When `money` lists `money[helpers]` in its test dependencies, Struo
+uses the project's own `helpers` extra instead of downloading `money`. Conditions on the reference and on
+the extra both apply. Leave out a version on such a reference if the project's own version isn't numeric.
+`run_it` and `run-it` name the same extra, so declaring both is an error.
+
+### How the tests run
+
+pytest reads its own configuration, such as `testpaths` and `python_files`. Tests inside Git submodules
+run only if `testpaths` includes them. If pytest's requirement has a condition that rules out the current
+system, Struo doesn't create a pytest suite there.
+
+Struo also runs the `python -m unittest` commands in the `[testenv]` section of `tox.ini`, one after
+the other, each in a new Python process. Every command must find tests, and a test ID must not appear in two
+commands. When a project uses pytest as well, `tests` runs both, and the IDs of the unittest cases contain
+`unittest::`:
+
+```sh
+struo test tests --test-unit tests::unittest::checks.Money.test_zero
+```
+
+pytest and each unittest command get an empty home directory and their own copy of the project, so one
+can't change files that the next one reads, or files in your checkout. Tests start in the directory that
+holds `pyproject.toml` and can run the programs that the pinned packages install.
+
+The copy leaves out virtual environments, Git metadata, Python caches, build output and untracked files that
+`.gitignore` matches. Keep private files such as `.env` untracked and ignored. A symbolic link to a file is
+copied only when the file it points to is copied too.
+
+### How the tests import your code
+
+If `pyproject.toml` has a `[build-system].build-backend`, Struo also pins what the build needs and installs
+your project in a temporary environment before the tests. Without one, the `tests` suite imports code
+from the project root and from `src/`. A [`pytest_test`](/reference/prelude/pytest_test#import-your-own-code)
+that you declare yourself needs a setting for that.
+
+The copy has no Git history. For setuptools-scm, Struo takes the version from a numeric `describe-name` tag
+such as `v1.2.3` in `.git_archival.txt`, and uses `0+unknown` when there is none.
 
 ## Customize the targets in `struo.star`
 
 Declare your own `pytest_test` with `packages = "python"` to replace the
 generated suite while keeping dependencies in `pyproject.toml`. To replace
-discovery entirely, declare both targets:
+discovery entirely, or when you have no `pyproject.toml`, declare both targets:
 
 ```starlark
 python_dependencies(name = "packages", requirements = ["pytest>=8,<9"])

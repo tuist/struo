@@ -78,7 +78,7 @@ The basic options of `run_action`:
 | `env` | `{}` | Environment variables, as strings |
 | `inherit_parent_env` | `False` | Also pass your shell's environment. Explicit `env` values win. Needs `sandbox = "off"` and network access |
 | `secrets`, `secret_caching` | `None` | See [Secrets in actions](/reference/modules/secrets#secrets-in-actions) |
-| `stdout`, `stderr` | `None` | Output files that receive the stream |
+| `stdout`, `stderr` | `None` | Files that receive the stream. List them in `outputs` too, or a cached result doesn't bring them back |
 | `clean_paths` | `[]` | Paths to remove before the command runs |
 | `create_dirs` | `[]` | Directories to create before the command runs |
 | `success_exit_codes` | `[0]` | Exit codes that mean the outputs are valid. Must not be empty |
@@ -400,7 +400,8 @@ except `extract_zip` and `merge_test_coverage`. `expand_actions` accepts only
 | `presentation` | The package, platforms and context the action belongs to |
 | `history` | A key that identifies the same step across runs. `run_action` only |
 
-`_action_source_files(paths)` turns workspace paths into a `source_files` value. It
+`source_files` takes a plain list when you know the paths.
+`_action_source_files(paths)` makes one from workspace paths. It
 leaves out directories, generated files and files outside the workspace, and makes
 paths relative to the Git checkout, or to `GIT_WORK_TREE` when it is set.
 

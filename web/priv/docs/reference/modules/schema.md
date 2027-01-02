@@ -1,8 +1,8 @@
 # Target kind schema
 
 A target kind's schema says what a target of that kind may set, which dependencies it accepts and
-which commands work on it. Struo checks every target against it before anything runs. People and
-agents read it with [`struo query schema`](/reference/cli/query/schema) or over the
+which commands work on it. [`struo query validate-workspace`](/reference/cli/query/validate-workspace)
+checks every target against it. People and agents read it with [`struo query schema`](/reference/cli/query/schema) or over the
 [Model Context Protocol](/reference/mcp), so they can use your kind without reading its code.
 
 You write the schema as the arguments of `target_kind`.
@@ -65,8 +65,9 @@ Struo reports it as missing even when the target sets it.
 | `package_relative_path` | A literal path inside the package with `/` separators. Absolute paths and `.` or `..` segments are rejected. The file does not have to exist |
 | `any` | Any value. Your kind must check it |
 
-A wrong value is reported before analysis, names the attribute and suggests a
-repair.
+`struo query validate-workspace` reports a missing attribute, an unknown one or a wrong value, and
+suggests a repair. `struo build` doesn't make these checks. If a wrong value would give a wrong
+result, call [`fail`](/reference/modules/context#report-a-failure) in the implementation too.
 
 A configurable attribute arrives in `ctx["attr"]` unresolved, as
 `{"select": {...}}` or as `{"concat": [...]}`, whose parts are lists and selects

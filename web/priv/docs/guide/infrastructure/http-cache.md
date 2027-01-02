@@ -25,7 +25,7 @@ A server other than Struo's must support `GET`, `HEAD`, and `PUT`, return
 `Content-Length` for `GET` and `HEAD`, and make an upload readable only after all
 of it has arrived. Struo is tested with its own server and an rclone WebDAV
 server. Check any other server against the
-[HTTP cache contract](/reference/infrastructure/cache#http-cache-layout) before
+[HTTP cache protocol](/reference/infrastructure/cache/http) before
 you rely on it.
 
 Some builds, such as native Cargo and Go projects, also store
@@ -189,5 +189,5 @@ runs the action again when a result is gone.
 - [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
 - [Object storage](/guide/infrastructure/object-storage): share results
   through a storage bucket, without a server.
-- [Cache contract](/reference/infrastructure/cache): see the exact
+- [HTTP cache protocol](/reference/infrastructure/cache/http): see the exact
   requests a server must answer.

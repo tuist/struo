@@ -25,6 +25,24 @@ def _resolve(ctx):
         ],
         "roots": lock["roots"],
     }
+
+ecosystem_project = target_kind(
+    attrs = [attr("resolver_inputs", "list<string>", default = "[]")],
+    deps = [dep("deps", [], "Packages from the lockfile.")],
+    resolver = _resolve,
+    impl = _ecosystem_project_impl,
+)
+```
+
+`ecosystem_package` is another kind in the same file, which builds one package. Write it and
+`_ecosystem_project_impl` like [any other implementation](/reference/modules/context). The owner's can
+return only its `label_id`.
+
+The owner has to accept dependencies, because it depends on the targets it creates. That is what
+the `deps` role above is for. In `struo.star`, the owner names the file to read:
+
+```starlark
+ecosystem_project(name = "packages", resolver_inputs = ["project.lock"])
 ```
 
 The function receives a smaller `ctx` than an implementation does:
@@ -67,7 +85,7 @@ Return a list of target records, or a dictionary:
 | Key | Meaning |
 | --- | --- |
 | `targets` | Target records |
-| `roots` | Names of the emitted targets that the owner depends on. Without it, the owner depends on all of them |
+| `roots` | Names of the emitted targets that the owner depends on. Without it, the owner depends on all of them. They fill the owner's `deps` role |
 | `attrs` | Extra attributes for the owner. They cannot replace a value set in the manifest |
 | `owner_srcs` | Literal package-relative paths to add to the owner's sources |
 | `dependents` | Which emitted target a dependent uses instead of the owner. See [Give each dependent its own target](#give-each-dependent-its-own-target) |

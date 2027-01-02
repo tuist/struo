@@ -287,9 +287,7 @@ message RunStarted {
   ContentRef root_graph_digest = 11;
   string project_id = 12;
   EffectiveLimits effective_limits = 13;
-  // Whether the run happened on CI rather than a developer machine. The
-  // dashboard splits runs on this the way it does for the other build
-  // systems, which all report the same distinction.
+  // Whether the run happened on CI rather than a developer machine.
   bool is_ci = 14;
   // The branch the run was built from, empty when it cannot be determined.
   // CI checkouts are usually on a detached HEAD, where git alone reports
@@ -522,27 +520,19 @@ message ActionCompleted {
   int64 duration_ms = 7;
   int32 exit_code = 8;
   // Wall-clock start time of the action, in epoch milliseconds. When
-  // present the projector prefers this over `envelope.epoch_ms -
-  // duration_ms`, which collapses many actions that all completed
-  // inside one millisecond bucket.
+  // present, prefer it over the event's epoch_ms minus duration_ms,
+  // which is less exact for short actions.
   int64 start_at_epoch_ms = 9;
-  // Stable identifier of the worker (tokio task / OS thread / target
-  // execution scheduler) that ran this action. The dashboard groups
-  // rows in the flame graph by worker, matching Bazel's per-tid
-  // rendering.
+  // The worker that ran this action. Actions with the same worker_id ran
+  // one after another, so a timeline can show them in one row.
   string worker_id = 10;
-  // Split of `duration_ms` into the two phases the CLI observes.
-  // `prepare_ms` covers arg files, input fingerprinting, and action
-  // digest; `execute_ms` covers cache probe + (on a miss) command
-  // execution and output upload. The server renders each as its own
-  // sub-span on the worker's lane so a cache-heavy build shows what
-  // filled the wall clock instead of a sea of 1 ms dashes. Zero when
-  // unknown (cached-replay actions).
+  // `prepare_ms` and `execute_ms` split `duration_ms`. Preparing covers
+  // argument files, reading the inputs and computing the action digest.
+  // Executing covers the cache lookup and, on a miss, the command and the
+  // upload of its outputs. Zero when unknown, as for a reused action.
   int64 prepare_ms = 11;
   int64 execute_ms = 12;
-  // Hex digest the action probed against the content-addressable store,
-  // action_digest. Shown as the "Cache key" column on the Cacheable
-  // Actions view of the dashboard.
+  // The action digest, in hexadecimal, that Struo looked up in the cache.
   string cache_key = 13;
   // Zero means no attempt executed in this run, as with retained target reuse.
   // Otherwise this selects one attempt from the matching tuple below.
@@ -922,11 +912,8 @@ enum Severity {
   SEVERITY_ERROR = 3;
 }
 
-// Periodic host-resource sample published while a run executes so the
-// dashboard's timeline can plot CPU, memory, and network usage over
-// wall-clock. Sampled at a bounded cadence (1 Hz by default) from a
-// single background task on the client. The projector stores each
-// sample as one row and derives the timeline series at read time.
+// CPU, memory and network use of the computer while the run executes,
+// sampled once per second by default.
 message SystemSampled {
   // The sample's own wall-clock instant. Enveloping RunEvent.epoch_ms
   // is for display only; RunEvent.seq defines stream order.

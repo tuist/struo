@@ -437,7 +437,24 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       label: "Provider contracts",
       icon: "server",
       items: [
-        %Item{label: "Cache contract", slug: "/docs/reference/infrastructure/cache"},
+        %Item{
+          label: "Cache contract",
+          slug: "/docs/reference/infrastructure/cache",
+          items: [
+            %Item{
+              label: "HTTP cache protocol",
+              slug: "/docs/reference/infrastructure/cache/http"
+            },
+            %Item{
+              label: "Object storage layout",
+              slug: "/docs/reference/infrastructure/cache/object-storage"
+            },
+            %Item{
+              label: "Remote Execution API cache",
+              slug: "/docs/reference/infrastructure/cache/reapi"
+            }
+          ]
+        },
         %Item{label: "Execution contract", slug: "/docs/reference/infrastructure/execution"},
         %Item{
           label: "Artifact service contract",
@@ -463,7 +480,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       },
       %Group{
         label: "Modules",
-        icon: "stack_2",
+        icon: "box_model_2",
         slug: "/docs/reference/modules",
         items: [
           %Item{label: "Target kind schema", slug: "/docs/reference/modules/schema"},

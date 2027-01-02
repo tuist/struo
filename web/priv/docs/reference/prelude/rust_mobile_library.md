@@ -40,8 +40,11 @@ Print the complete starter, with its source files:
 struo query example rust_mobile_library rust-native-mobile-library
 ```
 
-`native-mobile-shared-code-e2e` is a second starter, with an iOS and an Android app that share
-Rust, Swift, and Kotlin code.
+A second starter has an iOS and an Android app that share Rust, Swift, and Kotlin code:
+
+```sh
+struo query example rust_mobile_library native-mobile-shared-code-e2e
+```
 
 ## Attributes
 
@@ -52,7 +55,7 @@ Rust, Swift, and Kotlin code.
 | `edition` | string | no | `2021` | Rust edition passed to `rustc` |
 | `features` | list&lt;string&gt; | no | `[]` | Cargo feature names passed as `--cfg=feature=...` flags |
 | `crate_features` | list&lt;string&gt; | no | `[]` | Bazel-compatible alias for `features` |
-| `apple_target` | string | yes |  | Rust target triple for the Apple static library compile |
+| `apple_target` | string | yes |  | Rust target triple for the Apple static library compile, such as `aarch64-apple-ios` for a device or `aarch64-apple-ios-sim` for the simulator |
 | `android_target` | string | yes |  | Rust target triple for the Android shared library compile |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for `rustc`, matching Buck2's `env` attribute |
 | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Bazel-compatible `rustc` environment variables |

@@ -170,7 +170,7 @@ stamp = target_kind(
 )
 ```
 
-The second half describes the kind: its settings, what it gives to other targets and the commands it accepts. The function above it says what to do when somebody builds one. Struo passes it `ctx`, which holds the target's name and settings. `declare_output` names a file it will write, and `write_path` writes it. For a setting that isn't required, use `ctx["attr"].get("suffix", "")`, which returns the second value when nobody set it. Returning `files` is what lets another target name a `stamp` in its `srcs`.
+The second half describes the kind: its settings, what it gives to other targets and the commands it accepts. The function above it says what to do when somebody builds one. Struo passes it `ctx`, which holds the target's name and settings. `declare_output` names a file it will write, and `write_path` writes it. For a setting that isn't required, use `ctx["attr"].get("suffix", "")`, which returns an empty string when nobody set it. Returning `files` is what lets another target name a `stamp` in its `srcs`.
 
 Load it in `struo.star` and call it like any other kind:
 

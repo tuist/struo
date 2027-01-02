@@ -10,25 +10,23 @@ To learn by building one, start with
 [Write your own target kind](/guide/syntax#write-your-own-target-kind). These pages list every
 function, field and option:
 
-| To look up | Read |
-| --- | --- |
-| `target_kind`, `attr`, `dep`, `verb`, `tool`, `example`, `source_reference` | [Target kind schema](/reference/modules/schema) |
-| `ctx` fields and errors | [Implementation context](/reference/modules/context) |
-| `run_action`, `cmd_args`, sandboxes, memory and CPU | [Actions](/reference/modules/actions) |
-| `copy_path`, `write_archive`, `download`, `git_acquire`, `fetch_response` | [File and download actions](/reference/modules/file-actions) |
-| `expand_actions`, `defer_graph` | [Deferred planning](/reference/modules/deferred) |
-| Keeping a compiler's own files between builds | [Local execution state](/reference/modules/local-state) |
-| Fields that other targets and commands read, `transitive_set` | [Providers](/reference/modules/providers) |
-| Reading the computer, matching files, decoding data | [Host functions](/reference/modules/host-functions) |
-| `evaluate_starlark` | [Starlark evaluation](/reference/modules/evaluation) |
-| `toolchain_facts`, `toolchain_family` | [Toolchains](/reference/modules/toolchains) |
-| `secret` and its sources | [Secrets in modules](/reference/modules/secrets) |
-| Adding targets from a lockfile | [Resolvers](/reference/modules/resolvers) |
-| `native_project`, `native_entry_point` | [Native projects](/reference/modules/native-projects) |
-| Kinds that run tests | [Test kinds](/reference/modules/tests) |
-| Kinds that run an analyzer | [Lint kinds](/reference/modules/linting) |
-| Functions that built-in kinds export | [Built-in helpers](/reference/modules/helpers) |
-| Helpers for writing `loop` targets | [Loop helpers](/reference/modules/loops) |
+- [Target kind schema](/reference/modules/schema): `target_kind`, `attr`, `dep`, `verb`, `tool`, `example`, `source_reference`
+- [Implementation context](/reference/modules/context): `ctx` fields and errors
+- [Actions](/reference/modules/actions): `run_action`, `cmd_args`, sandboxes, memory and CPU
+- [File and download actions](/reference/modules/file-actions): `copy_path`, `write_archive`, `download`, `git_acquire`, `fetch_response`
+- [Deferred planning](/reference/modules/deferred): `expand_actions`, `defer_graph`
+- [Local execution state](/reference/modules/local-state): keeping a compiler's own files between builds
+- [Providers](/reference/modules/providers): fields that other targets and commands read, `transitive_set`
+- [Host functions](/reference/modules/host-functions): reading the computer, matching files, decoding data
+- [Starlark evaluation](/reference/modules/evaluation): `evaluate_starlark`
+- [Toolchains](/reference/modules/toolchains): `toolchain_facts`, `toolchain_family`
+- [Secrets in modules](/reference/modules/secrets): `secret` and its sources
+- [Resolvers](/reference/modules/resolvers): adding targets from a lockfile
+- [Native projects](/reference/modules/native-projects): `native_project`, `native_entry_point`
+- [Test kinds](/reference/modules/tests): kinds that run tests
+- [Lint kinds](/reference/modules/linting): kinds that run an analyzer
+- [Built-in helpers](/reference/modules/helpers): functions that built-in kinds export
+- [Loop helpers](/reference/modules/loops): helpers for writing `loop` targets
 
 The installed version can print its own contract, with complete starters for a
 build, a test and a lint kind:
@@ -51,8 +49,8 @@ A file that exports a target kind is a project module. Files that only define ma
 are evaluated where they are loaded and are not project modules.
 
 Some kinds never appear in `struo.star`, because a [resolver](/reference/modules/resolvers)
-or a [native project](/reference/modules/native-projects) creates their targets. List
-the files of those kinds instead:
+or a [native project](/reference/modules/native-projects) creates their targets. If
+`struo.star` loads nothing from the file of such a kind, list the file:
 
 ```starlark
 modules(paths = ["modules/*.star"])

@@ -81,8 +81,28 @@ defmodule Mix.Tasks.Compile.StruoReference do
       |> String.split("\n")
       |> Enum.reduce({header, nil, 0, []}, &render_definition_line/2)
 
+    lines =
+      lines
+      |> Enum.chunk_by(&String.starts_with?(&1, "|"))
+      |> Enum.flat_map(&render_definition_table/1)
+
     String.trim_trailing(Enum.join(lines, "\n")) <> "\n"
   end
+
+  defp render_definition_table(["| Name " <> _, _rule]), do: ["No fields."]
+
+  defp render_definition_table(["| Name " <> _ | rows] = table) do
+    if Enum.all?(
+         rows,
+         &(String.ends_with?(&1, "|  |") or String.ends_with?(&1, "| | |") or &1 =~ "---")
+       ) do
+      Enum.map(table, &String.replace(&1, ~r/\|[^|]*\|$/, "|"))
+    else
+      table
+    end
+  end
+
+  defp render_definition_table(lines), do: lines
 
   defp render_definition_line(raw, {lines, section, depth, comments}) do
     case String.trim(raw) do

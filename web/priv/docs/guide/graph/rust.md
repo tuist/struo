@@ -48,7 +48,7 @@ targets:
 Each target has a name, a kind, and the commands it accepts. The `tool` lines name the
 programs Struo calls to build it.
 
-Build first. When a project has dependencies, Struo learns its targets during the
+Build first. When a project downloads crates, Struo learns its targets during the
 first build, and a query before that asks you to build.
 
 Run the tests, including the examples in your documentation:

@@ -1,6 +1,6 @@
 # Test selection
 
-After a small edit, you can run just the tests that depend on the files you changed. Tell Struo which files those are, and it follows the graph from them to the tests.
+After a small edit, you can run just the tests that depend on the files you changed. Tell Struo which files those are, and it follows the graph from them to the tests. It selects whole targets, so a target that covers every test file runs all of them. Declare smaller test targets to run less.
 
 A test whose files haven't changed is usually skipped anyway, because Struo finds its earlier result in the cache. Selecting tests first helps when some of them can't be cached, or when a repository has so many that checking each one takes time.
 
@@ -52,6 +52,8 @@ nothing:
 ```starlark
 filegroup(name = "docs", srcs = ["README.md", "docs/**/*.md"])
 ```
+
+Each pattern has to match at least one file.
 
 To catch tests that the selection misses, run `struo test --all` on a schedule or on your
 main branch.

@@ -8,9 +8,9 @@ On a clean checkout of the commit to test, that job does three things:
 2. It writes the [event file](/guide/infrastructure/triggers#try-it-on-your-computer) from what the CI service reports.
 3. It runs each matching trigger on a machine that fits the trigger's `configuration`, and reports the result.
 
-Below is a complete setup for [GitHub Actions](#github-actions) and one for [Buildkite](#buildkite). You copy one and look after it, so read [what it has to protect against](#before-you-require-it) first.
+Below is a complete setup for [GitHub Actions](#github-actions) and one for [Buildkite](#buildkite). You copy one and look after it, so read [how to keep it safe](#keep-the-setup-safe) first.
 
-## Before you require it
+## Keep the setup safe
 
 - A trigger runs your project's code with all the permissions of the CI machine.
   Struo doesn't isolate it. Keep credentials and the script that selects triggers
@@ -331,9 +331,12 @@ buildkite-agent pipeline upload --no-interpolation "$pipeline"
 
 `--no-interpolation` leaves the variables for the job to fill in. Don't retry this step automatically, because a second attempt fails if the first one already added the jobs.
 
-You can check the generated steps before using them. In a clean checkout with the Buildkite variables set, run:
+You can check the generated steps before using them. In a clean checkout, set the variables that Buildkite would, then run the script:
 
 ```sh
+export BUILDKITE_SOURCE=webhook BUILDKITE_PULL_REQUEST=false BUILDKITE_BRANCH=main
+export BUILDKITE_COMMIT=$(git rev-parse HEAD)
+export STRUO_DEFINITION_REVISION=$BUILDKITE_COMMIT
 struo-buildkite-pipeline > /tmp/struo-pipeline.json
 buildkite-agent pipeline upload --no-interpolation --dry-run --format json \
   /tmp/struo-pipeline.json

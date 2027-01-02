@@ -113,6 +113,8 @@ struo build
 
 The second build should have little left to do. Change one file and build again to see which parts Struo repeats.
 
+If Struo finds nothing it can read, describe the steps in a file named `struo.star`. [Syntax](/guide/syntax) shows how.
+
 ## Read next
 
 [Key concepts](/guide/concepts) puts names to what you just saw. If you'd rather start from a script you already have, go to [Scripts](/guide/scripted). And if a coding agent does your typing, [connect it to Struo](/guide/harness).

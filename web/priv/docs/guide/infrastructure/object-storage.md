@@ -211,5 +211,5 @@ Deleting old results is safe: Struo runs the action again when a result is gone.
 - [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
 - [HTTP cache](/guide/infrastructure/http-cache): share results through a
   server instead of a bucket.
-- [Cache contract](/reference/infrastructure/cache): see how Struo lays
-  out the bucket.
+- [Object storage layout](/reference/infrastructure/cache/object-storage): see what Struo
+  writes to the bucket.

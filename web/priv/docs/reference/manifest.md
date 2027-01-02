@@ -64,7 +64,7 @@ These functions configure the workspace. Call them outside `directory(...)`:
 | `infrastructure` | Declares a named infrastructure provider. |
 | `use_infrastructure` | Chooses the provider for the shared `cache`, for remote `execution`, for the `orchestrator` that remote builds and tests are run from, and for publishing `artifacts`. |
 | `local_cache` | Caps the local cache on this machine with `max_size`. |
-| `local_execution_state` | Opts into managed workspace-local compiler state with an explicit disk budget. |
+| `local_execution_state` | Turns off the files that compilers keep between builds, or keeps them in more cases with a size limit you choose. |
 | `toolchain` | Selects one installation of a toolchain family and names its committed facts file. |
 | `secret_provider` | Names the secrets manager a `secret_from_provider` source reads from. |
 | `secret_fingerprints` | Names the variable holding the key that makes secret fingerprints match across machines. |

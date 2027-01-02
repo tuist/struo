@@ -36,6 +36,20 @@ Without `packages`, the Python that runs the tests must be able to import pytest
 environment, then for an installed `pytest` command, and uses the Python that command names or
 one beside it.
 
+### Import your own code
+
+pytest puts the directory of each test file on the import path. Tests in a directory of their own,
+such as `tests/`, therefore can't import a module at the project root. Tell pytest where your code is
+in `pyproject.toml`:
+
+```toml
+[tool.pytest.ini_options]
+pythonpath = ["."]
+```
+
+Use `["src"]` for a `src` directory. Without a `pyproject.toml`, set
+`args = ["-o", "pythonpath=."]` on the target.
+
 Print the complete starter, with its source files:
 
 ```sh

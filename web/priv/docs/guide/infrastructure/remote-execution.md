@@ -140,7 +140,7 @@ For every remote action that isn't cached, Struo:
 1. Uploads the declared inputs, including any outputs it needs from earlier steps.
 2. Runs the command on a worker with the declared working directory, environment
    variables, and timeout. Your provider credentials are not passed to it.
-3. Downloads the declared outputs after the command succeeds.
+3. Downloads the declared outputs after the command succeeds. From some providers, it also downloads what a failed command wrote.
 
 A command can stay quiet for as long as its timeout allows. An upload or download
 that makes no progress for 30 seconds fails.

@@ -37,7 +37,7 @@ jobs:
       - run: struo test
 ```
 
-Use the commands that work on your computer. `struo build` stops with an error if nothing in your project can be built, so leave it out when you only have tests. If you declared your tests in `struo.star`, write `struo test --all`, because plain `struo test` can leave them out when Struo also finds a native project or a GitHub workflow in the repository.
+Use the commands that work on your computer. `struo build` stops with an error if nothing in your project can be built, so leave it out when you only have tests. If you declared your tests in `struo.star`, write `struo test --all`, because plain `struo test` can leave them out, or find no tests at all, when the repository also has a native project or a GitHub workflow.
 
 Use the same version of Struo in CI and on your team's computers. The job also needs the compilers and runtimes your project uses, such as Rust or Node.js, unless Struo [downloads them](/guide/tools). Keep any other checks you have where they are.
 
@@ -91,20 +91,20 @@ Struo knows which targets use each file, so it can run only the tests that a cha
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          git diff --name-only "origin/$GITHUB_BASE_REF...HEAD" |
-            sed 's/^/--changed-path=/' > "$RUNNER_TEMP/changed"
+          git diff --name-only --no-renames -z "origin/$GITHUB_BASE_REF...HEAD" |
+            sed -z 's/^/--changed-path=/' > "$RUNNER_TEMP/changed"
           if [ ! -s "$RUNNER_TEMP/changed" ]; then echo "No file changed"; exit 0; fi
-          xargs -d '\n' struo query affected-tests < "$RUNNER_TEMP/changed" | tee "$RUNNER_TEMP/affected"
+          xargs -0 struo query affected-tests < "$RUNNER_TEMP/changed" | tee "$RUNNER_TEMP/affected"
           if grep -qx 'affected tests: none' "$RUNNER_TEMP/affected"; then exit 0; fi
-          xargs -d '\n' struo test < "$RUNNER_TEMP/changed"
+          xargs -0 struo test < "$RUNNER_TEMP/changed"
       - name: Test everything
         if: github.event_name == 'push'
         run: struo test
 ```
 
-The first step asks which tests are affected before it runs any, because `struo test` reports an error when there are none. `shell: bash` makes the step fail if Git can't compare the two commits. In the second step, write `struo test --all` if you needed it above.
+The first step asks which tests are affected before it runs any, because `struo test` reports an error when there are none. `--no-renames` lists the old path of a moved file as well as the new one. `shell: bash` makes the step fail if Git can't compare the two commits. If your project needs `struo test --all`, write it in the step named `Test everything`.
 
-Struo can only leave out a test if the target lists the files it reads in `srcs`, which every kind of target accepts. [Test selection](/guide/graph/test-selection) explains how it chooses. If what's left is still slow, [divide it between several jobs](/guide/graph/test-sharding).
+Struo can only leave out a test if the target lists the files it reads in `srcs`, which every kind of target accepts. A changed file that no target lists, such as a page of documentation, selects every test. [Test selection](/guide/graph/test-selection) explains how to prevent that. If what's left is still slow, [divide it between several jobs](/guide/graph/test-sharding).
 
 ## Let your project decide what runs
 

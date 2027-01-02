@@ -295,5 +295,5 @@ another computer then runs those actions again.
 - [Remote execution](/guide/infrastructure/remote-execution): prepare actions to
   run on another computer.
 - [CI](/guide/ci#give-ci-access): pass the credentials to your jobs.
-- [Cache contract](/reference/infrastructure/cache#existing-reapi-transport):
+- [Remote Execution API cache](/reference/infrastructure/cache/reapi):
   see the requests Struo makes, if you operate the server.

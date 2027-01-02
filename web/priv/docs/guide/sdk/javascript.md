@@ -39,7 +39,7 @@ console.log(bytes.toString());
 | `new Cache({ localCacheRoot })` | Opens an isolated local cache at a caller-owned root. |
 | `new Cache({ workspaceRoot })` | Opens the cache the command line uses for this workspace. |
 | `new Cache({ infrastructure })` | Opens the cache your program [describes](#set-infrastructure-at-run-time), alone or with either option above. |
-| `version()` | Synchronously returns the linked Struo version. |
+| `cache.version()` | Returns the Struo version the package was built with. It doesn't return a promise. |
 
 ### Set infrastructure at run time
 
