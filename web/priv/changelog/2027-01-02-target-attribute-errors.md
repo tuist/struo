@@ -1,13 +1,22 @@
 ---
-title: Mistakes in a target's attributes stop the build
+title: Misspelled and unsupported attributes now stop the build
 date: 2027-01-02
 ---
 
-`struo build` now fails when a target sets an attribute its kind doesn't declare,
-such as a misspelled name, or a value the kind doesn't accept. It also fails for
-an attribute that Struo declares but doesn't support yet, such as `rpath` on
-`rust_library`, even when you set it to its default. Before, it printed a warning
-and still built, unless the workspace had a generated graph.
+Projects with misspelled or unsupported attributes will stop building when you
+update. Struo 4.14.0 warns about these attributes and still builds. Earlier
+versions usually ignore them.
 
-A project with one of these mistakes will stop building. To find them all before
-you update, run `struo query validate-workspace`.
+To find them before you update, run this in your project:
+
+```bash
+struo query validate-workspace
+```
+
+It lists every mistake and suggests a repair. Fix the attribute or remove it. A
+build fails when a target sets:
+
+- an attribute its kind doesn't declare, such as a misspelled name
+- an attribute Struo declares but doesn't support yet, such as `rpath` on
+  `rust_library`, even when you set it to its default
+- a value of the wrong type, or one the kind doesn't accept

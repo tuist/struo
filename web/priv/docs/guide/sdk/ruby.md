@@ -149,7 +149,7 @@ its `action_digest`, and its `outputs`: paths relative to the graph's directory,
 
 ### Build from a file snapshot
 
-This needs an SDK released after Struo 4.13.1.
+This needs version 4.14.0 or later of the SDK.
 
 `Struo::Graph.from_workspace(path)` accepts a directory or its `struo.star` file. For inline source,
 use `Struo::Graph.from_starlark(source, files)`. Supply modules and inputs in a hash keyed by

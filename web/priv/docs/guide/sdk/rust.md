@@ -216,7 +216,7 @@ directory, with the digest `cache.get_tree` restores each from, or `None` when t
 
 ### Build from a file snapshot
 
-This needs an SDK released after Struo 4.13.1.
+This needs version 4.14.0 or later of the SDK.
 
 `Graph::from_workspace(path)` accepts a directory or its `struo.star` file. For inline source,
 use `Graph::from_starlark(source, files)?`. Supply modules and inputs as `GraphFile` values

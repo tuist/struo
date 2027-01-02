@@ -186,7 +186,7 @@ directory, with the digest `getTree` restores each from, or `nil` when that isn'
 
 ### Build from a file snapshot
 
-This needs an SDK released after Struo 4.13.1.
+This needs version 4.14.0 or later of the SDK.
 
 `StruoGraph(workspaceRoot: url)` accepts a directory or its `struo.star` file. For inline source,
 use `try StruoGraph(starlark: source, files: files)`. Supply modules and inputs as `StruoValue`

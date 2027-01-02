@@ -194,7 +194,7 @@ Put the fields that [choose a cache](#open-a-cache) next to `build` to use a cac
 
 ### Build from a file snapshot
 
-This needs an SDK released after Struo 4.13.1.
+This needs version 4.14.0 or later of the SDK.
 
 Pass trusted files instead of a checkout. Omit `targets` and supply `select` if the files include
 `struo.star`. Otherwise declare targets as usual:

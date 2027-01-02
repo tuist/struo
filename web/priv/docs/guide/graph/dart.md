@@ -3,7 +3,7 @@
 Struo discovers Dart packages and pub workspaces from `pubspec.yaml`.
 It can resolve dependencies, analyze packages,
 build native command-line programs and run tests. It doesn't build Flutter apps.
-Dart support needs a Struo release after 4.13.1.
+Dart support needs Struo 4.14.0 or later.
 
 ## Build a package
 

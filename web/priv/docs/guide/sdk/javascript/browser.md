@@ -126,7 +126,7 @@ shows a full page, with cancellation and cache hits.
 
 ## Build a graph in the browser
 
-This needs an SDK released after Struo 4.13.1.
+This needs version 4.14.0 or later of the SDK.
 
 The first build loads the Starlark evaluator and scheduler as a separate Wasm module. The tab plans
 the build and sends commands to a `Compute` executor. Use a trusted manifest and a gateway that

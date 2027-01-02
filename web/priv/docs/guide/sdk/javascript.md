@@ -169,7 +169,7 @@ restores each from, or `null` when that isn't known.
 
 ### Build from a file snapshot
 
-This needs an SDK released after Struo 4.13.1.
+This needs version 4.14.0 or later of the SDK.
 
 In Node.js, `Graph.fromWorkspace(path)` accepts a directory or its `struo.star` file.
 Use `Graph.fromStarlark(source, files)` for inline source. Put the modules it loads and

@@ -23,7 +23,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      STRUO_VERSION: "4.13.1"
+      STRUO_VERSION: "4.14.0"
     steps:
       - uses: actions/checkout@v6
         with:

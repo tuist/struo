@@ -48,7 +48,7 @@ and the other way around, when both use the same cache.
 
 ### File snapshots
 
-This needs an SDK released after Struo 4.13.1.
+This needs version 4.14.0 or later of the SDK.
 
 Supply a complete map of relative paths instead of a checkout. Use `/` between components. Leave
 out `.` and `..`, absolute paths, `.struo`, symlinks and paths below a file. Parent directories
