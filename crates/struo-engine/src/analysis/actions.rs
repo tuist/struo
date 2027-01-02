@@ -2113,7 +2113,7 @@ async fn probe_cached_action(
         // last build left to store later has to be read whole to answer whether
         // it is available, and after an edit its result is of no use anyway.
         let valid = match context.input_discovery {
-            Some(discovery) => discovered_inputs::still_valid(
+            Some(discovery) => match discovered_inputs::still_valid(
                 context.workspace,
                 context.cache,
                 context.source_digest_cache,
@@ -2121,7 +2121,10 @@ async fn probe_cached_action(
                 &hit.result,
             )
             .await
-            .with_context(probe)?,
+            {
+                Err(error) if cache_unavailable(&error) => return Ok(None),
+                valid => valid.with_context(probe)?,
+            },
             None => true,
         };
         if !valid {
