@@ -70,6 +70,23 @@ STAR
     The error should not include 'warning: good'
   End
 
+  It 'restores a captured stream that the action does not list as an output'
+    write_custom_kind
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("custom.star", "custom")
+custom(name = "t")
+STAR
+    restore() {
+      struo --quiet build t > /dev/null || return
+      rm "$WORKSPACE/.struo/out/t/out.txt"
+      struo --quiet build t > "$SPEC_ROOT/second" || return
+      grep -q 'cache hit' "$SPEC_ROOT/second" && cat "$WORKSPACE/.struo/out/t/out.txt"
+    }
+    When call restore
+    The status should be success
+    The stdout should equal 'text'
+  End
+
   It 'names the required attribute before the test implementation runs'
     touch "$WORKSPACE/a.test.mjs"
     cat > "$WORKSPACE/struo.star" <<'STAR'
