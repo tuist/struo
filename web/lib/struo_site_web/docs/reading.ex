@@ -22,7 +22,7 @@ defmodule StruoSiteWeb.Docs.Reading do
     shared: "[Remote cache](/guide/infrastructure): share results between machines.",
     remote:
       "[Remote execution](/guide/infrastructure/remote-execution): choose which work to send to a worker.",
-    ci: "[CI build cache](/guide/ci): control which jobs can publish results.",
+    ci: "[CI](/guide/ci): share results between jobs and decide which ones can publish them.",
     scripts: "[Scripts](/guide/scripted): tell Struo when a saved result is safe to reuse.",
     chain:
       "[Trace a script dependency](/examples/script-dependency): change one input and see which scripts run.",

@@ -11,7 +11,7 @@ You can supply any of these on its own:
 | [Artifacts](/reference/infrastructure/artifacts), finished builds that people download | Optional | An adapter and the service |
 | [Live run events](/reference/events/), the progress of a run | Optional | An adapter and a service that receives them. Struo sends them only to Tuist today |
 | [An orchestrator](#supply-an-orchestrator), a machine near the workers that runs Struo | Optional | An adapter |
-| [Project setup](#make-onboarding-optional-and-explicit) with `struo connect` | Optional | An integration with your sign-in |
+| [Project setup](#set-up-projects-for-your-customers) with `struo connect` | Optional | An integration with your sign-in |
 
 ## Integration status
 
@@ -21,7 +21,7 @@ Check first whether Struo already speaks your protocol. Three kinds need no work
 - `kind = "object_store"` works with any service that speaks the S3 or Azure Blob Storage API.
 - `kind = "http_cache"` works with any HTTP server that supports `GET`, `HEAD` and `PUT` on a path. Some builds, such as native Cargo and Go projects, also store [dependency answers](/reference/infrastructure/cache#retained-answers), which need the server to create a record only when none exists.
 
-If one of them fits, your customers can follow the [setup guide](/guide/infrastructure#available-providers) today, and you can go straight to [testing it](#validate-a-cache-without-a-local-false-positive).
+If one of them fits, your customers can follow the [setup guide](/guide/infrastructure#available-providers) today, and you can go straight to [testing it](#test-the-cache-from-a-second-computer).
 
 Anything else needs an **adapter**, the part of Struo that turns its requests into calls to your service. Adapters are compiled into Struo, so you add yours to the [Struo repository](https://github.com/tuist/struo). Keep your transport, sign-in and service behavior in the adapter, and use Struo's own caching and scheduling for the rest.
 
@@ -29,58 +29,28 @@ The rest of this page builds a cache adapter and then adds the optional parts.
 
 ## Define the cache service
 
-Your service provides two things:
+A cache service stores two kinds of things. The first is content: files, each named by a **digest**, which is a fingerprint of its bytes. The second is results. When Struo finishes a piece of work, it saves the exit code and the digests of the output and log files under an **action key**, which stands for the work and everything it read.
 
-- **Content storage:** read, write, and check the availability of immutable
-  blobs, which are files addressed by a **digest**, a fingerprint of their contents.
-- **Action results:** look up and publish the result of a piece of work, with its
-  exit code and references to output and log blobs. An **action key** identifies the
-  work and everything it read.
-
-Struo computes action keys, maintains the local cache, and captures and restores
-outputs. The service treats action keys and stored output data as opaque: it
-stores and returns bytes rather than interpreting artifacts or deciding when a
-build can reuse them. See [content and action results](/reference/infrastructure/cache#content-and-action-results).
+On another computer, Struo computes the same key and asks your service for it. If you have the result, Struo downloads the files it names and skips the work. Your service only stores bytes and gives them back. It doesn't open the files, compute keys or decide what can be reused. The contract describes [both kinds of record](/reference/infrastructure/cache#content-and-action-results).
 
 ## Agree on identity, access, and limits
 
-Before implementing the integration, decide:
+These four answers shape the service, so settle them before you write the adapter:
 
-1. **Tenant scope.** Which authenticated account/project can read cached
-   content and publish results? Authorize every request; a caller-supplied
-   account or project name must never grant access by itself.
-2. **Credentials.** How do developers and CI authenticate? Keep provider
-   credentials out of committed configuration, cache keys, and logs.
-3. **Capacity and retention.** Define storage quotas, maximum object sizes,
-   request and transfer limits, and eviction policies. Enforce them on your
-   service; local cache cleanup does not delete remote data.
-4. **Failure behavior.** Distinguish a confirmed cache miss from an outage,
-   refused credentials, malformed responses, or corrupt content. An entry
-   whose referenced content has been evicted is a miss, not a partial hit.
+- **Who can read and write what?** Check every request against the account it was signed in with. A project name in the request is only a claim, and must never grant access by itself.
+- **How do people and CI jobs sign in?** Credentials must stay out of committed files, cache keys and logs.
+- **How much do you store, and for how long?** Set quotas, a maximum file size and transfer limits on your side. When somebody cleans their local cache, nothing is deleted from yours.
+- **What does a failure look like?** "I don't have it" and "I can't answer" need different responses. Struo does the work again after a miss, but an outage, a refused credential or damaged content is a problem to report. If you deleted a file that a result names, that result counts as missing.
 
 ## Implement the adapter and service together
 
-Implement the [provider-neutral cache operations](/reference/infrastructure/cache#provider-neutral-operations)
-and register your provider kind with Struo's manifest parsing and provider
-resolution.
+Your adapter implements the [cache operations](/reference/infrastructure/cache#provider-neutral-operations) that Struo calls. Register its `kind` where Struo reads `struo.star` and where it chooses a provider. People then declare your service with `infrastructure(...)` and select it with `use_infrastructure(cache = ...)`, like any other.
 
-Preserve these behaviors in the adapter:
+Order matters when you write. Upload the files before the result that names them, so nobody finds a result whose files aren't there yet. When you read, look in the local cache first, and check the bytes you download against their digest before you save them there. Stream large files within Struo's shared transfer budget instead of loading them into memory.
 
-- Keep the local cache and consult it before fetching remote content.
-- Publish referenced blobs before publishing the action result.
-- Verify downloaded bytes before making them available locally; use bounded
-  streaming and the shared transfer budget for large objects.
-- Preserve the distinction between missing data and failures so Struo can
-  apply its cache policy.
+Pass failures on as what they are. Struo decides what to do when the cache is down, and it can't if your adapter reports an outage as a miss.
 
-If you use the Bazel Remote Execution API (REAPI), preserve its digest mappings and Struo result
-metadata, along with authentication, endpoint discovery, and tenant scoping. See the
-[wire contract](/reference/infrastructure/cache#existing-reapi-transport).
-Other transports must preserve the same provider-neutral behavior.
-
-Document how users configure a named provider with `infrastructure(...)`
-and select it with `use_infrastructure(cache = ...)`. Use the existing manifest
-structure rather than introducing another configuration file.
+An adapter based on the Bazel Remote Execution API also has to keep its digest mappings and Struo's result metadata, as the [wire format](/reference/infrastructure/cache#existing-reapi-transport) describes.
 
 ## Supply an orchestrator
 
@@ -106,50 +76,27 @@ Machines run `linux/x86_64` and need `sh`, `tar`, and `zstd`. Give each command 
 own short-lived credentials for the cache and the workers, limited to what the
 person who started it may do. Struo sends no credentials of its own.
 
-## Make onboarding optional and explicit
+## Set up projects for your customers
 
-Start with a manually provisioned account and project, documented credentials,
-and a working cache binding. Automated project creation is not required for
-the cache to work.
+Customers can start with an account and a project you created for them, a documented credential, and a few lines in `struo.star`. The cache needs nothing more.
 
-If you also support `struo connect`, implement session detection, project
-listing and creation, and useful permission and conflict errors. The current
-provisioner and login dispatch support Tuist only; another provider needs its
-own integration, not a copy of Tuist's HTTP routes. See how the
-[Tuist page](/guide/infrastructure/tuist#create-and-connect-a-project)
-documents it.
+If you want `struo connect` to do this for them, your integration has to find their session, list and create projects, and explain what to do when they lack permission or the name is taken. Only Tuist has this today, and its sign-in and setup code is its own, so you would write yours instead of copying its addresses. The [Tuist page](/guide/infrastructure/tuist#create-and-connect-a-project) shows what customers see.
 
-## Validate a cache without a local false positive
+## Test the cache from a second computer
 
-Check that another client can reuse a result stored on your service:
+A build that says `cached` doesn't prove that your service works, because the result can come from the local cache. Uploads don't prove it either: when one fails, the build goes on without it. So read the result from somewhere that has never seen it:
 
-1. In a disposable project, publish an action result and its referenced blobs.
-2. Use a second client with an empty local cache (on the same computer, set
-   `XDG_CACHE_HOME` to an empty directory and use a fresh checkout), configured for the same
-   service, account, and project, to retrieve that result and its blobs.
-3. Confirm that the result matches and the restored bytes are identical.
+1. In a project you can throw away, build a target with your service configured.
+2. Use a second computer, or a fresh checkout on the same one with `XDG_CACHE_HOME` set to an empty directory. Configure the same service, account and project.
+3. Build the same target there. It should come from the cache, and its files should be identical to the first ones.
 
-The empty local cache matters: otherwise a successful read could come entirely
-from the first client's local storage. A successful write alone is not proof
-of remote publication, because the current adapter treats remote writes as
-best-effort.
+Then try what goes wrong in production: deleted content, a rejected credential, an outage, damaged files, an interrupted upload, and one customer asking for another's data. The [acceptance checks](/reference/infrastructure/cache#acceptance-checks) say what should happen in each case. Use throwaway data.
 
-Before shipping, also verify eviction, denied access, outages, corrupt content,
-interrupted transfers, and isolation between tenants. The
-[cache acceptance checks](/reference/infrastructure/cache#acceptance-checks)
-describe the expected outcomes. Use disposable data for these tests.
+## Before customers use it
 
-## Handoff checklist
+Customers need to know which versions of Struo support your service, what to write in `struo.star`, and how developers and CI jobs sign in. Publish your limits too: how much they can store and transfer, when you delete things, and which permission each action needs.
 
-Before customers use the integration, publish:
-
-- The supported Struo revision, provider kind, `struo.star` example, and
-  developer/CI authentication instructions.
-- Storage and transfer limits, retention and eviction policies, and the
-  permissions needed to read and publish entries.
-- Evidence of reuse from an empty local cache, byte-for-byte restoration,
-  tenant isolation, and the failure checks above.
-- Operational ownership and incident procedures for the cache service.
+Keep the results of the tests above, and decide who answers when the service is down.
 
 ## Read next
 

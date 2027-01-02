@@ -3,6 +3,10 @@
 The requests a service must answer to receive artifacts from Struo, and the format
 of the packages it receives.
 
+Several names in this protocol start with `once`, which is what Struo used to be
+called. Others start with `struo`. Use each one exactly as written here, because
+Struo rejects a response with another name.
+
 This page is for people who operate a publication service. To package and publish
 your own builds, see [Artifacts](/guide/infrastructure/artifacts). Adding a
 service also needs an adapter in Struo; see

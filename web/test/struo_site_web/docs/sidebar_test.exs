@@ -68,7 +68,7 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     assert labels.("Infrastructure") == ["Remote cache", "Remote execution", "Artifacts"]
 
     assert labels.("Integrations") ==
-             ["Tuist", "Bazel Remote APIs", "HTTP Cache", "Object Storage"]
+             ["Tuist", "Bazel Remote APIs", "HTTP cache", "Object storage"]
   end
 
   test "test selection and sharding are guides of their own, not a provider's" do

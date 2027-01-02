@@ -417,7 +417,7 @@ service received anything; verify it from an independent reader.
 
 Run these checks against your service through the Struo adapter, using
 disposable data and two clients with separate local caches. Start with the
-[guide's remote-reuse check](/reference/infrastructure/providers#validate-a-cache-without-a-local-false-positive),
+[guide's remote-reuse check](/reference/infrastructure/providers#test-the-cache-from-a-second-computer),
 then deliberately exercise failures:
 
 1. **Remote reuse:** publish a result on the first client, then retrieve it

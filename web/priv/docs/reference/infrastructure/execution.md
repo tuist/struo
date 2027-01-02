@@ -258,5 +258,5 @@ hit cannot bypass the executor being tested.
 
 Inspect the provider's inventory after failure and
 cancellation scenarios and verify that the service's lifetime safety net
-handles client disappearance. See the [handoff checklist](/reference/infrastructure/providers#handoff-checklist)
+handles client disappearance. See [what to publish first](/reference/infrastructure/providers#before-customers-use-it)
 before enabling customers.

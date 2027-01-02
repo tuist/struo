@@ -264,13 +264,13 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             slug: "/docs/guide/graph/apple",
             icon: "apple",
             items: [
-              %Item{label: "Xcode Projects", slug: "/docs/guide/graph/apple/xcode"},
+              %Item{label: "Xcode projects", slug: "/docs/guide/graph/apple/xcode"},
               %Item{
                 label: "Build on Linux",
                 slug: "/docs/guide/graph/apple/linux"
               },
               %Item{
-                label: "Swift Packages",
+                label: "Swift packages",
                 slug: "/docs/guide/graph/swift-packages"
               }
             ]
@@ -298,7 +298,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             icon: "cplusplus"
           },
           %Item{
-            label: "Container Images",
+            label: "Container images",
             slug: "/docs/guide/graph/containers",
             icon: "containers"
           },
@@ -383,12 +383,12 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             icon: "server"
           },
           %Item{
-            label: "HTTP Cache",
+            label: "HTTP cache",
             slug: "/docs/guide/infrastructure/http-cache",
             icon: "server"
           },
           %Item{
-            label: "Object Storage",
+            label: "Object storage",
             slug: "/docs/guide/infrastructure/object-storage",
             icon: "database"
           }
@@ -439,13 +439,13 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             slug: "/docs/reference/modules",
             items: [
               %Item{
-                label: "Custom Lint Targets",
+                label: "Custom lint targets",
                 slug: "/docs/reference/modules/linting"
               }
             ]
           },
           %Item{label: "Cache operations", slug: "/docs/reference/cache-cli"},
-          %Item{label: "Progress File", slug: "/docs/reference/progress"},
+          %Item{label: "Progress file", slug: "/docs/reference/progress"},
           %Item{label: "SDKs", slug: "/docs/reference/sdk"}
         ]
       },
@@ -463,7 +463,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         items: commands("/docs/reference/cli")
       },
       %Group{
-        label: "Target Kinds",
+        label: "Target kinds",
         icon: "stack_2",
         slug: "/docs/reference/prelude",
         items: [
