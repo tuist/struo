@@ -555,6 +555,12 @@ pub(super) async fn execute(
         }
     };
     if result.exit_code == 0 {
+        // Storing what a compiler made takes tens of milliseconds, and the next
+        // compiler need not wait for that.
+        if plan.capture != CaptureMode::Immediate {
+            lease.release_cpu_slots();
+            super::super::window::yield_place();
+        }
         match plan.capture {
             CaptureMode::DeferredStatefulUncompressed => {
                 reuse_early_captured(context.workspace, &early_captured, &mut result).await;
