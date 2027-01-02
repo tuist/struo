@@ -51,7 +51,7 @@ defmodule Mix.Tasks.Compile.StruoReference do
 
   defp render_event_definition(source) do
     header = [
-      "# Live run event protocol",
+      "# Live runs contract",
       "",
       """
       While a command runs, Struo can report what happens to a server, which can show it to people who aren't at that terminal. This page is for people who build such a server. Struo sends events only to Tuist today, so another server also needs [an adapter](/reference/infrastructure/providers#integration-status).

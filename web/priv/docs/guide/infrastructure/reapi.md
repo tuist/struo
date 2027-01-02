@@ -8,17 +8,17 @@ These servers share a protocol, the [Remote Execution API](https://github.com/ba
 
 | Capability | Support |
 | --- | --- |
-| Shared cache | Yes |
+| Remote cache | Yes |
 | Remote execution | Yes, on servers that can run actions |
-| Artifact publication | No |
+| Artifacts | No |
 | Project setup | Manual [configuration](#configuration) |
 | Authentication | [Bearer, basic, OpenID Connect, or headers from environment variables](#authentication) |
 
 | Server | Tested with Struo |
 | --- | --- |
-| bazel-remote | Shared cache |
-| NativeLink | Shared cache and remote execution |
-| Kura | Shared cache |
+| bazel-remote | Remote cache |
+| NativeLink | Remote cache and remote execution |
+| Kura | Remote cache |
 | BuildBuddy, EngFlow, Buildbarn, Buildfarm | Not tested. They use the same protocol, so try a small project first. |
 
 ## Prerequisites

@@ -37,5 +37,5 @@ a new snapshot sequence for each target in the same file.
 ## Read next
 
 - [Connect your agent](/guide/harness): let an agent run builds and tests.
-- [Live run event protocol](/reference/events): send every event of a run to a
+- [Live runs contract](/reference/events): send every event of a run to a
   server.

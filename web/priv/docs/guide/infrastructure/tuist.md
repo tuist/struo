@@ -6,10 +6,10 @@
 
 | Capability | Support |
 | --- | --- |
-| Shared cache | Yes |
+| Remote cache | Yes |
 | Remote execution | On [Linux](#run-actions-on-tuist-workers) and [macOS](#run-actions-on-macos-sandboxes), on request |
-| Orchestrator for remote builds | [Linux](#run-struo-on-an-orchestrator) |
-| Artifact publication | Yes, with [application previews](#publish-application-previews) |
+| Orchestrator | [Linux](#run-struo-on-an-orchestrator) |
+| Artifacts | Yes, with [application previews](#publish-application-previews) |
 | Live runs | [Yes](#follow-runs-live) |
 | Tests | [Selection by coverage](/guide/graph/test-selection#coverage-assisted-selection) and [sharding](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) |
 | Project setup | [`struo connect`](#create-and-connect-a-project) |

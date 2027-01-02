@@ -154,5 +154,5 @@ yourself before you ask an agent to publish.
 
 - [`artifact`](/reference/prelude/artifact): look up every setting of the target kind.
 - [`struo artifact`](/reference/cli/artifact): look up every export and publish option.
-- [Artifact service contract](/reference/infrastructure/artifacts): see the format of an
+- [Artifacts contract](/reference/infrastructure/artifacts): see the format of an
   exported directory, and what a service that receives artifacts must answer.

@@ -1,4 +1,4 @@
-# Cache contract
+# Remote cache contract
 
 A cache service keeps two things for Struo: the files that work produced, and a record of each piece of work that finished. With both, a second computer can restore a result instead of repeating the work. The service stores bytes and gives them back. It doesn't run anything, compute keys or read the files.
 

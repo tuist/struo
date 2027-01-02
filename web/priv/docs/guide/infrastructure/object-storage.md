@@ -8,9 +8,9 @@ Every computer keeps its [local cache](/guide/concepts#cache). When a result isn
 
 | Capability | Support |
 | --- | --- |
-| Shared cache | Yes |
+| Remote cache | Yes |
 | Remote execution | No; choose a [provider that runs actions](/guide/infrastructure/#available-providers) |
-| Artifact publication | No |
+| Artifacts | No |
 | Project setup | Manual [configuration](#configuration) |
 | Authentication | Each cloud's [usual credentials](#authentication) |
 

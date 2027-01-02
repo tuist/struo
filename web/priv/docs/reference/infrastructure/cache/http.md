@@ -18,7 +18,7 @@ Each entry is one path segment after the configured URL and key prefix:
 <url>/<key_prefix>v1.ac-bundle.<hex>          several results, to save requests
 ```
 
-If your server checks names, accept all three. The [cache contract](/reference/infrastructure/cache#content-and-action-results) describes the JSON record, which can be up to 16 MiB. A build reads one bundle when it starts and writes it when it ends. A bundle is at most 8 MiB, and a missing one only costs more requests.
+If your server checks names, accept all three. The [remote cache contract](/reference/infrastructure/cache#content-and-action-results) describes the JSON record, which can be up to 16 MiB. A build reads one bundle when it starts and writes it when it ends. A bundle is at most 8 MiB, and a missing one only costs more requests.
 
 ## Methods
 

@@ -217,7 +217,7 @@ and laptop in one place.
 
 - [Secret sources](/guide/security/secret-sources): read the value from your
   password manager.
-- [Run event protocol](/reference/events/#message-secretaccessed): the format of an access
+- [Live runs contract](/reference/events/#message-secretaccessed): the format of an access
   record, if you operate a provider.
 - [Secrets in the modules reference](/reference/modules/secrets): every option of
   `secret` and `run_action`.

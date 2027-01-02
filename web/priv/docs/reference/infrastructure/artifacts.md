@@ -1,4 +1,4 @@
-# Artifact service contract
+# Artifacts contract
 
 The requests a service must answer to receive artifacts from Struo, and the format
 of the packages it receives.

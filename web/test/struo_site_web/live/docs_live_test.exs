@@ -107,9 +107,9 @@ defmodule StruoSiteWeb.DocsLiveTest do
       end
 
       for capability <- [
-            "Shared cache",
+            "Remote cache",
             "Remote execution",
-            "Artifact publication",
+            "Artifacts",
             "Project setup",
             "Authentication"
           ] do
@@ -122,8 +122,8 @@ defmodule StruoSiteWeb.DocsLiveTest do
     for {path, title} <- [
           {"/docs/reference/infrastructure/providers", "Building a provider"},
           {"/docs/guide/infrastructure/http-cache", "HTTP cache"},
-          {"/docs/reference/infrastructure/cache", "Cache contract"},
-          {"/docs/reference/infrastructure/execution", "Execution contract"}
+          {"/docs/reference/infrastructure/cache", "Remote cache contract"},
+          {"/docs/reference/infrastructure/execution", "Remote execution contract"}
         ] do
       {:ok, view, _html} = live(conn, path)
       assert has_element?(view, "article h1", title)

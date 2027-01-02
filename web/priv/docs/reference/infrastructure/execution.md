@@ -1,4 +1,4 @@
-# Execution contract
+# Remote execution contract
 
 An execution provider runs commands for Struo on its own machines. Struo decides what to run and
 when, and whether a saved result can be used instead, so the provider only ever sees one command

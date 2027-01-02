@@ -438,7 +438,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       icon: "server",
       items: [
         %Item{
-          label: "Cache contract",
+          label: "Remote cache contract",
           slug: "/docs/reference/infrastructure/cache",
           items: [
             %Item{
@@ -455,12 +455,15 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             }
           ]
         },
-        %Item{label: "Execution contract", slug: "/docs/reference/infrastructure/execution"},
         %Item{
-          label: "Artifact service contract",
+          label: "Remote execution contract",
+          slug: "/docs/reference/infrastructure/execution"
+        },
+        %Item{
+          label: "Artifacts contract",
           slug: "/docs/reference/infrastructure/artifacts"
         },
-        %Item{label: "Live run event protocol", slug: "/docs/reference/events"}
+        %Item{label: "Live runs contract", slug: "/docs/reference/events"}
       ]
     }
   end

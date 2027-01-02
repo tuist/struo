@@ -224,5 +224,5 @@ Add `--delete-orchestrator` to delete the machine when the command ends.
   your actions run.
 - [Scripts](/guide/scripted#list-everything-that-changes-the-result): declare every input a
   script needs before you send it to a worker.
-- [Execution contract](/reference/infrastructure/execution): see what a
+- [Remote execution contract](/reference/infrastructure/execution): see what a
   provider must do, if you operate one.

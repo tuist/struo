@@ -32,8 +32,11 @@ These pages are for people who connect their own service to Struo:
 
 | Page | What it lists |
 | --- | --- |
-| [Building a provider](/reference/infrastructure/providers) | What a cache, execution or artifact service does for Struo, with links to each contract. |
-| [Live Run Event Protocol](/reference/events) | The events Struo sends to a server while it runs. |
+| [Building a provider](/reference/infrastructure/providers) | Where to start, and what each capability asks of your service. |
+| [Remote cache contract](/reference/infrastructure/cache) | What a cache must store and return, and the protocols Struo speaks. |
+| [Remote execution contract](/reference/infrastructure/execution) | How a service runs a command for Struo and returns its files. |
+| [Artifacts contract](/reference/infrastructure/artifacts) | How finished builds are published and downloaded. |
+| [Live runs contract](/reference/events) | The events Struo sends to a server while it runs. |
 
 ## Global options
 

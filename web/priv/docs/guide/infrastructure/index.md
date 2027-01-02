@@ -79,7 +79,7 @@ start to finish.
 
 ## Available providers
 
-| Provider | Shared cache | Remote execution | Choose it when |
+| Provider | Remote cache | Remote execution | Choose it when |
 | --- | --- | --- | --- |
 | [Tuist](/guide/infrastructure/tuist) | Yes | Yes, when enabled for your account | You want a hosted service with nothing to run yourself. |
 | [Object storage](/guide/infrastructure/object-storage) | Yes | No | You have an S3 or Azure bucket, or a shared directory. |
@@ -90,8 +90,8 @@ The cache and the workers can come from different providers. The exception is wo
 that use the Bazel Remote APIs: they read their input files from the cache on their own
 server, so select that server for both.
 
-Some features need more than a cache: observability, which lets you follow a build or
-test while it runs, [publishing](/guide/infrastructure/artifacts) to other people, [selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection),
+Some features need more than a cache: [live runs](/guide/infrastructure/tuist#follow-runs-live), which let you follow a build or
+test while it happens, [publishing artifacts](/guide/infrastructure/artifacts) to other people, [selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection),
 and [handing out tests](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) to
 CI jobs. They need a provider that supports them, so check its page first.
 

@@ -2,16 +2,14 @@
 
 If you run a cache, a fleet of machines or a place to publish files, Struo can use it. Teams choose a provider in their `struo.star`, and their targets and scripts stay the same whichever one they pick. Your service never has to understand those targets. Struo decides what to run and when a result can be reused, and asks you to store bytes or run a command.
 
-You can supply any of these on its own:
+You can supply any of these capabilities on its own. Most providers start with a remote cache:
 
-| What you supply | Needed? | Work for you |
-| --- | --- | --- |
-| [A cache](/reference/infrastructure/cache) that stores results and returns them unchanged | Start here | None with a protocol below, else an adapter |
-| [Execution](/reference/infrastructure/execution) of one command at a time, in isolation | Optional | None with the Bazel Remote Execution API, else an adapter |
-| [Artifacts](/reference/infrastructure/artifacts), finished builds that people download | Optional | An adapter and the service |
-| [Live run events](/reference/events/), the progress of a run | Optional | An adapter and a service that receives them. Struo sends them only to Tuist today |
-| [An orchestrator](#supply-an-orchestrator), a machine near the workers that runs Struo | Optional | An adapter |
-| [Project setup](#set-up-projects-for-your-customers) with `struo connect` | Optional | An integration with your sign-in |
+- [Remote cache](/reference/infrastructure/cache) stores results and returns them unchanged. If you already speak one of the [protocols below](#integration-status), there is nothing to write. Otherwise you write an adapter.
+- [Remote execution](/reference/infrastructure/execution) runs one command at a time, in isolation. With the Bazel Remote Execution API there is nothing to write. Otherwise you write an adapter.
+- [Orchestrator](#supply-an-orchestrator) is a machine near the workers that runs Struo itself. You write an adapter.
+- [Artifacts](/reference/infrastructure/artifacts) are finished builds that people download. You write an adapter and the service that stores them.
+- [Live runs](/reference/events/) show people a run while it happens. You write an adapter and a service that receives the events. Struo sends them only to Tuist today.
+- [Project setup](#set-up-projects-for-your-customers) connects a repository with `struo connect`. You write an integration with your sign-in.
 
 ## Integration status
 
@@ -24,6 +22,8 @@ Check first whether Struo already speaks your protocol. Three kinds need no work
 If one of them fits, your customers can follow the [setup guide](/guide/infrastructure#available-providers) today, and you can go straight to [testing it](#test-the-cache-from-a-second-computer).
 
 Anything else needs an **adapter**, the part of Struo that turns its requests into calls to your service. Adapters are compiled into Struo, so you add yours to the [Struo repository](https://github.com/tuist/struo). Keep your transport, sign-in and service behavior in the adapter, and use Struo's own caching and scheduling for the rest.
+
+[Selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection) and [handing tests out to CI jobs](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) work only with Tuist today, and have no contract for other providers yet.
 
 The rest of this page builds a cache adapter and then adds the optional parts.
 
@@ -100,9 +100,9 @@ Keep the results of the tests above, and decide who answers when the service is 
 
 ## Read next
 
-- [Cache contract](/reference/infrastructure/cache), for what every cache
+- [Remote cache contract](/reference/infrastructure/cache), for what every cache
   must do, its protocols and the acceptance checks.
-- [Execution contract](/reference/infrastructure/execution), if your
+- [Remote execution contract](/reference/infrastructure/execution), if your
   service also runs actions.
 - [Infrastructure providers](/guide/infrastructure/#available-providers), to see
   how existing provider pages document setup for customers.
