@@ -107,14 +107,17 @@ impl TargetOutcomes {
         Some(())
     }
 
-    pub(in crate::analysis) async fn restore_dependencies(
+    /// What the last build handed the root, if the same dependencies are
+    /// recorded. Nothing has compared them with the disk yet: a result built
+    /// on them counts only once [`UncheckedDependencies::check`] succeeds.
+    pub(in crate::analysis) fn restore_dependencies(
         &self,
         context: &BuildContext,
         graph: Digest,
         root: &str,
         targets: &HashMap<String, Arc<GraphTarget>>,
         reachable: &HashSet<String>,
-    ) -> Option<DependencyInputs> {
+    ) -> Option<(DependencyInputs, UncheckedDependencies)> {
         if !self.enabled
             || self.stored.is_empty()
             || !self.learned.lock().ok()?.is_empty()
@@ -137,17 +140,52 @@ impl TargetOutcomes {
             return None;
         }
         let snapshot: Snapshot = serde_json::from_slice(payload).ok()?;
-        let results = self.validate_snapshot_dependencies(
-            context,
-            targets,
-            &snapshot.order,
-            &permit,
-            MAX_BYTES - bytes.len() as u64,
-        )?;
+        // Reserved now, because the root can take what is free before the check
+        // starts. One processor stays free for it.
+        let parallel = context.resources.max_parallel_actions();
+        let workers = std::iter::from_fn(|| permit.try_additional_default_without_eviction())
+            .take(snapshot.order.len().min(parallel.saturating_sub(1).max(1)))
+            .collect::<Vec<_>>();
+        if workers.is_empty() {
+            return None;
+        }
+        let dependencies = snapshot
+            .order
+            .into_iter()
+            .map(|id| targets.get(&id).cloned())
+            .collect::<Option<Vec<_>>>()?;
+        let unchecked = UncheckedDependencies {
+            context: context.clone(),
+            dependencies,
+            workers,
+            budget: MAX_BYTES - bytes.len() as u64,
+            _permit: permit,
+        };
+        let inputs = DependencyInputs {
+            providers: snapshot.providers,
+            providers_by_role: snapshot.roles,
+            action_digests: snapshot.digests,
+            definition_action_digests: None,
+            input_layers: InputLayers::new(vec![InputLayer::above(
+                &InputLayers::default(),
+                snapshot.paths,
+            )]),
+            early_dependencies: false,
+        };
+        Some((inputs, unchecked))
+    }
+
+    /// Report and keep dependencies that turned out unchanged.
+    pub(in crate::analysis) async fn keep_dependencies(
+        &self,
+        context: &BuildContext,
+        dependencies: Vec<CheckedDependency>,
+    ) {
+        let count = dependencies.len();
         let mut keys = Vec::new();
-        for dep in results {
+        for dep in dependencies {
             keys.extend(dep.cache_keys);
-            let id = &snapshot.order[dep.index];
+            let id = &dep.id;
             self.carry_forward(id);
             if let Some(bus) = &context.event_bus {
                 let publish = !context.suppressed_target_lifecycle.contains(id);
@@ -165,80 +203,20 @@ impl TargetOutcomes {
             .lock()
             .expect("used actions lock")
             .extend(keys.iter().copied());
-        drop(permit);
         if self.marks_use {
             context.cache.mark_actions_used(keys).await;
         }
-        tracing::debug!(
-            dependencies = snapshot.order.len(),
-            "reused root dependency snapshot"
-        );
-        Some(DependencyInputs {
-            providers: snapshot.providers,
-            providers_by_role: snapshot.roles,
-            action_digests: snapshot.digests,
-            definition_action_digests: None,
-            input_layers: InputLayers::new(vec![InputLayer::above(
-                &InputLayers::default(),
-                snapshot.paths,
-            )]),
-            early_dependencies: false,
-        })
-    }
-
-    fn validate_snapshot_dependencies(
-        &self,
-        context: &BuildContext,
-        targets: &HashMap<String, Arc<GraphTarget>>,
-        order: &[String],
-        permit: &struo_core::ResourcePermit,
-        budget: u64,
-    ) -> Option<Vec<ValidatedDependency>> {
-        let remaining = AtomicU64::new(budget);
-        let permits = std::iter::from_fn(|| permit.try_additional_default_without_eviction())
-            .take(order.len().min(context.resources.max_parallel_actions()))
-            .collect::<Vec<_>>();
-        if permits.is_empty() {
-            return None;
-        }
-        let workers = permits.len();
-        let mut results = std::thread::scope(|scope| {
-            let mut handles = Vec::new();
-            for (offset, worker) in permits.into_iter().enumerate() {
-                let jobs = order.iter().enumerate().skip(offset).step_by(workers);
-                let remaining = &remaining;
-                handles.push(
-                    std::thread::Builder::new()
-                        .spawn_scoped(scope, move || {
-                            let _worker = worker;
-                            jobs.map(|(index, id)| {
-                                self.validate_snapshot_dependency(
-                                    index, context, targets, id, remaining,
-                                )
-                            })
-                            .collect::<Option<Vec<_>>>()
-                        })
-                        .ok()?,
-                );
-            }
-            let mut results = Vec::with_capacity(order.len());
-            for handle in handles {
-                results.extend(handle.join().ok()??);
-            }
-            Some(results)
-        })?;
-        results.sort_unstable_by_key(|dep| dep.index);
-        Some(results)
+        tracing::debug!(dependencies = count, "reused root dependency snapshot");
     }
 
     fn validate_snapshot_dependency(
         &self,
         index: usize,
         context: &BuildContext,
-        targets: &HashMap<String, Arc<GraphTarget>>,
-        id: &str,
+        target: &GraphTarget,
         remaining: &AtomicU64,
-    ) -> Option<ValidatedDependency> {
+    ) -> Option<(usize, CheckedDependency)> {
+        let id = &target.label.id;
         let name = self.stored.get(id)?;
         let file = std::fs::File::open(self.record_path(name)).ok()?;
         let len = file.metadata().ok()?.len();
@@ -251,7 +229,7 @@ impl TargetOutcomes {
             return None;
         }
         let record = self.validate_record(
-            targets.get(id)?,
+            target,
             self.decode_record(&raw)?,
             &context.changes,
             Some(&context.source_digest_cache),
@@ -270,16 +248,70 @@ impl TargetOutcomes {
         {
             return None;
         }
-        Some(ValidatedDependency {
+        Some((
             index,
-            cache_keys: record.cache_keys,
-            actions: record.per_action_outcomes,
-        })
+            CheckedDependency {
+                id: id.clone(),
+                cache_keys: record.cache_keys,
+                actions: record.per_action_outcomes,
+            },
+        ))
     }
 }
 
-struct ValidatedDependency {
-    index: usize,
+pub(in crate::analysis) struct CheckedDependency {
+    id: String,
     cache_keys: Vec<Digest>,
     actions: Vec<super::super::PerActionOutcome>,
+}
+
+/// Dependencies taken from a snapshot that may have changed on disk since.
+pub(in crate::analysis) struct UncheckedDependencies {
+    context: BuildContext,
+    dependencies: Vec<Arc<GraphTarget>>,
+    workers: Vec<struo_core::ResourcePermit>,
+    budget: u64,
+    _permit: struo_core::ResourcePermit,
+}
+
+impl UncheckedDependencies {
+    /// Compare every dependency with the disk. `None` when one changed.
+    pub(in crate::analysis) async fn check(self) -> Option<Vec<CheckedDependency>> {
+        tokio::task::spawn_blocking(move || self.check_blocking())
+            .await
+            .ok()?
+    }
+
+    fn check_blocking(self) -> Option<Vec<CheckedDependency>> {
+        let remaining = AtomicU64::new(self.budget);
+        let count = self.workers.len();
+        let (context, dependencies) = (&self.context, &self.dependencies);
+        let mut results = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for (offset, worker) in self.workers.into_iter().enumerate() {
+                let jobs = dependencies.iter().enumerate().skip(offset).step_by(count);
+                let remaining = &remaining;
+                handles.push(
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || {
+                            let _worker = worker;
+                            jobs.map(|(index, target)| {
+                                context
+                                    .target_outcomes
+                                    .validate_snapshot_dependency(index, context, target, remaining)
+                            })
+                            .collect::<Option<Vec<_>>>()
+                        })
+                        .ok()?,
+                );
+            }
+            let mut results = Vec::with_capacity(dependencies.len());
+            for handle in handles {
+                results.extend(handle.join().ok()??);
+            }
+            Some(results)
+        })?;
+        results.sort_unstable_by_key(|(index, _)| *index);
+        Some(results.into_iter().map(|(_, dep)| dep).collect())
+    }
 }

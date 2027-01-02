@@ -1347,6 +1347,7 @@ async fn run_planned_action(
             ))
             .await
         } else {
+            producers.dependencies_checked().await?;
             let restored_outputs = preparation::restore(&context, &declared).await?;
             run_uncacheable_declared_action(context, placed.clone(), &declared, artifact_paths)
                 .await
@@ -1803,6 +1804,7 @@ async fn resolve_cacheable_declared_action(
         if context.phase == ResolvePhase::Lookup {
             return Ok(None);
         }
+        context.producers.dependencies_checked().await?;
         return resolve_fetch_response_action(context, action)
             .await
             .map(Some);
@@ -1841,6 +1843,9 @@ async fn resolve_cacheable_declared_action(
         return Ok(None);
     }
     action.validate_execution_policy()?;
+    if !may_start_unchecked(context, declared) {
+        context.producers.dependencies_checked().await?;
+    }
     // Inputs go on disk before admission: restoring one can mean running its
     // producer again, which needs capacity of its own.
     let restored_outputs = preparation::restore(context, declared).await?;
@@ -2121,6 +2126,20 @@ fn action_mnemonic(target_id: &str, identifier: &str, verb: &str) -> String {
         .to_string()
 }
 
+/// Whether a command may run before its target's dependencies were checked.
+///
+/// It can run twice then, the first time on changed files. That is harmless for
+/// a compiler, whose saved state is dropped with the run. Any other command may
+/// do more than write its outputs. An output that is not on disk yet would be
+/// restored while the check looks at it.
+fn may_start_unchecked(context: &DeclaredActionContext<'_>, declared: &DeclaredAction) -> bool {
+    declared.local_state.is_some()
+        && !local_reuse::requires_state(declared)
+        && pending_outputs::outputs_read_by(declared, context.available_inputs)
+            .values()
+            .all(|input| input.materialized)
+}
+
 /// Run a cache miss whose inputs are on disk, holding its lock and permit.
 #[allow(clippy::too_many_lines)]
 async fn execute_declared_cache_miss(
@@ -2168,12 +2187,14 @@ async fn execute_declared_cache_miss(
         mnemonic: action_mnemonic(context.target_id, context.identifier, context.verb),
         target: context.target_id.to_string(),
     };
-    let mut result = struo_cas::request_metadata::with_action(
+    let executed = struo_cas::request_metadata::with_action(
         label,
         local_reuse::execute(context, action, declared, lease.clone(), state.as_ref()),
     )
-    .await
-    .with_context(|| {
+    .await;
+    // Whatever the command did, it counts only if it read what it should have.
+    context.producers.dependencies_checked().await?;
+    let mut result = executed.with_context(|| {
         format!(
             "executing action {} for {} ({})",
             context.index, context.target_id, context.identifier

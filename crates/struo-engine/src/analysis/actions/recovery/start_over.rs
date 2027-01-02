@@ -11,13 +11,18 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::{lock, Producers};
+use anyhow::Result;
+use tokio::sync::watch;
+
+use super::{lock, LookupNeeded, Producers};
 
 #[derive(Default)]
 pub(super) struct FirstRun {
     over: AtomicBool,
     started: Mutex<HashSet<String>>,
     reported: Mutex<HashSet<String>>,
+    /// Whether the dependencies this run builds on are unchanged, once known.
+    checked: Mutex<Option<watch::Receiver<Option<bool>>>>,
 }
 
 impl Producers {
@@ -33,6 +38,34 @@ impl Producers {
         self.first_run
             .as_ref()
             .is_some_and(|run| !run.over.load(Ordering::SeqCst))
+    }
+
+    /// Say that this run starts before its dependencies were checked. Send the
+    /// answer to what this returns. `None` when the run can't start over.
+    pub(in crate::analysis) fn start_unchecked(&self) -> Option<watch::Sender<Option<bool>>> {
+        let run = self.first_run.as_ref().filter(|_| self.may_start_over())?;
+        let (answer, checked) = watch::channel(None);
+        *lock(&run.checked) = Some(checked);
+        Some(answer)
+    }
+
+    /// Wait until the dependencies were checked. Fails, so that the build
+    /// starts over, when one changed.
+    pub(in crate::analysis) async fn dependencies_checked(&self) -> Result<()> {
+        let Some(run) = self.first_run.as_ref().filter(|_| self.may_start_over()) else {
+            return Ok(());
+        };
+        let Some(mut checked) = lock(&run.checked).clone() else {
+            return Ok(());
+        };
+        let unchanged = checked
+            .wait_for(Option::is_some)
+            .await
+            .is_ok_and(|answer| *answer == Some(true));
+        if unchanged {
+            return Ok(());
+        }
+        Err(LookupNeeded("a dependency changed since the last build".to_string()).into())
     }
 
     /// Stop what outlived the tasks of this build and forget the repairs that

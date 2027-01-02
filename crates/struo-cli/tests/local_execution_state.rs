@@ -1160,6 +1160,78 @@ fn rust_workspace_edits_and_reverts_produce_current_executable_behavior() {
     }
 }
 
+/// A graph that an earlier build settled lets the command start before its
+/// dependencies were checked, and it can then read one that is out of date.
+#[test]
+fn a_command_never_keeps_what_it_read_from_an_outdated_dependency() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let path = |path: &str| root.path().join(path);
+    std::fs::write(
+        path("fixture.star"),
+        r#"
+def _resolve(ctx):
+    return {
+        "targets": [{"name": "metadata", "kind": "metadata"}],
+        "roots": ["./library"],
+        "deferred": [defer_graph(key = "library", after = ["./metadata"], implementation = "expand", promises = {"library": "library"})],
+    }
+def expand(ctx):
+    return {"targets": [{"name": "library", "kind": "library"}]}
+def _metadata(ctx):
+    write_path(declare_output("metadata"), "")
+    return {}
+def _library(ctx):
+    out = declare_output("value")
+    run_action(argv = ["/bin/cp", "src/library", out], inputs = ["src/library"], outputs = [out])
+    return {"value": out}
+def _app(ctx):
+    library = ctx["deps"][0]["value"]
+    out = ctx["build_dir"] + "/value"
+    state = None
+    if local_execution_state_enabled(optional = True):
+        state = local_execution_state("fixture.unchecked.v1", ["app"], "v1", 1024, output_dir = ctx["build_dir"])
+    run_action(argv = ["/bin/sh", "-c", 'cat "$1" src/source > "$2"', "sh", library, out],
+        inputs = [library, "src/source"], outputs = [out], create_dirs = [ctx["build_dir"]],
+        local_state = state, local_args = [state["path"]] if state else [])
+    return {}
+metadata = target_kind(verbs = [verb("build", ["default"])], impl = _metadata)
+library = target_kind(providers = ["library"], verbs = [verb("build", ["default"])], impl = _library)
+project = target_kind(deps = [dep("deps", ["library"])], verbs = [verb("build", ["default"])], resolver = _resolve, impl = _app)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        path("struo.star"),
+        "load(\"fixture.star\", \"project\")\nmodules(paths = [\"fixture.star\"])\nproject(name = \"app\")\n",
+    )
+    .unwrap();
+    // Editing a file in the root itself makes a build check everything first.
+    std::fs::create_dir(path("src")).unwrap();
+    std::fs::write(path("src/library"), "good ").unwrap();
+    let build = |source: &str| {
+        std::fs::write(path("src/source"), source).unwrap();
+        let build = command(root.path(), home.path(), "app")
+            .env("STRUO_CHANGE_TRACKER", "1")
+            .env("XDG_RUNTIME_DIR", home.path())
+            .output()
+            .unwrap();
+        success(&build);
+        std::fs::read_to_string(path(".struo/out/app/value")).unwrap()
+    };
+    for source in ["a", "b", "c", "d"] {
+        assert_eq!(build(source), format!("good {source}"));
+    }
+    std::fs::write(path("src/library"), "better ").unwrap();
+    for source in ["e", "f", "g"] {
+        assert_eq!(build(source), format!("better {source}"));
+    }
+    std::fs::write(path(".struo/out/library/value"), "bad ").unwrap();
+    for source in ["h", "i"] {
+        assert_eq!(build(source), format!("better {source}"));
+    }
+}
+
 // Waits on /proc for the build to hold its locks; macOS has no equivalent.
 #[cfg(target_os = "linux")]
 #[test]

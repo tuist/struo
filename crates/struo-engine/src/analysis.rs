@@ -2605,6 +2605,7 @@ async fn build_one(
             )
             .await;
         if let Some(outcome) = reused {
+            producers.dependencies_checked().await?;
             if outcome.workspace_local {
                 producers.mark_private(&target_id, outcome.result.outputs.keys());
             }
@@ -2738,6 +2739,7 @@ async fn build_one(
         pipeline.as_deref(),
     )
     .await?;
+    producers.dependencies_checked().await?;
     outcome.input_layer =
         InputLayer::between(&input_layers, &borrowed_inputs, &outcome.available_inputs);
     target_outcomes.note_used(&outcome);

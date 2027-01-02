@@ -260,25 +260,58 @@ impl<'a> BuildScheduler<'a> {
         let Some(graph) = self.graph_digest else {
             return Ok(None);
         };
-        let Some(inputs) = self
-            .context
-            .target_outcomes
-            .restore_dependencies(
-                &self.context,
-                graph,
-                self.root_id,
-                self.targets,
-                self.reachable,
-            )
-            .await
-        else {
+        let Some((inputs, unchecked)) = self.context.target_outcomes.restore_dependencies(
+            &self.context,
+            graph,
+            self.root_id,
+            self.targets,
+            self.reachable,
+        ) else {
             return Ok(None);
         };
-        for id in self.reachable.iter().filter(|id| *id != self.root_id) {
-            self.context.producers.note_reported(id);
-        }
-        self.spawn(running, Arc::clone(&self.targets[self.root_id]), inputs, 0);
-        let joined = running.join_next().await.context("missing root task")?;
+        let root = Arc::clone(&self.targets[self.root_id]);
+        let check = async {
+            let Some(unchanged) = unchecked.check().await else {
+                return false;
+            };
+            for id in self.reachable.iter().filter(|id| *id != self.root_id) {
+                self.context.producers.note_reported(id);
+            }
+            self.context
+                .target_outcomes
+                .keep_dependencies(&self.context, unchanged)
+                .await;
+            true
+        };
+        let joined = if let Some(answer) = self.context.producers.start_unchecked() {
+            // Checking thousands of dependencies takes a while, and they have
+            // rarely changed, so the root starts at once. What it makes counts
+            // only once the answer is in.
+            self.spawn(running, root, inputs, 0);
+            let mut check = std::pin::pin!(async {
+                answer.send_replace(Some(check.await));
+            });
+            let early = tokio::select! {
+                joined = running.join_next() => Some(joined),
+                () = &mut check => None,
+            };
+            if early.is_some() {
+                check.await;
+            }
+            // The caller stops a root that is still running.
+            self.context.producers.dependencies_checked().await?;
+            match early {
+                Some(joined) => joined,
+                None => running.join_next().await,
+            }
+        } else {
+            if !check.await {
+                return Ok(None);
+            }
+            self.spawn(running, root, inputs, 0);
+            running.join_next().await
+        };
+        let joined = joined.context("missing root task")?;
         let (id, outcome) = joined.context("joining graph build task")??;
         if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
             self.uncached_work.store(true, Ordering::Relaxed);
@@ -404,7 +437,13 @@ pub(super) async fn build_reporting_failure(
     let bus = context.event_bus.clone().filter(|_| !suppressed);
     let producers = context.producers.clone();
     let started_at = std::time::Instant::now();
-    let result = build_one(context, Arc::clone(&target), inputs).await;
+    let mut result = build_one(context, Arc::clone(&target), inputs).await;
+    if result.is_err() {
+        // A dependency that changed explains the failure better.
+        if let Err(changed) = producers.dependencies_checked().await {
+            result = Err(changed);
+        }
+    }
     if result.is_ok() {
         producers.note_reported(id);
     }

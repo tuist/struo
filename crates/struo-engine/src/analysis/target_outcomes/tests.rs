@@ -434,20 +434,21 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
         (graph, changed(&["dep.rs"], &[])),
     ] {
         session.with_known_changes(changes);
-        assert!(store
-            .restore_dependencies(
-                &session.build_context(),
-                key,
-                &root.label.id,
-                &targets,
-                &reachable
-            )
-            .await
-            .is_none());
+        let unchanged = match store.restore_dependencies(
+            &session.build_context(),
+            key,
+            &root.label.id,
+            &targets,
+            &reachable,
+        ) {
+            Some((_, unchecked)) => unchecked.check().await.is_some(),
+            None => false,
+        };
+        assert!(!unchanged);
         assert!(store.used_actions().is_empty());
     }
     session.with_known_changes(changed(&["app.rs"], &[]));
-    let restored = store
+    let (restored, unchecked) = store
         .restore_dependencies(
             &session.build_context(),
             graph,
@@ -455,8 +456,11 @@ async fn dependency_snapshot_requires_the_same_graph_and_unchanged_dependencies(
             &targets,
             &reachable,
         )
-        .await
         .unwrap();
+    let unchanged = unchecked.check().await.unwrap();
+    store
+        .keep_dependencies(&session.build_context(), unchanged)
+        .await;
     assert_eq!(restored.providers, original.providers);
     assert_eq!(restored.action_digests, original.action_digests);
     assert_eq!(store.used_actions(), built.cache_keys);
