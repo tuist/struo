@@ -53,13 +53,34 @@ impl LocalStateTransaction {
             workspace: self.state.0.workspace.clone(),
         };
         std::fs::create_dir(&staged.staging)?;
+        let mut replaced = Vec::new();
         for entry in std::fs::read_dir(directory)? {
             let entry = entry?;
             if entry.file_type()?.is_dir() {
                 std::os::unix::fs::symlink(entry.path(), staged.staging.join(entry.file_name()))?;
+            } else {
+                replaced.push(entry.path());
             }
         }
         staged.link_to(&staged.staging)?;
+        // The new outputs fill memory faster when they can reuse what the old
+        // ones hold. The files stay, in case the command fails. Linux would
+        // first write a file changed moments ago to disk, which takes longer
+        // than this saves.
+        std::thread::spawn(move || {
+            for path in replaced {
+                let Ok(file) = std::fs::File::open(path) else {
+                    continue;
+                };
+                let settled = file
+                    .metadata()
+                    .and_then(|metadata| metadata.modified())
+                    .is_ok_and(|time| time.elapsed().is_ok_and(|age| age.as_secs() >= 5));
+                if settled {
+                    let _ = rustix::fs::fadvise(&file, 0, None, rustix::fs::Advice::DontNeed);
+                }
+            }
+        });
         Ok(staged)
     }
 
