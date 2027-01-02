@@ -280,6 +280,10 @@ impl ExecutionPermit {
         self.leases.host.release_cpu_slots();
     }
 
+    pub(crate) fn held_cpu_slots(&self) -> usize {
+        self.leases.host.held_cpu_slots()
+    }
+
     pub fn host_request(&self) -> &ResourceRequest {
         self.leases.host.request()
     }
