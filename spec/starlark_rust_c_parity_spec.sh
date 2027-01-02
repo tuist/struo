@@ -177,7 +177,7 @@ rust_library(name = "lib", srcs = ["lib.rs"], crate_root = "lib.rs", deps = ["./
     printf '%s\n' 'rust_test(name = "lib_test", crate = "../lib/lib")' | declare_directory tests
 
     When run "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
-    The status should be success
+    The status should equal 1
     The stdout should include 'dependency_not_visible: target `tests/lib_test` cannot depend on `lib/internal`'
   End
 
