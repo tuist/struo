@@ -367,13 +367,24 @@ def _nx_run_commands_from_options(options):
             out.append(inner + (" " + args if args and forward else ""))
     return out
 
+# Node turns the scalars in `env` into strings when it starts a command.
+def _nx_command_env(options):
+    env = {}
+    for name, value in (options.get("env") or {}).items():
+        if type(value) == "float":
+            value = str(int(value) if value == int(value) else value)
+        elif value == None or type(value) in ["bool", "int"]:
+            value = _json_encode(value)
+        env[name] = value
+    return env
+
 def _nx_run_commands_attrs(task_config):
     options = task_config.get("options") or {}
     commands = _nx_run_commands_from_options(options)
     return {
         "commands": commands,
         "cwd": options.get("cwd") or "",
-        "env": options.get("env") or {},
+        "env": _nx_command_env(options),
     }
 
 def _nx_workspace_resolver(ctx):
@@ -467,7 +478,7 @@ def _nx_workspace_resolver(ctx):
                     attrs["runnable"] = True
                     attrs["commands"] = [run_command]
                     attrs["command_cwd"] = project_root
-                    attrs["command_env"] = (task_config.get("options") or {}).get("env") or {}
+                    attrs["command_env"] = _nx_command_env(task_config.get("options") or {})
             elif executor:
                 # Encode once: every plugin task shares the same string.
                 executor_graph = executor_graph or _json_encode(graph)

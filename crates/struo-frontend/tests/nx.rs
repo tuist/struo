@@ -266,6 +266,52 @@ fn task_filter_preserves_transitive_dependencies_without_including_unrelated_tas
 }
 
 #[test]
+fn command_environments_convert_scalars_like_node() {
+    let workspace = TempDir::new().unwrap();
+    fs::create_dir_all(workspace.path().join("app")).unwrap();
+    fs::write(workspace.path().join("app/index.js"), "").unwrap();
+    fs::write(
+        workspace.path().join("struo.star"),
+        "nx_workspace(name = 'nx', graph_file = 'graph.json')\n",
+    )
+    .unwrap();
+    let env = json!({
+        "PORT": 3000, "WHOLE": 2.0, "RATIO": 3.14159265, "DEBUG": true, "QUIET": false,
+        "EMPTY": null, "QUOTED": "007"
+    });
+    fs::write(
+        workspace.path().join("graph.json"),
+        json!({"graph": {"nodes": {"app": {"name": "app", "type": "app", "data": {
+            "root": "app",
+            "targets": {
+                "build": {"executor": "nx:run-commands", "options": {"command": "tool", "env": env}},
+                "lint": {
+                    "executor": "nx:run-script",
+                    "options": {"script": "lint", "env": env},
+                    "metadata": {"runCommand": "npm run lint"}
+                }
+            }
+        }}}, "dependencies": {"app": []}}})
+        .to_string(),
+    )
+    .unwrap();
+    let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+    let diagnostics = struo_frontend::validate_workspace_graph(workspace.path(), &graph).unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    for id in ["app__build", "app__lint"] {
+        let target = graph.iter().find(|target| target.label.id == id).unwrap();
+        assert_eq!(
+            serde_json::to_value(&target.attrs["command_env"]).unwrap(),
+            json!({
+                "PORT": "3000", "WHOLE": "2", "RATIO": "3.14159265", "DEBUG": "true", "QUIET": "false",
+                "EMPTY": "null", "QUOTED": "007"
+            }),
+            "{id}"
+        );
+    }
+}
+
+#[test]
 fn plugin_outputs_resolve_nested_default_configuration_options() {
     let workspace = TempDir::new().unwrap();
     fs::create_dir_all(workspace.path().join("app")).unwrap();
