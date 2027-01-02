@@ -1,0 +1,17 @@
+round 1 10 s {'cargo': 15.92, 'fix': 16.89, 'main': 16.07, 'ship': 16.15}
+round 1 0 s {'cargo': 8.97, 'fix': 12.67, 'main': 14.85, 'ship': 10.53}
+round 2 10 s {'cargo': 13.88, 'fix': 13.5, 'main': 13.72, 'ship': 17.75}
+round 2 0 s {'cargo': 10.21, 'fix': 12.95, 'main': 14.97, 'ship': 13.3}
+round 3 10 s {'cargo': 14.96, 'fix': 17.98, 'main': 18.75, 'ship': 17.57}
+round 3 0 s {'cargo': 11.78, 'fix': 10.83, 'main': 15.35, 'ship': 16.3}
+round 4 10 s {'cargo': 16.05, 'fix': 17.16, 'main': 20.97, 'ship': 20.11}
+round 4 0 s {'cargo': 8.08, 'fix': 11.52, 'main': 16.53, 'ship': 13.83}
+round 5 10 s {'cargo': 18.94, 'fix': 16.88, 'main': 17.15, 'ship': 16.14}
+round 5 0 s {'cargo': 7.9, 'fix': 10.2, 'main': 17.16, 'ship': 11.84}
+round 6 10 s {'cargo': 14.8, 'fix': 12.5, 'main': 12.17, 'ship': 12.52}
+round 6 0 s {'cargo': 9.39, 'fix': 12.04, 'main': 15.88, 'ship': 11.3}
+round 7 10 s {'cargo': 15.95, 'fix': 17.4, 'main': 20.49, 'ship': 17.44}
+round 7 0 s {'cargo': 7.9, 'fix': 11.98, 'main': 14.77, 'ship': 12.03}
+RESULT 10 s {'cargo': (15.92, 13.88, 18.94), 'fix': (16.89, 12.5, 17.98), 'main': (17.15, 12.17, 20.97), 'ship': (17.44, 12.52, 20.11)}
+RESULT 0 s {'cargo': (8.97, 7.9, 11.78), 'fix': (11.98, 10.2, 12.95), 'main': (15.35, 14.77, 17.16), 'ship': (12.03, 10.53, 16.3)}
+FOURDONE

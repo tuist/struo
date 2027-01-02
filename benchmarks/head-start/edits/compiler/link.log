@@ -1,0 +1,6 @@
+10 plain [10.12, 6.43, 3.65] MB in/out (0, 2228) dirty MB (0, 236, 2655)
+10 deleted [8.27, 6.2, 2.02] MB in/out (0, 865) dirty MB (0, 1598, 2659)
+10 tmpfs [8.56, 5.49, 2.98] MB in/out (0, 2150) dirty MB (881, 1046, 2532)
+10 tmpfs-deleted [11.07, 6.57, 4.42] MB in/out (0, 2320) dirty MB (881, 877, 2859)
+10 plain [9.25, 5.4, 3.82] MB in/out (0, 2464) dirty MB (0, 0, 2537)
+10 deleted [7.35, 5.43, 1.89] MB in/out (0, 831) dirty MB (0, 1632, 2543)

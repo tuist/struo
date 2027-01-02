@@ -1,0 +1,11 @@
+RESULT idle 0 cargo [0.676, 0.659, 0.708]
+RESULT idle 0 struo [0.687, 0.662, 0.751]
+RESULT idle 0 js3 [0.684, 0.664, 0.836]
+RESULT idle 0 js15 [0.679, 0.655, 0.892]
+RESULT idle 0 bare-js3 [0.786, 0.655, 0.97]
+RESULT idle 4 cargo [0.696, 0.672, 0.759]
+RESULT idle 4 struo [0.694, 0.665, 0.827]
+RESULT idle 4 js3 [0.687, 0.662, 0.864]
+RESULT idle 4 js15 [0.713, 0.682, 0.832]
+RESULT idle 4 bare-js3 [0.707, 0.683, 0.839]
+LV2DONE

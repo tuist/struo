@@ -1,0 +1,33 @@
+fill cargo 2.04 0.76
+fill ship 2.26 0.91
+fill new 3.56 0.93
+round 1
+round 2
+round 3
+round 4
+round 5
+RESULT laravel 5 s {'cargo': (0.748, 0.73, 0.803), 'ship': (0.916, 0.9, 0.983), 'new': (0.871, 0.85, 0.946)}
+RESULT laravel 0 s {'cargo': (0.749, 0.737, 0.788), 'ship': (0.915, 0.899, 0.958), 'new': (0.847, 0.83, 0.878)}
+SMALLDONE laravel
+Traceback (most recent call last):
+  File "/workspace/bench/small.py", line 20, in <module>
+    orig=(B/'cargo'/F).read_text() if not (B/'orig').exists() else (B/'orig').read_text(); (B/'orig').write_text(orig); k=int(time.time())%100000
+         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1029, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1015, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/workspace/small/laravel-core/cargo/crates/core/src/lib.rs'
+fill cargo 0.12 0.05
+fill ship 0.2 0.11
+fill new 0.32 0.1
+round 1
+round 2
+round 3
+round 4
+round 5
+RESULT tiny 5 s {'cargo': (0.055, 0.053, 0.06), 'ship': (0.11, 0.108, 0.148), 'new': (0.104, 0.1, 0.111)}
+RESULT tiny 0 s {'cargo': (0.053, 0.05, 0.06), 'ship': (0.111, 0.106, 0.129), 'new': (0.103, 0.097, 0.113)}
+SMALLDONE tiny

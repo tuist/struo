@@ -1,0 +1,15 @@
+== nofile 1024
+fill cargo 6.56 4.34
+fill new 14.16 9.59
+round 1
+round 2
+round 3
+RESULT laravel-core 5 s {'cargo': (3.286, 3.16, 4.129), 'new': (6.647, 5.783, 7.183)}
+RESULT laravel-core 0 s {'cargo': (3.271, 3.214, 3.631), 'new': (6.803, 5.994, 7.489)}
+SMALLDONE laravel-core
+== nofile 4096
+fill cargo 3.81 3.66
+fill new 3.85 4.08
+round 1
+round 2
+STOPPED: killed by its 900 s limit, nofile 4096 has 2 of 3 rounds and no medians

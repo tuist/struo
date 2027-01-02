@@ -1,0 +1,10 @@
+fill cargo 38.25 3.45
+fill c11 41.95 5.4
+fill c12 41.45 5.46
+round 1
+round 2
+round 3
+round 4
+RESULT laravel-core 5 s {'cargo': (3.388, 3.27, 3.848), 'c11': (3.931, 3.648, 4.382), 'c12': (3.92, 3.725, 4.361)}
+RESULT laravel-core 0 s {'cargo': (3.312, 3.179, 4.009), 'c11': (3.854, 3.66, 4.294), 'c12': (3.996, 3.676, 4.199)}
+SMALLDONE laravel-core

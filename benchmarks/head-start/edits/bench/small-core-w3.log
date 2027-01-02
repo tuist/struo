@@ -1,0 +1,8 @@
+fill cargo 5.3 3.73
+fill new 9.3 4.7
+round 1
+round 2
+round 3
+RESULT laravel-core 5 s {'cargo': (3.394, 3.294, 3.684), 'new': (3.884, 3.697, 4.049)}
+RESULT laravel-core 0 s {'cargo': (3.33, 3.244, 3.447), 'new': (3.866, 3.761, 3.968)}
+SMALLDONE laravel-core

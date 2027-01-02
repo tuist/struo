@@ -1,0 +1,11 @@
+fill cargo 0.76 0.74
+fill old 40.97 0.93
+fill nodec 40.62 1.05
+round 1
+round 2
+round 3
+round 4
+RESULT laravel 5 s {'cargo': (0.807, 0.742, 1.021), 'old': (2.077, 0.873, 3.291), 'nodec': (1.023, 0.866, 3.147)}
+RESULT laravel 0 s {'cargo': (0.744, 0.733, 0.92), 'old': (1.956, 0.822, 3.193), 'nodec': (1.97, 0.812, 3.194)}
+SMALLDONE laravel
+CHAINDONE

@@ -1,0 +1,16 @@
+new [('replaced', True), ('build', 'FAILED input changed'), ('next', 'First'), ('undo', 'First')] ok
+Traceback (most recent call last):
+  File "/workspace/bench/record_hole.py", line 19, in <module>
+    with tempfile.TemporaryDirectory(dir='/dev/shm') as t:
+  File "/usr/lib/python3.12/tempfile.py", line 1167, in __exit__
+    self.cleanup()
+  File "/usr/lib/python3.12/tempfile.py", line 1171, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+  File "/usr/lib/python3.12/tempfile.py", line 1151, in _rmtree
+    _rmtree(name, onexc=onexc, dir_fd=dir_fd, _onexc_kwargs=True)
+  File "/usr/lib/python3.12/shutil.py", line 804, in rmtree
+    onexc(os.rmdir, path, err, direntry=None, dir_fd=dir_fd)
+  File "/usr/lib/python3.12/shutil.py", line 802, in rmtree
+    os.rmdir(path, dir_fd=dir_fd)
+OSError: [Errno 39] Directory not empty: '/dev/shm/tmpoux27wan'
+EXIT 1

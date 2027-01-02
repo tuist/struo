@@ -1,0 +1,15 @@
+    Updating crates.io index
+     Locking 11 packages to highest compatible versions
+    Updating crates.io index
+     Locking 11 packages to highest compatible versions
+    Updating crates.io index
+     Locking 11 packages to highest compatible versions
+fill cargo 2.06 0.06
+FAILED ship {"schema":"struo.error.v1","error":{"code":"operation_failed","message":"no target matches `cargo_tiny`; did you mean `cargo_tiny_bin_tiny`, `cargo_tiny_bin_tiny_unit_tests`? Run `struo query targets` to list every target","diagnostics":[]}}
+
+fill cargo 39.72 0.78
+fill ship 44.9 1.14
+fill new 50.02 1.34
+round 1
+Terminated
+Terminated

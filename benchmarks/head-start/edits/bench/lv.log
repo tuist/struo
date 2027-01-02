@@ -1,0 +1,55 @@
+-L struo 284 cargo 284
+STRUO /workspace/h/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/rustc --remap-path-prefix=/workspace/small/laravel/new=. --crate-name laravel --crate-type rlib --edition 2024 -C metadata=CARGO_LARAVEL_RUST -C extra-filename=-CARGO_LARAVEL_RUST --out-dir .struo/local-execution-state/links/f2cf40fed9e882611ec4bdc3d5a1578102c53dd5510cb72064c38fce37e543a7 --error-format=json --json=artifacts --emit=link,dep-info=.struo/out/cargo_laravel_rust/liblaravel-CARGO_LARAVEL_RUST.rlib.d,metadata=.struo/out/cargo_laravel_rust/metadata/liblaravel-CARGO_LARAVEL_RUST.rmeta --cfg=feature="database" --cfg=feature="database-sqlite" --cfg=feature="default" --cfg=feature="inertia" --cfg=feature="minijinja" -Cdebuginfo=line-tables-only -Cembed-bitcode=no src/lib.rs -C --emit=link=.struo/local-execution-state/links/f2cf40fed9e882611ec4bdc3d5a1578102c53dd5510cb72064c38fce37e543a7/liblaravel-CARGO_LARAVEL_RUST.rlib,dep-info=.struo/local-execution-state/links/f2cf40fed9e882611ec4bdc3d5a1578102c53dd5510cb72064c38fce37e543a7/liblaravel-CARGO_LARAVEL_RUST.rlib.d,metadata=.struo/local-execution-state/links/f2cf40fed9e882611ec4bdc3d5a1578102c53dd5510cb72064c38fce37e543a7/metadata/liblaravel-CARGO_LARAVEL_RUST.rmeta /workspace/small/laravel/new/.struo/out/aws-lc-sys-0.47.0-build-script/build /workspace/small/laravel/new/.struo/out/libsqlite3-sys-0.40.0-build-script/build
+CARGO rustc --crate-name laravel --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=line-tables-only --warn=clippy::all --warn=clippy::unnecessary_wraps --warn=clippy::return_self_not_must_use --warn=clippy::redundant_clone --warn=clippy::needless_pass_by_value --warn=clippy::missing_panics_doc --warn=clippy::missing_errors_doc --warn=missing_debug_implementations --warn=clippy::inefficient_to_string --warn=clippy::format_push_string --warn=clippy::format_collect --warn=clippy::cloned_instead_of_copied --warn=clippy::cast_lossless --cfg feature="database" --cfg feature="database-sqlite" --cfg feature="default" --cfg feature="inertia" --cfg feature="minijinja" --check-cfg cfg(docsrs,test) --check-cfg cfg(feature, values("ai", "database", "database-mysql", "database-postgres", "database-sqlite", "default", "inertia", "minijinja", "opentelemetry", "redis", "reverb", "s3", "search", "ses", "sqs")) -C metadata=9a9c91f9ca48d877 -C extra-filename=-945a90d60d40f3c8 --out-dir /workspace/small/laravel/cargo/target/debug/build/laravel-rust/945a90d60d40f3c8/out -C --force-warn=unused_crate_dependencies
+['CARGO', 'CARGO_CRATE_NAME', 'CARGO_MANIFEST_DIR', 'CARGO_MANIFEST_PATH', 'CARGO_PKG_AUTHORS', 'CARGO_PKG_DESCRIPTION', 'CARGO_PKG_HOMEPAGE', 'CARGO_PKG_LICENSE', 'CARGO_PKG_LICENSE_FILE', 'CARGO_PKG_NAME', 'CARGO_PKG_README', 'CARGO_PKG_REPOSITORY', 'CARGO_PKG_RUST_VERSION', 'CARGO_PKG_VERSION', 'CARGO_PKG_VERSION_MAJOR', 'CARGO_PKG_VERSION_MINOR', 'CARGO_PKG_VERSION_PATCH', 'CARGO_PKG_VERSION_PRE', 'CARGO_PRIMARY_PACKAGE', 'LD_LIBRARY_PATH']
+RESULT cargo [0.694, 0.65, 0.795]
+RESULT struo [0.687, 0.644, 0.783]
+RESULT noremap [0.68, 0.653, 0.823]
+RESULT oneL [0.679, 0.655, 0.864]
+== cargo
+time:   0.092; rss:  133MB ->  313MB ( +180MB)	expand_crate
+time:   0.092; rss:  133MB ->  313MB ( +180MB)	macro_expand_crate
+time:   0.022; rss:  314MB ->  337MB (  +22MB)	late_resolve_crate
+time:   0.029; rss:  313MB ->  337MB (  +24MB)	resolve_crate
+time:   0.040; rss:  352MB ->  377MB (  +24MB)	coherence_checking
+time:   0.047; rss:  352MB ->  378MB (  +26MB)	type_check_crate
+time:   0.022; rss:  378MB ->  396MB (  +18MB)	MIR_borrow_checking
+time:   0.022; rss:  396MB ->  409MB (  +13MB)	misc_checking_3
+time:   0.118; rss:  436MB ->  542MB ( +106MB)	monomorphization_collector_graph_walk
+time:   0.042; rss:  542MB ->  573MB (  +32MB)	partition_and_assert_distinct_symbols
+time:   0.257; rss:  409MB ->  573MB ( +164MB)	generate_crate_metadata
+time:   0.048; rss:  573MB ->  590MB (  +17MB)	codegen_crate
+time:   0.041; rss:  573MB ->  592MB (  +18MB)	LLVM_passes
+time:   0.029; rss:  572MB ->  575MB (   +3MB)	encode_query_values
+time:   0.031; rss:  572MB ->  575MB (   +3MB)	incr_comp_serialize_result_cache
+time:   0.053; rss:  592MB ->  575MB (  -17MB)	incr_comp_persist_result_cache
+time:   0.053; rss:  592MB ->  575MB (  -17MB)	serialize_dep_graph
+time:   0.043; rss:  261MB ->  258MB (   -3MB)	link_rlib
+time:   0.045; rss:  261MB ->  258MB (   -3MB)	link_binary
+time:   0.045; rss:  261MB ->  253MB (   -8MB)	link_crate
+time:   0.056; rss:  369MB ->  253MB ( -116MB)	link
+time:   0.748; rss:   27MB ->  107MB (  +80MB)	total
+== struo
+time:   0.086; rss:  133MB ->  313MB ( +180MB)	expand_crate
+time:   0.086; rss:  133MB ->  313MB ( +180MB)	macro_expand_crate
+time:   0.022; rss:  314MB ->  336MB (  +23MB)	late_resolve_crate
+time:   0.028; rss:  313MB ->  337MB (  +24MB)	resolve_crate
+time:   0.036; rss:  352MB ->  377MB (  +25MB)	coherence_checking
+time:   0.042; rss:  352MB ->  378MB (  +26MB)	type_check_crate
+time:   0.020; rss:  378MB ->  395MB (  +18MB)	MIR_borrow_checking
+time:   0.021; rss:  395MB ->  408MB (  +13MB)	misc_checking_3
+time:   0.112; rss:  435MB ->  541MB ( +106MB)	monomorphization_collector_graph_walk
+time:   0.041; rss:  541MB ->  573MB (  +32MB)	partition_and_assert_distinct_symbols
+time:   0.217; rss:  408MB ->  573MB ( +165MB)	generate_crate_metadata
+time:   0.043; rss:  573MB ->  592MB (  +19MB)	codegen_crate
+time:   0.040; rss:  573MB ->  595MB (  +22MB)	LLVM_passes
+time:   0.025; rss:  575MB ->  578MB (   +3MB)	encode_query_values
+time:   0.027; rss:  575MB ->  578MB (   +3MB)	incr_comp_serialize_result_cache
+time:   0.046; rss:  594MB ->  578MB (  -16MB)	incr_comp_persist_result_cache
+time:   0.047; rss:  594MB ->  578MB (  -16MB)	serialize_dep_graph
+time:   0.050; rss:  261MB ->  268MB (   +8MB)	link_rlib
+time:   0.052; rss:  261MB ->  268MB (   +8MB)	link_binary
+time:   0.052; rss:  261MB ->  263MB (   +2MB)	link_crate
+time:   0.062; rss:  353MB ->  263MB (  -90MB)	link
+time:   0.683; rss:   26MB ->  106MB (  +80MB)	total
+LVDONE

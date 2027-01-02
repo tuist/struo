@@ -1,0 +1,20 @@
+ 3759       6 00:00:00 /workspace/struo-ship build cargo_halogen_demo --format json
+
+
+alive 1 none (8.59, '7447')
+alive 2 tracker (8.39, '7716')
+alive 2 tracker (9.34, '8903')
+alive 1 none (9.43, '8039')
+alive 1 none (9.95, '8565')
+alive 2 tracker (9.75, '8912')
+alive 2 tracker (11.27, '10237')
+alive 1 none (12.31, '10794')
+alive 1 none (11.53, '10241')
+alive 2 tracker (9.28, '8527')
+alive 2 tracker (8.81, '8324')
+alive 1 none (9.77, '8472')
+alive 1 none (9.44, '8252')
+alive 2 tracker (9.07, '8345')
+alive 2 tracker (8.9, '8400')
+alive 1 none (78.81, '77414')
+TRKDONE

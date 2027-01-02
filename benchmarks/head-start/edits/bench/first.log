@@ -1,0 +1,12 @@
+round 1 cargo [220.28, 9.42, 8.82] free GB 27
+round 1 cand11 [199.0, 75.4, 8.7] free GB 24
+round 1 probe [211.56, 8.86, 9.06] free GB 22
+round 2 cand11 [189.13, 74.99, 8.65] free GB 24
+round 2 probe [210.93, 9.42, 8.61] free GB 22
+round 2 cargo [224.42, 8.82, 9.7] free GB 26
+round 3 probe [210.38, 8.91, 9.07] free GB 22
+round 3 cargo [191.08, 8.69, 8.46] free GB 26
+round 3 cand11 [195.87, 73.14, 8.95] free GB 24
+RESULT cargo [(220.28, 191.08, 224.42), (8.82, 8.69, 9.42), (8.82, 8.46, 9.7)]
+RESULT cand11 [(195.87, 189.13, 199.0), (74.99, 73.14, 75.4), (8.7, 8.65, 8.95)]
+RESULT probe [(210.93, 210.38, 211.56), (8.91, 8.86, 9.42), (9.06, 8.61, 9.07)]

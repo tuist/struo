@@ -1,0 +1,9 @@
+fill cargo 1.84 0.78
+fill new 4.44 0.97
+round 1
+round 2
+round 3
+RESULT laravel 5 s {'cargo': (0.761, 0.74, 0.794), 'new': (0.877, 0.854, 0.952)}
+RESULT laravel 0 s {'cargo': (0.771, 0.738, 0.86), 'new': (0.876, 0.862, 0.913)}
+SMALLDONE laravel
+CHAINDONE

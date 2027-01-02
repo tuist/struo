@@ -1,0 +1,21 @@
+fill cargo 2.08 0.72
+fill ship 2.24 0.89
+fill new 3.73 0.94
+round 1
+round 2
+round 3
+round 4
+RESULT laravel 5 s {'cargo': (0.89, 0.773, 0.922), 'ship': (1.005, 0.901, 1.032), 'new': (0.961, 0.865, 1.023)}
+RESULT laravel 0 s {'cargo': (0.723, 0.717, 0.76), 'ship': (0.883, 0.868, 0.909), 'new': (0.844, 0.82, 0.961)}
+SMALLDONE laravel
+fill cargo 0.14 0.05
+fill ship 0.2 0.11
+fill new 0.32 0.1
+round 1
+round 2
+round 3
+round 4
+RESULT tiny 5 s {'cargo': (0.051, 0.05, 0.054), 'ship': (0.104, 0.101, 0.111), 'new': (0.095, 0.093, 0.099)}
+RESULT tiny 0 s {'cargo': (0.049, 0.048, 0.051), 'ship': (0.103, 0.1, 0.109), 'new': (0.093, 0.091, 0.099)}
+SMALLDONE tiny
+CHAINDONE

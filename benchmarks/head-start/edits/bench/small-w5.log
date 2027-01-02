@@ -1,0 +1,13 @@
+/dev/vdb         79G   34G   41G  46% /workspace
+fill cargo 13.77 3.03
+fill old 0.9 0.88
+fill nodec 0.88 0.86
+round 1
+round 2
+round 3
+round 4
+RESULT laravel 5 s {'cargo': (2.991, 2.945, 3.054), 'old': (0.884, 0.866, 0.897), 'nodec': (0.868, 0.853, 0.911)}
+RESULT laravel 0 s {'cargo': (2.995, 2.938, 3.092), 'old': (0.877, 0.856, 0.893), 'nodec': (0.853, 0.838, 0.868)}
+SMALLDONE laravel
+/dev/vdb         79G   35G   40G  47% /workspace
+CHAINDONE

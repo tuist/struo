@@ -1,0 +1,35 @@
+cargo 9.76
+['rustc', '--crate-name', 'app', '--edition=2024', 'examples/demo/src/lib.rs', '--error-format=json', '--crate-type', 'lib', '--emit=dep-info,metadata,link', '-C', 'embed-bitcode=no', '-C', 'debuginfo=2', '--cfg', 'feature="default"', '--cfg', 'feature="postgres"', '--check-cfg', 'cfg(docsrs,test)', '--check-cfg', 'cfg(feature, values("default", "mysql", "postgres", "sqlite", "system-allocator"))', '-C', 'metadata=f3425baea0099b3f', '-C', 'extra-filename=-0a5413f5a86d3dba', '--out-dir', '/workspace/w/rust/target/debug/build/halogen-demo/0a5413f5a86d3dba/out', '-C', 'incremental=/workspace/w/rust/target/debug/incremental', '--force-warn=unused_crate_dependencies', 'native=/workspace/w/rust/target/debug/build/aws-lc-sys/3918d3e1e1b72f69/out', 'native=/workspace/w/rust/target/debug/build/libmimalloc-sys/97b4d182295677e9/out']
+plain 10.027 0 [(1.626, '"emit":"dep-info"'), (6.73, '"emit":"metadata"'), (9.988, '"emit":"link"')]
+plain 9.98 0 [(1.381, '"emit":"dep-info"'), (6.404, '"emit":"metadata"'), (9.942, '"emit":"link"')]
+plain 11.311 0 [(1.276, '"emit":"dep-info"'), (7.161, '"emit":"metadata"'), (11.273, '"emit":"link"')]
+passes 95.288 0
+passes 9.712 0
+0.916 time: 0.611; rss: 868MB -> 1269MB ( +400MB) expand_crate
+0.916 time: 0.611; rss: 868MB -> 1269MB ( +400MB) macro_expand_crate
+1.088 time: 0.153; rss: 1270MB -> 1353MB ( +83MB) late_resolve_crate
+1.111 time: 0.182; rss: 1269MB -> 1353MB ( +85MB) resolve_crate
+2.015 time: 0.353; rss: 1467MB -> 1650MB ( +183MB) coherence_checking
+2.126 time: 0.465; rss: 1467MB -> 1707MB ( +240MB) type_check_crate
+2.242 time: 0.115; rss: 1707MB -> 1749MB ( +42MB) MIR_borrow_checking
+3.019 time: 0.656; rss: 1836MB -> 1856MB ( +21MB) module_lints
+3.019 time: 0.656; rss: 1836MB -> 1856MB ( +21MB) lint_checking
+3.022 time: 0.780; rss: 1749MB -> 1856MB ( +108MB) misc_checking_3
+4.895 time: 1.417; rss: 1979MB -> 2567MB ( +588MB) monomorphization_collector_graph_walk
+6.025 time: 1.082; rss: 2565MB -> 2912MB ( +347MB) partition_and_assert_distinct_symbols
+6.178 time: 3.156; rss: 1856MB -> 2854MB ( +997MB) generate_crate_metadata
+6.517 time: 0.339; rss: 2854MB -> 2854MB ( +1MB) find_cgu_reuse
+7.013 time: 0.439; rss: 2854MB -> 2979MB ( +124MB) codegen_to_LLVM_IR
+7.013 time: 0.835; rss: 2854MB -> 2979MB ( +125MB) codegen_crate
+7.206 time: 0.689; rss: 2854MB -> 2771MB ( -83MB) LLVM_passes
+7.768 time: 0.604; rss: 2761MB -> 2761MB ( +1MB) encode_query_values
+7.783 time: 0.619; rss: 2760MB -> 2743MB ( -17MB) incr_comp_serialize_result_cache
+7.783 time: 0.768; rss: 2979MB -> 2743MB ( -237MB) incr_comp_persist_result_cache
+7.783 time: 0.768; rss: 2979MB -> 2743MB ( -237MB) serialize_dep_graph
+7.945 time: 0.064; rss: 799MB -> 799MB ( +0MB) incr_comp_finalize_session_directory
+9.674 time: 1.728; rss: 799MB -> 817MB ( +19MB) link_rlib
+9.678 time: 1.733; rss: 799MB -> 817MB ( +19MB) link_binary
+9.679 time: 1.734; rss: 799MB -> 778MB ( -20MB) link_crate
+9.679 time: 1.834; rss: 1918MB -> 778MB (-1140MB) link
+9.707 time: 9.703; rss: 26MB -> 153MB ( +127MB) total
+PASSDONE
