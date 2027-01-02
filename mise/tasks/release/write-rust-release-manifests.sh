@@ -340,7 +340,7 @@ directory(
     "struo_cli",
     srcs = ["src/**/*.rs", "build.rs"],
     build_script = "build.rs",
-    build_script_data = ["../../web/priv/docs/guide/**/*.md", "../../web/priv/docs/reference/**/*.md"],
+    build_script_data = ["../../web/priv/docs/guide/**/*.md", "../../web/priv/docs/examples/**/*.md", "../../web/priv/docs/reference/**/*.md"],
     deps = [
         "struo-cas/struo_cas",
         "struo-host-tree/struo_host_tree",
