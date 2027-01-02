@@ -155,12 +155,21 @@ pub(super) struct PrefetchDestination {
     pub strip_header: Option<(&'static [u8], usize)>,
 }
 
+/// A bundled result to write to the local cache once the build is done.
+#[derive(Debug)]
+pub(super) struct PendingMirror {
+    pub action: Digest,
+    pub result: ActionResult,
+    /// The local record at the time of the lookup.
+    pub replaces: Option<Vec<u8>>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct BundleState {
     prefetched_actions: RwLock<HashMap<Digest, ActionResult>>,
     prefetched_blobs: RwLock<HashMap<Digest, Vec<u8>>>,
     observed_actions: Mutex<HashMap<Digest, ActionResult>>,
-    pending_mirrors: Mutex<Vec<(Digest, ActionResult)>>,
+    pending_mirrors: Mutex<Vec<PendingMirror>>,
     pub(super) output_hints: Mutex<HashMap<Digest, PrefetchDestination>>,
     prefetched_files: Mutex<HashMap<Digest, oneshot::Receiver<Option<PrefetchedFile>>>>,
     prefetch_tasks: Mutex<Vec<JoinHandle<()>>>,
@@ -228,15 +237,15 @@ impl BundleState {
             .and_then(|map| map.get(digest).cloned())
     }
 
-    pub(super) fn queue_mirror(&self, action: Digest, result: ActionResult) -> usize {
+    pub(super) fn queue_mirror(&self, mirror: PendingMirror) -> usize {
         let Ok(mut queue) = self.pending_mirrors.lock() else {
             return 0;
         };
-        queue.push((action, result));
+        queue.push(mirror);
         queue.len()
     }
 
-    pub(super) fn take_pending_mirrors(&self) -> Vec<(Digest, ActionResult)> {
+    pub(super) fn take_pending_mirrors(&self) -> Vec<PendingMirror> {
         let Ok(mut queue) = self.pending_mirrors.lock() else {
             return Vec::new();
         };

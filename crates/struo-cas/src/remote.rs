@@ -869,7 +869,12 @@ impl RemoteCache {
             if let Some(result) = self.bundles.lookup_action(action) {
                 tracing::debug!(action_digest = %action, tier = "remote-bundle", "action cache hit");
                 self.bundles.record_observed(*action, &result);
-                if self.bundles.queue_mirror(*action, result.clone()) >= 64 {
+                let mirror = bundle::PendingMirror {
+                    action: *action,
+                    result: result.clone(),
+                    replaces: std::fs::read(self.local.action_path(action)).ok(),
+                };
+                if self.bundles.queue_mirror(mirror) >= 64 {
                     let batch = self.bundles.take_pending_mirrors();
                     if !batch.is_empty() {
                         let local = self.local.clone();
@@ -1539,21 +1544,25 @@ pub fn action_key(action: &Digest) -> String {
     format!("ac/{}", action.to_hex())
 }
 
-async fn mirror_action_batch(local: Cas, batch: Vec<(Digest, ActionResult)>) {
+async fn mirror_action_batch(local: Cas, batch: Vec<bundle::PendingMirror>) {
     let _ = tokio::task::spawn_blocking(move || {
         use std::collections::HashSet;
         use std::io::Write as _;
 
         let mut created_dirs = HashSet::new();
-        for (action, result) in batch {
-            let path = local.action_path(&action);
+        for mirror in batch {
+            let path = local.action_path(&mirror.action);
+            // A result stored since the lookup is newer than this one.
+            if std::fs::read(&path).ok() != mirror.replaces {
+                continue;
+            }
             let Some(parent) = path.parent() else {
                 continue;
             };
             if created_dirs.insert(parent.to_path_buf()) {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let Ok(bytes) = serde_json::to_vec(&result) else {
+            let Ok(bytes) = serde_json::to_vec(&mirror.result) else {
                 continue;
             };
             let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else {
