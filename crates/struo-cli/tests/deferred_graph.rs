@@ -2463,6 +2463,15 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
 
     succeeds(workspace.invoke(&["build", "second"]));
     assert_eq!(workspace.text(".struo/out/second/value.txt"), "alpha,beta");
+    // Finishing this graph leaves the other app's progress in place.
+    assert!(workspace
+        .root
+        .path()
+        .join(format!(
+            ".struo/deferred-graphs/{}.partial.json",
+            other_key.as_str().unwrap()
+        ))
+        .exists());
     std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
     for target in ["first", "second"] {
         succeeds(workspace.invoke(&["query", "target", target]));
