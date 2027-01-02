@@ -282,27 +282,30 @@ pub(super) async fn remember(
     let variant = Digest::of_bytes(
         format!("struo.input_discovery.variant.v1\0{action}\0{record}").as_bytes(),
     );
-    cache
-        .put_action_result(&variant, result)
-        .await
-        .context("storing a discovered-input variant")?;
-    let mut keys = vec![variant];
-    keys.extend(
-        variants(cache, action)
+    let store_keys = async {
+        let mut keys = vec![variant];
+        keys.extend(
+            variants(cache, action)
+                .await
+                .into_iter()
+                .filter(|key| *key != variant),
+        );
+        keys.truncate(VARIANTS);
+        let bytes = serde_json::to_vec(&keys).context("encoding discovered-input variants")?;
+        cache
+            .put_blob(&bytes)
             .await
-            .into_iter()
-            .filter(|key| *key != variant),
-    );
-    keys.truncate(VARIANTS);
-    let bytes = serde_json::to_vec(&keys).context("encoding discovered-input variants")?;
+            .context("storing variant index")
+    };
+    let (stdout, ()) = tokio::try_join!(store_keys, async {
+        cache
+            .put_action_result(&variant, result)
+            .await
+            .context("storing a discovered-input variant")
+    })?;
     let index = ActionResult {
         exit_code: 0,
-        stdout: Some(
-            cache
-                .put_blob(&bytes)
-                .await
-                .context("storing variant index")?,
-        ),
+        stdout: Some(stdout),
         stderr: None,
         outputs: BTreeMap::new(),
     };

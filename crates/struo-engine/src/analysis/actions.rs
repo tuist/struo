@@ -2390,8 +2390,7 @@ async fn store_result(
     let identity = (context.target_id, context.identifier);
     let digests = context.source_digest_cache;
     let mut later_key =
-        source_check::key_for_later_actions(digests, check, action_digest, identity, lease)
-            .await?;
+        source_check::key_for_later_actions(digests, check, action_digest, identity, lease).await?;
     if !discovered_inputs::cacheable(context.input_discovery, result) {
         later_key = struo_core::unrepeatable_digest();
     }
@@ -2399,28 +2398,30 @@ async fn store_result(
     if !keyed {
         context.producers.note_unkeyed(action_digest, later_key);
     }
-    if keyed {
-        context
-            .cache
-            .put_action_result(&action_digest, result)
-            .await
-            .with_context(|| {
-                format!(
-                    "caching action {} for {} ({})",
-                    context.index, context.target_id, context.identifier
-                )
-            })?;
+    if !keyed {
+        return Ok(());
     }
-    if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
-        discovered_inputs::remember(context.cache, &action_digest, discovery, result)
-            .await
-            .with_context(|| {
-                format!(
-                    "caching action {} for {} ({})",
-                    context.index, context.target_id, context.identifier
-                )
-            })?;
-    }
+    tokio::try_join!(
+        async {
+            let stored = context.cache.put_action_result(&action_digest, result);
+            stored.await.map_err(anyhow::Error::from)
+        },
+        async {
+            match context.input_discovery {
+                Some(discovery) => {
+                    discovered_inputs::remember(context.cache, &action_digest, discovery, result)
+                        .await
+                }
+                None => Ok(()),
+            }
+        },
+    )
+    .with_context(|| {
+        format!(
+            "caching action {} for {} ({})",
+            context.index, context.target_id, context.identifier
+        )
+    })?;
     Ok(())
 }
 
