@@ -1,0 +1,596 @@
+From 43d3f4d5691e48930b0544317319cff680a419ea Mon Sep 17 00:00:00 2001
+From: amp <amp@ampcode.com>
+Date: Sat, 2 Jan 2027 01:38:03 +0000
+Subject: [PATCH 1/3] fix(engine): count released processors and ended commands
+
+---
+ crates/struo-core/src/executor/admission.rs   |  4 ++
+ crates/struo-core/src/outputs.rs              |  5 ++-
+ crates/struo-core/src/source_check.rs         |  5 ++-
+ .../src/analysis/actions/source_check.rs      |  2 +-
+ crates/struo-engine/src/analysis/pipeline.rs  | 38 +++++++++++++++++--
+ crates/struo-foundation/src/resources/pool.rs |  9 +++++
+ .../src/resources/pool/tests.rs               |  2 +
+ 7 files changed, 58 insertions(+), 7 deletions(-)
+
+diff --git a/crates/struo-core/src/executor/admission.rs b/crates/struo-core/src/executor/admission.rs
+index 5410e7deb..605599dd2 100644
+--- a/crates/struo-core/src/executor/admission.rs
++++ b/crates/struo-core/src/executor/admission.rs
+@@ -280,6 +280,10 @@ impl ExecutionPermit {
+         self.leases.host.release_cpu_slots();
+     }
+ 
++    pub(crate) fn held_cpu_slots(&self) -> usize {
++        self.leases.host.held_cpu_slots()
++    }
++
+     pub fn host_request(&self) -> &ResourceRequest {
+         self.leases.host.request()
+     }
+diff --git a/crates/struo-core/src/outputs.rs b/crates/struo-core/src/outputs.rs
+index 20e8d7c01..799b6ef21 100644
+--- a/crates/struo-core/src/outputs.rs
++++ b/crates/struo-core/src/outputs.rs
+@@ -574,13 +574,14 @@ pub fn capture_output_file_uncompressed_with_workers<'a>(
+ }
+ 
+ /// The processor slots `lease` holds, topped up to `wanted` with reservations
+-/// that are free right now.
++/// that are free right now. The caller's own thread counts as one even when the
++/// command gave its slots back.
+ fn borrow_slots(
+     base: Option<&crate::ResourcePermit>,
+     lease: &crate::ExecutionPermit,
+     wanted: usize,
+ ) -> (usize, Vec<crate::ResourcePermit>) {
+-    let mut slots = lease.host_request().cpu_slots;
++    let mut slots = lease.held_cpu_slots().max(1);
+     let mut extra = Vec::new();
+     while slots < wanted {
+         let Some(more) = base
+diff --git a/crates/struo-core/src/source_check.rs b/crates/struo-core/src/source_check.rs
+index 15d81afd1..ac45305c1 100644
+--- a/crates/struo-core/src/source_check.rs
++++ b/crates/struo-core/src/source_check.rs
+@@ -499,7 +499,10 @@ impl Source {
+     fn is_unchanged(&self, workspace: &Path) -> bool {
+         let written = self.written.iter().map(String::as_str).collect::<Vec<_>>();
+         SourceStamp::without(workspace, &self.path, &written).is_ok_and(|now| {
+-            if self.early && self.stamp.description.differs_by_links(&now.description) {
++            if self.early
++                && now.description != self.stamp.description
++                && self.stamp.description.differs_by_links(&now.description)
++            {
+                 return self.matches(workspace);
+             }
+             now.description == self.stamp.description
+diff --git a/crates/struo-engine/src/analysis/actions/source_check.rs b/crates/struo-engine/src/analysis/actions/source_check.rs
+index d2586fe9b..1d1ea4c3a 100644
+--- a/crates/struo-engine/src/analysis/actions/source_check.rs
++++ b/crates/struo-engine/src/analysis/actions/source_check.rs
+@@ -93,7 +93,7 @@ pub(super) async fn begin(
+     let early = context.pipeline.map_or_else(BTreeSet::new, |pipeline| {
+         let generated = inputs.generated.keys();
+         generated
+-            .filter(|path| pipeline.is_early(path))
++            .filter(|path| pipeline.is_early(context.target_id, path))
+             .cloned()
+             .collect()
+     });
+diff --git a/crates/struo-engine/src/analysis/pipeline.rs b/crates/struo-engine/src/analysis/pipeline.rs
+index d2e4237b1..fbd71f90c 100644
+--- a/crates/struo-engine/src/analysis/pipeline.rs
++++ b/crates/struo-engine/src/analysis/pipeline.rs
+@@ -24,6 +24,8 @@ struct Target {
+     unannounced: Option<SharedProvider>,
+     outputs: BTreeMap<Arc<str>, watch::Sender<Option<AvailableInput>>>,
+     completed_outputs: HashSet<String>,
++    /// Outputs whose command has ended.
++    settled: HashSet<String>,
+     complete: bool,
+ }
+ 
+@@ -189,6 +191,7 @@ impl Pipeline {
+                 unannounced: Some(provider),
+                 outputs,
+                 completed_outputs,
++                settled: HashSet::new(),
+                 complete: false,
+             },
+         );
+@@ -229,6 +232,9 @@ impl Pipeline {
+         outputs: &BTreeMap<String, Digest>,
+         materialized: bool,
+     ) -> Result<()> {
++        if let Some(target) = self.registry.lock().unwrap().targets.get_mut(id) {
++            target.settled.extend(outputs.keys().cloned());
++        }
+         for (path, digest) in outputs {
+             if self.can_publish_completed(id, path) {
+                 self.publish(
+@@ -303,11 +309,15 @@ impl Pipeline {
+         Ok(inputs)
+     }
+ 
+-    /// Whether the target that makes `path` still runs.
+-    pub fn is_early(&self, path: &str) -> bool {
++    /// Whether another target's command made `path` available and still runs.
++    pub fn is_early(&self, reader: &str, path: &str) -> bool {
+         let registry = self.registry.lock().unwrap();
+         let early = registry.outputs.overlapping(Path::new(path)).any(|output| {
+-            output.path.as_ref() == path && !registry.targets[&output.owner].complete
++            let target = &registry.targets[&output.owner];
++            output.path.as_ref() == path
++                && output.owner.as_ref() != reader
++                && !target.complete
++                && !target.settled.contains(path)
+         });
+         early
+     }
+@@ -421,10 +431,32 @@ mod tests {
+                 .map(|&path| (Arc::from(path), watch::channel(None).0))
+                 .collect(),
+             completed_outputs: HashSet::new(),
++            settled: HashSet::new(),
+             complete: false,
+         }
+     }
+ 
++    #[tokio::test]
++    async fn an_output_is_early_for_other_targets_until_its_command_ends() {
++        let (pipeline, _events) = Pipeline::new(1, HashSet::new());
++        pipeline
++            .registry
++            .lock()
++            .unwrap()
++            .insert_target("producer", target(&["out/meta", "out/lib"]));
++        assert!(pipeline.is_early("reader", "out/meta"));
++        assert!(!pipeline.is_early("producer", "out/meta"));
++        assert!(!pipeline.is_early("reader", "out"));
++
++        let ended = BTreeMap::from([("out/meta".to_owned(), Digest::of_bytes(b"meta"))]);
++        pipeline
++            .action_complete("producer", &ended, true)
++            .await
++            .unwrap();
++        assert!(!pipeline.is_early("reader", "out/meta"));
++        assert!(pipeline.is_early("reader", "out/lib"));
++    }
++
+     #[test]
+     fn subscriptions_exclude_the_owner_and_follow_replaced_targets() {
+         let mut registry = Registry::default();
+diff --git a/crates/struo-foundation/src/resources/pool.rs b/crates/struo-foundation/src/resources/pool.rs
+index 9e83c43c9..8dead862c 100644
+--- a/crates/struo-foundation/src/resources/pool.rs
++++ b/crates/struo-foundation/src/resources/pool.rs
+@@ -618,6 +618,15 @@ impl ResourcePermit {
+         debug!(target: LOG_TARGET, request_cpu_slots = cpu_slots, "resource cpu slots released");
+     }
+ 
++    /// The CPU slots this permit still reserves.
++    #[must_use]
++    pub fn held_cpu_slots(&self) -> usize {
++        if self.reservation.cpu_slots_released.load(Ordering::Acquire) {
++            return 0;
++        }
++        self.reservation.request.cpu_slots
++    }
++
+     /// Release all but `bytes` of the memory held by this permit.
+     fn shrink_memory(&self, bytes: u64) {
+         let unused = self.reservation.request.memory_bytes.saturating_sub(bytes);
+diff --git a/crates/struo-foundation/src/resources/pool/tests.rs b/crates/struo-foundation/src/resources/pool/tests.rs
+index ac23f9509..564002f2c 100644
+--- a/crates/struo-foundation/src/resources/pool/tests.rs
++++ b/crates/struo-foundation/src/resources/pool/tests.rs
+@@ -351,8 +351,10 @@ async fn release_cpu_slots_frees_cpu_while_keeping_memory_until_drop() {
+     tokio::task::yield_now().await;
+     assert_eq!(pool.waiting(), 1);
+ 
++    assert_eq!(first.held_cpu_slots(), 1);
+     first.release_cpu_slots();
+     first.release_cpu_slots();
++    assert_eq!(first.held_cpu_slots(), 0);
+     let second = waiter.await.unwrap();
+     assert_eq!(pool.used(), (1, 768));
+ 
+-- 
+2.43.0
+
+
+From 3f63452667f692bd620a3b2eeb47e87126f680ab Mon Sep 17 00:00:00 2001
+From: amp <amp@ampcode.com>
+Date: Sat, 2 Jan 2027 01:39:42 +0000
+Subject: [PATCH 2/3] perf(engine): save a result and the compiler's state at
+ once
+
+---
+ .../src/local_state/manager/transaction.rs    |  5 +-
+ crates/struo-engine/src/analysis/actions.rs   | 97 +++++++++++--------
+ .../src/analysis/actions/pending_outputs.rs   | 48 +++++----
+ 3 files changed, 91 insertions(+), 59 deletions(-)
+
+diff --git a/crates/struo-core/src/local_state/manager/transaction.rs b/crates/struo-core/src/local_state/manager/transaction.rs
+index 819a4e8d3..a1fd02af1 100644
+--- a/crates/struo-core/src/local_state/manager/transaction.rs
++++ b/crates/struo-core/src/local_state/manager/transaction.rs
+@@ -84,13 +84,16 @@ impl LocalStateTransaction {
+             }
+             self.lease.take();
+             let file = lock_file(&self.state.lock_path(&self.family))?;
++            // The command's own copy of the lease usually closes right away.
++            let mut pause = std::time::Duration::from_millis(1);
+             loop {
+                 match try_lock(&file, true) {
+                     Ok(()) => break,
+                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                     Err(error) => return Err(error.into()),
+                 }
+-                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
++                tokio::time::sleep(pause).await;
++                pause = (pause * 2).min(std::time::Duration::from_millis(25));
+             }
+             let (portable, state, family, record) = {
+                 // No detached blocking task can publish ready state after this future
+diff --git a/crates/struo-engine/src/analysis/actions.rs b/crates/struo-engine/src/analysis/actions.rs
+index ef049d424..0d7b28e44 100644
+--- a/crates/struo-engine/src/analysis/actions.rs
++++ b/crates/struo-engine/src/analysis/actions.rs
+@@ -2225,46 +2225,13 @@ async fn execute_declared_cache_miss(
+         local_reuse::commit_intact(declared, state, result.exit_code).await?;
+     } else {
+         lint_report::check(context, &result).await?;
+-        local_reuse::commit(declared, state).await?;
+-        if context.private {
+-            context
+-                .producers
+-                .mark_private(context.target_id, result.outputs.keys());
+-        }
+-        let identity = (context.target_id, context.identifier);
+-        let digests = context.source_digest_cache;
+-        let mut later_key =
+-            source_check::key_for_later_actions(digests, check, action_digest, identity, &lease)
+-                .await?;
+-        if !discovered_inputs::cacheable(context.input_discovery, &result) {
+-            later_key = struo_core::unrepeatable_digest();
+-        }
+-        let keyed = later_key == action_digest;
+-        if !keyed {
+-            context.producers.note_unkeyed(action_digest, later_key);
+-        }
+-        if keyed {
+-            context
+-                .cache
+-                .put_action_result(&action_digest, &result)
+-                .await
+-                .with_context(|| {
+-                    format!(
+-                        "caching action {} for {} ({})",
+-                        context.index, context.target_id, context.identifier
+-                    )
+-                })?;
+-        }
+-        if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
+-            discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
+-                .await
+-                .with_context(|| {
+-                    format!(
+-                        "caching action {} for {} ({})",
+-                        context.index, context.target_id, context.identifier
+-                    )
+-                })?;
+-        }
++        // Each waits for the disk, and neither needs the other.
++        let (stored, committed) = futures::join!(
++            store_result(context, action_digest, check, &result, &lease),
++            local_reuse::commit(declared, state),
++        );
++        committed?;
++        stored?;
+     }
+     Ok(struo_core::Outcome {
+         action: action_digest,
+@@ -2273,6 +2240,56 @@ async fn execute_declared_cache_miss(
+     })
+ }
+ 
++/// Keep the result of a command that ran, unless its sources changed meanwhile.
++async fn store_result(
++    context: &DeclaredActionContext<'_>,
++    action_digest: Digest,
++    check: struo_core::SourceCheck,
++    result: &ActionResult,
++    lease: &struo_core::ExecutionPermit,
++) -> Result<()> {
++    if context.private {
++        context
++            .producers
++            .mark_private(context.target_id, result.outputs.keys());
++    }
++    let identity = (context.target_id, context.identifier);
++    let digests = context.source_digest_cache;
++    let mut later_key =
++        source_check::key_for_later_actions(digests, check, action_digest, identity, lease)
++            .await?;
++    if !discovered_inputs::cacheable(context.input_discovery, result) {
++        later_key = struo_core::unrepeatable_digest();
++    }
++    let keyed = later_key == action_digest;
++    if !keyed {
++        context.producers.note_unkeyed(action_digest, later_key);
++    }
++    if keyed {
++        context
++            .cache
++            .put_action_result(&action_digest, result)
++            .await
++            .with_context(|| {
++                format!(
++                    "caching action {} for {} ({})",
++                    context.index, context.target_id, context.identifier
++                )
++            })?;
++    }
++    if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
++        discovered_inputs::remember(context.cache, &action_digest, discovery, result)
++            .await
++            .with_context(|| {
++                format!(
++                    "caching action {} for {} ({})",
++                    context.index, context.target_id, context.identifier
++                )
++            })?;
++    }
++    Ok(())
++}
++
+ /// The cached outputs still waiting to be put on disk that the action can
+ /// observe before it runs.
+ ///
+diff --git a/crates/struo-engine/src/analysis/actions/pending_outputs.rs b/crates/struo-engine/src/analysis/actions/pending_outputs.rs
+index 607b46699..d46a78b20 100644
+--- a/crates/struo-engine/src/analysis/actions/pending_outputs.rs
++++ b/crates/struo-engine/src/analysis/actions/pending_outputs.rs
+@@ -33,14 +33,21 @@ pub(super) fn outputs_read_by<'a>(
+     action: &'a DeclaredAction,
+     available: &'a BTreeMap<String, AvailableInput>,
+ ) -> BTreeMap<&'a String, &'a AvailableInput> {
+-    let mut read = named_outputs(action, available);
+-    read.extend(
++    with_declared(named_outputs(action, available), action, available)
++}
++
++fn with_declared<'a>(
++    mut outputs: BTreeMap<&'a String, &'a AvailableInput>,
++    action: &'a DeclaredAction,
++    available: &'a BTreeMap<String, AvailableInput>,
++) -> BTreeMap<&'a String, &'a AvailableInput> {
++    outputs.extend(
+         action
+             .inputs
+             .iter()
+             .flat_map(|input| available_outputs_of(available, input)),
+     );
+-    read
++    outputs
+ }
+ 
+ /// Outputs of other targets at or under a path the command names. A search path
+@@ -294,24 +301,29 @@ where
+     F: Fn(Cow<'a, ActionResult>) -> W,
+     W: std::future::Future<Output = Result<Cow<'a, ActionResult>>>,
+ {
+-    let required = outputs_read_by(declared, available)
++    let named = named_outputs(declared, available);
++    let undeclared = named
++        .iter()
++        .filter(|(path, input)| {
++            !input.materialized
++                && !declared
++                    .inputs
++                    .iter()
++                    .any(|declared| Path::new(path).starts_with(declared))
++        })
++        .map(|(path, _)| path.as_str())
++        .collect::<Vec<_>>();
++    if !undeclared.is_empty() {
++        tracing::debug!(
++            action = declared.identifier.as_deref(),
++            paths = ?undeclared,
++            "restoring dependency outputs that the action names but does not declare"
++        );
++    }
++    let required = with_declared(named, declared, available)
+         .into_keys()
+         .cloned()
+         .collect::<BTreeSet<_>>();
+-    for (path, input) in named_outputs(declared, available) {
+-        if !input.materialized
+-            && !declared
+-                .inputs
+-                .iter()
+-                .any(|declared| Path::new(path).starts_with(declared))
+-        {
+-            tracing::debug!(
+-                action = declared.identifier.as_deref(),
+-                path,
+-                "restoring a dependency output that the action names but does not declare"
+-            );
+-        }
+-    }
+     let prior = pending
+         .all()
+         .flat_map(|result| result.outputs.keys().cloned())
+-- 
+2.43.0
+
+
+From edbe034eb108fd9311b5268954d1da066648740b Mon Sep 17 00:00:00 2001
+From: amp <amp@ampcode.com>
+Date: Sat, 2 Jan 2027 01:51:13 +0000
+Subject: [PATCH 3/3] perf(engine): write a result's cache entries together
+
+---
+ crates/struo-engine/src/analysis/actions.rs   | 47 ++++++++++---------
+ .../src/analysis/actions/discovered_inputs.rs | 39 ++++++++-------
+ .../src/analysis/actions/pending_outputs.rs   | 14 ++++--
+ 3 files changed, 54 insertions(+), 46 deletions(-)
+
+diff --git a/crates/struo-engine/src/analysis/actions.rs b/crates/struo-engine/src/analysis/actions.rs
+index 0d7b28e44..72365476a 100644
+--- a/crates/struo-engine/src/analysis/actions.rs
++++ b/crates/struo-engine/src/analysis/actions.rs
+@@ -2256,8 +2256,7 @@ async fn store_result(
+     let identity = (context.target_id, context.identifier);
+     let digests = context.source_digest_cache;
+     let mut later_key =
+-        source_check::key_for_later_actions(digests, check, action_digest, identity, lease)
+-            .await?;
++        source_check::key_for_later_actions(digests, check, action_digest, identity, lease).await?;
+     if !discovered_inputs::cacheable(context.input_discovery, result) {
+         later_key = struo_core::unrepeatable_digest();
+     }
+@@ -2265,28 +2264,30 @@ async fn store_result(
+     if !keyed {
+         context.producers.note_unkeyed(action_digest, later_key);
+     }
+-    if keyed {
+-        context
+-            .cache
+-            .put_action_result(&action_digest, result)
+-            .await
+-            .with_context(|| {
+-                format!(
+-                    "caching action {} for {} ({})",
+-                    context.index, context.target_id, context.identifier
+-                )
+-            })?;
+-    }
+-    if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
+-        discovered_inputs::remember(context.cache, &action_digest, discovery, result)
+-            .await
+-            .with_context(|| {
+-                format!(
+-                    "caching action {} for {} ({})",
+-                    context.index, context.target_id, context.identifier
+-                )
+-            })?;
++    if !keyed {
++        return Ok(());
+     }
++    tokio::try_join!(
++        async {
++            let stored = context.cache.put_action_result(&action_digest, result);
++            stored.await.map_err(anyhow::Error::from)
++        },
++        async {
++            match context.input_discovery {
++                Some(discovery) => {
++                    discovered_inputs::remember(context.cache, &action_digest, discovery, result)
++                        .await
++                }
++                None => Ok(()),
++            }
++        },
++    )
++    .with_context(|| {
++        format!(
++            "caching action {} for {} ({})",
++            context.index, context.target_id, context.identifier
++        )
++    })?;
+     Ok(())
+ }
+ 
+diff --git a/crates/struo-engine/src/analysis/actions/discovered_inputs.rs b/crates/struo-engine/src/analysis/actions/discovered_inputs.rs
+index 51ea75bfa..9e7becb63 100644
+--- a/crates/struo-engine/src/analysis/actions/discovered_inputs.rs
++++ b/crates/struo-engine/src/analysis/actions/discovered_inputs.rs
+@@ -282,27 +282,30 @@ pub(super) async fn remember(
+     let variant = Digest::of_bytes(
+         format!("struo.input_discovery.variant.v1\0{action}\0{record}").as_bytes(),
+     );
+-    cache
+-        .put_action_result(&variant, result)
+-        .await
+-        .context("storing a discovered-input variant")?;
+-    let mut keys = vec![variant];
+-    keys.extend(
+-        variants(cache, action)
++    let store_keys = async {
++        let mut keys = vec![variant];
++        keys.extend(
++            variants(cache, action)
++                .await
++                .into_iter()
++                .filter(|key| *key != variant),
++        );
++        keys.truncate(VARIANTS);
++        let bytes = serde_json::to_vec(&keys).context("encoding discovered-input variants")?;
++        cache
++            .put_blob(&bytes)
+             .await
+-            .into_iter()
+-            .filter(|key| *key != variant),
+-    );
+-    keys.truncate(VARIANTS);
+-    let bytes = serde_json::to_vec(&keys).context("encoding discovered-input variants")?;
++            .context("storing variant index")
++    };
++    let (stdout, ()) = tokio::try_join!(store_keys, async {
++        cache
++            .put_action_result(&variant, result)
++            .await
++            .context("storing a discovered-input variant")
++    })?;
+     let index = ActionResult {
+         exit_code: 0,
+-        stdout: Some(
+-            cache
+-                .put_blob(&bytes)
+-                .await
+-                .context("storing variant index")?,
+-        ),
++        stdout: Some(stdout),
+         stderr: None,
+         outputs: BTreeMap::new(),
+     };
+diff --git a/crates/struo-engine/src/analysis/actions/pending_outputs.rs b/crates/struo-engine/src/analysis/actions/pending_outputs.rs
+index d46a78b20..ee1a9c925 100644
+--- a/crates/struo-engine/src/analysis/actions/pending_outputs.rs
++++ b/crates/struo-engine/src/analysis/actions/pending_outputs.rs
+@@ -1,5 +1,5 @@
+ use std::borrow::Cow;
+-use std::collections::{BTreeMap, BTreeSet};
++use std::collections::{BTreeMap, BTreeSet, HashSet};
+ use std::path::Path;
+ 
+ use anyhow::Result;
+@@ -302,14 +302,18 @@ where
+     W: std::future::Future<Output = Result<Cow<'a, ActionResult>>>,
+ {
+     let named = named_outputs(declared, available);
++    let inputs = declared
++        .inputs
++        .iter()
++        .map(Path::new)
++        .collect::<HashSet<_>>();
+     let undeclared = named
+         .iter()
+         .filter(|(path, input)| {
+             !input.materialized
+-                && !declared
+-                    .inputs
+-                    .iter()
+-                    .any(|declared| Path::new(path).starts_with(declared))
++                && !Path::new(path)
++                    .ancestors()
++                    .any(|path| inputs.contains(path))
+         })
+         .map(|(path, _)| path.as_str())
+         .collect::<Vec<_>>();
+-- 
+2.43.0
+
