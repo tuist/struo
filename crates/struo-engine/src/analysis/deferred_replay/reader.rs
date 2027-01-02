@@ -465,33 +465,6 @@ pub(super) fn prior(
     .ok()
 }
 
-/// Whether the workspace stores partial progress of a derivation other than
-/// `key`, which this derivation's progress must not replace. What another
-/// version of Struo stored is of no use to this one, and would otherwise keep
-/// every build after an upgrade from storing its own.
-pub(super) fn stores_other(workspace: &Path, key: &str) -> bool {
-    #[derive(serde::Deserialize)]
-    struct Key {
-        key: String,
-        #[serde(default)]
-        executable: Option<String>,
-    }
-    let resources = struo_frontend::analysis::analysis_resource_pool();
-    let Some(_permit) = resources.try_reserve_memory(MEMORY_BYTES) else {
-        return true;
-    };
-    let Ok(file) = std::fs::File::open(workspace.join(".struo").join(super::PARTIAL)) else {
-        return false;
-    };
-    let mut text = Vec::new();
-    if file.take(MAX_BYTES + 1).read_to_end(&mut text).is_err() {
-        return true;
-    }
-    serde_json::from_slice::<Key>(&text).map_or(true, |stored| {
-        stored.key != key && stored.executable == super::current_executable_identity()
-    })
-}
-
 #[allow(clippy::too_many_arguments)]
 fn read(
     engine: &AnalysisEngine,
@@ -502,39 +475,23 @@ fn read(
     unchanged: &UnchangedWorkspace,
     expected_position: Option<&ChangePosition>,
 ) -> Result<(Vec<GraphTarget>, Evidence, LocalSnapshot), &'static str> {
-    match read_file(
-        engine,
-        workspace,
-        name,
-        key,
-        partial,
-        unchanged,
-        expected_position,
-    ) {
-        Ok(result) => Ok(result),
-        Err(reason)
-            if name == super::SETTLED
-                && matches!(
-                    reason,
-                    "no settled graph is stored" | "stored graph settled another derivation"
-                ) =>
-        {
-            let Some(keyed) = super::keyed_settled_name(key) else {
-                return Err(reason);
-            };
-            read_file(
-                engine,
-                workspace,
-                &keyed,
-                key,
-                partial,
-                unchanged,
-                expected_position,
-            )
-            .map_err(|_| reason)
-        }
-        Err(reason) => Err(reason),
+    let read_stored = |name: &str| {
+        read_file(
+            engine,
+            workspace,
+            name,
+            key,
+            partial,
+            unchanged,
+            expected_position,
+        )
+    };
+    // A derivation is stored under one of the two names, and looking for its
+    // own first saves reading what another derivation stored.
+    if let Some(Ok(stored)) = super::keyed_name(name, key).map(|keyed| read_stored(&keyed)) {
+        return Ok(stored);
     }
+    read_stored(name)
 }
 
 #[allow(clippy::too_many_arguments)]
