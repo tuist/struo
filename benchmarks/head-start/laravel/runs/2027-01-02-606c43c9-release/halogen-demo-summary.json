@@ -1,0 +1,243 @@
+{
+ "left_out_rounds": [],
+ "most_steal_allowed_pct": 5,
+ "runs": [
+  {
+   "started": "2027-01-02T06:44:24Z",
+   "argv": [
+    "/workspace/o-demo",
+    "--project",
+    "halogen",
+    "--struo",
+    "release=/workspace/rel/struo",
+    "--rounds",
+    "3",
+    "--cases",
+    "cargo:leaf,cargo-deps:leaf,sccache-deps:leaf,release:same,release:leaf,release-cold:leaf"
+   ],
+   "project": "halogen",
+   "revision": "fbb94d783ddd0dfadc26b4eb65c974466eca2d30",
+   "platform": "Linux-6.1.155+-x86_64-with-glibc2.39",
+   "os": "Ubuntu 24.04.5 LTS",
+   "cpu": "AMD EPYC",
+   "cpus": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "memory_kib": 16399960,
+   "filesystem": "ext2/ext3",
+   "server_filesystem": "ext2/ext3",
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+   "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+   "node": "v22.24.0",
+   "sccache": "sccache 0.23.0",
+   "struo": {
+    "release": {
+     "version": "struo 4.13.0",
+     "sha256": "43530639a77ee08f084125e6b7b02992ceac01f428fc9e84a6b36dd0b0a898ff"
+    }
+   },
+   "harness": {
+    "LICENSE": "930581a15dc9e079822cf1f73c18bcfd465de1082b3bb1fde79f195dd0e8bc56",
+    "README.md": "a3e979ae3281b40194cf5f6c8f332a498b6165b825f309f3eee19a6f4c3d2009",
+    "bench.py": "3711341dde8a3ec1a536e61ec587874735ddcfb94c1edd70376dbf4d8777895c",
+    "fixture.star": "b53dcd13ec83d65fc131432623f814a54102f15d5c8fefb1197ad7ec53a19bce",
+    "flags.py": "216c82b3c805b99974ce07e688d437358bc0ba6fa94c6ce7e3c6fafda1fd3c99",
+    "history.py": "0cd4ee6e6da035a30e95d9be2441e1d0a0638417ec9066f6e2e5108fa31f22fa",
+    "report.py": "518fd58c88b7b6ced69d016f700f2321bf71310dcdba8c694e0ed45cd19a9432",
+    "proxy.mjs": "6ea883f1099cbc0d5236d1464d049b0733acd5235b90dc1ca260e9c5c0ebc94a"
+   },
+   "network": {
+    "rtt_ms": 50,
+    "mbit": 200
+   },
+   "pause": 60,
+   "sccache_jobs": 16,
+   "cases": [
+    "cargo:leaf",
+    "cargo-deps:leaf",
+    "sccache-deps:leaf",
+    "release:same",
+    "release:leaf",
+    "release-cold:leaf"
+   ],
+   "rounds": [
+    1,
+    2,
+    3
+   ]
+  }
+ ],
+ "summary": [
+  {
+   "case": "cargo:leaf",
+   "step": "first build",
+   "n": 3,
+   "median_ms": 188247,
+   "min_ms": 187905,
+   "max_ms": 196287,
+   "saved_against_cargo_ms": 0,
+   "times_faster": 1.0,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0,
+   "max_steal_pct": 0.17
+  },
+  {
+   "case": "cargo:leaf",
+   "step": "next edit",
+   "n": 3,
+   "median_ms": 7752,
+   "min_ms": 7691,
+   "max_ms": 13087,
+   "saved_against_cargo_ms": 0,
+   "times_faster": 1.0,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0,
+   "max_steal_pct": 0.04
+  },
+  {
+   "case": "cargo-deps:leaf",
+   "step": "first build",
+   "n": 3,
+   "median_ms": 124056,
+   "min_ms": 124050,
+   "max_ms": 127520,
+   "saved_against_cargo_ms": 64191,
+   "times_faster": 1.52,
+   "wins": 3,
+   "down_mb": 648.8,
+   "requests": 1,
+   "max_steal_pct": 0.05
+  },
+  {
+   "case": "cargo-deps:leaf",
+   "step": "next edit",
+   "n": 3,
+   "median_ms": 53560,
+   "min_ms": 53010,
+   "max_ms": 54787,
+   "saved_against_cargo_ms": -45319,
+   "times_faster": 0.15,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0,
+   "max_steal_pct": 0.01
+  },
+  {
+   "case": "sccache-deps:leaf",
+   "step": "first build",
+   "n": 3,
+   "median_ms": 103308,
+   "min_ms": 103122,
+   "max_ms": 103494,
+   "saved_against_cargo_ms": 85125,
+   "times_faster": 1.83,
+   "wins": 3,
+   "down_mb": 867.5,
+   "requests": 23,
+   "max_steal_pct": 0.08
+  },
+  {
+   "case": "sccache-deps:leaf",
+   "step": "next edit",
+   "n": 3,
+   "median_ms": 62367,
+   "min_ms": 61899,
+   "max_ms": 67978,
+   "saved_against_cargo_ms": -54615,
+   "times_faster": 0.12,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 2,
+   "max_steal_pct": 0.03
+  },
+  {
+   "case": "release:same",
+   "step": "first build",
+   "n": 3,
+   "median_ms": 8794,
+   "min_ms": 8541,
+   "max_ms": 8967,
+   "saved_against_cargo_ms": 179364,
+   "times_faster": 22.0,
+   "wins": 3,
+   "down_mb": 150.8,
+   "requests": 748,
+   "max_steal_pct": 0.08
+  },
+  {
+   "case": "release:same",
+   "step": "next edit",
+   "n": 3,
+   "median_ms": 85780,
+   "min_ms": 85352,
+   "max_ms": 85889,
+   "saved_against_cargo_ms": -77600,
+   "times_faster": 0.09,
+   "wins": 0,
+   "down_mb": 393.0,
+   "requests": 669,
+   "max_steal_pct": 0.04
+  },
+  {
+   "case": "release:leaf",
+   "step": "first build",
+   "n": 3,
+   "median_ms": 81550,
+   "min_ms": 81516,
+   "max_ms": 83300,
+   "saved_against_cargo_ms": 106697,
+   "times_faster": 2.31,
+   "wins": 3,
+   "down_mb": 394.9,
+   "requests": 1329,
+   "max_steal_pct": 0.03
+  },
+  {
+   "case": "release:leaf",
+   "step": "next edit",
+   "n": 3,
+   "median_ms": 68525,
+   "min_ms": 68343,
+   "max_ms": 88297,
+   "saved_against_cargo_ms": -60773,
+   "times_faster": 0.11,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 6,
+   "max_steal_pct": 0.04
+  },
+  {
+   "case": "release-cold:leaf",
+   "step": "first build",
+   "n": 3,
+   "median_ms": 176002,
+   "min_ms": 175328,
+   "max_ms": 213252,
+   "saved_against_cargo_ms": 11903,
+   "times_faster": 1.07,
+   "wins": 2,
+   "down_mb": 0.0,
+   "requests": 0,
+   "max_steal_pct": 0.07
+  },
+  {
+   "case": "release-cold:leaf",
+   "step": "next edit",
+   "n": 3,
+   "median_ms": 69509,
+   "min_ms": 69470,
+   "max_ms": 72072,
+   "saved_against_cargo_ms": -61718,
+   "times_faster": 0.11,
+   "wins": 0,
+   "down_mb": 0.0,
+   "requests": 0,
+   "max_steal_pct": 0.13
+  }
+ ]
+}
