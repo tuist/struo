@@ -558,4 +558,19 @@ PY
     The status should be success
     The stdout should equal 'affected tests follow the change'
   End
+
+  Context 'draft validation'
+    Parameters
+      'vcs.ref_changed' 0 '"valid": true'
+      'vcs.unknown' 1 '"valid": false'
+    End
+    It "exits $2 when validating a trigger draft for $1"
+      Data:expand
+        #|{"trigger":{"id":"draft","on":{"event":"$1","refs":["refs/heads/main"]},"invoke":[{"target":"checks/core","verb":"build","configuration":{"os":"linux","arch":"x86_64","tokens":[]}}]}}
+      End
+      When call struo query validate-trigger
+      The status should equal "$2"
+      The stdout should include "$3"
+    End
+  End
 End

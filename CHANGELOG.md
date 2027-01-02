@@ -48,6 +48,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `struo query validate-*` and `struo query script` now exit with 1 when the
+  result is invalid. They used to exit with 0. The report is unchanged.
 - On Linux, scripts with `# struo use` can resolve `localhost` and write to
   a private home directory. The sandbox keeps host process information hidden,
   so tools that read resident memory from `/proc/self/stat` see zero. Update
