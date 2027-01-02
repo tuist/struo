@@ -336,7 +336,6 @@ pub struct BuildSession {
     changes: Arc<KnownChanges>,
     target_outcomes: Arc<TargetOutcomes>,
     uncached_work: AtomicBool,
-    warned_targets: Arc<Mutex<HashSet<String>>>,
     sandbox: SandboxMode,
     output_observer: Option<Arc<dyn ActionOutputObserver>>,
     /// Optional per-run event bus so the scheduler can publish
@@ -1142,7 +1141,6 @@ impl BuildSession {
             changes: Arc::new(KnownChanges::Unknown),
             target_outcomes: Arc::new(target_outcomes),
             uncached_work: AtomicBool::new(false),
-            warned_targets: Arc::default(),
             sandbox,
             output_observer: None,
             event_bus: None,
@@ -1361,8 +1359,6 @@ impl BuildSession {
 
     pub fn performed_uncached_work(&self) -> bool {
         self.uncached_work.load(Ordering::Relaxed) || self.producers.read_secrets()
-            // Whole-build receipts skip diagnostics. Keep individual action hits.
-            || !self.warned_targets.lock().expect("attribute warnings").is_empty()
     }
 
     /// The digests recorded for a build's outputs, so a receipt can name what
@@ -1698,12 +1694,7 @@ impl BuildSession {
     ) -> futures::future::BoxFuture<'a, Result<AnalyzedVerb>> {
         Box::pin(async move {
             let target = self.resolve_definition(target).await?;
-            check_execution_attributes(
-                &self.analyzer,
-                &self.workspace,
-                &target,
-                &self.warned_targets,
-            )?;
+            check_execution_attributes(&self.analyzer, &self.workspace, &target)?;
             if !self.analyzer.target_kind_has_impl(&target.kind) {
                 anyhow::bail!(
                     "target kind `{}` does not declare scripted actions",
@@ -2133,7 +2124,6 @@ impl BuildSession {
             self.producers.max_parallel_work(&self.resources),
         );
         BuildContext {
-            warned_targets: Arc::clone(&self.warned_targets),
             workspace: self.workspace.clone(),
             cache: self.cache.clone(),
             analyzer: self.analyzer.clone(),
@@ -2343,7 +2333,6 @@ struct PendingTargetOutcome {
 
 #[derive(Clone)]
 struct BuildContext {
-    warned_targets: Arc<Mutex<HashSet<String>>>,
     pub workspace: PathBuf,
     pub cache: CacheProvider,
     pub analyzer: AnalysisEngine,
@@ -2502,7 +2491,6 @@ async fn build_one(
     inputs: DependencyInputs,
 ) -> Result<(String, BuildOutcome)> {
     let BuildContext {
-        warned_targets,
         workspace,
         cache,
         analyzer,
@@ -2542,7 +2530,7 @@ async fn build_one(
     let analyzer = analyzer.pinned();
 
     ensure_graph_target_valid(&target)?;
-    check_execution_attributes(&analyzer, &workspace, &target, &warned_targets)?;
+    check_execution_attributes(&analyzer, &workspace, &target)?;
     let target_id = target.label.id.clone();
     let build_started_at = std::time::Instant::now();
     let build_started_at_epoch_ms = struo_session::bus_events::now_ms();
@@ -2847,35 +2835,16 @@ fn check_execution_attributes(
     analyzer: &AnalysisEngine,
     workspace: &Path,
     target: &GraphTarget,
-    warned_targets: &Mutex<HashSet<String>>,
 ) -> Result<()> {
-    let warnings = analyzer
+    analyzer
         .check_attributes(target)
         .map_err(|error| name_unknown_attributes(workspace, target, error))
-        .with_context(|| format!("analysing {}", target.label.id))?;
-    if warnings.is_empty()
-        || !warned_targets
-            .lock()
-            .expect("attribute warnings")
-            .insert(target.label.id.clone())
-    {
-        return Ok(());
-    }
-    for diagnostic in warnings {
-        let warning = format!(
-            "warning: {}: {}. {}\n",
-            target.label.id,
-            diagnostic.message,
-            diagnostic.repairs.join("; ")
-        );
-        struo_session::terminal::output()
-            .line(&struo_session::terminal::captured_text(warning.as_bytes()));
-    }
-    Ok(())
+        .with_context(|| format!("analysing {}", target.label.id))
 }
 
 /// A misspelled attribute reaches a target kind as a missing one, so its
-/// failure never mentions the name that is wrong. Keep both repairs.
+/// failure never mentions the name that is wrong. Keep both repairs, except
+/// for the attribute the failure is about, whose repair it already has.
 fn name_unknown_attributes(
     workspace: &Path,
     target: &GraphTarget,
@@ -2894,7 +2863,10 @@ fn name_unknown_attributes(
     let repairs = target
         .attrs
         .keys()
-        .filter(|name| !names.clone().any(|known| known == name.as_str()))
+        .filter(|name| {
+            failure.diagnostic.attribute.as_ref() != Some(*name)
+                && !names.clone().any(|known| known == name.as_str())
+        })
         .filter_map(|name| {
             struo_frontend::nearest_name(name, names.clone()).map(|nearest| {
                 format!(
@@ -2903,6 +2875,7 @@ fn name_unknown_attributes(
                 )
             })
         });
+    let repairs = repairs.collect::<Vec<_>>();
     failure.diagnostic.repairs.extend(repairs);
     error
 }

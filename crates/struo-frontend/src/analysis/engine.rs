@@ -643,25 +643,24 @@ impl AnalysisEngine {
             .find(|schema| schema.kind == kind)
     }
 
-    /// Check the resolved definition before execution. Undeclared attributes
-    /// can still be consumed by implementations, so return them as warnings.
-    pub fn check_attributes(&self, target: &GraphTarget) -> Result<Vec<Diagnostic>> {
+    /// Check the resolved definition against its kind's schema before
+    /// execution, and fail with the first problem.
+    pub fn check_attributes(&self, target: &GraphTarget) -> Result<()> {
+        let Some(schema) = self.target_kind_schema(&target.kind) else {
+            return Ok(());
+        };
         let mut diagnostics = Vec::new();
-        if let Some(schema) = self.target_kind_schema(&target.kind) {
-            crate::target_validator::validate_required_attrs(
-                &target.label.id,
-                &|name| target.attrs.contains_key(name),
-                schema,
-                &mut diagnostics,
-            );
-            if !diagnostics.is_empty() {
-                return Err(anyhow!(AnalysisFailure {
-                    diagnostic: diagnostics.remove(0),
-                }));
-            }
-            crate::target_validator::validate_graph_attrs(target, schema, &mut diagnostics);
+        crate::target_validator::validate_required_attrs(
+            &target.label.id,
+            &|name| target.attrs.contains_key(name),
+            schema,
+            &mut diagnostics,
+        );
+        crate::target_validator::validate_graph_attrs(target, schema, &mut diagnostics);
+        match diagnostics.into_iter().next() {
+            Some(diagnostic) => Err(anyhow!(AnalysisFailure { diagnostic })),
+            None => Ok(()),
         }
-        Ok(diagnostics)
     }
 
     #[must_use]
