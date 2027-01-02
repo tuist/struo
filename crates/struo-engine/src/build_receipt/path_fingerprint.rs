@@ -147,8 +147,21 @@ impl PathFingerprint {
         if is_dir {
             let directory = fingerprint.resolved.as_deref().unwrap_or(&fingerprint);
             let canonical = path.canonicalize()?;
-            fingerprint.tree = Some(match trees.get(&canonical) {
-                Some((prior, tree)) if prior == directory => tree.clone(),
+            let containing = canonical
+                .ancestors()
+                .skip(1)
+                .find(|ancestor| trees.contains_key(*ancestor))
+                // The containing walk left this directory out, so it needs its own.
+                .filter(|_| {
+                    !tracked_elsewhere
+                        .and_then(|state| state.canonicalize().ok())
+                        .is_some_and(|state| canonical.starts_with(state))
+                });
+            fingerprint.tree = Some(match (trees.get(&canonical), containing) {
+                (Some((prior, tree)), _) if prior == directory => tree.clone(),
+                // The containing directory's own fingerprint already describes
+                // everything here, so a second walk would add nothing.
+                (None, Some(containing)) => format!("within {}", containing.display()),
                 _ => {
                     let tree =
                         struo_host_tree::tree_stat_fingerprint_without(path, tracked_elsewhere)?;
@@ -346,6 +359,41 @@ mod tests {
         assert_eq!(changed(&baseline), [link.to_str().unwrap()]);
         std::fs::write(root.join("sub/file"), b"after").unwrap();
         assert_eq!(changed(&baseline).len(), 3);
+    }
+
+    #[test]
+    fn a_directory_inside_another_recorded_one_still_reports_its_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        // Reached through a link, so the state directory's own path is not the
+        // real one.
+        let link = tmp.path().join("link");
+        std::fs::create_dir_all(root.join("crate/src")).unwrap();
+        std::fs::create_dir_all(root.join(".struo/out")).unwrap();
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        let source = root.join("crate/src/lib.rs");
+        let output = root.join(".struo/out/generated.rs");
+        std::fs::write(&source, b"before").unwrap();
+        std::fs::write(&output, b"before").unwrap();
+        let state = link.join(".struo");
+        let paths: BTreeSet<OsString> = [link.clone(), link.join("crate"), link.join(".struo/out")]
+            .map(Into::into)
+            .into();
+        std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+        let baseline = super::capture(&paths, true, &state).unwrap();
+        assert!(super::changed(&baseline, true, &state).is_empty());
+
+        std::fs::write(&source, b"after!").unwrap();
+        assert!(!super::changed(&baseline, true, &state).is_empty());
+
+        std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+        let baseline = super::capture(&paths, true, &state).unwrap();
+        assert!(super::changed(&baseline, true, &state).is_empty());
+        std::fs::write(&output, b"after!").unwrap();
+        assert_eq!(
+            super::changed(&baseline, true, &state),
+            [link.join(".struo/out").to_str().unwrap()]
+        );
     }
 
     #[test]
