@@ -169,6 +169,44 @@ history_fixture = target_kind(
 )
 "#;
 
+#[test]
+fn a_command_that_loses_the_state_it_requires_fails_again() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("fixture.star"),
+        r#"
+def _impl(ctx):
+    out = ctx["build_dir"] + "/value"
+    state = local_execution_state("fixture.budget.v1", ["app"], "v1", 1024)
+    run_action(argv = ["/bin/sh", "-c", 'dd if=/dev/zero of="$1/big" bs=1024 count=2048 2>/dev/null; printf built > "$2"; printf r >> runs', "sh", state["path"], out],
+        create_dirs = [ctx["build_dir"]], outputs = [out], local_state = state)
+    return {}
+budget = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("struo.star"),
+        r#"load("fixture.star", "budget")
+modules(paths = ["fixture.star"])
+local_execution_state(enabled = True, max_size = "1MiB")
+budget(name = "app")
+"#,
+    )
+    .unwrap();
+    for runs in ["r", "rr"] {
+        let output = command(root.path(), home.path(), "app").output().unwrap();
+        assert!(!output.status.success(), "attempt {runs} reused a result");
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("runs")).unwrap(),
+            runs,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
 fn command(root: &Path, home: &Path, target: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
     command
