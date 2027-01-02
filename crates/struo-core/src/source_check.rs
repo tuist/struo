@@ -43,7 +43,11 @@ struct FileStat {
     len: u64,
     modified: Option<std::time::SystemTime>,
     #[cfg(unix)]
-    unix: [i128; 5],
+    links: u64,
+    #[cfg(unix)]
+    changed: (i64, i64),
+    #[cfg(unix)]
+    unix: [u64; 3],
 }
 
 impl FileStat {
@@ -55,14 +59,30 @@ impl FileStat {
             len: metadata.len(),
             modified: metadata.modified().ok(),
             #[cfg(unix)]
-            unix: [
-                metadata.ctime().into(),
-                metadata.ctime_nsec().into(),
-                metadata.ino().into(),
-                metadata.dev().into(),
-                metadata.mode().into(),
-            ],
+            links: metadata.nlink(),
+            #[cfg(unix)]
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+            #[cfg(unix)]
+            unix: [metadata.ino(), metadata.dev(), metadata.mode().into()],
         }
+    }
+}
+
+#[cfg(unix)]
+impl Description {
+    /// Whether a file only got or lost a hard link, which moves its change time
+    /// and no other. A write moves the modification time too.
+    fn differs_by_links(&self, now: &Self) -> bool {
+        let (Some(then), Some(now), None, None) = (&self.own, &now.own, &self.tree, &now.tree)
+        else {
+            return false;
+        };
+        then.links != now.links
+            && FileStat {
+                links: now.links,
+                changed: now.changed,
+                ..then.clone()
+            } == *now
     }
 }
 
@@ -469,6 +489,14 @@ impl Source {
     fn is_unchanged(&self, workspace: &Path) -> bool {
         let written = self.written.iter().map(String::as_str).collect::<Vec<_>>();
         SourceStamp::without(workspace, &self.path, &written).is_ok_and(|now| {
+            // A compiler can link its early output into its own state while the
+            // commands that read it run, as rustc does with crate metadata.
+            #[cfg(unix)]
+            if matches!(self.origin, Origin::File | Origin::Raw)
+                && self.stamp.description.differs_by_links(&now.description)
+            {
+                return self.matches(workspace);
+            }
             now.description == self.stamp.description
                 // The digest covers what the command wrote, so it cannot
                 // settle a directory the command writes into.
@@ -670,6 +698,40 @@ mod tests {
         assert_eq!(check.changed(), Some("src/a.txt"));
         std::fs::write(&path, &blob).unwrap();
         assert!(!Origin::File.matches(workspace.0.path(), "src/a.txt", Digest::of_bytes(&blob)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linking_a_generated_file_is_no_change_but_writing_to_it_is() {
+        let workspace = Workspace::new();
+        let path = workspace.0.path().join("src/a.txt");
+        let digest = crate::file_blob::digest_file_blob(&path, &path.metadata().unwrap()).unwrap();
+        let begin = || {
+            settle();
+            SourceCheck::begin(workspace.0.path(), [], &[]).with_outputs(
+                vec![("src/a.txt".into(), digest)],
+                vec![],
+                vec![],
+                &[],
+                |path, digest| SourceCheck::stamp_file(workspace.0.path(), path, *digest),
+            )
+        };
+        let generated = begin();
+        let source = workspace.check("src/a.txt", &[]);
+        std::fs::hard_link(&path, workspace.0.path().join("linked")).unwrap();
+        assert_eq!(generated.changed(), None);
+        assert_eq!(source.changed(), Some("src/a.txt"));
+
+        let generated = begin();
+        std::fs::remove_file(workspace.0.path().join("linked")).unwrap();
+        workspace.write("src/a.txt", "a1");
+        assert_eq!(generated.changed(), Some("src/a.txt"));
+        workspace.write("src/a.txt", "a0");
+        assert_eq!(
+            generated.changed(),
+            Some("src/a.txt"),
+            "the edit was undone"
+        );
     }
 
     #[test]
