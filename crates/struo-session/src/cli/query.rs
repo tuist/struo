@@ -47,6 +47,7 @@ pub enum QueryCmd {
     ///
     /// A trigger takes effect when `struo edit activate-triggers` activates it,
     /// so the two lists can differ. Does not load the graph.
+    /// Exits with 1 when a declared trigger is invalid.
     Triggers,
 
     /// Check a proposed trigger without loading the graph.
