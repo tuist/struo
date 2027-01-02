@@ -145,9 +145,15 @@ impl TargetOutcomes {
             MAX_BYTES - bytes.len() as u64,
         )?;
         let mut keys = Vec::new();
+        let mut local_keys = Vec::new();
         for dep in results {
-            keys.extend(dep.cache_keys);
             let id = &snapshot.order[dep.index];
+            if let Some(outputs) = &dep.workspace_local_outputs {
+                context.producers.mark_private(id, outputs.iter());
+                local_keys.extend(dep.cache_keys);
+            } else {
+                keys.extend(dep.cache_keys);
+            }
             self.carry_forward(id);
             if let Some(bus) = &context.event_bus {
                 let publish = !context.suppressed_target_lifecycle.contains(id);
@@ -164,10 +170,15 @@ impl TargetOutcomes {
         self.used
             .lock()
             .expect("used actions lock")
-            .extend(keys.iter().copied());
+            .extend(keys.iter().chain(&local_keys).copied());
         drop(permit);
         if self.marks_use {
             context.cache.mark_actions_used(keys).await;
+            context
+                .cache
+                .local_tier()
+                .mark_actions_used(local_keys)
+                .await;
         }
         tracing::debug!(
             dependencies = snapshot.order.len(),
@@ -258,7 +269,6 @@ impl TargetOutcomes {
             context.producers.may_start_over(),
         )?;
         if record.result.exit_code != 0
-            || record.workspace_local
             || !record.intermediate_outputs.is_empty()
             || record.provider.materialize_before_dependent_analysis()
             || !context.analyzer.observations_hold(
@@ -272,6 +282,9 @@ impl TargetOutcomes {
         }
         Some(ValidatedDependency {
             index,
+            workspace_local_outputs: record
+                .workspace_local
+                .then(|| record.result.outputs.into_keys().collect()),
             cache_keys: record.cache_keys,
             actions: record.per_action_outcomes,
         })
@@ -280,6 +293,9 @@ impl TargetOutcomes {
 
 struct ValidatedDependency {
     index: usize,
+    /// Outputs of a result that must stay out of shared caches, which whatever
+    /// reads them inherits.
+    workspace_local_outputs: Option<Vec<String>>,
     cache_keys: Vec<Digest>,
     actions: Vec<super::super::PerActionOutcome>,
 }
