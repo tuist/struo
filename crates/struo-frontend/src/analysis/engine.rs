@@ -659,14 +659,7 @@ impl AnalysisEngine {
                     diagnostic: diagnostics.remove(0),
                 }));
             }
-            for name in target.attrs.keys() {
-                let _ = crate::target_validator::declared_attr(
-                    &target.label.id,
-                    name,
-                    schema,
-                    &mut diagnostics,
-                );
-            }
+            crate::target_validator::validate_graph_attrs(target, schema, &mut diagnostics);
         }
         Ok(diagnostics)
     }
