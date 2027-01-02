@@ -196,7 +196,7 @@ missing_required_attr: target kind `stamp` requires attribute `text`
   repair: Set `target.attrs.text` to a value of type `string`
 ```
 
-Keep kinds and macros in separate files, because a file that defines kinds can't share macros. Give every function and variable in those files a name that no other one uses. If two files both define `_impl`, Struo uses the last one it loaded for both. [Modules](/reference/modules) lists everything a kind can do.
+Keep kinds and macros in separate files, because a file that defines kinds can't share macros. Each file has its own names, so two files can both define `_impl`. [Modules](/reference/modules) lists everything a kind can do.
 
 ## Change the project's settings
 

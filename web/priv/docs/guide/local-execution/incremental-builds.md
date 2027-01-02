@@ -98,9 +98,9 @@ affects less code.
 
 ## Diagnose slow builds
 
-Build the same target twice without editing anything. If the second build reuses
-the results but still takes too long, check the time spent restoring them. A
-small step can take longer to download than to run locally.
+To see why a target rebuilds, build it twice without editing anything. If the second
+build reuses the results but still takes too long, check the time spent restoring
+them. A small step can take longer to download than to run locally.
 
 If the second build runs something again, [compare the two runs](/guide/memory/evidence#find-what-changed)
 to find the input that changed.

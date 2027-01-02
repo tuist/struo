@@ -23,7 +23,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      STRUO_VERSION: "4.13.0"
+      STRUO_VERSION: "4.13.1"
     steps:
       - uses: actions/checkout@v6
         with:
@@ -78,7 +78,7 @@ Whoever can write to the cache decides what everyone else gets from it. So let o
 
 `STRUO_CACHE_READ_ONLY` only tells Struo not to upload. Code in the pull request could unset it, so the limit that protects you is the one on the token. If your server can't make a token that only reads, don't give pull requests one.
 
-Someone who can push a branch to your repository can also edit this workflow in a pull request, and ask for the write token. To prevent that, store the token in a [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) that only `main` can use, and give the job that writes that environment.
+Someone who can push a branch to your repository can also edit this workflow in a pull request, and ask for the write token. To prevent that, store the token in a [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) that only `main` can use. Then run the pushes to `main` in a job of their own, and name the environment in that job with `environment:`.
 
 Pull requests from forks get no secrets from GitHub. Struo then warns that `BUILD_CACHE_TOKEN` is missing and uses only the local cache.
 

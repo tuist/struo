@@ -106,10 +106,9 @@ Write the name in lowercase and say what the secret is for. If several targets u
 the same name, give it the same sources everywhere. Struo refuses a build where one
 name means two credentials.
 
-::: warning Use a different variable in each file
-If two files that define target kinds both call their variable `registry`, Struo uses the last
-one it loaded in both, and a step can receive the wrong credential. The same happens with
-functions such as `_publish_impl`. Give each one a name that no other file uses.
+::: warning Update to Struo 4.13.1 or later
+In older versions, two files that define target kinds and both call their variable `registry`
+share the one Struo loaded last, and a step can receive the wrong credential.
 :::
 
 ## What happens when the step runs

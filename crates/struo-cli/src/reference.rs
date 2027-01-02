@@ -393,7 +393,7 @@ fn write_mcp_tools_page(out: &Path) -> Result<()> {
 
 pub(crate) fn render_mcp_tools_page() -> String {
     let mut body = String::new();
-    writeln!(&mut body, "# Model Context Protocol Tools\n").ok();
+    writeln!(&mut body, "# MCP tools\n").ok();
     writeln!(
         &mut body,
         "The tools that [`struo mcp`](/reference/cli/mcp) gives a coding agent over the [Model Context Protocol](https://modelcontextprotocol.io/), each with its input schema and an example result. Tools that need `--allow-run` stay hidden until you start the server with it. [Model Context Protocol](/reference/mcp/) describes how results and errors are wrapped.\n"

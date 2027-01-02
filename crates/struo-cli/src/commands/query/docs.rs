@@ -355,11 +355,12 @@ mod tests {
             assert_eq!(result.matches[0].id, id);
             assert!(!read(id).unwrap().markdown.is_empty());
         }
-        for query in ["affected tests", "how do I run affected tests?"] {
-            assert_eq!(
-                search(query).unwrap().matches[0].id.split('#').next(),
-                Some("guide/graph/test-selection")
-            );
+        for (query, page) in [
+            ("affected tests", "examples/affected-tests"),
+            ("how do I run affected tests?", "guide/graph/test-selection"),
+        ] {
+            let id = &search(query).unwrap().matches[0].id;
+            assert_eq!(id.split('#').next(), Some(page));
         }
         assert_eq!(
             search("why did this rebuild").unwrap().matches[0].id,
