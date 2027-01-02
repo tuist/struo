@@ -4696,7 +4696,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
                 absolute_source = _apple_host_path(source)
                 # Languages and plural forms determine the outputs during analysis.
                 host_file_sha256(absolute_source)
-                generated_paths = host_command([xcstringstool["path"], "compile", "--dry-run", "--output-directory", _apple_workspace_absolute(output_dir), absolute_source], env = xcstringstool["env"]).strip()
+                generated_paths = host_cached_command([xcstringstool["path"], "compile", "--dry-run", "--output-directory", _apple_workspace_absolute(output_dir), absolute_source], inputs = [absolute_source], env = xcstringstool["env"]).strip()
                 catalog_outputs = []
                 # The tool lists languages in a different order on each run.
                 for path in sorted(generated_paths.split("\n")) if generated_paths else []:
