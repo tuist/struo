@@ -2010,16 +2010,16 @@ async fn resolve_cacheable_declared_action(
             // will be raced concurrently when `overlaps` is set). Checking the
             // remote tier again here doubles remote lookup traffic on every miss.
             if reusable {
-                if let Some(outcome) = probe_cached_action(local_context, action_digest).await? {
+                let local_lookup = DeclaredActionContext {
+                    phase: ResolvePhase::LocalLookup,
+                    ..local_context.clone()
+                };
+                if let Some(outcome) = probe_cached_action(&local_lookup, action_digest).await? {
                     context.claim_worker().await;
                     return Ok(outcome);
                 }
                 if let Some(other) = context.other_form {
-                    let other_context = DeclaredActionContext {
-                        phase: ResolvePhase::LocalLookup,
-                        ..local_context.clone()
-                    };
-                    if probe_cached_action(&other_context, other).await?.is_some() {
+                    if probe_cached_action(&local_lookup, other).await?.is_some() {
                         return Err(local_reuse::OtherFormBuilt.into());
                     }
                 }

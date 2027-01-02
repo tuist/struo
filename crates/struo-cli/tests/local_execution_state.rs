@@ -1589,7 +1589,7 @@ fi
     )
     return {}
 
-warm = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+warm = target_kind(deps = [dep("deps", ["gate"])], verbs = [verb("build", ["default"])], impl = _impl)
 "#;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1778,6 +1778,66 @@ fn a_large_output_is_stored_after_the_build() {
         build("large-off"),
         ("large-lost/large-off".to_owned(), false)
     );
+}
+
+/// A large output is stored only after its build. A build that was already
+/// running then can't know about it from its own records, so it has to look.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_build_reuses_a_large_output_that_another_one_finished_meanwhile() {
+    const GATE: &str = r#"
+def _gate(ctx):
+    out = ctx["build_dir"] + "/value"
+    run_action(
+        argv = ["/bin/sh", "-c", 'touch waiting; while [ -e hold ]; do sleep 0.05; done; cp gate.txt "$1"', "sh", out],
+        inputs = ["gate.txt"], outputs = [out], create_dirs = [ctx["build_dir"]],
+    )
+    return {"gate": True}
+
+gate = target_kind(providers = ["gate"], verbs = [verb("build", ["default"])], impl = _gate)
+"#;
+    let fixture = WarmFixture::new("A");
+    fixture.write("fixture.star", &format!("{WARM_MODULE}{GATE}"));
+    fixture.write(
+        "struo.star",
+        "load(\"fixture.star\", \"gate\", \"warm\")\nmodules(paths = [\"fixture.star\"])\ngate(name = \"gate\")\nwarm(name = \"app\", deps = [\"gate\"])\n",
+    );
+    fixture.write("gate.txt", "one");
+    fixture.demand("0");
+    fixture.build(&[]);
+    fixture.wait_until("the warm-up never finished", warm_up_idle);
+    // Keeps the output from being stored while the test runs.
+    let lock = ".struo/locks/local-state-warm-up.lock";
+    let lock = std::fs::File::open(fixture.root.path().join(lock)).unwrap();
+    fixture.wait_until("the warm-up never ended", |_| lock.try_lock().is_ok());
+
+    std::fs::remove_file(fixture.root.path().join("waiting")).unwrap();
+    fixture.write("source", "large");
+    fixture.write("gate.txt", "two");
+    fixture.write("hold", "");
+    let mut second = command(fixture.root.path(), fixture.home.path(), "app");
+    let second = second
+        .envs(cfg!(target_os = "macos").then_some(("STRUO_WARM_UP", "1")))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    fixture.wait_until("the second build never started", |root| {
+        root.join("waiting").exists()
+    });
+    fixture.write("gate.txt", "one");
+    let _ = std::fs::remove_file(fixture.root.path().join("pid"));
+    assert!(fixture.build(&[]).starts_with("A/large"));
+    let compiler = fixture.compiler();
+    assert!(compiler.is_some());
+    let stores = ".struo/local-execution-state/warm-up/stores";
+    let stores = std::fs::read_dir(fixture.root.path().join(stores)).unwrap();
+    assert_eq!(stores.count(), 1, "the output is not stored yet");
+
+    std::fs::remove_file(fixture.root.path().join("hold")).unwrap();
+    success(&second.wait_with_output().unwrap());
+    assert_eq!(fixture.compiler(), compiler, "it compiled again");
+    assert!(fixture.value().starts_with("A/large"));
 }
 
 /// Replacing a large file can be much slower than creating one, so the compiler
