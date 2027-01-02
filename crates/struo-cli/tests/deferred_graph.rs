@@ -2428,7 +2428,6 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
     let key = stored()["key"].clone();
     let mut older = stored();
     older["key"] = "older".into();
-    older["executable"] = "older".into();
     std::fs::write(&path, serde_json::to_vec(&older).unwrap()).unwrap();
     // The first build also shared its graph, which would replace this one.
     let removed = Command::new("find")
@@ -2449,6 +2448,18 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
     assert!(!removed.stdout.is_empty());
     succeeds(workspace.invoke(&["build", "first"]));
     assert_eq!(stored()["key"], key);
+
+    // Another derivation, such as one scoped to another app, keeps its own
+    // graph, and each finds its own again without storing it a second time.
+    let manifest = workspace.text("struo.star");
+    let other = manifest.replace("name = 'app'", "name = 'other'");
+    std::fs::write(workspace.root.path().join("struo.star"), &other).unwrap();
+    succeeds(workspace.invoke(&["build", "first"]));
+    let other_key = stored()["key"].clone();
+    assert_ne!(other_key, key);
+    std::fs::write(workspace.root.path().join("struo.star"), &manifest).unwrap();
+    succeeds(workspace.invoke(&["build", "first"]));
+    assert_eq!(stored()["key"], other_key);
 
     succeeds(workspace.invoke(&["build", "second"]));
     assert_eq!(workspace.text(".struo/out/second/value.txt"), "alpha,beta");

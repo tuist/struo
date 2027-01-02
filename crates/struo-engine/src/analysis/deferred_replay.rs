@@ -37,8 +37,8 @@ const POSITION_MAX_BYTES: u64 = 16 * 1024;
 /// The settled graph read-only commands replay.
 const SETTLED: &str = "deferred-graph.json";
 const SETTLED_POSITION: &str = "deferred-graph.position.json";
-const SETTLED_DIR: &str = "deferred-graphs";
-const RETAINED_KEYED_SETTLED: usize = 8;
+const KEYED_DIR: &str = "deferred-graphs";
+const RETAINED_KEYED: usize = 8;
 /// Progress toward it from builds that each settled only part of the graph.
 /// Builds may start from it and settle remaining targets; read-only queries
 /// never accept it.
@@ -104,11 +104,15 @@ pub(super) enum PositionMatch {
     Matched { graph_validated: bool },
 }
 
-pub(super) fn keyed_settled_name(key: &str) -> Option<String> {
+/// Where the graph stored as `name` goes once another derivation takes that
+/// name. Each scope a build selects, such as one app of a workspace, derives
+/// its own graph, and edits to one must not expand the other's again.
+pub(super) fn keyed_name(name: &str, key: &str) -> Option<String> {
     if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    Some(format!("{SETTLED_DIR}/{key}.json"))
+    let suffix = if name == PARTIAL { ".partial" } else { "" };
+    Some(format!("{KEYED_DIR}/{key}{suffix}.json"))
 }
 
 fn position_file(name: &str) -> Option<String> {
@@ -118,7 +122,7 @@ fn position_file(name: &str) -> Option<String> {
         _ => name
             .strip_prefix("deferred-graphs/")
             .and_then(|rest| rest.strip_suffix(".json"))
-            .map(|key| format!("{SETTLED_DIR}/{key}.position.json")),
+            .map(|key| format!("{KEYED_DIR}/{key}.position.json")),
     }
 }
 
@@ -138,42 +142,44 @@ fn read_stored_key(path: &Path) -> Option<String> {
         .map(|stored| stored.key)
 }
 
-pub(super) fn archive_previous_settled(directory: &Path, incoming_key: &str) {
-    let primary = directory.join(SETTLED);
+/// Move what another derivation stored as `name` out of the way of
+/// `incoming_key`, and drop what `incoming_key` stored before.
+pub(super) fn archive_previous(directory: &Path, name: &str, incoming_key: &str) {
+    if let Some(keyed) = keyed_name(name, incoming_key) {
+        remove_stored(directory, &keyed);
+    }
+    let primary = directory.join(name);
     let Some(previous_key) = read_stored_key(&primary) else {
         return;
     };
     if previous_key == incoming_key {
         return;
     }
-    let Some(archived_name) = keyed_settled_name(&previous_key) else {
+    let Some(archived_name) = keyed_name(name, &previous_key) else {
         return;
     };
-    let archive_dir = directory.join(SETTLED_DIR);
+    let archive_dir = directory.join(KEYED_DIR);
     if std::fs::create_dir_all(&archive_dir).is_err() {
         return;
     }
-    let archived_path = directory.join(&archived_name);
-    if std::fs::rename(&primary, &archived_path).is_ok() {
-        if let Some(archived_pos) = position_file(&archived_name) {
-            let previous_pos = directory.join(SETTLED_POSITION);
-            let _ = std::fs::rename(&previous_pos, directory.join(archived_pos));
+    if std::fs::rename(&primary, directory.join(&archived_name)).is_ok() {
+        if let (Some(previous_pos), Some(archived_pos)) =
+            (position_file(name), position_file(&archived_name))
+        {
+            let _ = std::fs::rename(directory.join(previous_pos), directory.join(archived_pos));
         }
-        prune_keyed_settled(&archive_dir);
+        prune_keyed(&archive_dir);
     }
 }
 
-pub(super) fn remove_keyed_settled(directory: &Path, key: &str) {
-    let Some(name) = keyed_settled_name(key) else {
-        return;
-    };
-    let _ = std::fs::remove_file(directory.join(&name));
-    if let Some(pos) = position_file(&name) {
-        let _ = std::fs::remove_file(directory.join(pos));
+fn remove_stored(directory: &Path, name: &str) {
+    let _ = std::fs::remove_file(directory.join(name));
+    if let Some(position) = position_file(name) {
+        let _ = std::fs::remove_file(directory.join(position));
     }
 }
 
-fn prune_keyed_settled(archive_dir: &Path) {
+fn prune_keyed(archive_dir: &Path) {
     let Ok(entries) = std::fs::read_dir(archive_dir) else {
         return;
     };
@@ -192,11 +198,11 @@ fn prune_keyed_settled(archive_dir: &Path) {
             Some((modified, path))
         })
         .collect::<Vec<_>>();
-    if snapshots.len() <= RETAINED_KEYED_SETTLED {
+    if snapshots.len() <= RETAINED_KEYED {
         return;
     }
     snapshots.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-    for (_, path) in snapshots.into_iter().skip(RETAINED_KEYED_SETTLED) {
+    for (_, path) in snapshots.into_iter().skip(RETAINED_KEYED) {
         let _ = std::fs::remove_file(&path);
         if let Some(stem) = path.file_stem().and_then(|value| value.to_str()) {
             let _ = std::fs::remove_file(archive_dir.join(format!("{stem}.position.json")));
@@ -635,9 +641,6 @@ impl ReplayState {
             .map(|target| (target.label.id.as_str(), target.as_ref()))
             .collect::<BTreeMap<_, _>>();
         let prior = reader::prior(engine, workspace, &self.key);
-        if prior.is_none() && reader::stores_other(workspace, &self.key) {
-            return None;
-        }
         let mut merged = None;
         if let Some((settled, earlier)) = &prior {
             for target in settled {
@@ -675,7 +678,6 @@ impl ReplayState {
         struct SnapshotRef<'a> {
             schema: &'static str,
             key: &'a str,
-            executable: Option<String>,
             loading: &'a struo_frontend::LoadingInputs,
             graph: CachedGraph,
             evidence: &'a Evidence,
@@ -702,7 +704,6 @@ impl ReplayState {
         let record = SnapshotRef {
             schema: SCHEMA,
             key: &self.key,
-            executable: current_executable_identity(),
             loading,
             graph: CachedGraph::encode(graph),
             evidence: &compact_evidence,
@@ -716,10 +717,7 @@ impl ReplayState {
             );
             let name = if complete { SETTLED } else { PARTIAL };
             let path = directory.join(name);
-            if complete {
-                archive_previous_settled(&directory, &self.key);
-                remove_keyed_settled(&directory, &self.key);
-            }
+            archive_previous(&directory, name, &self.key);
             clear_position(workspace, name);
             temporary.persist(&path)?;
             if complete {
