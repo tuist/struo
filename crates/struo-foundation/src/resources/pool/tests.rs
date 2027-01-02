@@ -351,8 +351,10 @@ async fn release_cpu_slots_frees_cpu_while_keeping_memory_until_drop() {
     tokio::task::yield_now().await;
     assert_eq!(pool.waiting(), 1);
 
+    assert_eq!(first.held_cpu_slots(), 1);
     first.release_cpu_slots();
     first.release_cpu_slots();
+    assert_eq!(first.held_cpu_slots(), 0);
     let second = waiter.await.unwrap();
     assert_eq!(pool.used(), (1, 768));
 

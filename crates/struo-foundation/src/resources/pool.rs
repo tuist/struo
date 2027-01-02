@@ -618,6 +618,15 @@ impl ResourcePermit {
         debug!(target: LOG_TARGET, request_cpu_slots = cpu_slots, "resource cpu slots released");
     }
 
+    /// The CPU slots this permit still reserves.
+    #[must_use]
+    pub fn held_cpu_slots(&self) -> usize {
+        if self.reservation.cpu_slots_released.load(Ordering::Acquire) {
+            return 0;
+        }
+        self.reservation.request.cpu_slots
+    }
+
     /// Release all but `bytes` of the memory held by this permit.
     fn shrink_memory(&self, bytes: u64) {
         let unused = self.reservation.request.memory_bytes.saturating_sub(bytes);

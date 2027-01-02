@@ -24,6 +24,8 @@ struct Target {
     unannounced: Option<SharedProvider>,
     outputs: BTreeMap<Arc<str>, watch::Sender<Option<AvailableInput>>>,
     completed_outputs: HashSet<String>,
+    /// Outputs whose command has ended.
+    settled: HashSet<String>,
     complete: bool,
 }
 
@@ -189,6 +191,7 @@ impl Pipeline {
                 unannounced: Some(provider),
                 outputs,
                 completed_outputs,
+                settled: HashSet::new(),
                 complete: false,
             },
         );
@@ -229,6 +232,9 @@ impl Pipeline {
         outputs: &BTreeMap<String, Digest>,
         materialized: bool,
     ) -> Result<()> {
+        if let Some(target) = self.registry.lock().unwrap().targets.get_mut(id) {
+            target.settled.extend(outputs.keys().cloned());
+        }
         for (path, digest) in outputs {
             if self.can_publish_completed(id, path) {
                 self.publish(
@@ -303,11 +309,15 @@ impl Pipeline {
         Ok(inputs)
     }
 
-    /// Whether the target that makes `path` still runs.
-    pub fn is_early(&self, path: &str) -> bool {
+    /// Whether another target's command made `path` available and still runs.
+    pub fn is_early(&self, reader: &str, path: &str) -> bool {
         let registry = self.registry.lock().unwrap();
         let early = registry.outputs.overlapping(Path::new(path)).any(|output| {
-            output.path.as_ref() == path && !registry.targets[&output.owner].complete
+            let target = &registry.targets[&output.owner];
+            output.path.as_ref() == path
+                && output.owner.as_ref() != reader
+                && !target.complete
+                && !target.settled.contains(path)
         });
         early
     }
@@ -421,8 +431,30 @@ mod tests {
                 .map(|&path| (Arc::from(path), watch::channel(None).0))
                 .collect(),
             completed_outputs: HashSet::new(),
+            settled: HashSet::new(),
             complete: false,
         }
+    }
+
+    #[tokio::test]
+    async fn an_output_is_early_for_other_targets_until_its_command_ends() {
+        let (pipeline, _events) = Pipeline::new(1, HashSet::new());
+        pipeline
+            .registry
+            .lock()
+            .unwrap()
+            .insert_target("producer", target(&["out/meta", "out/lib"]));
+        assert!(pipeline.is_early("reader", "out/meta"));
+        assert!(!pipeline.is_early("producer", "out/meta"));
+        assert!(!pipeline.is_early("reader", "out"));
+
+        let ended = BTreeMap::from([("out/meta".to_owned(), Digest::of_bytes(b"meta"))]);
+        pipeline
+            .action_complete("producer", &ended, true)
+            .await
+            .unwrap();
+        assert!(!pipeline.is_early("reader", "out/meta"));
+        assert!(pipeline.is_early("reader", "out/lib"));
     }
 
     #[test]
