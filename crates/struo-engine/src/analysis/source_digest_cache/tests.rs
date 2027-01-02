@@ -414,6 +414,33 @@ fn settling_an_output_that_a_build_replaces_meanwhile_keeps_no_old_digest() {
     }
 }
 
+/// Reading a large output takes long enough for a build to replace it.
+#[test]
+#[cfg(unix)]
+fn an_output_replaced_while_it_is_read_keeps_no_old_digest() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let output = root.join("output");
+    let next = root.join("next");
+    let write = |path: &std::path::Path, first: &str| {
+        std::fs::write(path, first).unwrap();
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_len(1 << 31).unwrap();
+    };
+    write(&output, "built");
+    write(&next, "other");
+    let digest = struo_core::digest_output_file(&output).unwrap().unwrap();
+    std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
+
+    let cache = SourceDigestCache::open(root);
+    std::thread::scope(|scope| {
+        scope.spawn(|| cache.verify_output(root, "output", digest));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::rename(&next, &output).unwrap();
+    });
+    assert!(!cache.verify_output(root, "output", digest));
+}
+
 #[test]
 fn unchanged_files_reuse_the_persisted_digest() {
     let workspace = tempfile::tempdir().unwrap();

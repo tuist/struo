@@ -925,7 +925,9 @@ impl SourceDigestCache {
         // even when the directory's captured contents are unchanged.
         let verified = content_matches(&workspace.join(relative), expected);
         if verified {
-            self.record_output(workspace, relative, expected);
+            // Another build can replace the output during the read, so what was
+            // read is the file described before it.
+            self.record_described(relative, Some(described), expected);
         }
         verified
     }
@@ -999,7 +1001,11 @@ impl SourceDigestCache {
     }
 
     fn record_output(&self, workspace: &Path, relative: &str, digest: Digest) {
-        let entry = describe_output(workspace, relative).map(|described| Entry {
+        self.record_described(relative, describe_output(workspace, relative), digest);
+    }
+
+    fn record_described(&self, relative: &str, described: Option<DescribedOutput>, digest: Digest) {
+        let entry = described.map(|described| Entry {
             fingerprint: described.fingerprint,
             digest,
             tree: described.tree,
