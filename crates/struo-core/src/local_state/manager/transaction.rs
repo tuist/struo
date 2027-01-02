@@ -84,13 +84,16 @@ impl LocalStateTransaction {
             }
             self.lease.take();
             let file = lock_file(&self.state.lock_path(&self.family))?;
+            // The command's own copy of the lease usually closes right away.
+            let mut pause = std::time::Duration::from_millis(1);
             loop {
                 match try_lock(&file, true) {
                     Ok(()) => break,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
                     Err(error) => return Err(error.into()),
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(std::time::Duration::from_millis(25));
             }
             let (portable, state, family, record) = {
                 // No detached blocking task can publish ready state after this future
