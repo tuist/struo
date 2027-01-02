@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
@@ -302,14 +302,18 @@ where
     W: std::future::Future<Output = Result<Cow<'a, ActionResult>>>,
 {
     let named = named_outputs(declared, available);
+    let inputs = declared
+        .inputs
+        .iter()
+        .map(Path::new)
+        .collect::<HashSet<_>>();
     let undeclared = named
         .iter()
         .filter(|(path, input)| {
             !input.materialized
-                && !declared
-                    .inputs
-                    .iter()
-                    .any(|declared| Path::new(path).starts_with(declared))
+                && !Path::new(path)
+                    .ancestors()
+                    .any(|path| inputs.contains(path))
         })
         .map(|(path, _)| path.as_str())
         .collect::<Vec<_>>();
