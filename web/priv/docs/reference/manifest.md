@@ -6,7 +6,7 @@ written in.
 
 Script execution metadata does not belong in the manifest. Annotated scripts
 keep their contract in `# struo` headers described by
-[Scripted Automation](/guide/scripted/).
+[Scripts](/guide/scripted/).
 
 ## Directories
 
@@ -277,7 +277,7 @@ ordinary commands instead.
 
 Without the setting, Struo on Linux also fills the state in the background after a
 build, so the first edit is as fast as later ones. This runs at the lowest priority, for
-up to a minute, and pauses while other programs need the processor. It stops when another
+up to ten minutes, and pauses while other programs need the processor. It stops when another
 build of the workspace starts, when the workspace is deleted, or when memory or disk space
 runs low. It never runs in CI. Set the `STRUO_WARM_UP` environment variable to `0` to turn
 it off and keep the state. On macOS it can't pause, so it is off unless you set

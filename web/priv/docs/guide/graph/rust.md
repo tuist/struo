@@ -682,9 +682,9 @@ work ready for your first edit. Edits then compile only what they affect.
 
 The background run has the lowest priority and pauses while other programs need the
 processor, such as a build in another checkout. It stops when you build the same checkout
-again, and after a minute at most. If you edit a crate before Struo gets to it, that edit
-compiles in full. To turn the background run off, set the `STRUO_WARM_UP` environment
-variable to `0`.
+again, and works for ten minutes at most. Checkouts that share a local cache take turns.
+If you edit a crate before Struo finishes it, that edit compiles in full. To turn the
+background run off, set the `STRUO_WARM_UP` environment variable to `0`.
 
 On macOS the background run is off, because it can't pause there and can slow builds in
 other checkouts. Set `STRUO_WARM_UP` to `1` to turn it on.
