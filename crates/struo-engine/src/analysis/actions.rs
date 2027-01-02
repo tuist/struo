@@ -2091,33 +2091,50 @@ async fn probe_cached_action(
         };
         next += 1;
         let elsewhere = restored::unknown_here(context, &key).await;
-        let lookup_started = std::time::Instant::now();
-        let result = match reusable_result(context, &key).await {
-            Err(error) if error.is_unavailable() => {
+        let cache_unavailable = |error: &struo_cas::Error| {
+            let unavailable = error.is_unavailable();
+            if unavailable {
                 tracing::warn!(target = %context.target_id, action_index = context.index,
                     %action_digest, error = %error,
                     "cache unavailable; executing the action instead of reusing it");
-                return Ok(None);
             }
-            result => result.with_context(probe)?,
+            unavailable
+        };
+        let lookup_started = std::time::Instant::now();
+        let hit = match context.cache.lookup_action_result_lazy(&key).await {
+            Err(error) if cache_unavailable(&error) => return Ok(None),
+            hit => hit.with_context(probe)?,
         };
         availability_ms += lookup_started.elapsed().as_millis();
-        let Some(result) = result else {
+        let Some(hit) = hit else {
             continue;
         };
+        // Comparing sources comes first because it is cheap. An output the
+        // last build left to store later has to be read whole to answer whether
+        // it is available, and after an edit its result is of no use anyway.
         let valid = match context.input_discovery {
             Some(discovery) => discovered_inputs::still_valid(
                 context.workspace,
                 context.cache,
                 context.source_digest_cache,
                 discovery,
-                &result,
+                &hit.result,
             )
             .await
             .with_context(probe)?,
             None => true,
         };
-        if valid && lint_report::check(context, &result).await.is_ok() {
+        if !valid {
+            continue;
+        }
+        let available_started = std::time::Instant::now();
+        let available = match result_available(context, &hit).await {
+            Err(error) if cache_unavailable(&error) => return Ok(None),
+            available => available.with_context(probe)?,
+        };
+        availability_ms += available_started.elapsed().as_millis();
+        let result = hit.result;
+        if available && lint_report::check(context, &result).await.is_ok() {
             context.cache.use_validated_result(&key, &result);
             if elsewhere {
                 context.producers.note_restored(context.target_id);
@@ -2151,39 +2168,33 @@ async fn probe_cached_action(
     Ok(None)
 }
 
-/// The result cached under `key`, when every blob it names is available.
-async fn reusable_result(
+/// Whether every blob the cached result names is available.
+async fn result_available(
     context: &DeclaredActionContext<'_>,
-    key: &Digest,
-) -> struo_cas::Result<Option<ActionResult>> {
-    let Some(hit) = context.cache.lookup_action_result_lazy(key).await? else {
-        return Ok(None);
-    };
-    let available = if hit.blobs_available {
-        true
-    } else if hit.remote_unchecked && hit.result.exit_code == 0 {
+    hit: &struo_cas::LazyActionCacheHit,
+) -> struo_cas::Result<bool> {
+    if hit.blobs_available {
+        return Ok(true);
+    }
+    if hit.remote_unchecked && hit.result.exit_code == 0 {
         // Remote outputs are verified and recovered lazily via `ProducerRegistry`
         // if evicted, while non-empty stdout/stderr streams must be readable now.
         let empty = Digest::of_bytes(b"");
-        let mut streams_present = true;
         for digest in hit.result.stdout.iter().chain(hit.result.stderr.iter()) {
             if *digest != empty && !context.cache.has_blob(digest).await? {
-                streams_present = false;
-                break;
+                return Ok(false);
             }
         }
-        streams_present
-    } else {
-        action_result_blobs_present(
-            &hit.result,
-            context.workspace,
-            context.cache,
-            context.source_digest_cache,
-            context.phase == ResolvePhase::LocalLookup,
-        )
-        .await?
-    };
-    Ok(available.then_some(hit.result))
+        return Ok(true);
+    }
+    action_result_blobs_present(
+        &hit.result,
+        context.workspace,
+        context.cache,
+        context.source_digest_cache,
+        context.phase == ResolvePhase::LocalLookup,
+    )
+    .await
 }
 
 async fn action_result_blobs_present(
