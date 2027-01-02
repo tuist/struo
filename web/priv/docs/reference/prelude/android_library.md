@@ -51,9 +51,9 @@ To use another copy of a tool than the one Struo finds, set its path in `javac`,
 `java`, `java_home`, `kotlinc`, `kotlin_home`, `kotlin_stdlib`, or `aapt2`. All are
 strings and optional.
 
-Accepted but unsupported attributes: `enable_data_binding`, `idl_srcs`,
+Declared but unsupported attributes: `enable_data_binding`, `idl_srcs`,
 `idl_import_root`, `idl_parcelables`, `idl_preprocessed`, `plugins`, and
-`proguard_specs`. Non-empty values fail validation. For Android Interface
+`proguard_specs`. Setting one stops the build, even to its default. For Android Interface
 Definition Language files and annotation processors, generate the sources first
 and list the results in `srcs`. Keep building the library with Gradle if it
 needs data binding.

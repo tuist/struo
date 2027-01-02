@@ -69,10 +69,10 @@ struo query example rust_library rust-library-minimal
 | `archiver` | string | no | `llvm-ar` or `ar` on PATH | Archiver path when `llvm_ir_mode` is enabled |
 | `python` | string | no | `python3` on PATH | Path to Python 3 used by the IR partitioner when `llvm_ir_partitions > 1` |
 
-Struo also declares `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`, `doc_linker_flags`,
-`doc_named_deps`, `link_style`, `mapped_srcs`, `rpath`, `runtime_dependency_handling`, and
-`rustdoc_flags`, which other tools have, but does not support them: a non-empty value stops the
-build. `link_deps` and `proc_macro_deps` are dependency roles. Write them as keys of
+Struo also declares `doc_deps`, `doc_env`, `doc_link_style`, `doc_linker_flags`, `doc_named_deps`,
+`link_style`, `mapped_srcs`, `rpath`, `runtime_dependency_handling`, and `rustdoc_flags`, which other
+tools have, but does not support them. Setting one stops the build, even to its default. A
+non-empty `default_deps` stops it too. `link_deps` and `proc_macro_deps` are dependency roles. Write them as keys of
 `dependencies`, not as attributes.
 
 ## Dependency Edges

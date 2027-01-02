@@ -65,10 +65,11 @@ from [`ctx["srcs"]`](/reference/modules/context). If your kind needs sources, ch
 | `package_relative_path` | A literal path inside the package with `/` separators. Absolute paths and `.` or `..` segments are rejected. The file does not have to exist |
 | `any` | Any value. Your kind must check it |
 
-`struo query validate-workspace` reports a missing attribute, an unknown one or a wrong value, and
-suggests a repair. `struo build` stops when a required attribute is missing. For an unknown
-attribute or a wrong value, it prints a warning and still builds. If a wrong value would give a wrong
-result, call [`fail`](/reference/modules/context#report-a-failure) in the implementation too.
+A missing required attribute, an unknown attribute, an attribute with `implemented = False` or a
+wrong value stops the build before your implementation runs. The error names the first problem and
+suggests a repair. To list every problem in the workspace, run `struo query validate-workspace`. It
+also reports an attribute you declare with a type that is not in this table, which a build does not
+check.
 
 A configurable attribute arrives in `ctx["attr"]` unresolved, as
 `{"select": {...}}` or as `{"concat": [...]}`, whose parts are lists and selects

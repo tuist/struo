@@ -52,9 +52,9 @@ Rust, Swift, and Kotlin code.
 | `swiftc_inputs` | list&lt;string&gt; | no | `[]` | Bazel-compatible extra Swift compiler input globs |
 | `library_evolution` | bool | no | `false` | Enable Swift library evolution and emit a textual module interface |
 
-Accepted but unsupported attributes: `always_include_developer_search_paths`, `alwayslink`,
+Declared but unsupported attributes: `always_include_developer_search_paths`, `alwayslink`,
 `generated_header_name`, `generates_header`, `linkstatic`, `plugins`, and `private_deps`.
-Non-empty values fail validation.
+Setting one stops the build, even to its default.
 
 ## Dependency Edges
 

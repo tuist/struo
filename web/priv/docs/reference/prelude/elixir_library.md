@@ -51,10 +51,10 @@ target with `mix_env = "test"`.
 | `compile_args` | list&lt;string&gt; | no | `[]` | Additional arguments appended to `elixirc` |
 | `elixirc_opts` | list&lt;string&gt; | no | `[]` | Another name for `compile_args`, as in Bazel |
 
-Accepted but unsupported attributes: `app_src`, `app_src_vsn`, `appup_src`,
+Declared but unsupported attributes: `app_src`, `app_src_vsn`, `appup_src`,
 `erl_opts`, `ez_deps`,
 `extra_includes`, `extra_properties`, `include_src`, `mod`, `shell_configs`,
-and `shell_libs`. Non-empty values fail validation.
+and `shell_libs`. Setting one stops the build, even to its default.
 
 ## Dependency Edges
 

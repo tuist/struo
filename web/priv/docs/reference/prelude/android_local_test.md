@@ -59,12 +59,12 @@ struo query example android_local_test android-local-test-minimal
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through `struo_test_info` for test discovery |
 | `timeout_ms` | int | no |  | Optional test timeout in milliseconds |
 
-Accepted but unsupported attributes:
+Declared but unsupported attributes:
 `custom_package`, `densities`, `enable_data_binding`, `manifest`,
 `manifest_values`, `nocompress_extensions`, `plugins`,
 `resource_configuration_filters`, `resource_jars`, `resource_strip_prefix`,
-`runtime_deps`, and `stamp`. A non-empty value fails
-validation. For libraries that only the running tests need, use the `runtime_deps` role:
+`runtime_deps`, and `stamp`. Setting one stops the build, even to its default.
+For libraries that only the running tests need, use the `runtime_deps` role:
 `dependencies = {"runtime_deps": ["./TestRuntime"]}`.
 
 To use another copy of a tool than the one Struo finds, set its path in `javac`, `java`,

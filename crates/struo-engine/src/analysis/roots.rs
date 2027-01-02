@@ -1,4 +1,7 @@
-use super::{materialize_cached_outputs, BuildSession, BuiltRoots, Context, HashSet, Result};
+use super::{
+    check_execution_attributes, materialize_cached_outputs, BuildSession, BuiltRoots, Context,
+    HashSet, Result,
+};
 
 impl BuildSession {
     /// Build several roots through one scheduler run, so the closure they
@@ -24,6 +27,7 @@ impl BuildSession {
                 if self.analyzer.target_kind_has_impl(&target.kind) {
                     retained.insert(target.label.id.clone());
                 } else {
+                    check_execution_attributes(&self.analyzer, &self.workspace, &target)?;
                     anyhow::ensure!(
                     self.producers.execution().is_none(),
                     "provider execution requires declared actions; target `{}` has no implementation",

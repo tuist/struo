@@ -86,10 +86,10 @@ To use another copy of a tool than the one Struo finds, set its path in `javac`,
 `java`, `java_home`, `kotlinc`, `kotlin_home`, `kotlin_stdlib`, `aapt2`, `d8`,
 `apksigner`, or `zipalign`. All are strings and optional.
 
-Accepted but unsupported attributes: `densities`, `enable_data_binding`,
+Declared but unsupported attributes: `densities`, `enable_data_binding`,
 `manifest_values`, `native_target`, `nocompress_extensions`, `proguard_specs`,
-`resource_configuration_filters`, and `startup_profiles`. Non-empty values fail
-validation. Write final values in the manifest instead of placeholders, and keep
+`resource_configuration_filters`, and `startup_profiles`. Setting one stops the build, even to its default.
+Write final values in the manifest instead of placeholders, and keep
 building the app with Gradle if it needs data binding, code shrinking, resource
 filtering, or split APKs.
 

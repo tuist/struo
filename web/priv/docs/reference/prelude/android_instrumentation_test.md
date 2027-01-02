@@ -72,7 +72,7 @@ struo query example android_instrumentation_test android-instrumentation-test-mi
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through `struo_test_info` for test discovery |
 | `timeout_ms` | int | no |  | Optional test timeout in milliseconds |
 
-Struo doesn't start a device for the tests, so a non-empty `target_device` fails
+Struo doesn't start a device for the tests, so setting `target_device` fails
 validation. Connect the device first and select it with `adb_serial`.
 
 ## Dependency Edges
