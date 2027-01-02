@@ -596,6 +596,44 @@ async fn cached_output_readers_share_validation_but_recheck_after_writers() {
     assert_eq!(workspace.runs(), 1);
 }
 
+/// A crate that links hundreds of others starts as soon as its last dependency
+/// publishes early metadata, while that compiler still writes beside them.
+#[tokio::test]
+async fn reading_many_outputs_does_not_wait_for_a_command_writing_another() {
+    let workspace = Workspace::new();
+    let digest = Digest::of_bytes(b"library");
+    let result = ActionResult {
+        exit_code: 0,
+        stdout: None,
+        stderr: None,
+        outputs: (0..1100)
+            .map(|i| (format!(".struo/out/crate{i}/lib"), digest))
+            .collect(),
+    };
+    for path in result.outputs.keys() {
+        let path = workspace.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"library").unwrap();
+    }
+    workspace.digests.record_outputs(&result, workspace.path());
+    let writer =
+        OutputLock::open_all(workspace.path(), digest, [".struo/out/compiling/lib"]).unwrap();
+    assert!(try_lock_all(&writer).unwrap().is_none());
+
+    let producers = Producers::default();
+    let repair = Repair {
+        workspace: workspace.path(),
+        cache: &workspace.cache,
+        source_digest_cache: Some(&workspace.digests),
+        resources: &workspace.resources,
+        producers: &producers,
+    };
+    tokio::time::timeout(Duration::from_secs(10), repair.restore(&result))
+        .await
+        .expect("a command writing another output must not block validation")
+        .unwrap();
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn an_output_replaced_by_a_later_action_is_restored_for_its_reader() {

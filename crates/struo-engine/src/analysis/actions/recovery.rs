@@ -1120,36 +1120,47 @@ impl Repair<'_> {
                 .inner
                 .lock_plans
                 .get_or_init(|| LockPlanCache::new(Arc::clone(resources.host())));
-            let validation_slots = if exclusive_workspace {
-                None
+            let batches = if exclusive_workspace {
+                vec![check_outputs.clone()]
             } else {
-                Some(
-                    struo_core::reserve_validation_locks(check_outputs.keys().map(String::as_str))
-                        .await,
-                )
+                struo_core::validation_batches(check_outputs)
             };
-            let matches = with_output_locks_and_permit(
-                validation_slots,
-                || {
-                    if exclusive_workspace {
-                        plans.open_shared_in_process(self.workspace, check_outputs)
-                    } else {
-                        plans.open_shared(self.workspace, check_outputs)
-                    }
-                },
-                Digest::of_bytes(b"output-validation"),
-                || resources.acquire_materialization(),
-                |lease| async move {
-                    let _lease = lease;
-                    self.producers
-                        .validate_zip_outputs(self.workspace, result)?;
-                    Ok(check_outputs.iter().all(|(path, digest)| {
-                        !self.producers.has_fingerprint(path, *digest)
-                            && cache.output_matches(self.workspace, path, *digest)
-                    }))
-                },
-            )
-            .await?;
+            let mut matches = true;
+            for batch in &batches {
+                let validation_slots = if exclusive_workspace {
+                    None
+                } else {
+                    Some(
+                        struo_core::reserve_validation_locks(batch.keys().map(String::as_str))
+                            .await,
+                    )
+                };
+                matches = with_output_locks_and_permit(
+                    validation_slots,
+                    || {
+                        if exclusive_workspace {
+                            plans.open_shared_in_process(self.workspace, batch)
+                        } else {
+                            plans.open_shared(self.workspace, batch)
+                        }
+                    },
+                    Digest::of_bytes(b"output-validation"),
+                    || resources.acquire_materialization(),
+                    |lease| async move {
+                        let _lease = lease;
+                        self.producers
+                            .validate_zip_outputs(self.workspace, result)?;
+                        Ok(batch.iter().all(|(path, digest)| {
+                            !self.producers.has_fingerprint(path, *digest)
+                                && cache.output_matches(self.workspace, path, *digest)
+                        }))
+                    },
+                )
+                .await?;
+                if !matches {
+                    break;
+                }
+            }
             if matches {
                 if exclusive_workspace {
                     let mut verified = lock(&self.producers.inner.verified_outputs);
