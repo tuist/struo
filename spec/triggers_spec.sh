@@ -4,6 +4,15 @@ Describe 'activated trigger simulation'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
+  It 'fails the trigger list when a declared trigger is invalid'
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+trigger(name = "pr", on = {"event": "no.such.event"}, invoke = [])
+EOF
+    When call struo --format json query triggers
+    The status should equal 1
+    The stdout should include '"diagnostics":[{'
+  End
+
   commit_trigger_workspace() {
     git -C "$WORKSPACE" add .
     git -C "$WORKSPACE" -c user.name=Test -c user.email=test@example.invalid commit -qm "$1"

@@ -1186,7 +1186,9 @@ async fn run_query_command(
         Some(cli::QueryCmd::Triggers) => {
             let value = commands::triggers::list(workspace)?;
             commands::triggers::write(output, &value).await?;
-            Ok(ExitCode::SUCCESS)
+            Ok(commands::query::validation_exit_code(
+                value["diagnostics"] == serde_json::json!([]),
+            ))
         }
         Some(cli::QueryCmd::ValidateTrigger { file }) => {
             let value = commands::triggers::validate(commands::triggers::read_input(file)?)?;
