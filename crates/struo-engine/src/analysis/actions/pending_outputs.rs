@@ -33,14 +33,21 @@ pub(super) fn outputs_read_by<'a>(
     action: &'a DeclaredAction,
     available: &'a BTreeMap<String, AvailableInput>,
 ) -> BTreeMap<&'a String, &'a AvailableInput> {
-    let mut read = named_outputs(action, available);
-    read.extend(
+    with_declared(named_outputs(action, available), action, available)
+}
+
+fn with_declared<'a>(
+    mut outputs: BTreeMap<&'a String, &'a AvailableInput>,
+    action: &'a DeclaredAction,
+    available: &'a BTreeMap<String, AvailableInput>,
+) -> BTreeMap<&'a String, &'a AvailableInput> {
+    outputs.extend(
         action
             .inputs
             .iter()
             .flat_map(|input| available_outputs_of(available, input)),
     );
-    read
+    outputs
 }
 
 /// Outputs of other targets at or under a path the command names. A search path
@@ -294,24 +301,29 @@ where
     F: Fn(Cow<'a, ActionResult>) -> W,
     W: std::future::Future<Output = Result<Cow<'a, ActionResult>>>,
 {
-    let required = outputs_read_by(declared, available)
+    let named = named_outputs(declared, available);
+    let undeclared = named
+        .iter()
+        .filter(|(path, input)| {
+            !input.materialized
+                && !declared
+                    .inputs
+                    .iter()
+                    .any(|declared| Path::new(path).starts_with(declared))
+        })
+        .map(|(path, _)| path.as_str())
+        .collect::<Vec<_>>();
+    if !undeclared.is_empty() {
+        tracing::debug!(
+            action = declared.identifier.as_deref(),
+            paths = ?undeclared,
+            "restoring dependency outputs that the action names but does not declare"
+        );
+    }
+    let required = with_declared(named, declared, available)
         .into_keys()
         .cloned()
         .collect::<BTreeSet<_>>();
-    for (path, input) in named_outputs(declared, available) {
-        if !input.materialized
-            && !declared
-                .inputs
-                .iter()
-                .any(|declared| Path::new(path).starts_with(declared))
-        {
-            tracing::debug!(
-                action = declared.identifier.as_deref(),
-                path,
-                "restoring a dependency output that the action names but does not declare"
-            );
-        }
-    }
     let prior = pending
         .all()
         .flat_map(|result| result.outputs.keys().cloned())
