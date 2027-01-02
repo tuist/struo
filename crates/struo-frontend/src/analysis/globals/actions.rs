@@ -60,6 +60,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         args: Value<'v>,
         #[starlark(require = named)] presentation: Option<Value<'v>>,
         #[starlark(require = named)] read_artifacts: Option<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<NoneType> {
         let presentation = unpack_presentation(presentation);
         let inputs = unpack_string_list(inputs, "inputs")?;
@@ -94,6 +95,11 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         if implementation.is_empty() {
             anyhow::bail!("expand_actions requires an implementation function name");
         }
+        let location = eval.call_stack_top_location();
+        let path = location
+            .as_ref()
+            .map_or("", |location| location.file.filename());
+        let callback = crate::modules::local_callback(path, implementation)?;
         with_store_mut(|store| {
             if let Some(store) = store {
                 store.actions.push(DeclaredAction {
@@ -104,7 +110,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     local_state: None,
                     resources: struo_foundation::ResourceRequest::default(),
                     operation: Some(DeclaredActionOperation::ExpandActions {
-                        implementation: implementation.to_string(),
+                        implementation: callback,
                         args,
                         build_dir: store.build_dir.clone(),
                         read_artifacts: artifact_limits,

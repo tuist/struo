@@ -138,6 +138,7 @@ defmodule StruoSiteWeb.Docs.MovedHeadings do
       "cmake-target-kinds" => "#c-and-c",
       "container-target-kinds" => "#containers",
       "core-target-kinds" => "#files-scripts-and-groups",
+      "dart-target-kinds" => "#dart",
       "elixir-target-kinds" => "#elixir",
       "github-actions-target-kinds" => "#github-actions",
       "go-target-kinds" => "#go",
@@ -295,6 +296,7 @@ defmodule StruoSiteWeb.Docs.MovedHeadings do
     "guide/graph/containers" => %{
       "build-a-native-image" => "#build-an-image-without-a-dockerfile"
     },
+    "guide/graph/dart" => %{"migration-limits" => "#check-that-your-project-fits"},
     "guide/graph/android" => %{"declare-one-application-graph" => "#declare-targets"},
     "guide/why" => %{"build-systems-ask-you-to-start-over" => "#keep-the-projects-you-have"}
   }

@@ -1007,6 +1007,7 @@ fn open_tar(
 /// links must stay inside the destination. File modes are normalized to
 /// 0755 when any execute bit is set and 0644 otherwise, so the tree's digest
 /// does not depend on the packer's umask.
+#[allow(clippy::too_many_lines)]
 pub(super) fn extract_tar_archive(
     archive_path: &Path,
     format: ExtractFormat,
@@ -1033,6 +1034,7 @@ pub(super) fn extract_tar_archive(
         .entries()
         .map_err(|source| invalid(format!("reading tar archive: {source}")))?;
     let mut remaining = expansion;
+    let mut long_name = None;
     for (index, entry) in entries.enumerate() {
         if index >= limits.max_archive_entries {
             return Err(Error::ExecutorResourceLimit {
@@ -1049,13 +1051,37 @@ pub(super) fn extract_tar_archive(
         let name = tar_preflight::entry_name(&entry)
             .map_err(|source| invalid(format!("reading tar entry {index}: {source}")))?;
         let kind = entry.header().entry_type();
+        // Some writers mix a ustar magic with version `0 `, so tar exposes
+        // the bounded GNU name record instead of applying it to the next file.
+        if kind.is_gnu_longname() && &entry.header().as_bytes()[257..265] == b"ustar\x000 " {
+            if long_name.is_some() || entry.size() > tar_preflight::MAX_PATH_BYTES {
+                return Err(invalid("duplicate or oversized tar long name"));
+            }
+            let mut value = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut value)
+                .map_err(|source| invalid(format!("reading tar long name: {source}")))?;
+            let value = value.strip_suffix('\0').unwrap_or(&value);
+            if value.is_empty() || value.contains('\0') {
+                return Err(invalid("invalid tar long name"));
+            }
+            long_name = Some(PathBuf::from(value));
+            continue;
+        }
+        if long_name.is_some() && !(kind.is_file() || kind.is_dir()) {
+            return Err(invalid("expected a file or directory after tar long name"));
+        }
         if kind.is_pax_global_extensions() || kind.is_hard_link() {
             continue;
         }
-        let path = entry
-            .path()
-            .map_err(|source| invalid(format!("tar entry `{name}` has an invalid path: {source}")))?
-            .into_owned();
+        let path = match long_name.take() {
+            Some(path) => path,
+            None => entry
+                .path()
+                .map_err(|source| {
+                    invalid(format!("tar entry `{name}` has an invalid path: {source}"))
+                })?
+                .into_owned(),
+        };
         if path.components().any(|component| {
             matches!(
                 component,
@@ -1102,6 +1128,9 @@ pub(super) fn extract_tar_archive(
         let written = extract_bounded_file(&mut entry, &name, &output, mode, remaining)?
             .ok_or_else(expanded_too_far)?;
         remaining -= written;
+    }
+    if long_name.is_some() {
+        return Err(invalid("missing entry after tar long name"));
     }
     Ok(())
 }

@@ -140,25 +140,6 @@ def _cargo_solver_causes(state, parent, blockers, budget):
         waiting = following
     return causes
 
-# Returns to the latest choice among `causes` that has a version left to try.
-# Without causes, that is the latest choice.
-def _cargo_solver_backjump(frames, bindings, causes):
-    for _ in range(len(frames)):
-        frame = frames.pop()
-        bindings.pop(frame["key"])
-        if causes != None:
-            if frame["key"] not in causes:
-                continue
-            frame["causes"].update(causes)
-        else:
-            frame["unexplained"] = True
-        if frame["remaining"]:
-            bindings[frame["key"]] = frame["remaining"].pop()
-            frames.append(frame)
-            return True
-        causes = None if frame["unexplained"] else {key: True for key in frame["causes"] if key != frame["key"]}
-    return False
-
 def _cargo_solver_state(initial):
     return {"selected": {}, "chosen": {}, "pending": list(initial), "edges": [], "compatible": {}, "links": {}, "features": {}, "metadata": {}}
 
@@ -325,7 +306,7 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
             state = _cargo_solver_state(initial)
         if state == None:
             backtracked = True
-            if not _cargo_solver_backjump(frames, bindings, causes):
+            if not _solver_backjump(frames, bindings, causes):
                 return _cargo_solver_failure("conflict", last_request, "no compatible Cargo package graph in supplied metadata for `" + last_request.get("name", "") + "`")
             causes = None
             if not _cargo_solver_spend(budget, len(initial)):

@@ -6,8 +6,6 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use starlark::environment::Module;
-use starlark::eval::Evaluator;
-use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::DictRef;
 use starlark::values::list::ListRef;
 use starlark::values::Value;
@@ -156,19 +154,12 @@ pub(super) fn parse_target_kind_schemas_with_context(
 ) -> Result<Vec<TargetKindSchema>> {
     let (builtins, exported_names) = crate::modules::module_schema_context(path, source)?;
     Module::with_temp_heap(|module| {
-        let ast = AstModule::parse(path, source.to_string(), &Dialect::Standard)
-            .map_err(|error| prelude_error(path, error))?;
-        let globals = crate::analysis::globals_for_prelude();
-        let mut eval = Evaluator::new(&module);
-        let prefix = AstModule::parse(
-            crate::modules::BUILT_IN_MODULE_PATH,
-            builtins,
-            &Dialect::Standard,
-        )
-        .map_err(|error| prelude_error(path, error))?;
-        eval.eval_module(prefix, &globals)
-            .map_err(|error| prelude_error(path, error))?;
-        eval.eval_module(ast, &globals)
+        let file = crate::modules::ModuleFile {
+            display_path: path.to_owned(),
+            source: source.to_owned(),
+        };
+        let combined = crate::modules::combine_module_sources(&builtins, &[file]);
+        crate::modules::evaluate_source(&module, crate::modules::COMBINED_MODULE_PATH, &combined)
             .map_err(|error| prelude_error(path, error))?;
         let target_kinds = crate::modules::exported_target_kind_values(&module)
             .into_iter()

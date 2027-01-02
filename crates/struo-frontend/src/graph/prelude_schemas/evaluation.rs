@@ -118,8 +118,16 @@ fn evaluate_in(
             }
         }
     }
+    let single_source = chunks.len() == 1;
     let mut eval = Evaluator::new(module);
     for (path, source) in chunks {
+        if path == COMBINED_MODULE_PATH && single_source {
+            built_in_target_kinds = Some(super::built_in_prelude_exports().target_kinds.clone());
+            if let Err(error) = crate::modules::evaluate_source(module, path, &source) {
+                return failed(built_in_target_kinds, error.to_string());
+            }
+            continue;
+        }
         if path == COMBINED_MODULE_PATH {
             built_in_target_kinds = Some(target_kind_schemas_from_exports(
                 &crate::modules::exported_target_kind_values(module),

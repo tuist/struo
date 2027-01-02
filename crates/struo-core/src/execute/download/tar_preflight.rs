@@ -2,7 +2,7 @@ use std::io::{Read, Result};
 
 use crate::RemoteIoLimits;
 
-const MAX_PATH_BYTES: u64 = 4096;
+pub(super) const MAX_PATH_BYTES: u64 = 4096;
 
 pub(super) fn entry_name(entry: &tar::Entry<'_, impl Read>) -> Result<String> {
     let path = entry.path_bytes();
@@ -25,6 +25,7 @@ pub(super) fn check(
 ) -> Result<()> {
     let mut metadata_left = limits.max_metadata_bytes;
     let mut pending_size = None;
+    let mut pending_name = false;
     let mut entries = 0;
     loop {
         let mut block = [0_u8; 512];
@@ -56,7 +57,16 @@ pub(super) fn check(
             || kind.is_gnu_longlink()
             || kind.is_pax_local_extensions()
             || kind.is_pax_global_extensions();
+        if kind.is_gnu_longname() && pending_name {
+            return Err(std::io::Error::other("duplicate tar long name"));
+        }
+        pending_name = kind.is_gnu_longname() || (extension && pending_name);
         let recognized = header.as_gnu().is_some() || header.as_ustar().is_some();
+        // The decoder consumes a local PAX size on an exposed name record
+        // instead of forwarding it to the file, which could truncate the file.
+        if kind.is_gnu_longname() && !recognized && pending_size.is_some() {
+            return Err(std::io::Error::other("PAX size before mixed tar long name"));
+        }
         let continuation = recognized
             && (kind.is_gnu_longname() || kind.is_gnu_longlink() || kind.is_pax_local_extensions());
         let size = if extension {

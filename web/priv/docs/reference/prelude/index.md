@@ -225,6 +225,12 @@ Struo creates [`zig_package`](/reference/prelude/zig_package), [`zig_package_sou
 Struo creates [`bazel_target`](/reference/prelude/bazel_target), [`bazel_binary`](/reference/prelude/bazel_binary), [`bazel_test`](/reference/prelude/bazel_test), [`bazel_module_metadata`](/reference/prelude/bazel_module_metadata),
 [`bazel_repository_content`](/reference/prelude/bazel_repository_content), and [`bazel_resolved_graph`](/reference/prelude/bazel_resolved_graph).
 
+## Dart
+
+- [`pub_workspace`](/reference/prelude/pub_workspace): the targets of a Dart package or pub workspace
+
+Struo creates [`pub_dependencies`](/reference/prelude/pub_dependencies), [`dart_package`](/reference/prelude/dart_package), [`dart_binary`](/reference/prelude/dart_binary), and [`dart_test`](/reference/prelude/dart_test).
+
 ## GitHub Actions
 
 - [`github_workflows`](/reference/prelude/github_workflows): the workflows of a repository, to run on your computer

@@ -1,6 +1,80 @@
 use super::*;
 
 #[test]
+fn pub_workspace_discovers_member_programs_and_tests_without_a_manifest() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    for (path, source) in [
+        (
+            "Cargo.toml",
+            "[package]\nname = \"native_tool\"\nversion = \"1.0.0\"\nedition = \"2021\"\n",
+        ),
+        (
+            "Cargo.lock",
+            "version = 4\n[[package]]\nname = \"native_tool\"\nversion = \"1.0.0\"\n",
+        ),
+        ("src/main.rs", "fn main() {}"),
+        ("pubspec.yaml", "name: cargo\nworkspace: [packages/*]\n"),
+        ("bin/cargo.dart", "void main() {}"),
+        ("pubspec.lock", "packages: {}\n"),
+        (
+            "packages/cli/pubspec.yaml",
+            "name: cli\nresolution: workspace\ndependencies: {helper: any}\n",
+        ),
+        ("packages/cli/bin/cli.dart", "void main() {}"),
+        ("packages/cli/test/nested/cli_test.dart", "void main() {}"),
+        (
+            "packages/helper/pubspec.yaml",
+            "name: helper\nresolution: workspace\n",
+        ),
+        ("packages/helper/lib/helper.dart", ""),
+        ("packages/helper/test/fixture.dart", ""),
+        ("other/pubspec.yaml", "name: unrelated\n"),
+    ] {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, source).unwrap();
+    }
+    let graph = struo_frontend::load_graph_workspace(root).unwrap();
+    let targets: BTreeMap<_, _> = graph
+        .iter()
+        .map(|target| (target.label.id.as_str(), target.kind.as_str()))
+        .collect();
+    assert!(targets.contains_key("cargo"));
+    assert_eq!(targets["cargo.cargo"], "dart_binary");
+    assert_eq!(targets["cli.cli"], "dart_binary");
+    assert_eq!(targets["cli.test"], "dart_test");
+    assert_eq!(targets["helper.check"], "dart_package");
+    for id in ["cli.cli", "cli.test"] {
+        let target = graph.iter().find(|target| target.label.id == id).unwrap();
+        assert!(target
+            .srcs
+            .iter()
+            .any(|src| src.starts_with("packages/helper/lib/")));
+        assert!(!target
+            .srcs
+            .iter()
+            .any(|src| src.starts_with("packages/helper/test/")));
+    }
+    assert!(!targets.contains_key("helper.test"));
+    assert!(!targets.contains_key("unrelated.check"));
+    assert!(struo_frontend::validate_workspace(root).unwrap().is_empty());
+}
+
+#[test]
+fn flutter_sdk_packages_do_not_get_plain_dart_targets() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("pubspec.lock"), "packages: {}\n").unwrap();
+    std::fs::write(
+        workspace.path().join("pubspec.yaml"),
+        "name: mobile\ndependencies:\n  flutter:\n    sdk: flutter\n",
+    )
+    .unwrap();
+    let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+    assert!(graph.iter().all(|target| target.kind == "pub_workspace"));
+}
+
+#[test]
 fn metadata_only_resolvers_reject_graph_mutations() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(
@@ -55,7 +129,7 @@ def imports_ready(ctx):
     owner.deferred = Some(Arc::new(DeferredExpansion {
         owner: owner.label.clone(),
         request: serde_json::from_value(serde_json::json!({
-            "key": "imports", "after": [], "implementation": "imports_ready",
+            "key": "imports", "after": [], "implementation": "workspace//defs.star:imports_ready",
             "promises": {"framework": "apple_xcframework_import", "artifact": "apple_artifact_bundle_import"},
             "args": {},
         }))

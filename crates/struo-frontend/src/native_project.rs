@@ -298,7 +298,17 @@ pub(crate) fn native_project_schemas_from_module(
                     format!("native project `{name}` is declared more than once"),
                 ));
             }
-            native_project_schema(name, &dict)
+            let mut schema = native_project_schema(name, &dict)?;
+            if let (Some(filter), Some(origin)) = (
+                &mut schema.export_manifest_filter,
+                module
+                    .get(&format!("origin:{}", export.name))
+                    .and_then(starlark::values::Value::unpack_str),
+            ) {
+                *filter = crate::modules::local_callback(origin, filter)
+                    .map_err(|error| native_project_error(&schema.name, error.to_string()))?;
+            }
+            Ok(schema)
         })
         .collect::<Result<Vec<_>>>()
         .map_err(|error| error.to_string())

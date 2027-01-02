@@ -55,6 +55,103 @@ async fn tar_gzip_members_preserve_all_files() {
 }
 
 #[tokio::test]
+async fn tar_mixed_ustar_version_checks_the_full_gnu_name() {
+    let name = format!("nested/{}", "a".repeat(105));
+    for path in [&name, &format!("{name}/../../../../outside")] {
+        let mut archive = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_ustar();
+        header.as_ustar_mut().unwrap().version = *b"0 ";
+        header.set_size(path.len() as u64);
+        header.set_entry_type(tar::EntryType::GNULongName);
+        archive
+            .append_data(&mut header, "@LongLink", path.as_bytes())
+            .unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_size(2);
+        header.set_mode(0o644);
+        archive
+            .append_data(&mut header, "short", &b"ok"[..])
+            .unwrap();
+        let body = archive.into_inner().unwrap();
+        let integrity = sha256_integrity(&body);
+        let url = serve_archive(body).await;
+        let workspace = tempfile::tempdir().unwrap();
+        let lease = lease(RemoteIoLimits::default()).await;
+        let result = fetch(
+            workspace.path(),
+            &[url],
+            &integrity,
+            Some(ExtractFormat::Tar),
+            0,
+            &lease,
+        )
+        .await;
+        if path == &name {
+            result.unwrap();
+            assert_eq!(
+                std::fs::read(workspace.path().join("vendor/out").join(path)).unwrap(),
+                b"ok"
+            );
+        } else {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("escapes the destination"));
+        }
+    }
+}
+
+#[test]
+fn tar_mixed_long_name_rejects_conflicting_extensions() {
+    for (pax_size, names) in [
+        (true, &[true][..]),
+        (false, &[true, false]),
+        (false, &[false, true]),
+    ] {
+        let mut archive = tar::Builder::new(Vec::new());
+        if pax_size {
+            archive
+                .append_pax_extensions([("size", &b"2"[..])])
+                .unwrap();
+        }
+        for mixed in names {
+            let mut header = if *mixed {
+                let mut header = tar::Header::new_ustar();
+                header.as_ustar_mut().unwrap().version = *b"0 ";
+                header
+            } else {
+                tar::Header::new_gnu()
+            };
+            header.set_entry_type(tar::EntryType::GNULongName);
+            header.set_size(5);
+            archive
+                .append_data(&mut header, "@LongLink", &b"first"[..])
+                .unwrap();
+        }
+        let mut header = tar::Header::new_gnu();
+        header.set_size(1);
+        header.set_mode(0o644);
+        archive
+            .append_data(&mut header, "short", &b"a"[..])
+            .unwrap();
+        let body = archive.into_inner().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let path = workspace.path().join("input.tar");
+        std::fs::write(&path, body).unwrap();
+        let error = super::extract_tar_archive(
+            &path,
+            ExtractFormat::Tar,
+            &workspace.path().join("out"),
+            0,
+            RemoteIoLimits::default(),
+            1024,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("long name"), "{error}");
+    }
+}
+
+#[tokio::test]
 async fn tar_long_names_are_bounded_before_diagnostic_expansion() {
     for kind in [
         tar::EntryType::GNULongName,

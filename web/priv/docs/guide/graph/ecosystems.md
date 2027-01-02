@@ -42,6 +42,7 @@ are ignored. Compare the results with your usual build before switching.
 | `pyproject.toml` | [Python dependencies and pytest](/reference/prelude/python_dependencies) |
 | `go.mod` or `go.work` | [Go](/guide/graph/go) |
 | `mix.exs` | [Elixir](/guide/graph/elixir) |
+| `pubspec.yaml` | [Dart](/guide/graph/dart) |
 | `.xcodeproj` or `.xcworkspace` | [Xcode Projects](/guide/graph/apple/xcode) |
 | `Package.swift` | [Swift Packages](/guide/graph/swift-packages) |
 | `build.gradle` or `build.gradle.kts` for a single Java project | [Compile main Java sources](/reference/prelude/gradle_workspace) |
