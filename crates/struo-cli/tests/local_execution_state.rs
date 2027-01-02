@@ -1625,7 +1625,11 @@ fn a_large_output_stays_until_the_new_one_is_complete() {
     fixture.write("released", "");
     let staged = || {
         let state = fixture.root.path().join(".struo/local-execution-state");
-        std::fs::read_dir(state.join("staged")).unwrap().count()
+        ["staged", "warm-up/outputs"]
+            .iter()
+            .filter_map(|directory| std::fs::read_dir(state.join(directory)).ok())
+            .map(Iterator::count)
+            .sum::<usize>()
     };
     assert!(fixture.build(&off).ends_with("/slow"));
     assert_eq!(staged(), 1, "the old output");

@@ -226,6 +226,14 @@ impl WarmUp {
         Ok(found)
     }
 
+    /// Delete the outputs that new ones replaced. The next build would have to do
+    /// it otherwise.
+    pub fn remove_replaced_outputs(&self) -> Result<()> {
+        super::LocalExecutionState::set_replaced_aside(&self.workspace, &self.scratch()?)?;
+        self.scratch()?;
+        Ok(())
+    }
+
     /// An empty directory for outputs nobody reads.
     pub fn scratch(&self) -> Result<PathBuf> {
         let path = outputs(&self.workspace);

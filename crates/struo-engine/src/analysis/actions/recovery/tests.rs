@@ -601,7 +601,12 @@ async fn cached_output_readers_share_validation_but_recheck_after_writers() {
 #[tokio::test]
 async fn reading_many_outputs_does_not_wait_for_a_command_writing_another() {
     let workspace = Workspace::new();
-    let digest = Digest::of_bytes(b"library");
+    let digest = workspace
+        .cache
+        .local_tier()
+        .put_blob(b"library")
+        .await
+        .unwrap();
     let result = ActionResult {
         exit_code: 0,
         stdout: None,
@@ -632,6 +637,12 @@ async fn reading_many_outputs_does_not_wait_for_a_command_writing_another() {
         .await
         .expect("a command writing another output must not block validation")
         .unwrap();
+    drop(writer);
+
+    let last = result.outputs.keys().next_back().unwrap();
+    std::fs::write(workspace.path().join(last), b"changed").unwrap();
+    repair.restore(&result).await.unwrap();
+    assert_eq!(workspace.read(last), "library");
 }
 
 #[cfg(unix)]
