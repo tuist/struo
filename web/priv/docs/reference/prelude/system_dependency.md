@@ -1,9 +1,8 @@
 # `system_dependency`
 
-A `system_dependency` gives your targets a tool or library at a fixed version. Struo downloads
+A `system_dependency` gives your targets a package from Nixpkgs at a fixed version. Struo downloads
 it once, checks it, and takes it from the cache afterwards. Nothing is installed on the
-computer. Declare one for each tool or library that a target needs and the computer may not
-have.
+computer. Declare one for each package that a target needs and the computer may not have.
 
 ## Example
 
@@ -15,8 +14,9 @@ system_dependency(
 ```
 
 A script uses it with a `# struo tool` line, and Cargo and Xcode targets name it in `bind`.
-[Tools](/guide/tools) has examples for scripts, Cargo, Xcode,
-and Starlark. For a program that its project publishes, use
+[Tools](/guide/tools#use-a-package-from-nixpkgs) shows how to use a package in each case, and
+[Use it in your own kind](#use-it-in-your-own-kind) shows how to use one in a target kind of
+your own. For a tool that its project publishes, use
 [`github_release`](/reference/prelude/github_release) or
 [`http_release`](/reference/prelude/http_release).
 
@@ -92,7 +92,7 @@ on this computer, and one command can use one compiler. Start the programs it bu
 
 ## Import another package
 
-You can pin any package in the Nixpkgs binary cache. Leave out `package`, and put the package's
+Leave out `package` to pin a package from the Nixpkgs binary cache yourself. Put the package's
 `.narinfo` file, which you have reviewed, in `srcs`:
 
 ```starlark

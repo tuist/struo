@@ -70,7 +70,7 @@ If a target of the project has the same name as the file, the name means that ta
 | `input`, `output`, `env`, `cwd` | As when the script runs itself |
 | `needs` | Builds the other script and reads its outputs |
 | `use` | Prepares a [private search path](/reference/prelude/script_environment) for the script |
-| `tool` | Builds the target and uses the [closed environment](/guide/tools#know-what-the-script-can-still-see) |
+| `tool` | Builds the target and uses the [closed environment](/guide/tools#scripts-only-see-the-tools-they-declare) |
 | `fingerprint` | The command runs while Struo prepares the build |
 | `uncached` | The script runs in every build |
 | `remote` | Fails unless you pass `--remote` |
