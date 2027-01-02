@@ -297,6 +297,23 @@ fn load_built(directory: &Path) -> Result<BTreeSet<String>> {
     Ok(built)
 }
 
+const STAGED: &str = ".struo/local-execution-state/staged";
+
+/// Become the only process that manages the state, next to builds without it.
+fn own(workspace: &Path) -> Result<Arc<KernelLease>> {
+    let locks = workspace.join(".struo/locks");
+    records::directory(&workspace.join(".struo"))?;
+    records::directory(&locks)?;
+    // Not inherited by commands. A writer that outlives this process still
+    // holds the lease of the family it writes.
+    KernelLease::acquire(
+        workspace,
+        &locks.join("local-state-owner.lock"),
+        false,
+        true,
+    )
+}
+
 /// Cloneable manager for workspace-local mutable state. One process at a time
 /// manages a workspace; clones share disk admission and pins.
 #[derive(Clone)]
@@ -320,6 +337,7 @@ pub struct StagedOutputs {
     link: PathBuf,
     staging: PathBuf,
     directory: PathBuf,
+    workspace: PathBuf,
 }
 
 impl LocalStateTransaction {
@@ -407,20 +425,7 @@ impl LocalExecutionState {
     /// Open the state next to builds that don't use it, which hold the workspace
     /// gate shared. `None` when another process manages it.
     pub fn open_if_idle(workspace: &Path, max_size: u64) -> Result<Option<Self>> {
-        let owner = |workspace: &Path| {
-            let locks = workspace.join(".struo/locks");
-            records::directory(&workspace.join(".struo"))?;
-            records::directory(&locks)?;
-            // Not inherited by commands. A writer that outlives this process
-            // still holds the lease of the family it writes.
-            KernelLease::acquire(
-                workspace,
-                &locks.join("local-state-owner.lock"),
-                false,
-                true,
-            )
-        };
-        match Self::open_owned(workspace, max_size, super::donors::default_dir(), owner) {
+        match Self::open_owned(workspace, max_size, super::donors::default_dir(), own) {
             Ok(state) => Ok(Some(state)),
             Err(error)
                 if error
@@ -431,6 +436,19 @@ impl LocalExecutionState {
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// Move the outputs that new ones replaced to where the warm-up deletes them.
+    /// Deleting gigabytes can't be interrupted, and a build that starts meanwhile
+    /// would do without its state if the state were open.
+    pub(super) fn set_replaced_aside(workspace: &Path, directory: &Path) -> Result<()> {
+        let workspace = workspace.canonicalize()?;
+        let _owner = own(&workspace)?;
+        let staged = workspace.join(STAGED);
+        if staged.exists() {
+            fs::rename(&staged, directory.join(uuid::Uuid::new_v4().to_string()))?;
+        }
+        Ok(())
     }
 
     fn open_owned(
@@ -469,7 +487,7 @@ impl LocalExecutionState {
         ] {
             records::directory(directory)?;
         }
-        let staged = root.join("staged");
+        let staged = workspace.join(STAGED);
         records::remove_data(&staged)?;
         records::directory(&staged)?;
         records::directory(&workspace.join(".struo/locks/local-execution-state"))?;
