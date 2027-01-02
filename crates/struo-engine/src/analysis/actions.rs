@@ -2225,52 +2225,69 @@ async fn execute_declared_cache_miss(
         local_reuse::commit_intact(declared, state, result.exit_code).await?;
     } else {
         lint_report::check(context, &result).await?;
-        local_reuse::commit(declared, state).await?;
-        if context.private {
-            context
-                .producers
-                .mark_private(context.target_id, result.outputs.keys());
-        }
-        let identity = (context.target_id, context.identifier);
-        let digests = context.source_digest_cache;
-        let mut later_key =
-            source_check::key_for_later_actions(digests, check, action_digest, identity, &lease)
-                .await?;
-        if !discovered_inputs::cacheable(context.input_discovery, &result) {
-            later_key = struo_core::unrepeatable_digest();
-        }
-        let keyed = later_key == action_digest;
-        if !keyed {
-            context.producers.note_unkeyed(action_digest, later_key);
-        }
-        if keyed {
-            context
-                .cache
-                .put_action_result(&action_digest, &result)
-                .await
-                .with_context(|| {
-                    format!(
-                        "caching action {} for {} ({})",
-                        context.index, context.target_id, context.identifier
-                    )
-                })?;
-        }
-        if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
-            discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
-                .await
-                .with_context(|| {
-                    format!(
-                        "caching action {} for {} ({})",
-                        context.index, context.target_id, context.identifier
-                    )
-                })?;
-        }
+        // Each waits for the disk, and neither needs the other.
+        let (stored, committed) = futures::join!(
+            store_result(context, action_digest, check, &result, &lease),
+            local_reuse::commit(declared, state),
+        );
+        committed?;
+        stored?;
     }
     Ok(struo_core::Outcome {
         action: action_digest,
         result,
         cache: struo_core::CacheState::Miss,
     })
+}
+
+/// Keep the result of a command that ran, unless its sources changed meanwhile.
+async fn store_result(
+    context: &DeclaredActionContext<'_>,
+    action_digest: Digest,
+    check: struo_core::SourceCheck,
+    result: &ActionResult,
+    lease: &struo_core::ExecutionPermit,
+) -> Result<()> {
+    if context.private {
+        context
+            .producers
+            .mark_private(context.target_id, result.outputs.keys());
+    }
+    let identity = (context.target_id, context.identifier);
+    let digests = context.source_digest_cache;
+    let mut later_key =
+        source_check::key_for_later_actions(digests, check, action_digest, identity, lease)
+            .await?;
+    if !discovered_inputs::cacheable(context.input_discovery, result) {
+        later_key = struo_core::unrepeatable_digest();
+    }
+    let keyed = later_key == action_digest;
+    if !keyed {
+        context.producers.note_unkeyed(action_digest, later_key);
+    }
+    if keyed {
+        context
+            .cache
+            .put_action_result(&action_digest, result)
+            .await
+            .with_context(|| {
+                format!(
+                    "caching action {} for {} ({})",
+                    context.index, context.target_id, context.identifier
+                )
+            })?;
+    }
+    if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
+        discovered_inputs::remember(context.cache, &action_digest, discovery, result)
+            .await
+            .with_context(|| {
+                format!(
+                    "caching action {} for {} ({})",
+                    context.index, context.target_id, context.identifier
+                )
+            })?;
+    }
+    Ok(())
 }
 
 /// The cached outputs still waiting to be put on disk that the action can
