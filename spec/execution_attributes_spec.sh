@@ -6,7 +6,7 @@ Describe 'Target attributes during execution'
   It 'explains the built-in source field when a module redeclares it'
     echo 'custom = target_kind(attrs = [attr("srcs", "list<string>", required = True)])' > "$WORKSPACE/custom.star"
     When call struo --format json query validate-module custom.star
-    The status should be success
+    The status should equal 1
     The stdout should include '"valid":false'
     The stdout should include 'ctx[\"srcs\"]'
   End

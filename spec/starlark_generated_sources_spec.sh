@@ -123,7 +123,7 @@ c_library(name = "lib", srcs = ["./gen"])
 EOF
     : > "$WORKSPACE/app/gen"
     When run "$STRUO_BIN" -C "$WORKSPACE" --format json query validate-workspace
-    The status should be success
+    The status should equal 1
     The stdout should include '"code":"ambiguous_source"'
     The stdout should include 'To use the file, write `[g]en`'
   End
@@ -194,7 +194,7 @@ EOF
   It 'requires a command even when cmd and cmd_bash are alternatives'
     echo 'genrule(name = "missing", outs = ["result"])' > "$WORKSPACE/struo.star"
     When run "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace --format json
-    The status should be success
+    The status should equal 1
     The stdout should include '"valid":false'
     The stdout should include 'missing_required_attr'
     The stdout should include 'Set `cmd` or `cmd_bash`'

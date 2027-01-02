@@ -1186,7 +1186,9 @@ async fn run_query_command(
         Some(cli::QueryCmd::ValidateTrigger { file }) => {
             let value = commands::triggers::validate(commands::triggers::read_input(file)?)?;
             commands::triggers::write(output, &value).await?;
-            Ok(ExitCode::SUCCESS)
+            Ok(commands::query::validation_exit_code(
+                value["valid"] == true,
+            ))
         }
         Some(cli::QueryCmd::TriggerPlan { id, file }) => {
             let event = commands::triggers::read_input(Some(file))?;
@@ -1374,29 +1376,21 @@ async fn run_query_command(
             Ok(ExitCode::SUCCESS)
         }
         Some(cli::QueryCmd::ValidateTarget { file }) => {
-            commands::query::validate_target(workspace, output, file)
-                .await
-                .map(|()| ExitCode::SUCCESS)
+            commands::query::validate_target(workspace, output, file).await
         }
-        Some(cli::QueryCmd::Script { path }) => commands::query::script(workspace, output, &path)
-            .await
-            .map(|()| ExitCode::SUCCESS),
+        Some(cli::QueryCmd::Script { path }) => {
+            commands::query::script(workspace, output, &path).await
+        }
         Some(cli::QueryCmd::ValidateWorkspace) => {
-            commands::query::validate_workspace(workspace, output)
-                .await
-                .map(|()| ExitCode::SUCCESS)
+            commands::query::validate_workspace(workspace, output).await
         }
         Some(cli::QueryCmd::ValidateActions {
             target,
             verb,
             action,
-        }) => commands::query::validate_actions(workspace, output, &target, &verb, action)
-            .await
-            .map(|()| ExitCode::SUCCESS),
+        }) => commands::query::validate_actions(workspace, output, &target, &verb, action).await,
         Some(cli::QueryCmd::ValidateModule { path }) => {
-            commands::query::validate_module(workspace, output, &path)
-                .await
-                .map(|()| ExitCode::SUCCESS)
+            commands::query::validate_module(workspace, output, &path).await
         }
         None if let Some(expression) = expression => {
             commands::query::expression(workspace, output, expression)

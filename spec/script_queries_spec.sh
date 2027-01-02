@@ -25,6 +25,15 @@ EOF
     The stdout should include 'notes.txt'
   End
 
+  It 'exits 1 for an invalid script and keeps the report on stdout'
+    printf '#!/bin/sh\n# struo ouput "out.txt"\n' > "$WORKSPACE/build.sh"
+    When call struo --format json query script build.sh
+    The status should equal 1
+    The stdout should include '"valid":false'
+    The stdout should include 'unknown struo directive'
+    The stderr should equal ''
+  End
+
   Context 'generated inputs'
     Parameters
       'write_path("generated.txt", "ok")' './generated.txt' true 'not validated in isolation'
@@ -46,7 +55,7 @@ modules(paths = ["kinds.star"])
 pair(name = "pair")
 EOF
       When call struo --format json query validate-actions pair --action 1
-      The status should be success
+      The status should equal "$([ "$3" = true ] && echo 0 || echo 1)"
       The stdout should include "\"valid\":$3"
       The stdout should include '"actions_run":0'
       The stdout should include "$4"
