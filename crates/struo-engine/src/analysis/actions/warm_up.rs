@@ -208,9 +208,7 @@ pub fn run<'a>(
         struo_core::kill_actions_with_process();
         let resources =
             struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(resource_limits)));
-        // Opening the state deletes the outputs that new ones replaced. The next
-        // build would have to do it otherwise, so it comes first.
-        if let Err(error) = LocalExecutionState::open_if_idle(workspace, config.max_size) {
+        if let Err(error) = session.remove_replaced_outputs() {
             tracing::debug!(error = %format!("{error:#}"), "replaced outputs stay for now");
         }
         // The build would have done this itself, so it doesn't wait for quiet.

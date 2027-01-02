@@ -918,8 +918,12 @@ impl Producers {
             .cloned()
     }
 
-    fn validate_zip_outputs(&self, workspace: &Path, result: &ActionResult) -> Result<()> {
-        for (path, digest) in &result.outputs {
+    fn validate_zip_outputs(
+        &self,
+        workspace: &Path,
+        outputs: &BTreeMap<String, Digest>,
+    ) -> Result<()> {
+        for (path, digest) in outputs {
             if let Some(producer) = self.producer_of(path, *digest) {
                 if let Some((source, destination)) = producer.action.zip_paths.as_deref() {
                     struo_core::validate_local_zip_paths(workspace, source, destination)?;
@@ -1148,8 +1152,7 @@ impl Repair<'_> {
                     || resources.acquire_materialization(),
                     |lease| async move {
                         let _lease = lease;
-                        self.producers
-                            .validate_zip_outputs(self.workspace, result)?;
+                        self.producers.validate_zip_outputs(self.workspace, batch)?;
                         Ok(batch.iter().all(|(path, digest)| {
                             !self.producers.has_fingerprint(path, *digest)
                                 && cache.output_matches(self.workspace, path, *digest)
@@ -1181,7 +1184,7 @@ impl Repair<'_> {
             || resources.acquire_materialization(),
             |lease| async move {
                 self.producers
-                    .validate_zip_outputs(self.workspace, result)?;
+                    .validate_zip_outputs(self.workspace, &result.outputs)?;
                 let fingerprints = self
                     .producers
                     .verify_fingerprints(self.workspace, result, &lease)
