@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -103,6 +103,37 @@ fn lock_files(workspace: &Path, paths: BTreeMap<&Path, bool>) -> Vec<(PathBuf, b
         .collect()
 }
 
+/// Splits outputs into validations that each lock their own paths. A covering
+/// lock would wait for every command still writing below the common directory,
+/// such as a compiler whose early output the validation is for.
+pub fn validation_batches(outputs: &BTreeMap<String, Digest>) -> Vec<BTreeMap<String, Digest>> {
+    batches(outputs, *VALIDATION_LIMIT)
+}
+
+fn batches(outputs: &BTreeMap<String, Digest>, limit: usize) -> Vec<BTreeMap<String, Digest>> {
+    let mut batches = Vec::new();
+    let mut batch = BTreeMap::new();
+    let mut locked = BTreeSet::new();
+    for (path, digest) in outputs {
+        let paths = || {
+            Path::new(path)
+                .ancestors()
+                .filter(|path| !path.as_os_str().is_empty())
+        };
+        let added = paths().filter(|path| !locked.contains(path)).count();
+        if !batch.is_empty() && locked.len() + added > limit {
+            batches.push(std::mem::take(&mut batch));
+            locked.clear();
+        }
+        locked.extend(paths());
+        batch.insert(path.clone(), *digest);
+    }
+    if !batch.is_empty() {
+        batches.push(batch);
+    }
+    batches
+}
+
 /// A covering plan can exceed the consolidation threshold when each output
 /// has a different root. Count those too, without rebuilding a cached plan.
 pub async fn reserve_validation_locks<'a>(
@@ -152,6 +183,31 @@ mod tests {
         assert!(futures::poll!(&mut writer).is_pending());
         drop(validation);
         drop(writer.await);
+    }
+
+    #[test]
+    fn validation_batches_lock_their_own_paths_and_keep_every_output() {
+        let workspace = Path::new("workspace");
+        let outputs: BTreeMap<_, _> = (0..3 * *VALIDATION_LIMIT)
+            .map(|i| {
+                let path = format!("out/crate{i}/lib");
+                let digest = Digest::of_bytes(path.as_bytes());
+                (path, digest)
+            })
+            .collect();
+        let batches = validation_batches(&outputs);
+        for batch in &batches {
+            let paths: Vec<_> = batch
+                .keys()
+                .map(|path| WorkspacePath::try_from(path.clone()).unwrap())
+                .collect();
+            let locks = output_lock_paths(workspace, &paths, OutputLockAccess::Validate).unwrap();
+            assert!(locks.iter().all(|(_, exclusive)| !exclusive));
+        }
+        assert_eq!(
+            batches.into_iter().flatten().collect::<BTreeMap<_, _>>(),
+            outputs
+        );
     }
 
     #[test]
