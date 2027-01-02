@@ -1070,7 +1070,10 @@ async fn run_declared_action<'a>(
         }
     }
     let manager = producers.optional_state();
-    if outcome.is_none() && manager.is_some_and(|manager| manager.has_built(&state.path)) {
+    if outcome.is_none()
+        && manager.is_some()
+        && !struo_events_client::environment::is_ci()
+    {
         outcome = match resolve(&run, ResolvePhase::AfterMiss, true).await {
             Err(error) if error.is::<local_reuse::StateUnavailable>() => {
                 tracing::warn!(error = %format!("{error:#}"), target = %run.target_id, "building without local execution state");
