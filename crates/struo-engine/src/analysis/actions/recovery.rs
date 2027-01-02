@@ -511,7 +511,7 @@ impl Producers {
         !lock(&self.inner.private_targets).is_empty()
     }
 
-    fn private_output(&self, path: &str) -> bool {
+    pub(in crate::analysis) fn private_output(&self, path: &str) -> bool {
         let outputs = lock(&self.inner.private_outputs);
         within(&outputs, path)
     }
