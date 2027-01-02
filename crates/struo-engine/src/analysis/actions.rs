@@ -2225,13 +2225,20 @@ async fn execute_declared_cache_miss(
         local_reuse::commit_intact(declared, state, result.exit_code).await?;
     } else {
         lint_report::check(context, &result).await?;
-        // Each waits for the disk, and neither needs the other.
-        let (stored, committed) = futures::join!(
-            store_result(context, action_digest, check, &result, &lease),
-            local_reuse::commit(declared, state),
-        );
-        committed?;
-        stored?;
+        let required = local_reuse::requires_state(declared);
+        let store = store_result(context, action_digest, check, &result, &lease);
+        let commit = local_reuse::commit(declared, state);
+        if required {
+            // Losing the state fails the action, so a result stored first
+            // would turn that failure into a cache hit on the next build.
+            commit.await?;
+            store.await?;
+        } else {
+            // Each waits for the disk, and neither needs the other.
+            let (stored, committed) = futures::join!(store, commit);
+            stored?;
+            committed?;
+        }
     }
     Ok(struo_core::Outcome {
         action: action_digest,
@@ -2267,7 +2274,9 @@ async fn store_result(
     if !keyed {
         return Ok(());
     }
-    tokio::try_join!(
+    // Both finish even when one fails, so a result kept here is also queued for
+    // the remote cache.
+    let (stored, remembered) = futures::join!(
         async {
             let stored = context.cache.put_action_result(&action_digest, result);
             stored.await.map_err(anyhow::Error::from)
@@ -2281,8 +2290,8 @@ async fn store_result(
                 None => Ok(()),
             }
         },
-    )
-    .with_context(|| {
+    );
+    stored.and(remembered).with_context(|| {
         format!(
             "caching action {} for {} ({})",
             context.index, context.target_id, context.identifier
