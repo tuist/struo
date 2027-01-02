@@ -8,7 +8,8 @@ kinds or test selection.
 Start with the [provider guide](/reference/infrastructure/providers). There are two
 ways to run commands for Struo:
 
-- **Serve the Bazel Remote Execution API (REAPI).** You need no adapter. Read
+- **Serve the Bazel Remote Execution API (REAPI).** Choose this if you can, also when what
+  you sell is machines, because you need no adapter and existing servers can run on them. Read
   [REAPI execution](#reapi-execution); Struo handles the rest of this page.
 - **Offer machines through an API of your own.** An adapter in Struo creates a machine
   for the command, copies files in and out as archives, and deletes the machine. The

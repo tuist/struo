@@ -140,7 +140,7 @@ them, with a `grpcs://` URL or, for an HTTP-only server, an `https://` one.
 ### Use it from CI
 
 Add the token as a CI secret and pass it to the job as `BUILD_CACHE_TOKEN`.
-[CI](/guide/ci) covers workflow commands and cache access policy.
+[CI](/guide/ci) shows a workflow and which jobs should be allowed to write.
 
 Struo can't store results in a CI service's own cache or build artifacts. Use an HTTP cache or a
 [storage bucket](/guide/infrastructure/object-storage) that the jobs can reach.

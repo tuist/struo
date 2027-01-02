@@ -84,7 +84,7 @@ MinIO, needs `allow_http = "true"`.
 Option names are the
 [configuration keys of the `object_store` library](https://docs.rs/object_store/latest/object_store/),
 with or without `aws_` or `azure_` in front, plus `profile` for S3. Struo rejects
-unknown names. It also rejects options that hold a credential, such as
+unknown names the first time a command uses the cache. It also rejects options that hold a credential, such as
 `secret_access_key` or `account_key`; set those in the environment instead.
 
 ### Authentication

@@ -16,8 +16,8 @@ option works before or after the command name.
 A lower limit means fewer [actions](/guide/concepts#action) at the same time. If a build becomes too slow, raise
 the limit in steps.
 
-Struo decides from estimates. Each action has one, 250 MiB unless its target says
-otherwise, and Struo starts another only when it fits. An action with an estimate above
+Struo decides from estimates. Each action has one, 250 MiB unless its
+[target kind sets another](/reference/modules/#reserve-memory-and-cpu), and Struo starts another only when it fits. An action with an estimate above
 the whole limit runs alone. A command can still use more memory than its estimate, so to
 stop one at an exact size, use a container or an operating system limit and set
 `--memory-limit` below it.

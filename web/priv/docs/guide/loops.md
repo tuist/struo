@@ -99,7 +99,7 @@ Tests and a question are only two of the steps you can use, and a loop needs non
 - **Check the code** with `build`, `test` and `lint`, which do what the commands with those names do.
 - **Change it in a fixed way** with `edit` and a `command`, such as one that updates your dependencies.
 - **Let a coding agent work on it** with `edit`, `review` and `ask_agent`.
-- **Get a decision from a person** with `ask_person` and `permission`.
+- **Get a decision from a person** with `ask_person`, or with `permission` when an agent needs approval before it gets your code.
 - **Act outside the repository** with `open_pull_request`, `comment_on_issue` and `merge`.
 
 Since the order is ordinary code, you combine them with `if` and `for`. The [list of steps](/reference/modules/#loops) has the arguments and results of each.

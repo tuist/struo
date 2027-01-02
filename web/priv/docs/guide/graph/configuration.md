@@ -52,6 +52,9 @@ struo build apps/Support                         # default configuration
 struo build apps/Support --config token=release  # separate outputs
 ```
 
+The first writes to `.struo/out/apps/Support/`. The second writes to a directory inside
+it, whose name starts with `cfg-`. Each build prints the paths of its outputs.
+
 ## Choose values with select
 
 Configurable attributes, sources, and dependencies use `select` to vary by
@@ -86,11 +89,13 @@ copts = ["-Wall"]
     + select({"linux": ["-fPIC"], "default": []}),
 ```
 
-The configuration's tokens are ordered: matching [config settings](#combine-tokens-with-config-settings)
-first, then the platform tokens (most specific first, such as `linux-x86_64`
-before `linux`), then one token per flag, then extra tokens. A select takes the
-first branch whose key comes earliest in that order, and `default` is the
-fallback. `struo query schema <kind>` shows which attributes are configurable
+When several branches match, Struo takes the first one in this order:
+
+1. a matching [config setting](#combine-tokens-with-config-settings);
+2. the platform, the most specific name first, so `linux-x86_64` wins over `linux`;
+3. the value of a flag;
+4. a token you added with `tokens` or `--config token=`;
+5. `default`. `struo query schema <kind>` shows which attributes are configurable
 and any extra tokens the ecosystem understands. Each ecosystem's page, such as
 [Apple](/guide/graph/apple), describes its tokens and restrictions in a
 "Choose values by configuration" section.

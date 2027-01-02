@@ -2,7 +2,7 @@
 
 A full build of a React Native app installs packages, bundles JavaScript, and runs either CocoaPods and Xcode or Gradle. Struo treats these as separate steps and repeats only the ones your change affects. While you edit JavaScript, you keep using Fast Refresh.
 
-An app needs a `struo.star` that describes its iOS or Android build. A library built with Bob doesn't, because Struo reads its `package.json`.
+An app needs a `struo.star` that describes its iOS or Android build. A library built with [Bob](https://callstack.github.io/react-native-builder-bob/), a tool that prepares React Native packages for publishing, doesn't, because Struo reads its `package.json`.
 
 ## Prerequisites
 

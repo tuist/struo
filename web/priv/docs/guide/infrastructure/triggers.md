@@ -71,7 +71,9 @@ Run the trigger:
 struo run --trigger verify-main --event /tmp/event.json
 ```
 
-Struo runs the test and prints a JSON record with `"status": "passed"`. The
+Struo runs the test and prints a JSON record with `"status": "passed"`. Its `mode` is
+always `simulation`, because Struo takes your word for the event instead of hearing it
+from GitHub or another service. The test itself really runs. The
 command fails when the test fails, when the event doesn't match the trigger, when
 the repository has uncommitted changes, or when `revision` isn't the commit you
 have checked out.

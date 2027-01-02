@@ -44,7 +44,8 @@ files as before, Struo reuses everything that depends on it. For example, when y
 reorder the input of a step that sorts it, only that step runs.
 
 To see this in your own project, run `struo build`, change one source file and build
-again. Then undo the edit and build once more. The `built` and `cached` lines show
+again. Your list will be longer than the one above, because it also shows tests and
+the packages you depend on. Then undo the edit and build once more. The `built` and `cached` lines show
 what Struo reused each time.
 
 ## Across computers
@@ -114,7 +115,7 @@ STRUO_TARGET_OUTCOMES=0 struo build app
 
 | Variable | What Struo does when you set it to `0` |
 | --- | --- |
-| `STRUO_TARGET_OUTCOMES` | Turns off reuse of saved target outcomes. Other caches still apply, so an unchanged build can still list only the requested target. |
+| `STRUO_TARGET_OUTCOMES` | Checks a target's own steps again instead of accepting its last result as a whole. Steps whose inputs haven't changed still come from the cache. |
 | `STRUO_RESOLUTION_CACHE` | Reads your project files, such as package manifests, and works out the targets again. |
 | `STRUO_ANALYSIS_MEMO` | Works out the commands for each target again. |
 | `STRUO_TREE_DIGEST_CACHE` | Reads dependency directories in full instead of comparing file sizes and dates. |

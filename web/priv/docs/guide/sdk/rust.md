@@ -13,7 +13,7 @@ struo = { git = "https://github.com/tuist/struo" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-Cargo builds the crate from the Struo repository, because it isn't on crates.io. To stay on
+Cargo builds the crate from the Struo repository, because it isn't on crates.io. The first download needs about 1.5 GB of disk space. To stay on
 one [release](https://github.com/tuist/struo/releases), add its version as the `tag`.
 
 ## Quick start

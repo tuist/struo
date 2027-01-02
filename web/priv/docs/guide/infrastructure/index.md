@@ -86,7 +86,9 @@ start to finish.
 | [HTTP cache](/guide/infrastructure/http-cache) | Yes | No | You want to run a small cache server. Struo includes one. |
 | [Bazel Remote APIs](/guide/infrastructure/reapi) | Yes | If the service offers it | You already run a cache or workers made for Bazel. |
 
-The cache and the workers can come from different providers.
+The cache and the workers can come from different providers. The exception is workers
+that use the Bazel Remote APIs: they read their input files from the cache on their own
+server, so select that server for both.
 
 Some features need more than a cache: observability, which lets you follow a build or
 test while it runs, [publishing](/guide/infrastructure/artifacts) to other people, [selecting tests by coverage](/guide/graph/test-selection#coverage-assisted-selection),

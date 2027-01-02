@@ -15,7 +15,9 @@ it finds, at the root of the project:
 struo query targets
 ```
 
-Each target it prints is something you can build or test. Listing them can run code from
+Each target it prints is something you can build or test. If you also declare tests in
+`struo.star`, run `struo test --all` to include them, because plain `struo test` can
+leave them out. Listing them can run code from
 the project, such as `mix.exs`, so try this only on a project you trust.
 
 Some projects need a build before Struo knows their targets:

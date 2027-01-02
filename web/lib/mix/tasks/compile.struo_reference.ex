@@ -53,10 +53,27 @@ defmodule Mix.Tasks.Compile.StruoReference do
     header = [
       "# Live run event protocol",
       "",
-      "This reference is generated from the versioned wire definition during the documentation build. It describes the service, event variants, fields, and enum values shipped by Struo.",
-      "",
-      "The client publishes ordered batches and the service acknowledges the contiguous durable frontier. The server may return a dashboard link after run creation.",
-      ""
+      """
+      While a command runs, Struo can report what happens to a server, which can show it to people who aren't at that terminal. This page is for people who build such a server. Struo sends events only to Tuist today, so another server also needs [an adapter](/reference/infrastructure/providers#integration-status).
+
+      The protocol is gRPC. Its package is still called `once.events.v1`, after Struo's former name.
+
+      ## What to build first
+
+      `RunEventService` is enough to follow a run. Start with three of its calls:
+
+      1. `GetServerCapabilities` comes first. Answer with protocol version `1.0`, your size limits and an empty `required_features`. Struo sends no events if it can't work with the answer.
+      2. `PublishRunEvents` is a stream in both directions. Struo sends a batch of numbered events and waits for your `BatchAck` before it sends the next. Store the events before you acknowledge them. `acked_seq` is the last number up to which you have every event, and `expected_next_seq` is the one after it.
+      3. `GetRunAck` is how Struo finds its place after a lost connection. Return the same two numbers, and Struo continues from there.
+
+      Batches can arrive twice. Answer `ACK_DISPOSITION_REJECTED_STALE` when you already have all of a batch. Answer `ACK_DISPOSITION_NEEDS_RESYNC` when events are missing before it: Struo opens a new stream and asks `GetRunAck` where to continue. After `ACK_DISPOSITION_REJECTED_INVALID`, Struo stops reporting the run.
+
+      To test a server, stop it in the middle of a run, start it again, and check that it ends up with every event once.
+
+      `LoopRunService` is separate. You need it only to run [loops](/guide/loops) on your server.
+
+      The rest of this page lists every call, message and value. It is generated from the protocol's definition.
+      """
     ]
 
     {lines, _, _, _} =
@@ -125,8 +142,10 @@ defmodule Mix.Tasks.Compile.StruoReference do
      new_depth, []}
   end
 
-  defp definition_entry("rpc " <> call, note, "service", _comments),
-    do: "| `rpc #{String.trim_trailing(call, ";")}` | call | | #{note} |"
+  defp definition_entry("rpc " <> call, note, "service", comments) do
+    description = escape_cell(Enum.join(comments ++ [note], " "))
+    "| `rpc #{String.trim_trailing(call, ";")}` | call | | #{description} |"
+  end
 
   defp definition_entry("oneof " <> field, _note, _section, _comments),
     do: "| *#{field |> String.trim_trailing("{") |> String.trim()}* | one of | | |"

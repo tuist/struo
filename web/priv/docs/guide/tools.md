@@ -102,7 +102,7 @@ Struo downloads the Node.js version you name. It takes the versions of Vitest an
 
 A script with a `tool` or `use` header can't find the programs installed on your computer. If it could, one you forgot to declare would work for you and fail for the next person.
 
-So start it with `sh` or `bash`, and expect shell built-ins such as `echo` and `read` to work but `cp`, `sed` and `git` to be missing. `fingerprint` and `env "PATH"` can't be combined with `use`, and you don't need them, because Struo already compares the tools it downloads. On Linux, this takes [Bubblewrap](https://github.com/containers/bubblewrap). Without it, the script stops with an error.
+So start it with `sh` or `bash`, and expect shell built-ins such as `echo` and `read` to work but `cp`, `sed` and `git` to be missing. `fingerprint` and `env "PATH"` can't be combined with `use`, and you don't need them, because Struo already compares the tools it downloads. On Linux, Struo hides the rest of the computer with [Bubblewrap](https://github.com/containers/bubblewrap), a small program you install first. Without it, the script stops with an error.
 
 ## Get a library
 

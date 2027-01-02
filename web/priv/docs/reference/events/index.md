@@ -1,8 +1,24 @@
 # Live run event protocol
 
-This reference is generated from the versioned wire definition during the documentation build. It describes the service, event variants, fields, and enum values shipped by Struo.
+While a command runs, Struo can report what happens to a server, which can show it to people who aren't at that terminal. This page is for people who build such a server. Struo sends events only to Tuist today, so another server also needs [an adapter](/reference/infrastructure/providers#integration-status).
 
-The client publishes ordered batches and the service acknowledges the contiguous durable frontier. The server may return a dashboard link after run creation.
+The protocol is gRPC. Its package is still called `once.events.v1`, after Struo's former name.
+
+## What to build first
+
+`RunEventService` is enough to follow a run. Start with three of its calls:
+
+1. `GetServerCapabilities` comes first. Answer with protocol version `1.0`, your size limits and an empty `required_features`. Struo sends no events if it can't work with the answer.
+2. `PublishRunEvents` is a stream in both directions. Struo sends a batch of numbered events and waits for your `BatchAck` before it sends the next. Store the events before you acknowledge them. `acked_seq` is the last number up to which you have every event, and `expected_next_seq` is the one after it.
+3. `GetRunAck` is how Struo finds its place after a lost connection. Return the same two numbers, and Struo continues from there.
+
+Batches can arrive twice. Answer `ACK_DISPOSITION_REJECTED_STALE` when you already have all of a batch. Answer `ACK_DISPOSITION_NEEDS_RESYNC` when events are missing before it: Struo opens a new stream and asks `GetRunAck` where to continue. After `ACK_DISPOSITION_REJECTED_INVALID`, Struo stops reporting the run.
+
+To test a server, stop it in the middle of a run, start it again, and check that it ends up with every event once.
+
+`LoopRunService` is separate. You need it only to run [loops](/guide/loops) on your server.
+
+The rest of this page lists every call, message and value. It is generated from the protocol's definition.
 
 ## service `LoopRunService`
 
@@ -10,13 +26,13 @@ Runs loops on the server. Every call carries the same `authorization` and `once-
 
 | Name | Type | Number | Description |
 | --- | --- | ---: | --- |
-| `rpc StartLoopRun(StartLoopRunRequest) returns (LoopRunHandle)` | call | |  |
-| `rpc ContinueLoopRun(ContinueLoopRunRequest) returns (LoopRunHandle)` | call | |  |
-| `rpc AnswerLoopStep(AnswerLoopStepRequest) returns (LoopRunHandle)` | call | |  |
-| `rpc AcquireLoopRun(AcquireLoopRunRequest) returns (LoopRunLease)` | call | |  |
-| `rpc SaveLoopRun(SaveLoopRunRequest) returns (SaveLoopRunResponse)` | call | |  |
-| `rpc CheckLoopGrant(CheckLoopGrantRequest) returns (LoopGrantState)` | call | |  |
-| `rpc PublishLoopActivation(PublishLoopActivationRequest) returns (PublishLoopActivationResponse)` | call | |  |
+| `rpc StartLoopRun(StartLoopRunRequest) returns (LoopRunHandle)` | call | | Starts a run of an activated loop at a commit, or returns the run its key already has. |
+| `rpc ContinueLoopRun(ContinueLoopRunRequest) returns (LoopRunHandle)` | call | | Asks the server to advance a waiting run now. |
+| `rpc AnswerLoopStep(AnswerLoopStepRequest) returns (LoopRunHandle)` | call | | Records a person's answer to an ask_person step and continues the run. |
+| `rpc AcquireLoopRun(AcquireLoopRunRequest) returns (LoopRunLease)` | call | | A worker takes the run's lease. The epoch grows with every acquisition. Accepts only the launch token the server started this worker with, and only once; never a person's or a machine's general credential. |
+| `rpc SaveLoopRun(SaveLoopRunRequest) returns (SaveLoopRunResponse)` | call | | Writes the run's state, only while the caller's epoch holds the lease; otherwise FAILED_PRECONDITION. `release` gives the lease up. Accepts only the lease's worker token. |
+| `rpc CheckLoopGrant(CheckLoopGrantRequest) returns (LoopGrantState)` | call | | Records a grant request if it is new and returns whether a person with the role granted exactly this request. Never records a grant. Accepts only the lease's worker token. |
+| `rpc PublishLoopActivation(PublishLoopActivationRequest) returns (PublishLoopActivationResponse)` | call | | Uploads the data-only record of an activated definition's loops. |
 
 ## service `RunEventService`
 

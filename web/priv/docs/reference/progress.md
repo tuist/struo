@@ -10,6 +10,7 @@ STRUO_PROGRESS=/tmp/progress.jsonl struo build app
 
 Struo writes at most one line a second, only when something changed, and a final
 line when the run ends. Read only the last complete line.
+This one is wrapped here to fit the page:
 
 ```json
 {"v":1,"command":"build","target":"app","state":"running",
@@ -23,7 +24,7 @@ line when the run ends. Read only the last complete line.
 | `command` | `build` or `test`. |
 | `target` | The target the run was asked for. Empty for a scheduled `struo test` without one target. |
 | `state` | `running`, `succeeded`, or `failed`. |
-| `planned` | Targets in the run, including those the cache can answer, or test batches for a scheduled `struo test`. Zero until planning ends. |
+| `planned` | Targets in the run, including those the cache can answer, or test batches, the groups of tests that Struo runs at once, for a scheduled `struo test`. Zero until planning ends. |
 | `done`, `cached`, `failed` | Finished targets or batches, and how many of them came from the cache or failed. |
 | `running` | Up to five targets in progress. |
 | `tests` | Test cases that passed, failed, and were skipped so far. |

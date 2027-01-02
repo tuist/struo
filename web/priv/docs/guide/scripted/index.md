@@ -100,7 +100,7 @@ struo exec --network deny -- sh greet.sh
 
 This needs macOS, or Linux 5.11 or later. It doesn't work for scripts with `fingerprint`, `use` or `tool` headers.
 
-[Find a missing input](/examples/missing-input) lets you make this mistake on purpose and repair it.
+To see it happen, follow the [missing input example](/examples/missing-input), where you leave out a file on purpose and then add it.
 
 ## Connect scripts
 
