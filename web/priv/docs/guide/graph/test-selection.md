@@ -22,8 +22,8 @@ struo test --changed-path src/library.rs
 
 Repeat `--changed-path` for each file. This Bash script does that for a pull request.
 It stops if Git fails, keeps names with spaces intact, and includes both paths of a
-renamed file. It also checks for two cases first: without any paths, `struo test` would
-run the default suite, and when no test is affected, it would exit with an error.
+renamed file. It also stops when no file changed, because `struo test` without any paths
+would run the default suite. When the changed files affect no test, `struo test` passes.
 
 ```bash
 files=$(mktemp) || exit 1
@@ -34,9 +34,6 @@ while IFS= read -r -d '' path; do
     args+=("--changed-path=$path")
 done < "$files"
 if ((${#args[@]} == 0)); then exit 0; fi
-affected=$(struo query affected-tests "${args[@]}") || exit 1
-echo "$affected"
-if [ "$affected" = "affected tests: none" ]; then exit 0; fi
 struo test "${args[@]}"
 ```
 

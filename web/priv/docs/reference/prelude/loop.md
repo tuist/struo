@@ -51,7 +51,7 @@ struo query example loop loop-fix-issue
 | --- | --- | --- | --- | --- |
 | `run` | function | this or `steps` | | The function that runs the loop, without parentheses. Only a `struo.star` can declare it |
 | `steps` | list | this or `run` | | The steps in order, for a loop written as a list |
-| `inputs` | map&lt;string, string&gt; | no | `{}` | Input name to a package-relative JSON Schema file, such as `{"issue": "schemas/issue.json"}`. A run needs every input, but its value isn't checked against the schema |
+| `inputs` | map&lt;string, string&gt; | no | `{}` | Input name to a package-relative JSON Schema file, such as `{"issue": "schemas/issue.json"}`. A run needs every input, and a value that doesn't match its schema stops it before it starts. A schema can't refer to other files or URLs |
 | `key` | string | no | the current branch | A dot path into the inputs that names the run, such as `issue.number`. A run with a key [stays at the commit it started from](/guide/loops/runs#what-a-key-changes) |
 | `max_retries` | int | no | `3` | Only with `steps`: how many times `require` steps may send the run back, in total |
 | `base_branch` | string | no | the remote's default branch | The branch whose merge base with the run is the run's base |

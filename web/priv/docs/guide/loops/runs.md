@@ -34,7 +34,7 @@ loop(
 )
 ```
 
-`schemas/version.json` is a [JSON Schema](https://json-schema.org/) that describes the version to whoever reads the loop. Struo doesn't check the value against it:
+`schemas/version.json` is a [JSON Schema](https://json-schema.org/) that says what a version looks like. Struo refuses a value that doesn't match it:
 
 ```json
 { "type": "string" }
@@ -64,13 +64,11 @@ struo loop answer release confirm yes --input version=2.1
 struo run release --input version=2.1
 ```
 
-The command that Struo prints while it waits leaves out `--input`, so add it yourself.
-
 ### What a key changes
 
 A run with a key stays at the commit it started from. You can keep committing while version 2.2 waits, and the answer will still be about the code that was tested.
 
-It also means that a run that failed stays failed. Fixing the code and repeating the command shows you the same failure, because that run is about the old commit. Start a run with another key, such as `version=2.2.1`, to check the new code. The old run does nothing more, so you can leave it. If you expect to fix failures by hand, leave `key` out.
+It also means that a run that failed stays failed. Fixing the code and repeating the command shows you the same failure, because that run is about the old commit. Start a run with another key, such as `version=2.2.1`, to check the new code. Struo reminds you of this when the run is about an older commit than the one you have checked out. The old run does nothing more, so you can leave it. If you expect to fix failures by hand, leave `key` out.
 
 Loops in which [an agent makes the changes](/guide/loops/agents) don't have this problem. Their commits belong to the run, so a key such as the issue number works well.
 

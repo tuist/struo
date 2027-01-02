@@ -28,7 +28,7 @@ The issue arrives as an input. Every input needs a [JSON Schema](https://json-sc
 }
 ```
 
-The schema is a description and not a check: Struo doesn't compare the issue you pass with it, so an issue without a body still reaches the agent.
+Struo checks the issue you pass against the schema before the run starts, so it refuses an issue without a body. A schema can't refer to other files or URLs.
 
 Then write the loop in `struo.star`, with a test target of yours in place of `cart_tests`:
 

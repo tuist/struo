@@ -82,16 +82,13 @@ The files are under
 `.struo/out/bz_cc_h/execroot/bazel-out/<configuration>/bin/`, and the build prints
 their paths.
 
-To see which tests a change can affect, pass the files you changed. Then run those
-tests by name:
+To see which tests a change can affect, pass the files you changed. `struo test` takes
+the same option and runs them:
 
 ```sh
 struo query affected-tests --changed-path cc/g.c
-struo test bz_cc_t
+struo test --changed-path cc/g.c
 ```
-
-`struo test --changed-path`, which does both at once for other project types, can
-stop with `heap budget exhausted` in a `MODULE.bazel` workspace.
 
 ## Manage dependencies
 

@@ -94,8 +94,8 @@ struo run Hello
 
 `struo build` compiles the library first, then the program, and writes
 `.struo/out/Hello/Hello.jar`. Build again without changing anything and Struo
-reports a cache hit. `struo run` starts the program with the arguments in `args`, and
-ignores any you write after `--`. It ends with what the program printed:
+reports a cache hit. `struo run` starts the program with the arguments in `args`, followed
+by any you write after `--`. It ends with what the program printed:
 
 ```text
 Hello, Struo!
