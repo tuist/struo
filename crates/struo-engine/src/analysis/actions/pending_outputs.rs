@@ -148,6 +148,7 @@ pub(super) async fn restore_admitted(
     available: &BTreeMap<String, AvailableInput>,
     declared: &DeclaredAction,
 ) -> Result<Restoration> {
+tracing::debug!("MARK restore prerequisites");
     restore_with(
         repair.workspace,
         pending,

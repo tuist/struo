@@ -380,7 +380,8 @@ pub(crate) async fn build_bare(
             } else {
                 write_record(output, &record).await?;
             }
-            record_verb_run(workspace, &record).await;
+        tracing::debug!("MARK build returned");
+    record_verb_run(workspace, &record).await;
         }
         Ok::<_, anyhow::Error>(true)
     }
@@ -566,6 +567,7 @@ pub async fn build(
     } else {
         None
     };
+tracing::debug!("MARK build returned");
     record_verb_run(workspace, &record).await;
     // Dependencies can perform mandatory uncached work even when the root's
     // own actions are cache hits. A receipt must never skip that work.
@@ -599,6 +601,7 @@ pub async fn build(
     // finished telling the watcher about the outputs this build just wrote.
     // Waiting for that costs hundreds of milliseconds and buys nothing: the
     // next invocation recognises those writes as ours.
+tracing::debug!("MARK verb run recorded");
     let final_snapshot = crate::commands::change_tracker::position(
         workspace,
         &xdg,
@@ -607,6 +610,7 @@ pub async fn build(
     )
     .await;
     let mut receipt_written = false;
+tracing::debug!("MARK position known");
     if let Some(final_snapshot) = final_snapshot {
         // The recorded digests now describe the workspace as of this position,
         // which is what the next invocation asks the watcher about.
@@ -666,6 +670,7 @@ pub async fn build(
         });
         receipt_written = should_write_receipt;
     }
+tracing::debug!("MARK receipt and state stored");
     bus_events::target_capturing(&bus, target_id);
     bus_events::target_publishing(&bus, target_id);
     // The scheduler already fired `TargetCompleted` for the top-level
@@ -683,6 +688,7 @@ pub async fn build(
     }
     reporters.finish().await;
     written?;
+tracing::debug!("MARK reporters finished");
     if receipt_written && sharing == shared::Mode::On {
         shared::continue_in_background(shared::Mode::Publish);
     }
@@ -791,6 +797,7 @@ pub async fn lint_returning_fails(
         cache_state: outcome.cache_state,
         result: outcome.result,
     };
+tracing::debug!("MARK build returned");
     record_verb_run(workspace, &record).await;
     write_lint_results(output, &results).await?;
     let fails = results.fails_at(fail_on);
@@ -1037,7 +1044,8 @@ pub async fn test_with_filters(
                 })
                 .ok()
         });
-        record_verb_run(workspace, &record).await;
+    tracing::debug!("MARK build returned");
+    record_verb_run(workspace, &record).await;
         // Fan the normalized test-results blob out as
         // `TestSuiteStarted` / `TestCaseCompleted` / `TestSuiteCompleted`
         // events on the bus so the server projector can persist per-case
@@ -1404,6 +1412,7 @@ async fn run_in(
     } else {
         run_target_verb(workspace, cache, target, "run", sandbox, &session).await?
     };
+tracing::debug!("MARK build returned");
     record_verb_run(workspace, &record).await;
     write_record(output, &record).await?;
     if output.format == Format::Human {

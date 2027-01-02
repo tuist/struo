@@ -1780,6 +1780,7 @@ fn resolve_fetch_response_action<'a>(
         .await?;
         if let Some(cache) = context.source_digest_cache {
             cache.record_outputs(&outcome.result, context.workspace);
+tracing::debug!("MARK outputs recorded");
         }
         // An older answer would send the next build to content that is gone.
         struo_core::remember_retained_observation(
@@ -1844,6 +1845,7 @@ async fn resolve_cacheable_declared_action(
     // Inputs go on disk before admission: restoring one can mean running its
     // producer again, which needs capacity of its own.
     let restored_outputs = preparation::restore(context, declared).await?;
+tracing::debug!("MARK prerequisites restored");
     if matches!(
         action,
         Action::Download { .. } | Action::DownloadFile { .. }
@@ -1892,6 +1894,7 @@ async fn resolve_cacheable_declared_action(
             } else {
                 None
             };
+tracing::debug!("MARK output locks held");
             let permit = resources.acquire(executor, action.resource_request()).await;
             match slot {
                 Some(slot) => permit.with_lifetime_owner(slot),
@@ -1944,6 +1947,7 @@ async fn resolve_cacheable_declared_action(
     if outcome.cache == struo_core::CacheState::Miss {
         if let Some(cache) = context.source_digest_cache {
             cache.record_outputs(&outcome.result, context.workspace);
+tracing::debug!("MARK outputs recorded");
         }
     }
     Ok(Some((outcome, restored_outputs)))
@@ -2132,11 +2136,13 @@ async fn execute_declared_cache_miss(
     context.cache.cancel_unclaimed_prefetches();
     let started = std::time::Instant::now();
     let check = source_check::begin(context, declared, &lease).await?;
+tracing::debug!("MARK source_check begun");
     preparation::setup(context, action, declared, &lease).await?;
     let setup_ms = started.elapsed().as_millis();
     // `Reading` checks discovered candidates and keeps the result out of the
     // cache when one changed, so saving a source does not stop the build. A
     // command that requires state has no such fallback and checks them all.
+tracing::debug!("MARK setup done");
     let keyed = context
         .input_discovery
         .filter(|_| !local_reuse::requires_state(declared))
@@ -2148,6 +2154,7 @@ async fn execute_declared_cache_miss(
         .then(|| local_reuse::before_execution(context, validated))
         .transpose()?;
     let inputs_ms = started.elapsed().as_millis() - setup_ms;
+tracing::debug!("MARK state begun");
     let state = local_reuse::begin(context, declared).await?;
     tracing::debug!(
         target = context.target_id,
@@ -2211,6 +2218,7 @@ async fn execute_declared_cache_miss(
             )
         })?;
     }
+tracing::debug!("MARK discovered recorded");
     if let (0, Some(expected)) = (result.exit_code, validation) {
         if let Err(error) =
             local_reuse::complete(context, action, validated, &mut result, &lease, expected).await
@@ -2221,11 +2229,13 @@ async fn execute_declared_cache_miss(
             return Err(explain_missing_output(error, result.stderr, context.cache).await);
         }
     }
+tracing::debug!("MARK reuse complete");
     if result.exit_code != 0 {
         local_reuse::commit_intact(declared, state, result.exit_code).await?;
     } else {
         lint_report::check(context, &result).await?;
         local_reuse::commit(declared, state).await?;
+tracing::debug!("MARK state committed");
         if context.private {
             context
                 .producers
@@ -2236,6 +2246,7 @@ async fn execute_declared_cache_miss(
         let mut later_key =
             source_check::key_for_later_actions(digests, check, action_digest, identity, &lease)
                 .await?;
+tracing::debug!("MARK later key done");
         if !discovered_inputs::cacheable(context.input_discovery, &result) {
             later_key = struo_core::unrepeatable_digest();
         }
@@ -2255,6 +2266,7 @@ async fn execute_declared_cache_miss(
                     )
                 })?;
         }
+tracing::debug!("MARK action result stored");
         if let Some(discovery) = context.input_discovery.filter(|_| keyed) {
             discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
                 .await
@@ -2469,6 +2481,7 @@ async fn run_uncacheable_declared_action(
                 async move {
                     context.claim_worker().await;
                     let check = source_check::begin(context, declared, &lease).await?;
+tracing::debug!("MARK source_check begun");
                     if !requested.is_empty() {
                         let paths = declared
                             .outputs

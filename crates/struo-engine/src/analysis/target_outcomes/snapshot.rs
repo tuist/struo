@@ -137,6 +137,7 @@ impl TargetOutcomes {
             return None;
         }
         let snapshot: Snapshot = serde_json::from_slice(payload).ok()?;
+tracing::debug!("MARK snapshot parsed");
         let results = self.validate_snapshot_dependencies(
             context,
             targets,
@@ -144,6 +145,7 @@ impl TargetOutcomes {
             &permit,
             MAX_BYTES - bytes.len() as u64,
         )?;
+tracing::debug!(read_us=T[0].load(Ordering::Relaxed),hash_us=T[1].load(Ordering::Relaxed),json_us=T[2].load(Ordering::Relaxed),valid_us=T[3].load(Ordering::Relaxed),obs_us=T[4].load(Ordering::Relaxed),bytes=T[5].load(Ordering::Relaxed),"MARK snapshot validated");
         let mut keys = Vec::new();
         for dep in results {
             keys.extend(dep.cache_keys);
@@ -239,6 +241,7 @@ impl TargetOutcomes {
         id: &str,
         remaining: &AtomicU64,
     ) -> Option<ValidatedDependency> {
+let mut t = std::time::Instant::now();
         let name = self.stored.get(id)?;
         let file = std::fs::File::open(self.record_path(name)).ok()?;
         let len = file.metadata().ok()?.len();
@@ -247,16 +250,21 @@ impl TargetOutcomes {
             .ok()?;
         let mut raw = Vec::with_capacity(usize::try_from(len).ok()?);
         file.take(len + 1).read_to_end(&mut raw).ok()?;
+lap(0, &mut t); T[5].fetch_add(len, Ordering::Relaxed);
         if raw.len() as u64 != len || Digest::of_bytes(&raw).to_hex() != *name {
             return None;
         }
+        lap(1, &mut t);
+        let decoded = self.decode_record(&raw)?;
+        lap(2, &mut t);
         let record = self.validate_record(
             targets.get(id)?,
-            self.decode_record(&raw)?,
+            decoded,
             &context.changes,
             Some(&context.source_digest_cache),
             context.producers.may_start_over(),
         )?;
+        lap(3, &mut t);
         if record.result.exit_code != 0
             || record.workspace_local
             || !record.intermediate_outputs.is_empty()
@@ -270,6 +278,7 @@ impl TargetOutcomes {
         {
             return None;
         }
+        lap(4, &mut t);
         if let Some(stored) = record.input_fingerprint {
             self.fingerprints.decode(stored).ok()?;
         }
@@ -281,6 +290,8 @@ impl TargetOutcomes {
     }
 }
 
+static T: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+fn lap(i: usize, t: &mut std::time::Instant) { T[i].fetch_add(t.elapsed().as_micros() as u64, Ordering::Relaxed); *t = std::time::Instant::now(); }
 struct ValidatedDependency {
     index: usize,
     cache_keys: Vec<Digest>,

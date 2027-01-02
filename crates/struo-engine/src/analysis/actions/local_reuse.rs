@@ -95,6 +95,7 @@ pub(super) async fn begin_managed(
         .iter()
         .map(|path| struo_core::digest_source_path(workspace, path).map(|digest| (path, digest)))
         .collect::<Result<Vec<_>, _>>()?;
+tracing::debug!("MARK compat inputs digested");
     let compatibility =
         Digest::of_bytes(&serde_json::to_vec(&(&state.compatibility, inputs))?).to_hex();
     let transaction = manager
@@ -105,6 +106,7 @@ pub(super) async fn begin_managed(
             state.portable,
         )
         .await?;
+tracing::debug!("MARK state transaction begun");
     timestamps::validate(workspace, state, &transaction)?;
     Ok(transaction)
 }
@@ -130,6 +132,7 @@ pub(super) async fn execute(
         }
         None => None,
     };
+tracing::debug!("MARK outputs staged");
     let mut execute: futures::future::BoxFuture<'_, Result<struo_cas::ActionResult>> =
         Box::pin(readiness::execute(context, action, declared, lease));
     // On a full disk, a command that can do without its state keeps running.
