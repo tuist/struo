@@ -933,10 +933,16 @@ async fn a_producer_with_discovered_inputs_is_repaired_with_the_same_record() {
         .contains_key(".struo/out/produced.struo-inputs"));
     std::fs::remove_file(workspace.blob_path(first.result.outputs[PRODUCED])).unwrap();
 
-    workspace.build(discovering).await.unwrap();
+    workspace.build(discovering.clone()).await.unwrap();
 
     assert_eq!(workspace.read(".struo/out/consumed.txt"), "from-source");
     assert_eq!(workspace.runs(), 2, "the producer ran again exactly once");
+
+    // A damaged record cannot vouch for the result it describes.
+    let record = first.result.outputs[".struo/out/produced.struo-inputs"];
+    std::fs::write(workspace.blob_path(record), b"garbage").unwrap();
+    workspace.build(discovering).await.unwrap();
+    assert_eq!(workspace.runs(), 3);
 }
 
 #[cfg(unix)]
