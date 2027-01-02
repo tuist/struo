@@ -1199,6 +1199,21 @@ result = repr([disabled, host, enabled[("logging", "Logging")]["Logging"], names
 }
 
 #[test]
+fn aliased_package_tests_only_set_attributes_their_kind_declares() {
+    let source = package_source(
+        r#"
+app = {"identity": "app", "path": "app", "files": ["app/AppTests.swift"], "contents": {"app/AppTests.swift": ""}, "info": {"products": [], "targets": [{"name": "AppTests", "type": "test", "path": ".", "dependencies": []}]}}
+aliases = {("app", "AppTests"): {"Logging": "VendorLogging"}}
+graph = _xcode_local_swift_package_specs({"label": {"package": ""}, "attr": {}}, [app], "ios", "13.0", "simulator", resolved_traits = {"app": []}, module_aliases = aliases, host_module_aliases = {})
+tests = [spec for spec in graph["specs"] if spec["kind"] == "apple_test_bundle"][0]
+declared = [attribute["name"] for attribute in apple_test_bundle["attrs"]]
+result = repr([[name for name in tests["attrs"] if name not in declared], "Logging=VendorLogging" in tests["attrs"]["swift_flags"]])
+"#,
+    );
+    assert_eq!(eval_prelude_source_to_repr(source).unwrap(), "[[], True]");
+}
+
+#[test]
 fn registered_workspace_lowers_a_url_binary_target_without_native_planning() {
     let source = package_source(
         r#"
@@ -6784,16 +6799,19 @@ attrs = demo["attrs"]
 flags = {{path: json_decode(value) for path, value in attrs["per_source_clang_flags"].items()}}
 generated = json_decode(attrs["prebuild_actions"][0])["outputs"]
 bundle = specs["Assets"]["attrs"]
+ctx["attr"]["dependency_check"] = "error"
+checked = sorted([spec["name"] for spec in _xcode_workspace_resolver(ctx)["targets"] if "_declared_deps" in spec["attrs"]])
+ctx["attr"].pop("dependency_check")
 project["objects"]["PROJECT"]["targets"] = ["ASSETS"]
 project["objects"]["RESOURCES"]["files"] = ["CATALOG_BUILD"]
 project["objects"]["DEBUG"]["buildSettings"].update({{"SRCROOT": "/", "CATALOG_PATH": "workspace/Shared/Assets.xcassets"}})
 overridden = _xcode_workspace_resolver(ctx)["targets"][0]["attrs"]["resources"]
-result = repr([sorted(demo["srcs"] + generated), sorted(attrs["private_headers"]), sorted(attrs["private_header_dirs"]), flags, attrs["per_source_language"], specs["Other"]["attrs"]["private_header_dirs"], sorted(bundle["resources"]), attrs.get("exported_headers"), attrs["linkopts"], generated, bundle["structured_resources"], overridden])
+result = repr([sorted(demo["srcs"] + generated), sorted(attrs["private_headers"]), sorted(attrs["private_header_dirs"]), flags, attrs["per_source_language"], specs["Other"]["attrs"]["private_header_dirs"], sorted(bundle["resources"]), attrs.get("exported_headers"), attrs["linkopts"], generated, bundle["structured_resources"], overridden, checked])
 "#
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"[[".struo/out/Demo/FromDot.c", ".struo/out/Demo/Generated.c", ".struo/out/Demo/Generated.swift", "Sibling/a.c", "nested/.struo/out/Composed.c", "nested/Grouped/ordinary.c", "nested/Sources/Keep.c", "nested/alias.c", "nested/detached.c", "nested/grouped_root.c", "unanchored.c"], ["nested/Grouped/Shadow.h", "nested/Mac/Flags.h"], [".struo/out/Demo", "Sibling", "nested", "nested/.struo/out", "nested/Grouped", "nested/Mac", "nested/Sources"], {"Sibling/a.c": ["-DLOCAL"]}, {"Sibling/a.c": "objective-c"}, ["nested/Grouped"], ["../Shared/icon.png", "nested/Assets.xcassets", "nested/Payload.xcassets", "real/Foo.bundle"], None, ["Vendor/libFoo.a"], [".struo/out/Demo/Generated.swift", "nested/.struo/out/Composed.c"], ["nested/Payload.xcassets"], ["Shared/Assets.xcassets"]]"#
+        r#"[[".struo/out/Demo/FromDot.c", ".struo/out/Demo/Generated.c", ".struo/out/Demo/Generated.swift", "Sibling/a.c", "nested/.struo/out/Composed.c", "nested/Grouped/ordinary.c", "nested/Sources/Keep.c", "nested/alias.c", "nested/detached.c", "nested/grouped_root.c", "unanchored.c"], ["nested/Grouped/Shadow.h", "nested/Mac/Flags.h"], [".struo/out/Demo", "Sibling", "nested", "nested/.struo/out", "nested/Grouped", "nested/Mac", "nested/Sources"], {"Sibling/a.c": ["-DLOCAL"]}, {"Sibling/a.c": "objective-c"}, ["nested/Grouped"], ["../Shared/icon.png", "nested/Assets.xcassets", "nested/Payload.xcassets", "real/Foo.bundle"], None, ["Vendor/libFoo.a"], [".struo/out/Demo/Generated.swift", "nested/.struo/out/Composed.c"], ["nested/Payload.xcassets"], ["Shared/Assets.xcassets"], ["Demo", "Other"]]"#
     );
 }
 

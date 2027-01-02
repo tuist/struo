@@ -4748,7 +4748,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                 }
                 if objc_accessor_source:
                     attrs["per_source_clang_flags"][objc_accessor_source] = _json_encode(clang_standards["c"])
-                if aliases:
+                if aliases and target_type != "test":
                     attrs["module_name"] = module_name
                 if _xcode_swift_package_requires_cxx_runtime(sources):
                     attrs["linkopts"] = _apple_unique_linkopts(attrs["linkopts"] + ["-lc++"])
@@ -7303,7 +7303,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                     dep_ids = [dep_ids]
                 for dep_id in dep_ids or []:
                     spec["deps"] = _unique(spec["deps"] + ["./" + dep_id])
-            if ctx["attr"].get("dependency_check") == "error":
+            if ctx["attr"].get("dependency_check") == "error" and spec["kind"] != "apple_resource_bundle":
                 spec["attrs"]["_declared_deps"] = list(spec["deps"])
             source_imports = _xcode_swift_imports(spec["srcs"])
             autolink_modules = _xcode_disabled_autolink_modules(spec["attrs"].get("swift_flags") or [])

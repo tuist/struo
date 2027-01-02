@@ -266,7 +266,7 @@ def xcode_package_workspace_lower(ctx):
                     spec["attrs"]["exported_deps"] = _unique((spec["attrs"].get("exported_deps") or []) + refs)
             if spec["kind"] == "apple_library":
                 spec["attrs"]["exported_deps"] = list(spec["deps"])
-            if attrs.get("dependency_check") == "error":
+            if attrs.get("dependency_check") == "error" and spec["kind"] != "apple_resource_bundle":
                 spec["attrs"]["_declared_deps"] = list(spec["deps"])
         for spec in graph["specs"]:
             if spec["kind"] in ["apple_library", "apple_framework", "apple_application", "apple_executable", "apple_test_bundle", "swift_macro"]:
