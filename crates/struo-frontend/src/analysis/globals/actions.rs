@@ -492,6 +492,19 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                 "read-only-workspace requires cacheable = False unless explicitly caching deterministic stdout with inputs, toolchain identity and denied network; use explicit environment, denied or bind-only network, outputs under .struo/out/, and no filesystem setup or intermediate outputs"
             );
         }
+        // A cached result restores only its outputs, so a stream saved to a
+        // file is one of them.
+        let mut outputs = outputs;
+        if cacheable {
+            for path in stdout.iter().chain(&stderr) {
+                if !outputs
+                    .iter()
+                    .any(|output| std::path::Path::new(path).starts_with(output))
+                {
+                    outputs.push(path.clone());
+                }
+            }
+        }
         let track_reads = track_reads.unwrap_or(false);
         anyhow::ensure!(
             !track_reads || sandbox.as_deref() == Some("read-only-workspace"),
