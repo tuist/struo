@@ -28,6 +28,48 @@ STAR
     The contents of file "$WORKSPACE/.struo/out/a/a.txt" should equal 'a'
   End
 
+  write_custom_kind() {
+    cat > "$WORKSPACE/custom.star" <<'STAR'
+def _impl(ctx):
+    out = declare_output("out.txt")
+    run_action(argv = ["cat", "in.txt"], inputs = ["in.txt"], stdout = out)
+    return {"files": [out]}
+
+custom = target_kind(
+    attrs = [
+        attr("mode", "string", allowed_values = ["a", "b"]),
+        attr("level", "string", disallowed_values = ["none"]),
+        attr("count", "int"),
+        attr("flags", "list<string>"),
+    ],
+    providers = ["files"],
+    verbs = [verb("build", ["default"])],
+    impl = _impl,
+)
+STAR
+    echo text > "$WORKSPACE/in.txt"
+  }
+
+  It 'warns about attribute values that a custom target kind does not accept'
+    write_custom_kind
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("custom.star", "custom")
+custom(name = "good", mode = "a", level = "x", count = 1, flags = select({"linux": ["x"], "default": []}))
+custom(name = "bad", mode = "z", level = "none", count = "1", flags = select({"linux": [1], "default": []}))
+STAR
+    build_both() {
+      struo build good && struo build bad
+    }
+    When call build_both
+    The status should be success
+    The output should include 'build bad (custom) cache miss, exit=0'
+    The error should include 'warning: bad: attribute `mode` must be one of: a, b; got `z`'
+    The error should include 'warning: bad: attribute `level` must not be `none`'
+    The error should include 'warning: bad: attribute `count` expects type `int`'
+    The error should include 'warning: bad: attribute `flags` expects type `list<string>`'
+    The error should not include 'warning: good'
+  End
+
   It 'names the required attribute before the test implementation runs'
     touch "$WORKSPACE/a.test.mjs"
     cat > "$WORKSPACE/struo.star" <<'STAR'

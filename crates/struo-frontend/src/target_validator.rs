@@ -216,17 +216,9 @@ pub(crate) fn validate_graph_target(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let start = diagnostics.len();
-    let view = TargetView {
-        name: &target.label.name,
-        target_id: &target.label.id,
-        kind: &target.kind,
-        deps_len: target.deps.len(),
-        dependencies: &target.dependency_edges,
-        visibility: &target.visibility,
-    };
     let schema = schema_index.get(target.kind.as_str()).copied();
     validate_target_view(
-        &view,
+        &graph_target_view(target),
         schema,
         schemas,
         target.attrs.iter().map(|(k, v)| (k.as_str(), v)),
@@ -236,6 +228,70 @@ pub(crate) fn validate_graph_target(
     for diagnostic in &mut diagnostics[start..] {
         if diagnostic.target.is_none() {
             diagnostic.target = Some(target.label.id.clone());
+        }
+    }
+}
+
+fn graph_target_view(target: &GraphTarget) -> TargetView<'_> {
+    TargetView {
+        name: &target.label.name,
+        target_id: &target.label.id,
+        kind: &target.kind,
+        deps_len: target.deps.len(),
+        dependencies: &target.dependency_edges,
+        visibility: &target.visibility,
+    }
+}
+
+/// Validate the attributes `target` sets, but not the ones it leaves out, nor
+/// a value whose declared type is unknown: only the target kind can fix that.
+pub(crate) fn validate_graph_attrs(
+    target: &GraphTarget,
+    schema: &TargetKindSchema,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let attrs = target
+        .attrs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v))
+        .filter(|(name, _)| {
+            let declared = schema.attrs.iter().find(|attr| attr.name == *name);
+            declared.is_none_or(|attr| is_known_type(&attr.ty))
+        });
+    validate_attrs(&graph_target_view(target), schema, attrs, diagnostics);
+}
+
+fn is_known_type(ty: &str) -> bool {
+    let ty = ty.trim();
+    if let Some(inner) = strip_wrapper(ty, "list<") {
+        return is_known_type(inner);
+    }
+    if let Some(inner) = strip_wrapper(ty, "map<") {
+        return split_map_params(inner)
+            .is_ok_and(|(key, value)| key == "string" && is_known_type(value));
+    }
+    matches!(
+        ty,
+        "any"
+            | "string"
+            | "target"
+            | "package_relative_path"
+            | "bool"
+            | "int"
+            | "integer"
+            | "float"
+    )
+}
+
+fn validate_attrs<'a, V: AttrLike + 'a>(
+    target: &TargetView<'_>,
+    schema: &TargetKindSchema,
+    attrs: impl Iterator<Item = (&'a str, &'a V)>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for (attr_name, attr_value) in attrs {
+        if let Some(attr_schema) = declared_attr(target.target_id, attr_name, schema, diagnostics) {
+            validate_attr(target, attr_name, attr_value, attr_schema, diagnostics);
         }
     }
 }
@@ -269,15 +325,10 @@ fn validate_target_view<'a, V: AttrLike + 'a>(
     validate_dependency_roles(target, schema, diagnostics);
     validate_dependency_counts(target, schema, diagnostics);
     validate_required_attrs(target.target_id, &has_attr, schema, diagnostics);
-
-    for (attr_name, attr_value) in attrs {
-        if let Some(attr_schema) = declared_attr(target.target_id, attr_name, schema, diagnostics) {
-            validate_attr(target, attr_name, attr_value, attr_schema, diagnostics);
-        }
-    }
+    validate_attrs(target, schema, attrs, diagnostics);
 }
 
-pub(crate) fn declared_attr<'a>(
+fn declared_attr<'a>(
     target_id: &str,
     name: &str,
     schema: &'a TargetKindSchema,
