@@ -145,15 +145,12 @@ impl TargetOutcomes {
             MAX_BYTES - bytes.len() as u64,
         )?;
         let mut keys = Vec::new();
-        let mut local_keys = Vec::new();
         for dep in results {
             let id = &snapshot.order[dep.index];
             if let Some(outputs) = &dep.workspace_local_outputs {
                 context.producers.mark_private(id, outputs.iter());
-                local_keys.extend(dep.cache_keys);
-            } else {
-                keys.extend(dep.cache_keys);
             }
+            keys.extend(dep.cache_keys);
             self.carry_forward(id);
             if let Some(bus) = &context.event_bus {
                 let publish = !context.suppressed_target_lifecycle.contains(id);
@@ -170,15 +167,10 @@ impl TargetOutcomes {
         self.used
             .lock()
             .expect("used actions lock")
-            .extend(keys.iter().chain(&local_keys).copied());
+            .extend(keys.iter().copied());
         drop(permit);
         if self.marks_use {
             context.cache.mark_actions_used(keys).await;
-            context
-                .cache
-                .local_tier()
-                .mark_actions_used(local_keys)
-                .await;
         }
         tracing::debug!(
             dependencies = snapshot.order.len(),
