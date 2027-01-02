@@ -356,7 +356,7 @@ Describe 'struo query validate-target'
       #|{"target":{"name":"Hello","kind":"apple_library"}}
     End
     When call "$STRUO_BIN" --format json query validate-target
-    The status should be success
+    The status should equal 1
     The stdout should include '"valid":false'
     The stdout should include '"code":"missing_required_attr"'
     The stdout should include '"attribute":"platform"'

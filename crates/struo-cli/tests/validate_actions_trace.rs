@@ -62,6 +62,7 @@ fn validate_actions_reports_traced_undeclared_reads() {
     });
 
     assert_eq!(report["valid"], false);
+    assert_eq!(output.status.code(), Some(1));
     let mut repairs = report["diagnostics"]
         .as_array()
         .unwrap()
