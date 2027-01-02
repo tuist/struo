@@ -67,6 +67,44 @@ defmodule Struo.BuildTest do
     assert again["app/count"].action_digest == count.action_digest
   end
 
+  test "a hosted manifest selects a cached input by configuration", %{cache: cache, tmp_dir: dir} do
+    {:ok, digest} = Cache.put_blob(cache, "selected")
+
+    graph =
+      Graph.from_files(%{
+        "struo.star" => """
+        genrule(name = "copy", srcs = select({"chosen": ["a.txt"], "default": ["b.txt"]}), outs = ["out"], cmd = "cat $< > $@")
+        """,
+        "a.txt" => %{digest: digest},
+        "b.txt" => "default",
+        "empty" => %{directory: true}
+      })
+
+    assert_raise ArgumentError, ~r/requires a Cache/, fn ->
+      Build.run(graph, targets: ["copy"])
+    end
+
+    assert {:ok, result} =
+             Build.run(graph, cache: cache, targets: ["copy"], config: [token: "chosen"])
+
+    [output] = Map.values(result.targets["copy"].outputs)
+    copy = Path.join(dir, "selected")
+    assert :ok = Cache.get_tree(cache, output, copy)
+    assert File.read!(copy) == "selected"
+  end
+
+  test "a hosted graph accepts binary inputs without a manifest", %{cache: cache, tmp_dir: dir} do
+    graph =
+      Graph.from_files(%{"input" => <<0, 255>>})
+      |> Graph.target(:genrule, "copy", srcs: ["input"], outs: ["out"], cmd: "cat $< > $@")
+
+    assert {:ok, result} = Build.run(graph, cache: cache)
+    [output] = Map.values(result.targets["copy"].outputs)
+    copy = Path.join(dir, "binary")
+    assert :ok = Cache.get_tree(cache, output, copy)
+    assert File.read!(copy) == <<0, 255>>
+  end
+
   test "a workspace on disk and a graph in Elixir share results", context do
     %{cache: cache, tmp_dir: dir} = context
     root = sources(dir, "workspace")
@@ -78,8 +116,14 @@ defmodule Struo.BuildTest do
     directory("app", app)
     """)
 
+    graph = Graph.from_workspace(Path.join(root, "struo.star"))
+    assert graph == Graph.from_workspace(root)
+
     assert {:ok, %{targets: %{"app/words" => %{cached: false} = declared}}} =
-             Build.run(Graph.from_workspace(root), cache: cache, targets: ["app/words"])
+             Build.run(graph, cache: cache, targets: ["app/words"])
+
+    [output] = Map.keys(declared.outputs)
+    assert File.exists?(Path.join(graph.root, output))
 
     assert {:ok, %{targets: %{"app/words" => %{cached: true} = described}}} =
              Build.run(graph(sources(dir, "elixir")), cache: cache, targets: ["app/words"])

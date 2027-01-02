@@ -23,10 +23,10 @@ defmodule Struo.Graph do
   reuse each other's results.
   """
 
-  @type t :: %__MODULE__{root: Path.t(), targets: [map()] | nil}
+  @type t :: %__MODULE__{root: Path.t() | nil, hosted: map() | nil, targets: [map()] | nil}
 
   @enforce_keys [:root]
-  defstruct [:root, :targets]
+  defstruct [:root, :hosted, :targets]
 
   @doc """
   Starts an empty graph whose targets read their files below `root`.
@@ -37,9 +37,34 @@ defmodule Struo.Graph do
   @spec new(Path.t()) :: t()
   def new(root), do: %__MODULE__{root: Path.expand(root), targets: []}
 
-  @doc "Uses the graph `struo build` loads in the directory `root`."
+  @doc "Loads a workspace directory or its struo.star file. `root` in the graph is the directory."
   @spec from_workspace(Path.t()) :: t()
-  def from_workspace(root), do: %__MODULE__{root: Path.expand(root)}
+  def from_workspace(path) do
+    path = Path.expand(path)
+    manifest? = Path.basename(path) == "struo.star" and File.regular?(path)
+    %__MODULE__{root: if(manifest?, do: Path.dirname(path), else: path)}
+  end
+
+  @doc "Evaluates source as struo.star with named modules and inputs from files."
+  @spec from_starlark(String.t(), map()) :: t()
+  def from_starlark(source, files \\ %{}) when is_binary(source) and is_map(files) do
+    if Map.has_key?(files, "struo.star"), do: raise(ArgumentError, "supply struo.star only once")
+    from_files(Map.put(files, "struo.star", source))
+  end
+
+  @doc "Loads a trusted snapshot's struo.star, or starts an empty graph if absent. Requires a cache."
+  @spec from_files(%{optional(String.t()) => binary() | map()}) :: t()
+  def from_files(files) when is_map(files) do
+    entries = Map.new(files, fn {path, file} -> {path, entry(file)} end)
+    targets = if Map.has_key?(files, "struo.star"), do: nil, else: []
+    %__MODULE__{root: nil, hosted: %{version: 1, files: entries}, targets: targets}
+  end
+
+  defp entry(file) when is_binary(file) do
+    if String.valid?(file), do: file, else: %{base64: Base.encode64(file)}
+  end
+
+  defp entry(file), do: file
 
   @doc """
   Adds a target.

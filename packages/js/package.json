@@ -46,7 +46,7 @@
   },
   "scripts": {
     "test": "node test.js",
-    "test:browser": "node --test browser.test.mjs execution.test.mjs compute.test.mjs",
+    "test:browser": "node --test browser.test.mjs browser-graph.test.mjs execution.test.mjs compute.test.mjs",
     "test:types": "tsc -p tsconfig.browser.json && tsc --noEmit --strict --target ES2022 --module NodeNext --types node lib/index.d.ts"
   },
   "devDependencies": {

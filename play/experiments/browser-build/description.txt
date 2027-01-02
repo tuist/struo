@@ -1,0 +1,1 @@
+Edit two files and run Struo in WebAssembly. Rebuild to see which actions hit the cache.

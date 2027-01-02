@@ -167,6 +167,34 @@ The result has the requested `targets` by name. Each has its `kind`, whether it 
 `actionDigest`, and its `outputs`: paths relative to the graph's directory, with the digest `getTree`
 restores each from, or `null` when that isn't known.
 
+### Build from a file snapshot
+
+This needs an SDK released after Struo 4.13.1.
+
+In Node.js, `Graph.fromWorkspace(path)` accepts a directory or its `struo.star` file.
+Use `Graph.fromStarlark(source, files)` for inline source. Put the modules it loads and
+the build inputs in `files`. Omit `files` for a self-contained manifest.
+
+In Node.js, `Graph.fromFiles` takes workspace-relative paths instead of a directory. With a
+`struo.star` entry, it loads that workspace and you name the targets to build. Without one, add
+targets yourself:
+
+```js
+const cache = new Cache();
+const graph = Graph.fromFiles({ "words.txt": "pear\nfig\n" })
+  .target("genrule", "words", { srcs: ["words.txt"], outs: ["sorted.txt"], cmd: "sort $< > $@" });
+const { targets } = await graph.build({ cache });
+const [digest] = Object.values(targets.words.outputs);
+await cache.getTree(digest, "sorted.txt");
+```
+
+Each entry can be UTF-8 text, a `Uint8Array` (including `Buffer`), `{ digest: hex }` for a BLAKE3
+blob in the cache, `{ directory: true }` for an empty directory, or `{ base64: encoded }` with
+optional `executable: true`.
+
+Pass a cache explicitly. Struo removes its private working directory after the build, so use output
+digests to restore files. Only build trusted snapshots: their commands can run on your machine.
+
 ### Follow progress
 
 Pass `onEvent` to receive events as objects:

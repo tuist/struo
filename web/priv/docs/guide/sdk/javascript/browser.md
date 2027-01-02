@@ -1,6 +1,6 @@
 # JavaScript SDK in the browser
 
-A web page can't start programs or read a project's files, so the [JavaScript SDK](/guide/sdk/javascript) can't build graphs there. What it can do is keep results in the browser, so the page doesn't repeat slow work, and hand work to something that can run it: a [remote service](#remote-execution-in-the-browser), [another tab](#across-tabs), or a [CI pipeline](#gitlab-pipelines).
+With the [JavaScript SDK](/guide/sdk/javascript), a web page can keep results in the browser, so it doesn't repeat slow work. A page can't start programs or read a project's files. It hands work to something that can run it: a [remote service](#remote-execution-in-the-browser), [another tab](#across-tabs), or a [CI pipeline](#gitlab-pipelines). To [build a graph](#build-a-graph-in-the-browser), give it the files and a remote service.
 
 Install `@tuist/struo` [from npm](/guide/sdk/javascript#installation) as for Node.js.
 
@@ -123,6 +123,45 @@ An application can then test against an executor in the page and point the
 same code at a remote fleet by changing the `url`. The
 [browser compute example](https://github.com/tuist/struo/tree/main/packages/js/examples/browser-compute)
 shows a full page, with cancellation and cache hits.
+
+## Build a graph in the browser
+
+This needs an SDK released after Struo 4.13.1.
+
+The first build loads the Starlark evaluator and scheduler as a separate Wasm module. The tab plans
+the build and sends commands to a `Compute` executor. Use a trusted manifest and a gateway that
+authorizes the current user. Keep provider credentials on the server.
+
+```javascript
+import { Graph } from "@tuist/struo/browser";
+import { Compute } from "@tuist/struo/browser/compute";
+
+const remote = new Compute({ url: new URL("/compute", location.origin).href });
+const graph = Graph.fromStarlark('load("rules.star", "declare")\ndeclare()', {
+  "rules.star": `def declare():
+    genrule(name="words", srcs=["words.txt"], outs=["sorted.txt"], cmd="sort $< > $@")`,
+  "words.txt": "pear\nfig\n",
+});
+const { targets } = await graph.build({ remote, targets: ["words"], timeoutMs: 30000, onEvent: console.log });
+const output = targets.words.outputs[".struo/out/words/sorted.txt"];
+console.log(new TextDecoder().decode(await remote.getBlob(output)));
+```
+
+Use `Graph.fromWorkspace("app/struo.star", files)` to select a directory inside the supplied
+map. Its modules and inputs must also have the `app/` prefix. No disk access is needed.
+Use `Graph.fromFiles(files)` with a `struo.star` entry or omit that entry to use `.target()`
+as in Node. Supply text, `Uint8Array`, `ArrayBuffer`,
+`{ base64: encoded }`, an executor digest from `remote.putBlob`, or `{ directory: true }`.
+A file may also be a function of an `AbortSignal` returning contents or a promise. Struo reads
+Starlark modules during loading and requests source bytes when needed. Keep each snapshot stable
+until the build finishes. Pass `signal` to `build` to cancel, including during a lazy read.
+`timeoutMs` limits each remote command. `memoryLimit` controls concurrent work and input reads,
+not the browser's total memory use.
+
+Use root-level `genrule`, `filegroup` and `alias` targets. Browser builds support `load`, `glob`
+and `select` with `config` keys `token`, `os` and `arch`. They don't discover native projects,
+start processes, or read a local checkout. Use the native SDK for other rules or executable inputs.
+The browser accepts up to 256 targets, 256 input paths, 32 modules and 128 KiB of declarations.
 
 ## Browser execution
 

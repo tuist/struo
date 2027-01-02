@@ -361,7 +361,8 @@ public struct StruoGraph: Sendable {
         case provider(StruoProvider)
     }
 
-    private let root: URL
+    private let root: URL?
+    private let hosted: HostedSnapshot?
     private var targets: [[String: StruoValue]]?
 
     /// An empty graph whose targets read their files below `root`.
@@ -369,13 +370,30 @@ public struct StruoGraph: Sendable {
     /// If `root` holds a `struo.star`, its settings and target kinds apply, but not its targets.
     public init(root: URL) {
         self.root = root
+        self.hosted = nil
         self.targets = []
     }
 
-    /// The graph `struo build` loads in `workspaceRoot`. Name what to build when you build it.
+    /// A workspace directory or its struo.star file. Name what to build when you build it.
     public init(workspaceRoot: URL) {
         self.root = workspaceRoot
+        self.hosted = nil
         self.targets = nil
+    }
+
+    /// Evaluate source as struo.star with named modules and inputs from files.
+    public init(starlark source: String, files: [String: StruoValue] = [:]) throws {
+        guard files["struo.star"] == nil else { throw StruoError.api("supply struo.star only once") }
+        var entries = files
+        entries["struo.star"] = .string(source)
+        self.init(files: entries)
+    }
+
+    /// A trusted snapshot. Loads struo.star if present, otherwise accepts targets. Requires a cache.
+    public init(files: [String: StruoValue]) {
+        self.root = nil
+        self.hosted = HostedSnapshot(files: files)
+        self.targets = files["struo.star"] == nil ? [] : nil
     }
 
     /// Adds a target with the arguments its kind takes in `struo.star`.
@@ -412,9 +430,13 @@ public struct StruoGraph: Sendable {
         memoryLimit: UInt64? = nil,
         onEvent: @Sendable (StruoBuildEvent) throws -> Void = { _ in }
     ) async throws -> [String: StruoBuiltTarget] {
+        if hosted != nil && cache == nil {
+            throw StruoError.api("a hosted graph requires a StruoCache")
+        }
         let build = BuildRequest(
-            root: root.path,
-            targets: targets,
+            root: root?.path,
+            hosted: hosted,
+            targets: targets.map { .array($0.map(StruoValue.dictionary)) } ?? .null,
             select: names,
             remote: execution,
             config: config,
@@ -613,6 +635,11 @@ public enum StruoValue: Encodable, Sendable, Equatable {
     case array([StruoValue])
     case dictionary([String: StruoValue])
     case null
+
+    /// A binary file in a graph snapshot.
+    public static func bytes(_ data: Data, executable: Bool = false) -> StruoValue {
+        ["base64": .string(data.base64EncodedString()), "executable": .bool(executable)]
+    }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
@@ -901,9 +928,15 @@ private struct SubmitBuildRequest: Encodable, Sendable {
     let build: BuildRequest
 }
 
+private struct HostedSnapshot: Encodable, Sendable {
+    let version = 1
+    let files: [String: StruoValue]
+}
+
 private struct BuildRequest: Encodable, Sendable {
-    let root: String
-    let targets: [[String: StruoValue]]?
+    let root: String?
+    let hosted: HostedSnapshot?
+    let targets: StruoValue
     let select: [String]
     let remote: StruoGraph.Execution
     let config: [String: String]

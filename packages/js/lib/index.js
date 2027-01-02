@@ -246,6 +246,28 @@ class Graph {
     return graph;
   }
 
+  static fromStarlark(source, files = {}) {
+    if (typeof source !== "string") throw new TypeError("expected Starlark source text");
+    if (Object.hasOwn(files, "struo.star")) throw new TypeError("supply struo.star only once");
+    return Graph.fromFiles({ ...files, "struo.star": source });
+  }
+
+  static fromFiles(files) {
+    if (files == null || typeof files !== "object" || Array.isArray(files)) {
+      throw new TypeError("files must be an object mapping paths to files");
+    }
+    const graph = Object.create(Graph.prototype);
+    graph.hosted = {
+      version: 1,
+      files: Object.fromEntries(Object.entries(files).map(([name, file]) => [
+        name,
+        file instanceof Uint8Array ? { base64: Buffer.from(file).toString("base64") } : structuredClone(file),
+      ])),
+    };
+    graph.targets = Object.hasOwn(graph.hosted.files, "struo.star") ? null : [];
+    return graph;
+  }
+
   target(kind, name, args = {}) {
     if (this.targets === null) {
       throw new TypeError("the targets of a workspace are declared in its struo.star");
@@ -266,11 +288,15 @@ class Graph {
     if (cache != null && !(cache instanceof Cache)) {
       throw new TypeError("cache must be a Cache");
     }
+    if (this.hosted && cache == null) {
+      throw new TypeError("a hosted graph requires a Cache");
+    }
     signal?.throwIfAborted();
     const { operation } = await requestAsync(native.struo_build_submit_json, {
       ...cache?.selection,
       build: {
         root: this.root,
+        hosted: this.hosted,
         targets: this.targets,
         select: targets,
         remote,

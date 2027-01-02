@@ -181,7 +181,8 @@ progress and the outcome. `build` takes these fields:
 
 | Field | Use |
 | --- | --- |
-| `root` | The directory targets read their files below. |
+| `root` | The workspace directory or its `struo.star` file when loading a manifest. Supply either `root` or `hosted`. |
+| `hosted` | A [file snapshot](/reference/sdk#file-snapshots). Use `version: 1` and a `files` object. For inline source, set `hosted.starlark` instead of `files["struo.star"]`. Put modules and inputs in `files`. |
 | `targets` | The targets of the graph. Leave it out to use the graph the command line loads in `root`. |
 | `select` | Names what to build, with its dependencies. By default, everything in `targets`. A workspace needs at least one name. |
 | `remote` | `true` uses the [execution provider](/reference/sdk#where-commands-run) `infrastructure` or the workspace chooses, a string uses the infrastructure of that name, and an object describes a provider. By default, commands run on this machine. |
@@ -190,6 +191,26 @@ progress and the outcome. `build` takes these fields:
 
 Put the fields that [choose a cache](#open-a-cache) next to `build` to use a cache other than the one
 `root` configures.
+
+### Build from a file snapshot
+
+This needs an SDK released after Struo 4.13.1.
+
+Pass trusted files instead of a checkout. Omit `targets` and supply `select` if the files include
+`struo.star`. Otherwise declare targets as usual:
+
+```json
+{
+  "local_cache_root": "/srv/cache",
+  "build": {
+    "hosted": {"version": 1, "files": {"words.txt": "pear\nfig\n"}},
+    "targets": [{"kind": "genrule", "name": "words", "srcs": ["words.txt"], "outs": ["sorted.txt"], "cmd": "sort $< > $@"}]
+  }
+}
+```
+
+Use `struo_cache_get_tree_json` with the same cache and the output digest. Without cache fields,
+the C interface uses the default cache for snapshots.
 
 ### Follow progress
 

@@ -152,6 +152,34 @@ Dir.mktmpdir("struo-ruby-") do |dir|
   raise "graph log mismatch: #{log}" unless log.include?("sorted\n")
   rebuilt = graph.build(cache: compute_cache)
   raise "graph was not cached" unless rebuilt.keys == %w[words count] && rebuilt.values.all?(&:cached?)
+
+  snapshot = Struo::Graph.from_files(
+    "struo.star" => <<~STAR,
+      genrule(name = "copy", srcs = select({"chosen": ["a.txt"], "default": ["b.txt"]}), outs = ["out"], cmd = "cat $< > $@")
+    STAR
+    "a.txt" => { digest: compute_cache.put_blob("selected") },
+    "b.txt" => "default",
+    "empty" => { directory: true },
+  )
+  begin
+    snapshot.build(targets: ["copy"])
+    raise "expected a hosted graph to require a cache"
+  rescue ArgumentError => e
+    raise unless e.message.include?("requires a Cache")
+  end
+  selected = snapshot.build(targets: ["copy"], config: { token: "chosen" }, cache: compute_cache)
+  copy = File.join(dir, "selected")
+  compute_cache.get_tree(selected.fetch("copy").outputs.values.first, copy)
+  raise "incorrect snapshot input" unless File.read(copy) == "selected"
+
+  bytes = "\x00\xff".b
+  typed = Struo::Graph.from_files("input" => bytes)
+                      .target(:genrule, "copy", srcs: ["input"], outs: ["out"], cmd: "cat $< > $@")
+                      .build(cache: compute_cache)
+  binary = File.join(dir, "binary")
+  compute_cache.get_tree(typed.fetch("copy").outputs.values.first, binary)
+  raise "incorrect snapshot bytes" unless File.binread(binary) == bytes
+
   begin
     Struo::Graph.new(root).target(:genrul, "typo").build(cache: compute_cache)
     raise "expected a wrong kind to fail"

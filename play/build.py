@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 STATIC = ROOT.parent / "web/priv/static"
 LEGACY = "remote-builds"
 ALIASES = ("tv", "player")
+SHELL = b'\n<script src="/playground.js"></script>\n'
 
 
 def build(source, out):
@@ -41,7 +42,7 @@ def build(source, out):
     }
 
 
-def validate(name, out, info):
+def validate(name, out, info, *, published=False):
     if not (out / "index.html").is_file() or not (out / "index.html").stat().st_size:
         raise ValueError("missing or empty index.html")
     headers = info["headers"]
@@ -65,7 +66,8 @@ def validate(name, out, info):
         ):
             raise ValueError(f"unsupported output: {path}")
         if path.is_file():
-            if path.stat().st_size > 25 * 1024 * 1024:
+            extra = len(SHELL) if not published and path == out / "index.html" else 0
+            if path.stat().st_size + extra > 25 * 1024 * 1024:
                 raise ValueError(f"file exceeds Pages limit: {path}")
             with path.open("rb") as f:
                 files[path.relative_to(out).as_posix()] = hashlib.file_digest(
@@ -97,7 +99,7 @@ def restore(origin, name, out, info):
             route = name if file == "index.html" else file
         with fetch(f"{origin}/{quote(route)}") as response, path.open("wb") as f:
             shutil.copyfileobj(response, f)
-    if validate(name, out, info) != info["files"]:
+    if validate(name, out, info, published=True) != info["files"]:
         raise ValueError(f"{name}: published files failed checksum verification")
 
 
@@ -145,13 +147,20 @@ def assemble(root, origin=None):
                 print(f"Reusing published {name}")
 
             manifest[name] = info
+            page = (out / "index.html").read_bytes().replace(SHELL, b"")
             if name == LEGACY:
-                for route in (name, *ALIASES):
-                    shutil.copyfile(out / "index.html", dist / f"{route}.html")
+                for route in ALIASES:
+                    (dist / f"{route}.html").write_bytes(page)
+                destination = dist / f"{name}.html"
                 for file in info["files"].keys() - {"index.html"}:
                     shutil.copyfile(out / file, dist / file)
             else:
                 shutil.copytree(out, dist / name)
+                destination = dist / name / "index.html"
+            end = re.search(rb"(?:</body>\s*)?(?:</html>\s*)?\Z", page, re.I).start()
+            page = page[:end] + SHELL + page[end:]
+            destination.write_bytes(page)
+            info["files"]["index.html"] = hashlib.sha256(page).hexdigest()
             if info["headers"]:
                 for route in (f"/{name}", f"/{name}/*"):
                     rules.append(route)
@@ -159,9 +168,14 @@ def assemble(root, origin=None):
             channel = len(entries) + 1
             screen = "/player" if name == LEGACY else f"/{name}/"
             preview = f'<img alt="" src="/{name}/preview.png">' if (dist / name / "preview.png").exists() else ""
+            title = html.escape(info["title"])
             entries.append(
                 f'<li><a href="/{name}" data-screen="{screen}"><b>{channel:02}</b>'
-                f'{preview}<span>{html.escape(info["title"])}</span><i aria-hidden="true">▶</i></a>'
+                f'{preview}<span>{title}</span><i aria-hidden="true">▶</i></a>'
+                f'<a class="open-page" href="/{name}" aria-label="Open {title} page" title="Open {title} page">'
+                '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+                '<path d="M14 4h6v6m0-6L10 14M9 5H4v15h15v-5"/></svg></a>'
                 f'<p>{html.escape(info["description"])}</p></li>'
             )
 
@@ -176,7 +190,7 @@ def assemble(root, origin=None):
         "fonts/GeistPixel-Line.woff2",
     ):
         shutil.copy(STATIC / file, dist)
-    for file in ("tv.css", "channels.js", "struo-play.jpg"):
+    for file in ("tv.css", "channels.js", "struo-play.jpg", "playground.js", "playground.css"):
         shutil.copy(ROOT / file, dist)
     (dist / "index.html").write_text(
         (ROOT / "index.html").read_text().replace("<!-- experiments -->", "\n".join(entries))

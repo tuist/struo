@@ -214,6 +214,36 @@ returns a `Build` with these options:
 `kind`, whether it was `cached`, its `action_digest`, and its `outputs`: paths relative to the graph's
 directory, with the digest `cache.get_tree` restores each from, or `None` when that isn't known.
 
+### Build from a file snapshot
+
+This needs an SDK released after Struo 4.13.1.
+
+`Graph::from_workspace(path)` accepts a directory or its `struo.star` file. For inline source,
+use `Graph::from_starlark(source, files)?`. Supply modules and inputs as `GraphFile` values
+keyed by relative path, or pass `BTreeMap::new()` for a self-contained manifest.
+
+Use `Graph::from_files` with a [trusted snapshot](/reference/sdk#file-snapshots) and a cache.
+When `struo.star` is present, select targets with `.targets(["words"])` instead of adding them.
+
+```rust
+use struo::{Cache, Graph, GraphFile, Target};
+
+let cache = Cache::new();
+let graph = Graph::from_files([(
+    "words.txt".into(), GraphFile::Text("pear\nfig\n".into()),
+)].into()).target(Target::new("genrule", "words")
+    .set("srcs", vec!["words.txt"])
+    .set("outs", vec!["sorted.txt"])
+    .set("cmd", "sort $< > $@"));
+let report = graph.build().cache(cache.clone()).run(|_| {}).await?;
+for digest in report.targets[0].outputs.values().flatten() {
+    cache.get_tree(*digest, "sorted.txt").await?;
+}
+```
+
+Use `GraphFile::Bytes { bytes, executable }` for binary data, `GraphFile::Blob { digest }` for
+a cached blob, and `GraphFile::Directory { directory: true }` for an empty directory.
+
 ### Follow progress
 
 `run` calls your function with each `BuildEvent`:

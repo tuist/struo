@@ -1,0 +1,75 @@
+@font-face { font-family: PlayMono; src: url(/GeistMono-latin.woff2) }
+@font-face { font-family: PlayPixel; src: url(/GeistPixel-Line.woff2) }
+body[data-playground] {
+  --orange: #ff8000;
+  --line: #343435;
+  --inset: max(5vw, (100vw - 1200px) / 2);
+  margin: 0; padding: 0 var(--inset); max-width: none; min-height: 100svh;
+  background: repeating-linear-gradient(transparent 0 2px, #0002 2px 3px),
+    radial-gradient(ellipse 85% 280px at 40% 0, #251a11, transparent), #101011;
+  color-scheme: dark; color: #f4f4f4; font: 15px/1.5 PlayMono, monospace;
+}
+#play-nav {
+  display: flex; align-items: center; gap: 24px; height: 62px;
+  background: #0d0d0e; border-bottom: 1px solid var(--line);
+  margin: 0 calc(-1 * var(--inset)); padding: 0 var(--inset);
+  font: 14px PlayMono, monospace;
+}
+#play-nav a { display: flex; align-items: center; color: #eee; text-decoration: none; min-height: 44px }
+#play-nav a:first-child { gap: 9px; font-size: 21px; letter-spacing: -1px; margin-right: 10px }
+#play-nav a:last-child { margin-left: auto }
+#play-nav a:hover, body[data-playground] a:hover { color: var(--orange) }
+body[data-playground] :focus-visible { outline: 2px solid var(--orange); outline-offset: 3px }
+body[data-playground] header {
+  height: auto; min-height: 60px; padding: 12px 0; border-bottom: 1px solid #844718;
+  font: 13px PlayMono, monospace; color: #c4c1bd;
+}
+body[data-playground] header::before {
+  font: 17px PlayPixel, monospace; color: var(--orange); text-shadow: 0 0 12px #ff800068;
+}
+[data-playground=remote-builds] main { width: 100%; min-height: calc(100svh - 62px); padding: 0 }
+[data-playground=remote-builds] header::before { content: 'REMOTE BUILDS' }
+[data-playground=remote-builds] header .brand { margin: 0 auto 0 16px }
+[data-playground=remote-builds] header .brand span { font-size: 13px; color: #bbb }
+[data-playground=remote-builds] header .brand :is(img,strong),
+[data-playground=browser-build] header strong { display: none }
+[data-playground=browser-build] header::before { content: 'BROWSER BUILDS' }
+[data-playground=browser-build] h1 { font: 510 clamp(30px,3.62vw,52px)/1.13 PlayMono, monospace; letter-spacing: -.056em; margin: 28px 0 12px }
+[data-playground=browser-build] :is(p,small,footer,label) { color: #bbbabe }
+[data-playground=browser-build] p { max-width: 84ch; margin-bottom: 22px }
+[data-playground=browser-build] :is(footer,label,small,pre,textarea,output,code) { font-family: PlayMono, monospace }
+[data-playground=browser-build] :is(summary,a,code) { color: #ffa85a }
+[data-playground=browser-build] summary { cursor: pointer; width: fit-content; font-size: 14px }
+[data-playground=browser-build] :is(textarea,pre,article), [data-playground=browser-build] #manifest {
+  background: #171719; border-color: #39393c; color: #eee; box-shadow: inset 0 1px #ffffff08;
+}
+[data-playground=browser-build] article[data-state=Ran] small { color: #67e0bc }
+[data-playground=browser-build] article[data-state=Cached] small { color: #caabff }
+[data-playground=browser-build] article[data-state=Running] small { color: var(--orange) }
+[data-playground=browser-build] article[data-state=Failed] small { color: #ff897e }
+[data-playground=browser-build] button {
+  background: var(--orange); color: #100c08; font: 600 15px PlayMono, monospace;
+  box-shadow: inset 0 1px #ffb269, 0 2px #a84900; padding: 11px 18px;
+}
+[data-playground=browser-build] button:hover { background: #ff9c42 }
+[data-playground=browser-build] .controls { border-color: var(--line); margin: 18px 0 12px }
+[data-playground=browser-build] #editor { margin-top: 20px }
+[data-playground=browser-build] #editor > summary { padding: 10px 0 }
+[data-playground=browser-build] #editor #memory { display: block; color: #bbbabe; margin-top: 14px; font-size: 12px }
+[data-playground=browser-build] footer { padding: 20px 0; border-top: 1px solid var(--line); margin-top: 24px }
+@media (max-width: 760px) {
+  [data-playground=browser-build] main > section:last-child { grid-row: 2 }
+  [data-playground=browser-build] .controls { margin: 0; padding: 12px 0; gap: 8px }
+  [data-playground=browser-build] .controls output { flex: 1; min-width: 145px; font-size: 13px; line-height: 1.35 }
+  [data-playground=browser-build] h1 { margin: 16px 0 8px }
+  [data-playground=browser-build] p { font-size: 14px; margin-bottom: 12px }
+  [data-playground=browser-build] main { gap: 12px }
+}
+@media (max-width: 600px) {
+  #play-nav { gap: 14px; font-size: 13px }
+  #play-nav a:nth-child(3) { display: none }
+  body[data-playground] header { font-size: 11px; gap: 6px }
+  body[data-playground] header::before { font-size: 14px }
+  [data-playground=remote-builds] header .brand { margin-left: 2px }
+  [data-playground=remote-builds] header .brand span { padding-left: 8px; font-size: 11px }
+}

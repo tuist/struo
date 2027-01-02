@@ -14,7 +14,7 @@ use walkdir::WalkDir;
 
 use super::environment::{recorder, Glob};
 
-const MATCH: glob::MatchOptions = glob::MatchOptions {
+pub(super) const MATCH: glob::MatchOptions = glob::MatchOptions {
     case_sensitive: true,
     require_literal_separator: true,
     require_literal_leading_dot: false,
@@ -36,8 +36,29 @@ fn directories(
     package: &str,
     include: &[String],
     exclude: &[String],
+    hosted: Option<&[String]>,
 ) -> anyhow::Result<Vec<String>> {
     let (include, exclude) = (patterns(include)?, patterns(exclude)?);
+    let selected = |relative: &str| {
+        let found = |patterns: &[glob::Pattern]| {
+            patterns
+                .iter()
+                .any(|pattern| pattern.matches_with(relative, MATCH))
+        };
+        found(&include) && !found(&exclude)
+    };
+    if let Some(paths) = hosted {
+        let prefix = if package.is_empty() {
+            String::new()
+        } else {
+            format!("{package}/")
+        };
+        return Ok(paths
+            .iter()
+            .filter(|p| p.strip_prefix(&prefix).is_some_and(selected))
+            .cloned()
+            .collect());
+    }
     let directory = root.join(package);
     let mut matches = Vec::new();
     let walker = WalkDir::new(&directory)
@@ -60,12 +81,7 @@ fn directories(
             .ok()
             .and_then(Path::to_str)
             .with_context(|| format!("`{}` is not UTF-8", entry.path().display()))?;
-        let found = |patterns: &[glob::Pattern]| {
-            patterns
-                .iter()
-                .any(|pattern| pattern.matches_with(relative, MATCH))
-        };
-        if found(&include) && !found(&exclude) {
+        if selected(relative) {
             matches.push(if package.is_empty() {
                 relative.to_owned()
             } else {
@@ -125,7 +141,13 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
         };
         let with_directories_of = |mut matches: Vec<String>, exclude: &[String]| {
             if with_directories {
-                matches.extend(directories(&root, &package, &include, exclude)?);
+                matches.extend(directories(
+                    &root,
+                    &package,
+                    &include,
+                    exclude,
+                    record.hosted_directories.as_deref(),
+                )?);
                 matches.sort();
                 matches.dedup();
             }

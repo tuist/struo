@@ -1,5 +1,5 @@
 import { Compute, createExecutor, workerFetch, type Run } from "@tuist/struo/browser/compute";
-import { ActionKey, Cache, digest, init, type ActionResult } from "@tuist/struo/browser";
+import { ActionKey, Cache, Graph, digest, init, type ActionResult } from "@tuist/struo/browser";
 import { Cache as BrowserCache } from "@tuist/struo";
 import { TabExecutor, serveTab, OAuth2Client, GitLabExecutor } from "@tuist/struo/browser/execution";
 
@@ -41,3 +41,10 @@ new Compute({ url: "https://reapi.example.com", fetch: workerFetch(new Worker("w
 // @ts-expect-error A cache policy is one of three names.
 await reapi.run({ argv: ["echo"], cachePolicy: "sometimes" });
 void stdout;
+
+const graph = Graph.fromFiles({ "in.txt": async signal => { signal.throwIfAborted(); return "words"; } })
+  .target("genrule", "sorted", { srcs: ["in.txt"], outs: ["out"], cmd: "sort $< > $@" });
+const built = await graph.build({ remote: reapi, targets: ["sorted"], config: { token: "sample" } });
+await reapi.getBlob(built.targets.sorted.outputs[".struo/out/sorted/out"]);
+// @ts-expect-error A browser graph cannot run on the local filesystem.
+await graph.build({ remote: false });

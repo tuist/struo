@@ -59,8 +59,8 @@ defmodule Struo.Build do
 
     `outputs` maps each output's path, relative to the graph's root, to its digest.
     Take paths from here, because their directory depends on the provider and settings.
-    The files are on disk, and `Struo.Cache.get_tree/3` restores one elsewhere from
-    its digest. The digest is `nil` for an output that is not in the cache.
+    `Struo.Cache.get_tree/3` restores a file from its digest. Snapshot builds remove
+    their temporary files. The digest is `nil` for an output that is not in the cache.
     """
 
     @type t :: %__MODULE__{
@@ -174,6 +174,10 @@ defmodule Struo.Build do
   defp events(options), do: if(options[:logs], do: :all, else: :progress)
 
   defp native(ref, graph, options, events) do
+    if graph.hosted && not is_struct(options[:cache], Cache) do
+      raise ArgumentError, "a hosted graph requires a Cache"
+    end
+
     cache = with %Cache{handle: handle} <- options[:cache], do: handle
 
     request = %{
@@ -186,6 +190,7 @@ defmodule Struo.Build do
       memory_limit: options[:memory_limit]
     }
 
+    request = if graph.hosted, do: Map.put(request, :hosted, graph.hosted), else: request
     Native.build_run(ref, cache, request, events)
   end
 end

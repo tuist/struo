@@ -175,7 +175,8 @@ defmodule StruoSiteWeb.Docs.MovedHeadings do
     },
     "guide/sdk/javascript" =>
       for(
-        heading <- ~w(across-tabs browser-cache browser-execution gitlab-pipelines oauth2-login
+        heading <-
+          ~w(across-tabs browser-cache browser-execution build-a-graph-in-the-browser gitlab-pipelines oauth2-login
           remote-execution-in-the-browser),
         into: %{},
         do: {heading, "guide/sdk/javascript/browser##{heading}"}

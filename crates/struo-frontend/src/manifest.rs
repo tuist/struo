@@ -11,6 +11,9 @@ use crate::target::{AttrValue, Target};
 use crate::target_ref::{normalize_manifest_target, validate_target_name};
 use crate::STARLARK_BUILD_FILE_NAME;
 
+mod platform;
+use platform::{normalize_arch, normalize_os, select_tokens_for};
+
 type Manifest = ManifestData<Vec<TargetToml>>;
 
 #[derive(Debug, Default, Deserialize)]
@@ -1218,30 +1221,6 @@ fn select_dep_value_for_tokens(
         })
 }
 
-fn select_tokens_for(os: &str, arch: &str) -> Vec<String> {
-    match (os, arch) {
-        ("macos", "aarch64") => vec!["macos-arm64", "macos-aarch64", "macos", "arm64", "aarch64"],
-        ("macos", "x86_64") => vec!["macos-x86_64", "macos", "x86_64"],
-        ("linux", "aarch64") => vec!["linux-arm64", "linux-aarch64", "linux", "arm64", "aarch64"],
-        ("linux", "x86_64") => vec!["linux-x86_64", "linux", "x86_64"],
-        ("windows", "aarch64") => vec![
-            "windows-arm64",
-            "windows-aarch64",
-            "windows",
-            "arm64",
-            "aarch64",
-        ],
-        ("windows", "x86_64") => vec!["windows-x86_64", "windows", "x86_64"],
-        ("macos", _) => vec!["macos"],
-        ("linux", _) => vec!["linux"],
-        ("windows", _) => vec!["windows"],
-        _ => Vec::new(),
-    }
-    .into_iter()
-    .map(str::to_string)
-    .collect()
-}
-
 /// The operating system and architecture a platform token names, when it is
 /// one of the tokens [`select_tokens_for`] derives.
 fn platform_of_token(token: &str) -> Option<(Option<String>, Option<String>)> {
@@ -1256,21 +1235,6 @@ fn platform_of_token(token: &str) -> Option<(Option<String>, Option<String>)> {
     let (os, arch) = token.split_once('-')?;
     (OPERATING_SYSTEMS.contains(&os) && ARCHITECTURES.contains(&arch))
         .then(|| (Some(os.to_owned()), Some(normalize_arch(arch))))
-}
-
-fn normalize_os(value: &str) -> String {
-    match value {
-        "darwin" | "mac" | "macosx" => "macos".to_string(),
-        other => other.to_string(),
-    }
-}
-
-fn normalize_arch(value: &str) -> String {
-    match value {
-        "arm64" => "aarch64".to_string(),
-        "amd64" => "x86_64".to_string(),
-        other => other.to_string(),
-    }
 }
 
 fn toml_value_to_attr_string(value: &toml::Value) -> String {
