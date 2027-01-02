@@ -397,6 +397,9 @@ fn validate_observations_with_parallelism<'a>(
         return Err(StaleObservation::Incomplete);
     }
     let entries = observations.entries();
+    if parallel && matches!(policy, CommandPolicy::Rerun) {
+        ask_commands_at_once(host_cache, entries);
+    }
     let stale = if parallel && entries.len() >= 64 {
         let threads = crate::analysis::analysis_resource_pool()
             .limits()
@@ -449,6 +452,33 @@ fn validate_observations_with_parallelism<'a>(
         host_cache.record_receipt_observation(observation, policy);
     }
     Ok(())
+}
+
+/// Run the recorded commands this invocation has not asked yet side by side.
+///
+/// Each answer is remembered for the invocation, so the ordered check that
+/// follows compares them without waiting for one process after another.
+fn ask_commands_at_once(host_cache: &HostCache, entries: &[Observation]) {
+    let unasked = entries
+        .iter()
+        .filter(|observation| host_cache.is_unasked_command(observation))
+        .collect::<Vec<_>>();
+    if unasked.len() < 2 {
+        return;
+    }
+    let threads = crate::analysis::analysis_resource_pool()
+        .limits()
+        .cpu_slots
+        .clamp(1, 8);
+    for commands in unasked.chunks(threads) {
+        std::thread::scope(|scope| {
+            for observation in commands {
+                scope.spawn(|| {
+                    command_observation_holds(host_cache, observation, CommandPolicy::Rerun)
+                });
+            }
+        });
+    }
 }
 
 pub(super) fn host_is_file(path: &str, no_follow: bool) -> bool {

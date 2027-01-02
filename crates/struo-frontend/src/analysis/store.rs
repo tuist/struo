@@ -1692,6 +1692,39 @@ impl HostCache {
         Ok(output)
     }
 
+    /// Whether a recorded command was neither run nor started by this invocation.
+    pub(super) fn is_unasked_command(&self, observation: &Observation) -> bool {
+        let Observation::Command {
+            argv,
+            env,
+            files,
+            cwd,
+            merge_stderr,
+            check,
+            max_output_bytes,
+            ..
+        } = observation
+        else {
+            return false;
+        };
+        let key = CommandKey {
+            argv: argv.clone(),
+            env: env.clone(),
+            files: files.clone(),
+            cwd: cwd.as_deref().map(PathBuf::from),
+            merge_stderr: *merge_stderr,
+            check: *check,
+            max_output_bytes: max_output_bytes.unwrap_or(HOST_COMMAND_OUTPUT_LIMIT),
+        };
+        !self
+            .disk()
+            .commands
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(&key)
+    }
+
     /// Ask a recorded cached command again at most once for the invocation,
     /// however many targets recorded it.
     pub(super) fn cached_command_holds(
