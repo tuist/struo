@@ -1559,8 +1559,9 @@ async fn mirror_action_batch(local: Cas, batch: Vec<(Digest, ActionResult)>) {
             let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else {
                 continue;
             };
+            // A result stored since the lookup is newer than this one.
             if temp.write_all(&bytes).is_ok() {
-                let _ = temp.persist(&path);
+                let _ = temp.persist_noclobber(&path);
             }
         }
     })
