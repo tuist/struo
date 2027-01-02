@@ -709,6 +709,158 @@ pair = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
     success(&slow.wait_with_output().unwrap());
 }
 
+/// Two builds of one workspace that need the same step, where only one can have
+/// the state. The second waits for the first and reuses what it built, since
+/// building again would replace files the first is already reading.
+#[tokio::test(flavor = "multi_thread")]
+async fn builds_with_and_without_state_share_one_run_of_a_step() {
+    share_one_run("None", false).await;
+    // Like a compiler that reports what it read. Results for older sources
+    // are then stored under the same key.
+    share_one_run(
+        r#"{"depfile": out + ".d", "record": out + ".json", "candidates": [name + ".txt"]}"#,
+        false,
+    )
+    .await;
+    // A build that keeps state stores a large output only after it ends.
+    share_one_run("None", true).await;
+}
+
+async fn share_one_run(discovery: &str, large: bool) {
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+
+    const MODULE: &str = r#"
+def _impl(ctx):
+    name = ctx["label"]["name"]
+    out = ctx["build_dir"] + "/value"
+    if name == "consumer":
+        run_action(argv = ["/bin/sh", "-c", 'head -n 1 "$1" > "$2"; cat "$2" >> consumer.log', "sh", ".struo/out/step/value", out],
+            inputs = [".struo/out/step/value"], outputs = [out], create_dirs = [ctx["build_dir"]])
+        return {}
+    state = local_execution_state("fixture.forms.v1", [name], "v1", 1024) if local_execution_state_enabled(optional = True) else None
+    run_action(
+        argv = ["/bin/sh", "-c", 'form=clean; [ $# -gt 3 ] && form=state; source=$(cat "$1"); echo "$form/$source" >> "$3.log"; while [ "$source" != one ] && [ -e "$3.hold" ]; do sleep 0.05; done; echo "$form/$source" > "$2"; [ -e large ] && head -c 67108864 /dev/zero >> "$2"; printf "value: %s\\n" "$1" > "$2.d"', "sh", name + ".txt", out, name],
+        inputs = [name + ".txt"], outputs = [out], create_dirs = [ctx["build_dir"]],
+        local_state = state, local_args = [state["path"]] if state else [],
+        input_discovery = DISCOVERY,
+    )
+    return {}
+
+forms = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#;
+    fn start(root: &Path, home: &Path, target: &str) -> Child {
+        command(root, home, target)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+    fn wait_for_run(root: &Path, name: &str, run: &str) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !std::fs::read_to_string(root.join(format!("{name}.log")))
+            .unwrap_or_default()
+            .contains(run)
+        {
+            assert!(Instant::now() < deadline, "`{name}` never ran as {run}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    let remote = tempfile::tempdir().unwrap();
+    let (address, server) = shared_cache(remote.path()).await;
+    let checkout = |state: bool| {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("fixture.star"),
+            MODULE.replace("DISCOVERY", discovery),
+        )
+        .unwrap();
+        let targets = "forms(name = \"step\")\nforms(name = \"other\")\nforms(name = \"consumer\", deps = [\"step\"])\n";
+        let mut manifest = shared_manifest(address, state, targets);
+        if state {
+            // A build waits for state the manifest asks for, but not for
+            // automatic state.
+            manifest = manifest.split_once('\n').unwrap().1.to_string();
+        }
+        std::fs::write(
+            root.path().join("struo.star"),
+            format!(
+                "load(\"fixture.star\", \"forms\")\nmodules(paths = [\"fixture.star\"])\n{manifest}"
+            ),
+        )
+        .unwrap();
+        for name in ["step", "other"] {
+            std::fs::write(root.path().join(format!("{name}.txt")), "one").unwrap();
+        }
+        if large {
+            std::fs::write(root.path().join("large"), "").unwrap();
+        }
+        (root, tempfile::tempdir().unwrap())
+    };
+    let (root, home) = checkout(true);
+    let (root, home) = (root.path(), home.path());
+    for target in ["step", "other"] {
+        success(&command(root, home, target).output().unwrap());
+    }
+
+    // The build with state runs first.
+    std::fs::write(root.join("step.txt"), "two").unwrap();
+    std::fs::write(root.join("step.hold"), "").unwrap();
+    let first = start(root, home, "step");
+    wait_for_run(root, "step", "state/two");
+    let second = start(root, home, "consumer");
+    std::thread::sleep(Duration::from_secs(2));
+    std::fs::remove_file(root.join("step.hold")).unwrap();
+    success(&first.wait_with_output().unwrap());
+    success(&second.wait_with_output().unwrap());
+    let value = || std::fs::read_to_string(root.join(".struo/out/consumer/value")).unwrap();
+    assert_eq!(value(), "state/two\n");
+
+    // The build without state runs first, while `other` has the state.
+    std::fs::write(root.join("other.txt"), "three").unwrap();
+    std::fs::write(root.join("step.txt"), "three").unwrap();
+    std::fs::write(root.join("other.hold"), "").unwrap();
+    std::fs::write(root.join("step.hold"), "").unwrap();
+    let other = start(root, home, "other");
+    wait_for_run(root, "other", "state/three");
+    let first = start(root, home, "step");
+    wait_for_run(root, "step", "clean/three");
+    std::fs::remove_file(root.join("other.hold")).unwrap();
+    success(&other.wait_with_output().unwrap());
+    let second = start(root, home, "consumer");
+    std::thread::sleep(Duration::from_secs(2));
+    std::fs::remove_file(root.join("step.hold")).unwrap();
+    success(&first.wait_with_output().unwrap());
+    success(&second.wait_with_output().unwrap());
+    assert_eq!(value(), "clean/three\n");
+
+    // The second build read a result without private bytes, so the next one
+    // finds what it built from it.
+    success(&command(root, home, "consumer").output().unwrap());
+    assert_eq!(
+        std::fs::read_to_string(root.join("consumer.log")).unwrap(),
+        "state/two\nclean/three\n"
+    );
+
+    let runs = std::fs::read_to_string(root.join("step.log")).unwrap();
+    assert_eq!(runs, "clean/one\nstate/two\nclean/three\n");
+
+    // What came from the state stays on this machine, also in the consumer.
+    let (root, home) = checkout(false);
+    std::fs::write(root.path().join("step.txt"), "two").unwrap();
+    success(
+        &command(root.path(), home.path(), "consumer")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(".struo/out/consumer/value")).unwrap(),
+        "clean/two\n"
+    );
+    server.abort();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn shared_results_come_first_and_private_ones_never_leave() {
     let remote = tempfile::tempdir().unwrap();
