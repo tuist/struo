@@ -270,9 +270,6 @@ impl TargetOutcomes {
         {
             return None;
         }
-        if let Some(stored) = record.input_fingerprint {
-            self.fingerprints.decode(stored).ok()?;
-        }
         Some(ValidatedDependency {
             index,
             cache_keys: record.cache_keys,
